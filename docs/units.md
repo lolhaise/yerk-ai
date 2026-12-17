@@ -52,7 +52,7 @@ Every day at 04:10 local time, after the rooms' processes have gone idle and bef
 
 ## yerk-curate.service
 
-The night's card curation (yerk curate): the sweep of the fact cards (a line said twice, a superseded line, a line `until` a date now past, each blanked so cites into a card hold; a cite moved only when its quoted words sit on one line of its file, every other drift a finding), then yesterday's facts: a pack per card, a worker proposes, a second knocks down by yerk_ai/curate.md, code checks, and the lines land with a backup only when the recall bench does not fall. Corrections are only ever proposed. A finding exits 1, which is not a unit failure (the morning diff says it); a run that could not run exits 2 and fails the unit. Installed with yerk-curate.timer: copy both to ~/.config/systemd/user/ and `systemctl --user enable --now yerk-curate.timer`.
+The night's card curation (yerk curate): the sweep of the fact cards (a line said twice, a superseded line, a line `until` a date now past, each blanked so cites into a card hold; a cite moved only when its quoted words sit on one line of its file, every other drift a finding), then the facts of each day since the last run that finished, the newest seven at most, so a missed night is made up: a pack per card, a worker proposes, a second knocks down by yerk_ai/curate.md, code checks, and the lines land with a backup only when the recall bench does not fall. Corrections are only ever proposed. A finding exits 1, which is not a unit failure (the morning diff says it); a run that could not run exits 2 and fails the unit, and the next takes its days. The time limit is two hours of work and the hour a run waits for an account a worker is running on ([curate] wait_minutes). Installed with yerk-curate.timer: copy both to ~/.config/systemd/user/ and `systemctl --user enable --now yerk-curate.timer`.
 
 [Unit]
 
@@ -66,7 +66,7 @@ The night's card curation (yerk curate): the sweep of the fact cards (a line sai
 - Environment: YERK_STATE
 - ExecStart: `%h/yerk-ai/.venv/bin/yerk curate`
 - SuccessExitStatus: `1`
-- TimeoutStartSec: `7200`
+- TimeoutStartSec: `10800`
 
 ## yerk-curate.timer
 
@@ -225,7 +225,7 @@ Every day at 06:30 local time; a morning the box was off runs once when it is ba
 
 ## yerk-recall-bench.service
 
-The weekly retrieval measurement (L63): the fixed question set against the memory index; one JSON line per run in <state>/memory/recall-bench.jsonl. No question set exits 2, which is not a unit failure (an install without a bench stays quiet); a blind run (a control missed, so its numbers hold nothing) exits 5 and fails the unit, as a drop (4), a timeout (3) and a failure (1) do. Installed with yerk-recall-bench.timer: copy both to ~/.config/systemd/user/ and `systemctl --user enable --now yerk-recall-bench.timer`.
+The weekly retrieval measurement (L63): the fixed question set against the memory index; one JSON line per run in <state>/memory/recall-bench.jsonl. No question set exits 2, which is not a unit failure (an install without a bench stays quiet); a blind run (a control missed, so its numbers hold nothing, or questions left on keywords alone once the meaning search was away for 90 seconds in all, and then no line is written) exits 5 and fails the unit, as a drop (4), a timeout (3) and a failure (1) do. Installed with yerk-recall-bench.timer: copy both to ~/.config/systemd/user/ and `systemctl --user enable --now yerk-recall-bench.timer`.
 
 [Unit]
 

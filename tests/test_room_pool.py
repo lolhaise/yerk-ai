@@ -84,7 +84,7 @@ def test_past_the_bound_the_read_stops_inside_its_deadline_as_a_search_that_foun
     s = tree(tmp_path, memory.POOL * 2 + memory.READ_ON + 40, "kayak")
     seen, real = [], memory.allowed_text
     monkeypatch.setattr(memory, "allowed_text", lambda *a, **k: seen.append(1) or real(*a, **k))
-    assert memory.ranked(s, "kayak", 8, 30.0, PLAIN, wide=False) == {"ok": True, "status": "ok", "hits": []}
+    assert memory.ranked(s, "kayak", 8, 30.0, PLAIN, wide=False) == {"ok": True, "status": "ok", "hits": [], "meaning": "off"}
     assert len(seen) == memory.POOL * 2 + memory.READ_ON                         # the bound, and not a row past it
     monkeypatch.setattr(memory, "allowed_text", lambda *a, **k: time.sleep(0.002) or real(*a, **k))
     t = time.monotonic()

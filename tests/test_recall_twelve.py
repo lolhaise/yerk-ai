@@ -11,7 +11,7 @@ import pytest
 from yerk_ai import cli, jobs, mcp_server, memindex, memory
 from yerk_ai.daemon import PACK_HITS, PAST_HITS, Yerkd
 
-from test_recall_day import DAY, layer, reindex, shipped_bench
+from test_recall_day import DAY, layer, plain, reindex, shipped_bench
 from test_room_scope import install, sync
 
 ASK = "where does the kettle stand, on which shelf"
@@ -315,15 +315,15 @@ def test_the_bench_measures_twelve_beside_the_six_and_the_plain_row_is_as_it_was
     was, got = shipped_bench(s, qfile), memory.bench(s, qfile, days=True)
     assert (was["top_k"], was["kept"], was["questions"], was["blind"]) == (1, 1, 5, [])             # note 04 alone; the rest past the six
     assert list(got)[-2:] == ["dated", "k12"] and got["k12"] == {"top_k": 4, "kept": 3}               # note 02, 04, 11 and the tail's far answer
-    assert json.dumps({k: v for k, v in got.items() if k not in ("dated", "k12")}) == json.dumps(was)
-    assert json.dumps(memory.bench(s, qfile)) == json.dumps(was) and "k12" not in memory.bench(s, qfile)       # the night's run: none of it
+    assert plain(got) == json.dumps(was) and got["away"] == []
+    assert plain(memory.bench(s, qfile)) == json.dumps(was) and "k12" not in memory.bench(s, qfile)       # the night's run: none of it
     args = ["recall-bench", "--private", str(s.private), "--state", str(tmp_path / "state"), "--questions", str(qfile)]
     assert cli.main(args) == 0
     raw = (tmp_path / "state" / "memory" / "recall-bench.jsonl").read_text().splitlines()[-1]
     row = json.loads(raw)
     keep = ("questions", "controls", "k", "top_k", "top_1", "top_k_rate", "top_1_rate", "blind", "kept", "lost", "kinds")
-    plain = json.dumps({"at": row["at"], **{x: was[x] for x in keep}, "misses": [x["id"] for x in was["rows"] if not x["rank"]]})
-    assert raw == plain[:-1] + ', "dated": {"questions": 0, "top_k": 0, "top_k_day": 0}, "k12": {"top_k": 4, "kept": 3}}'
+    said = json.dumps({"at": row["at"], **{x: was[x] for x in keep}, "misses": [x["id"] for x in was["rows"] if not x["rank"]]})
+    assert raw == said[:-1] + ', "dated": {"questions": 0, "top_k": 0, "top_k_day": 0}, "k12": {"top_k": 4, "kept": 3}}'
     assert "k12: top 12 4/5, answer in the snippet 3/4" in capsys.readouterr().out.splitlines()
     assert json.dumps(memory.bench(s, qfile, k=12, days=True)["k12"]) == json.dumps({"top_k": 4, "kept": 3})      # any k asks for the twelve too
 

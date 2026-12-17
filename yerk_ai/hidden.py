@@ -8,7 +8,8 @@ else are kept. The web and hands plug-ins hold the same rule in JavaScript (plug
 
 The doors it stands at, every one a text from outside passes on its way to a model:
 - every tool's answer to a room: the daemon's PostToolUse hook answers with `answer` (daemon.Yerkd._hook), whatever tool,
-  built-in or add-on; a worker's and an agent job's: this file run as their PostToolUse hook (workers.gate_settings, `main`);
+  built-in or add-on; a worker's and an agent job's: this file run as their PostToolUse hook (workers.gate_settings, `main`),
+  their one process after a call, so it also puts their clock's line beside the result (clock.py, `clock`);
 - a message: room.Inbound cleans its text as it is made, Room.revise an edit's, Room._write all it writes to the process,
   engine.RoomProcess.send once more as the last door; memory.DailyLog.capture a day-log line's text, who and file names;
 - a live text: the bridge's every line (texting/bridge.py), so its texts, names and threads;
@@ -67,14 +68,34 @@ def answer(payload: Any) -> dict[str, Any]:
     return {} if kept is got else {"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": kept}}
 
 
+def clock(folder: str) -> str:
+    """The line of the clock for the worker whose folder this is (clock.worker_clock), "" when there is none to say and for any
+    error of the clock's, a clock.py that does not load too: the cleaning never depends on it. The file is loaded by its path,
+    beside this one: under `-I` a program's own folder is not on the path, and the package's is never put there, since
+    several of its modules are named by common words."""
+    try:
+        from importlib.util import module_from_spec, spec_from_file_location
+        from pathlib import Path
+        spec = spec_from_file_location("yerk_clock", Path(__file__).with_name("clock.py"))
+        mod = module_from_spec(spec)                     # type: ignore[arg-type]
+        spec.loader.exec_module(mod)                     # type: ignore[union-attr]
+        return str(mod.worker_clock(folder))
+    except Exception:
+        return ""
+
+
 def main() -> int:
     """As a program, a worker's and an agent job's PostToolUse hook (workers.gate_settings, run `-I -S`: the standard library
-    alone): one JSON object on stdin, `answer` of it printed when there is one. Input it cannot read prints nothing, and it
-    exits 0 whatever came: the tool has run, and a hook that fails tells the model nothing more than one that passes."""
+    alone), its one argument the worker's folder: one JSON object on stdin, `answer` of it printed when there is one, and
+    beside the result, at most once a minute, the clock's line as `additionalContext`, in the same one object; with no folder
+    or no line, `answer` alone. Input it cannot read prints nothing, and it exits 0 whatever came: the tool has run, and a
+    hook that fails tells the model nothing more than one that passes."""
     try:
-        said = answer(json.loads(sys.stdin.buffer.read()))
+        said = answer(payload := json.loads(sys.stdin.buffer.read()))
     except Exception:
         return 0
+    if sys.argv[1:] and isinstance(payload, dict) and payload.get("hook_event_name") == "PostToolUse" and (line := clock(sys.argv[1])):
+        said = {"hookSpecificOutput": {"hookEventName": "PostToolUse", **said.get("hookSpecificOutput", {}), "additionalContext": line}}
     if said:
         sys.stdout.write(json.dumps(said) + "\n")
     return 0

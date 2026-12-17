@@ -6,8 +6,10 @@ recall controls (each through the exact half, a miss once more with the meaning 
 behind a hidden worker's wall in a unit of its own (workers.checked: the home hidden, the tree, the interpreter, the layer
 and the state read-only, secrets/ gone but the denylist file, the doors shut; the network stays the deploy's own, the
 network slice's, not built), a wall that cannot be built deploying nothing ([deploy] wall = false runs them plain, the card
-says so; `--check` runs the step alone, touching nothing); then the restart comes at once, whatever any room is in the
-middle of: a reply it cuts is taken up again at the next start (Room.shutdown, discord.py _reopen) and no message is lost. It
+says so; `--check` runs the step alone, touching nothing); then, when the code moved, the last days' real tool calls are asked
+of both versions and the card says how many are answered differently (replay.said: a line, never a stop); then the restart
+comes at once, whatever any room is in the middle of: a reply it cuts is taken up again at the next start (Room.shutdown,
+discord.py _reopen) and no message is lost. It
 waits for one thing, a full memory index rebuild (and for a yerkd that runs and gives no status, which may be rebuilding), and
 gives up after cap_minutes, the checkout as it was found; a room's copy compacting off to the side is dropped and named on the
 card. The proof: the unit active, the channel connected, /status answering under the install's secret with the
@@ -44,7 +46,7 @@ import traceback
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import addons, backup, jobs, status, words, workers
+from . import addons, backup, jobs, replay, status, words, workers
 from .config import EXAMPLE_PRIVATE, REPO, head, load_toml, rooms, write_private
 from .ledger import MIGRATIONS, Ledger
 from .workers import systemctl, unit_line
@@ -537,20 +539,21 @@ def live(pid: int) -> bool:
 
 
 def swept(state: Path) -> None:
-    """Each folder under <state>/deploy-check/ named for the pid of no live process (a deploy killed outright left it) removed;
-    a live deploy's is kept."""
+    """Each folder under <state>/deploy-check/ named for the pid of no live process (a deploy killed outright left it, or a replay
+    its two: copied's `beside`) removed; a live deploy's is kept."""
     with contextlib.suppress(OSError):
-        for d in [d for d in (state / CHECKS).iterdir() if d.name.isdigit() and not live(int(d.name))]:
+        for d in [d for d in (state / CHECKS).iterdir() if (pid := d.name.partition("-")[0]).isdigit() and not live(int(pid))]:
             shutil.rmtree(d, ignore_errors=True)
 
 
 @contextlib.contextmanager
-def copied(tree: Path, commit: str, state: Path) -> Iterator[Path]:
+def copied(tree: Path, commit: str, state: Path, beside: str = "") -> Iterator[Path]:
     """The checks' tree: `commit`'s tracked files, `git archive` of it from the daemon's tree read into a fresh
     <state>/deploy-check/<pid>/ (0700) through tarfile's data filter. No clone and no worktree: nothing is added to the daemon's
     repository, and the copy holds no .git nor a file the checkout has and the commit does not. Removed when the body ends,
-    on a Ctrl-C, SIGTERM or SIGHUP there too (interruptible); one that cannot be made raises NoCopy."""
-    at = state / CHECKS / str(os.getpid())
+    on a Ctrl-C, SIGTERM or SIGHUP there too (interruptible); one that cannot be made raises NoCopy. `beside`: after the pid in
+    its name, a copy at the same time as another of this process (replay.py's "-old" and "-new")."""
+    at = state / CHECKS / f"{os.getpid()}{beside}"
     try:
         with interruptible():
             try:
@@ -821,6 +824,8 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         try:
             with copied(tree, target, state) as copy:
                 outcome, tested = step(copy, private, state, conf, wall, check)
+                if not outcome:                       # the last days' real calls asked of both versions: a line, never a stop
+                    tested += replay.said(private, state, conf, tree, before, target, copy, wall)
         except NoCopy as e:
             return no("no copy", W.line(f"{W.PLAIN} {W.NO_COPY.format(commit=target[:7])}"), W.line(f"{W.PLAIN} {e}"), after=target)
     if outcome:                                       # the fast tests, each add-on's and the live controls, behind the wall

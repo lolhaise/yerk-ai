@@ -81,15 +81,16 @@ def kind(s: dict[str, Any]) -> str:
 
 
 def tools() -> str:
-    from . import mcp_server, workers
+    from . import gates, mcp_server, workers
 
     async def none(payload: dict[str, Any], auth: dict[str, str]) -> dict[str, Any]:
         return {}
     listed = asyncio.run(mcp_server.build(cast(Any, None), 0, none).list_tools())
-    out = head("Tools", "yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS",
+    out = head("Tools", "yerk_ai/mcp_server.py (build), gates.ALWAYS and workers.WORKER_TOOLS",
                f"The {len(listed)} tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each "
-               "one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] "
-               f"yerk_tools in yerkd.toml names some, and then only {', '.join(workers.WORKER_TOOLS)}, on its own server.")
+               "one's description is the text the model reads, indentation dropped. A worker has a server of its own in place of "
+               f"them: {', '.join(gates.ALWAYS)}, which every worker has and which records a broken brief or machine for the owner, and "
+               f"of the tools below only {', '.join(workers.WORKER_TOOLS)}, where [workers] yerk_tools in yerkd.toml names them.")
     for t in listed:
         props, need = t.inputSchema.get("properties", {}), set(t.inputSchema.get("required", []))
         para(out, f"## {t.name}", "```text\n" + inspect.cleandoc(t.description or "") + "\n```")

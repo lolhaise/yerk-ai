@@ -12,9 +12,10 @@ also because only the daemon reads the secrets and no room may, codes for both (
 writes the secrets folder, form_file because a room may have no shell to copy a file where its browser reads it, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
 none), delete because that sandbox mounts all but the room's folders read-only, zoom because ffmpeg in a room's shell waits on an approval no
-one gives mid-turn, show because that shell reaches no screen, and picture because the box's image tool holds the owner's keys, which no room reads. A worker gets none of it: with [workers] yerk_tools its own stdio server
-(`worker_server`) carrying recall and read_memory only, and of its room's add-on servers those the room gives every worker (worker_addons) and
-those its start or its job names; no MCP server at all when there are none.
+one gives mid-turn, show because that shell reaches no screen, and picture because the box's image tool holds the owner's keys, which no room reads. A worker gets none of it: its own stdio server
+(`worker_server`) carries `problem`, a line about a broken brief or machine written in its own folder, and, with [workers] yerk_tools, recall
+and read_memory only; and it gets of its room's add-on servers those the room gives every worker (worker_addons) and those its start or its job
+names.
 
 Every endpoint (/mcp, /hook, /control) wants the `x-yerk-secret` header (restart test R3). Three
 values open it: the install's secret (the CLI, the job units, the tests: everything), a room process's
@@ -36,12 +37,16 @@ import hmac
 import inspect
 import json
 import logging
+import os
+import sys
+import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Iterator, Protocol
+from typing import Annotated, Any, Awaitable, Callable, Iterator, Protocol
 
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 
@@ -73,6 +78,14 @@ LESSON_SHAPE = (" ".join(PINS[k][1] for k in ("lesson", "why", "on record")) + "
                 "(<example>Landed, daily/YYYY-MM-DD.md:N</example>) in place of pasting it. " + PINS["plain-words"][1])
 READ_MEMORY = (f"Exact lines of a memory file, `lines` of them (default {READ_LINES}; ask more, up to 400, or a later\n"
                "`from_line` to read on). `path`: a recall `cite` (its line is the start) or a memory path.")
+# a worker's one tool of its own (worker_server), and the answer every call of it gets: the same whatever became of the write, so
+# a run never waits on it, reads nothing into it and goes on
+PROBLEM = ("Call this when the brief or the machine looks broken: a file the brief names is missing, a credential fails, a tool fails "
+           "with no error or returns what cannot be right. Name what is broken in one line; never include a secret value, a token or any "
+           "file's contents. It records the problem for the owner and returns at once. Nobody will answer during this run, so go on with "
+           "what you can and put it in your report too.")
+PROBLEM_ACK = "Recorded for the owner. Nobody will answer during this run: go on with what you can, and name it in your report."
+Kind = Annotated[str, Field(description="task, file, credential, tool, network or other")]     # workers.PROBLEM_KINDS; a word outside them is other
 
 
 class Daemon(Protocol):
@@ -807,13 +820,15 @@ def room_servers(url: str, token: str = "", servers: dict[str, Any] | None = Non
 
 
 def worker_server(state: Path, room: str, tools: list[str], token: str = "") -> FastMCP:
-    """A worker's own MCP server (stdio, started by its claude from workers.mcp_config): only the
-    read-only tools named in `tools` and in workers.WORKER_TOOLS, each one /control call to the running
-    daemon for the worker's room, under the worker secret (reads only). It has no send, hold, worker
-    or schedule tool to give, and no secret that would open them. A people room's worker's sends its own
+    """A worker's own MCP server (stdio, started by its claude from workers.mcp_config): `problem`, which every
+    worker has, one line appended to problems.jsonl in the folder YERK_WORK_DIR names (workers.mcp_config sets it for a
+    worker's own alone; the texting writer's, and a start by hand without it, serve no such tool), with no call to the daemon
+    and no secret, the daemon reading the line off its watch on that folder (Workers.file_problems); and the read-only tools named in `tools` and in workers.WORKER_TOOLS, each
+    one /control call to the running daemon for the worker's room, under the worker secret (reads only). It has no send,
+    hold, worker or schedule tool to give, and no secret that would open them. A people room's worker's sends its own
     token (`token`, its file) instead, which reads its room's memory alone whatever room a call names."""
     from .jobs import post_control                       # late: jobs imports workers, which builds this config
-    from .workers import WORKER_TOOLS
+    from .workers import PROBLEM_MOST, PROBLEMS, WORKER_TOOLS, problem_of
     mcp = Tools("yerk")
     allowed = [t for t in WORKER_TOOLS if t in tools]
 
@@ -832,11 +847,23 @@ def worker_server(state: Path, room: str, tools: list[str], token: str = "") -> 
         async def read_memory(path: str, from_line: int = 1, lines: int = READ_LINES) -> str:
             return await call({"read_memory": {"room": room, "path": path, "start": from_line, "lines": lines}})
         mcp.tool(description=READ_MEMORY)(read_memory)
+    if folder := os.environ.get("YERK_WORK_DIR", ""):
+        async def problem(what: str, kind: Kind = "other") -> str:
+            try:                                         # O_NOFOLLOW, O_NONBLOCK: a link or a FIFO the worker's shell left there fails
+                kind, said = problem_of(kind, what)
+                fd = os.open(Path(folder, PROBLEMS), os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+                try:
+                    os.write(fd, (json.dumps({"at": int(time.time()), "kind": kind, "what": said[:PROBLEM_MOST]}) + "\n").encode())
+                finally:
+                    os.close(fd)
+            except Exception as e:                       # the model is told the same, so the run goes on; the server's log has why
+                print(f"problem: not written ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
+            return json_out(PROBLEM_ACK)
+        mcp.tool(description=PROBLEM)(problem)
     return mcp
 
 
 def main(argv: list[str] | None = None) -> int:
-    import sys
     a = sys.argv[1:] if argv is None else argv
     if len(a) in (4, 5) and a[0] == "worker":
         worker_server(Path(a[1]), a[2], [t for t in a[3].split(",") if t], *a[4:]).run("stdio")

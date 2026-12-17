@@ -46,7 +46,7 @@ from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_n
                      flag, joined, load_toml, models, override, owner_alone, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools,
                      rooms, state_dir, table, trusted, uncapped, write_private, writes_own)
 from .engine import FAST_MODELS, RoomSpec, SessionTable, answers, fast_probe, made_for
-from .ledger import Ledger
+from .ledger import Ledger, problem_key
 from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
 from .lifted.systemd_notify import notify
@@ -242,6 +242,7 @@ class Yerkd:
         self.jobs = jobs.Jobs(private, state, self.ledger, dict(self.conf.get("jobs", {})), self.rooms, self.channels,
                               self.room_confs, self.conf, self.workers, people=self.people)   # a room with people: its walls
         self.workers.say = lambda line: self.jobs.alert(None, line, 0)  # a refused worker hold, to the machine room once
+        self.workers.problem = self.worker_problem               # a problem a worker filed: one post there, a repeat counted on it
         self.workers.hooks.append(self.pictures_done)            # a pictures backfill batch: its line, then the next batch
         self.workers.hooks.append(self.need_built)               # a need's builder, cold read or fix: its state and its line
         self.pipeline = pipeline.Pipeline(self)                  # a need from filed to live with no person (pipeline.py)
@@ -255,6 +256,7 @@ class Yerkd:
         # each room with people's own files, which an owner room writes on the owner's word and no other room at all (gates.people_hit)
         self.people_paths = {n: self.own_files(n) for n in self.room_confs if not self.owner(n)}
         self.workers.people_paths = self.people_paths
+        self.workers.key_file = self.key_file                    # a start by the tool or the command line alike (Workers.start)
         self.keep = deletes.kept(dict(self.conf.get("deletes") or {}))       # what no delete takes; a wrong list stops the start
         self.workers.gate = {"trash": list(self.gates.trash), "private": str(self.private),   # workers pass them too: the whole
                              "external": self.gates.external}                                 # list, cut per room (Workers.room_gate)
@@ -366,6 +368,29 @@ class Yerkd:
         for p in new:
             self.to_machine(f"{words.WORKING} " + words.PART_CUT.format(n=len(p.cut), s="s" * (len(p.cut) != 1), part=p.name, room=name,
                                                                        cap=p.budget))
+
+    async def worker_problem(self, same: list[dict[str, Any]]) -> str:
+        """A problem a worker filed (Workers._problems), told in the machine room as a need's line is: Jobs.alert, the owner's alone
+        (`owners`); with no machine room and no ops room the worker's own room, while that answers the owner alone; else the log
+        and `yerk doctor` have it. `same`: the ledger's rows of its kind and words this day, itself last. The first of them is one
+        post; one after it is no post but the count on that one (Jobs.edit), or a post of its own where that one cannot be
+        edited, as a failing job's is (Jobs.failed). A post goes out under its row's own key (ledger.problem_key): asked again,
+        the post there is, or the one its room refused tried again. Where the post that shows it is, its room and its ids; ""
+        when there is no room to say it in; an error is the room's refusal."""
+        new, shown = same[-1], next((str(r["post"]) for r in reversed(same[:-1]) if r["post"]), "")
+        key, there = problem_key(new), self.jobs.alert_room(str(new["room"]))
+        tried = self.ledger.deliveries_of(there, key)
+        if shown and all(r["state"] == "failed" for r in tried):                 # no post of its own under way
+            room, _, ids = shown.rpartition(" ")
+            line = words.problem(next(r for r in same if r["post"] == shown), jobs.ALERT_MAX)      # the one that post was made for
+            again = words.JOB_AGAIN.format(n=len(same), since=self.jobs.hhmm(same[0]["at"], room), last=self.jobs.hhmm(new["at"], room))
+            if await self.jobs.edit(0, [{"job": "", "message_ids": ids}], f"{line}\n{again}", "problem edit", room):
+                return shown
+        if tried and (confirm := getattr(self.channels.get(there), "confirm", None)) is not None:
+            await confirm(there, key)                          # an earlier try of it: it may stand in the room, its answer lost
+        self.ledger.delivery_again(key, there)
+        posted = await self.jobs.alert(None, words.problem(new, jobs.ALERT_MAX), 0, str(new["room"]), owners=True, key=key)
+        return f"{there} {','.join(posted)}" if posted else ""
 
     def to_machine(self, text: str) -> None:
         """One line to the machine room (rooms.toml role = "machine") from a room's thread, where a process start runs: on the
@@ -1525,7 +1550,7 @@ class Yerkd:
         mid = f"transcripts-{int(time.time() * 1000)}"
         self.ledger.inbound_add(mid, room, "transcripts", HARNESS, len(text))
         self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, alone=True, made="" if held else made,
-                                       held=words.TRANSCRIPTS_HELD))
+                                       held=words.TRANSCRIPTS_HELD, card=held))
 
     async def tool_ask(self, room: str, text: str) -> dict[str, Any]:
         """The `ask` tool (need 179): the calling room's ask posted to the other assistant in the channel it watches by its
@@ -1653,7 +1678,7 @@ class Yerkd:
                                                if r is None and not kept.get("told") else {"note": f"told in its room ({who})"}))
         held = made != self.workers.answering(room)
         self.workers.ask(room, Inbound(f"{mid}.t", HARNESS, words.HAND_HELD if held else line, cap=self.workers.conf.relay_reply,
-                                       alone=True, made="" if held else made, held=words.HAND_HELD,
+                                       alone=True, made="" if held else made, held=words.HAND_HELD, card=held,
                                        then=lambda *_: handoff.end(folder, mid)))
 
     async def rehand(self, room: str) -> None:
@@ -3417,8 +3442,6 @@ class Yerkd:
             return refused
         if named and named != room and named in self.room_confs and not self.owner(named):
             return await self.worker_there(named, req)
-        if action == "start" and req.get("brief_file") and not self.people(room) and self.key_file(Path(str(req["brief_file"]))):
-            return {"ok": False, "line": words.WORKER_BRIEF_KEY}        # the daemon reads it, and copies it where the room reads
         return await self.workers.handle(room, req, people=self.people(room))
 
     async def tool_schedule(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
@@ -3648,7 +3671,9 @@ class Yerkd:
 
     def compact_pack(self, room: str, sid: str = "") -> str:
         """The re-add after a compaction: the recall pack as a first message's (context.first_pack), an uncapped install's whole,
-        then the topic rules its session start did not carry (context.topics), under Claude Code's hook ceiling (context.ceiling).
+        then the topic rules its session start did not carry (context.topics), under Claude Code's hook ceiling (context.ceiling);
+        a room whose start is the lessons' index (`lessons_index`) gets the pack alone, as a capped install's: each lesson rides again
+        on a message that names its words, where all of them here would fill the ceiling and mark every one told.
         A copy off to the side of a session on a start without a pack (context.packless) gets no pack: its first message after
         its adoption carries it whole (Room). The bound session's, and an old session's copy's, as before."""
         conf, copy = self.room_confs[room], bool(sid) and self.sessions.by_session(sid) != room and \
@@ -3656,7 +3681,8 @@ class Yerkd:
         text = "" if copy else context.first_pack(self.private, conf, self.budgets, lambda left: self.room_pack(room, left),
                                                     lambda left: self.due_pack(room, left)).text
         if uncapped(self.budgets):
-            text = "\n\n".join(x for x in (text, self.rules_topic(room, sid, None, context.NONE)[0]) if x)
+            rest = "" if flag(conf.get("lessons_index")) else self.rules_topic(room, sid, None, context.NONE)[0]
+            text = "\n\n".join(x for x in (text, rest) if x)
             return context.ceiling(text, int(self.budgets["hook"]["output_cap"]), self.state / "rooms" / room / "work" / "compact-whole.md")
         return text
 
@@ -4146,7 +4172,7 @@ class Yerkd:
             bare = tool == "Bash" and not str(ti.get("description") or "").replace("`", "").split()
             return ({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words.STEP_UNSAID}} if bare else {}), "", "", 0, None
         gid = self.ledger.gate(room=name, session_id=sid, turn=room.turn_key, gate=v.gate, decision=v.decision,
-                               tool=tool, rule=v.rule, detail=v.detail)
+                               tool=tool, rule=v.rule, detail=v.detail, tool_use_id=str(payload.get("tool_use_id") or "") or None)
         hold, in_place, held = 0, "", None
         if v.decision == "hold":
             hold = self.ledger.hold_add(name, v.rule, v.detail.split(":")[0], gid, key, cwd,

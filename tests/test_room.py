@@ -53,9 +53,9 @@ class Chan:
         self.done.set()
         return ["n1"]
 
-    def silent(self, room, inbound, card, key=None):
+    def silent(self, room, inbound, card, key=None, how=""):
         self.silent_ones.append(list(inbound))
-        self.cards.append(card)
+        self.cards.append(card if card is not None else f"no card: {how}")
         self.done.set()
         return ["c1"]
 

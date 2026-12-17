@@ -26,6 +26,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `idle_compact_at`: the share of compact_window past which an idle session is compacted between turns (unset: budgets.toml [session]; 0: never)
 - `idle_compact_within`: the share of compact_window under Claude Code's own line (the window less 33,000) within which a session is compacted as soon as a turn ends with nothing waiting, not idle_compact_after later (unset: budgets.toml [session]; 0: never)
 - `layer`: the folder the room's files come from, in the private folder (default: the private folder itself)
+- `lessons_index`: true: the session start carries each shared lesson as its index line (its summary and its file) even on an uncapped install, and the room opens a lesson's file when it applies (default false: whole on an uncapped install, the index on a capped one)
 - `mcp`: the room's own MCP servers, one [rooms.NAME.mcp.SERVER] table each; an owner room carries each [defaults] server it does not set; hand = true in a stdio Playwright MCP server's table runs it behind the web plug-in's hand proxy, which adds browser_hand (browser-hand); reads_logins = true in a person's room's stdio server table says it reads the room's browser.env when it starts (a launcher that works that file out from the room's name), so a login made or saved there starts it again in the same sitting (logins-now)
 - `mention_recall`: the people and things a message names, with their best lines, in its recall part (default true)
 - `model`: the model the room runs on, an alias or id from the install's model list; also what a turn runs on while every account is out of the one the settings tool put it on
@@ -135,7 +136,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `permission_mode`: a worker's --permission-mode (default bypassPermissions)
 - `idle_seconds`: seconds a room goes without a human message before a worker's end is told there (default 60)
 - `per_account`: workers at once on one account (default 1)
-- `yerk_tools`: Yerk AI tools a worker gets on its own server: recall and read_memory only (default none)
+- `yerk_tools`: read-only Yerk AI tools a worker gets on its own server beside problem, which every worker has: recall and read_memory only (default none)
 - `home`: the owner's home as a worker's unit sees it: open (all of it but the hidden secrets), hidden (empty but its own folder, its account's token, Yerk's checkout and each plug-in's, the toolchains and the PR gate) or needs (hidden for a need's builder, cold read and fix, open for the rest; default open)
 - `hold`: the machine's hold file a worker's start waits on: while its first line is a time no older than [needs] hold_minutes, a new worker waits in its account's line, its card saying it waits for room on the PC, and starts by itself once the PC has room; a running worker is never touched, and a start given now (the worker tool's now, yerk worker start --now) starts at once. Unset: [needs] hold's file; empty: no hold (default unset)
 - `hold_most`: minutes a worker waits in line while the PC is held; past them it starts anyway once its account has room, its card saying so; 0 lets it wait with no limit (default 60)
@@ -250,6 +251,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `logs`: more files in the private folder read as the owner's own stream
 - `model`: the model its worker calls run on, the conversion's too (default opus)
 - `cap_minutes`: the minutes one worker call may run (default 45)
+- `wait_minutes`: the minutes a run waits, in all, for an account a worker is running on, a look a minute, before it gives up (default 60; 0: it gives up at once); the next night makes up the day of a run that gave up
 - `owner_words`: the pronouns the owner's rules use for them, a list: with the owner, owner_names and "in reply to", the words that give a quote of a rule as theirs to the conversion's picker (default ["he", "him", "his"]; rules that say she or they set theirs)
 - `owner_names`: the names the owner goes by in their rules, a list, read beside owner_words (default none)
 
@@ -267,6 +269,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `tree`: the daemon's checkout (default: the unit's working folder)
 - `tests`: the fast tests run before a restart (default test_scrub, test_budget, test_card and test_style)
 - `wall`: the fast tests, each add-on's (at `yerk add` too) and the recall controls run behind a hidden worker's wall, the tree, the layer and the state read-only, the network open, the network slice's to close (not built; default true); a check whose folder or test path the wall would hide never starts, and one ended at its time limit says so; false runs them as plain children of the deploy (or of `yerk add`), with its rights and environment, and the card says so
+- `replay`: a deploy that changes Yerk AI's own code asks the version that runs and the new one what each would answer on the last week's real tool calls, and its card says how many are answered differently; it never stops a deploy (default true; `yerk replay` runs it by hand and lists them)
 - `cap_minutes`: the longest a deploy, or setup's restart, waits for a full memory index rebuild to end, the one thing it waits for (default 60)
 - `proof_seconds`: how long the proof may take (default 60)
 
@@ -334,6 +337,6 @@ One `[jobs.NAME]` table a scheduled job; `yerk jobs sync` makes its systemd time
 - `cap`: minutes the run may take before it is stopped (default 10 for a script, 15 for an agent); a stopped run alerts
 - `deliver`: "announce" (default): the output or the relay goes to the room; "silent": the run and its ledger row happen, nothing is posted, a failure still alerts the ops room; "tell", script jobs only (a watch): output is told to the room's own session, which says it in its own voice as a due note is said, output cut at 4,000 characters with the path of the whole of it; no output tells nothing and costs no turn
 - `wakes`: script jobs with deliver = "tell": the most turns the watch wakes its room in any hour, 1 to 60 (default 6); past it each finding waits in its run's folder, and once the hour allows the newest is told as one turn naming how many were held back, so none is lost and none is told twice
-- `card`: notes and script jobs with deliver = "tell": false, and a turn the room is told in that ends with nothing to say (exactly NO_REPLY) leaves no card in the room; true (default), its card stays, reading "read it, nothing to add". A turn that says something, fails, or took in a message of the owner's as it ran ends as any turn does, and so does one told only that its job's words are held from the room; the run reads delivered either way
+- `card`: notes and script jobs with deliver = "tell": true, and the card of a turn the room is told in stays when it ends with nothing to say (exactly NO_REPLY), reading "read it, nothing to add"; false (default), that turn leaves nothing in the room, since nobody typed for it. A turn that says something, fails, or took in a message somebody typed as it ran ends as any turn does, and so does one told only that its job's words are held from the room; the run reads delivered either way
 - `command`: script jobs: the shell line to run (/bin/sh -c), with an account-free environment, TZ set to the job's zone, YERK_JOB and YERK_JOB_DIR set (a watch's YERK_WATCH_STATE too: a folder of the job's own, 0700, the same every run, where its script keeps what it has seen; Yerk never reads it), YERK_PRIVATE and YERK_STATE as the unit has them and this install's `yerk` first on PATH, so a `yerk` line runs on this install's folders; exit 0 with output posts it (a watch: tells it), exit 0 with nothing posts nothing, anything else alerts
 - `message`: agent jobs: the brief the worker gets, written as the whole job; its last message is what the room hears, and exactly NO_REPLY means nothing is posted. Notes: the text the room is told when it is due

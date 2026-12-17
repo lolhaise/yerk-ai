@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, context, lessons, memory, taste
-from .config import EXAMPLE_PRIVATE, budgets, private_dir, rooms, state_dir, uncapped
+from .config import EXAMPLE_PRIVATE, budgets, flag, private_dir, rooms, state_dir, uncapped
 
 
 def cmd_map(a: argparse.Namespace) -> int:
@@ -47,7 +47,8 @@ def cmd_map(a: argparse.Namespace) -> int:
     mine, (seen, jobs) = [x for x in tier if (sc := memory.scope(x)) is None or a.room in sc], context.rode(state_dir(a.state), a.room)
     print(f"\nTopic rules ({lessons.DIR + '/, each lesson body' if lessons.converted(root) else memory.TOPIC_RULES}): {len(tier)}, {sum(context.chars(x) + 1 for x in tier):,} characters, {len(mine)} of them "
           f"this room's; " + ("each rides whole in the session start's `rules` part, a message only one filed since the session started"
-                              if whole else "each rides in a message's `rules` part when the message names its topic, never at session start"))
+                              if whole and not flag(rs[a.room].get("lessons_index")) else
+                              "each rides in a message's `rules` part when the message names its topic, never at session start"))
     print(f"  on its last {seen} messages: " + (", ".join(f"{j} ({k})" for j, k in sorted(jobs.items(), key=lambda kv: -kv[1])) or "none rode"))
     if rs[a.room].get("watch"):       # an owner room's own `ask` posts there (need 179); a room with anyone else in it never does
         wrote = "written to only by its own `ask`" if str(rs[a.room].get("privacy", "owner")) == "owner" else "never written to"
@@ -373,7 +374,7 @@ def cmd_schedule(a: argparse.Namespace) -> int:
                                 a.tz or jobs.default_tz(rs, room, conf), a.deliver, a.cap, a.account or "",
                                 int(conf.get("jobs", {}).get("note_chars", jobs.NOTE_CHARS)), a.model or "", a.effort or "", models(conf),
                                 a.addon, rs[room], a.wakes, context.answering(priv, state, rs, room, conf), a.week_under,   # as the daemon answers it
-                                not a.no_card)
+                                a.card)
     if a.json:
         print(json.dumps(out, default=str))
     elif not out["ok"]:
@@ -385,7 +386,7 @@ def cmd_schedule(a: argparse.Namespace) -> int:
     else:
         print(f"{out['name']}: {out['schedule']}, {out['kind']} job, room {out['room']}, deliver {out['deliver']}"
               + "".join(f", {k} {out[k]}" for k in ("wakes", "model", "effort", "addons") if k in out)
-              + f", {words.JOB_NO_CARD}" * ("card" in out) + f"; next {out['next_text']}; unit {out['unit']}")
+              + f", {words.JOB_CARD}" * ("card" in out) + f"; next {out['next_text']}; unit {out['unit']}")
     return 0 if out["ok"] else 1
 
 
@@ -633,8 +634,8 @@ def cmd_changelog(a: argparse.Namespace) -> int:
 
 
 def cmd_curate(a: argparse.Namespace) -> int:
-    """The night's card curation (curate.py): the sweep, then yesterday's facts, or each day from --since, proposed,
-    knocked down, checked and landed past the bench, then the rule files' proposals; --dry-run changes nothing. --rules:
+    """The night's card curation (curate.py): the sweep, then the facts of yesterday and of a missed night, or of each day from
+    --since, proposed, knocked down, checked and landed past the bench, then the rule files' proposals; --dry-run changes nothing. --rules:
     the proposals alone; --apply DAY N[,N...]: the owner's word, those proposals written (or `undo`, the last apply back)."""
     from . import conversion, curate
     if a.lessons or a.lessons_apply or a.lessons_undo or a.lessons_from or a.redo:
@@ -665,10 +666,20 @@ def cmd_deploy(a: argparse.Namespace) -> int:
     return deploy.run(private_dir(a.private, quiet=True), state_dir(a.state), a.ref or "", tests=not a.no_tests, unit_file=a.unit)
 
 
+def cmd_replay(a: argparse.Namespace) -> int:
+    """`yerk replay [REF]` (replay.py): the running version and REF asked what each would answer on the last days' real tool
+    calls; what they answer differently in kinds, its mark, and why it is not to be believed, when it is not. Exit 0: all the
+    same and believed, or --read with this mark; 3: read the list first; 1: it could not run; 2: usage."""
+    from . import replay
+    from .config import state_dir
+    return replay.main(private_dir(a.private, quiet=True), state_dir(a.state), a.ref or "", a.days, a.settings or "", a.text, a.read or "")
+
+
 def cmd_recall_bench(a: argparse.Namespace) -> int:
     """The fixed question set against the memory index (L63). Prints ids, ranks and rates, never a
     question's text or a snippet (the questions are about the owner's life); one JSON line per run
-    goes to <state>/memory/recall-bench.jsonl, the weekly series, and the run is held to it (memory.ratchet)."""
+    goes to <state>/memory/recall-bench.jsonl, the weekly series, and the run is held to it (memory.ratchet). A run with
+    questions left on keywords alone (`away`) is blind: it says so, goes to no series and is held to none."""
     from pathlib import Path
 
     from . import memory
@@ -690,14 +701,16 @@ def cmd_recall_bench(a: argparse.Namespace) -> int:
     keep = ("questions", "controls", "k", "top_k", "top_1", "top_k_rate", "top_1_rate", "blind", "kept", "lost", "kinds")
     row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **{x: r[x] for x in keep},
            "misses": [x["id"] for x in r["rows"] if not x["rank"]], "dated": r["dated"], "k12": r["k12"]}      # last: the plain row as it was
-    (state / "memory").mkdir(parents=True, exist_ok=True)
-    with open(state / "memory" / "recall-bench.jsonl", "a") as f:
-        f.write(json.dumps(row) + "\n")
-    rec = budgets().get("recall") or {}
-    series = [json.loads(x) for x in (state / "memory" / "recall-bench.jsonl").read_text().splitlines() if x.strip()]
-    drops = [d for x in r["kinds"] if (d := memory.ratchet(series, list(rec.get("drops", [])), int(rec.get("slack", 1)), x))]
+    drops: list[str] = []
+    if not r["away"]:                                   # half a search's number in the series would be what later runs are held to
+        (state / "memory").mkdir(parents=True, exist_ok=True)
+        with open(state / "memory" / "recall-bench.jsonl", "a") as f:
+            f.write(json.dumps(row) + "\n")
+        rec = budgets().get("recall") or {}
+        series = [json.loads(x) for x in (state / "memory" / "recall-bench.jsonl").read_text().splitlines() if x.strip()]
+        drops = [d for x in r["kinds"] if (d := memory.ratchet(series, list(rec.get("drops", [])), int(rec.get("slack", 1)), x))]
     if a.json:
-        print(json.dumps({**row, "rows": r["rows"]}, indent=1))
+        print(json.dumps({**row, "away": r["away"], "rows": r["rows"]}, indent=1))
     else:
         print(f"top {r['k']}: {r['top_k']}/{r['questions']} ({r['top_k_rate']:.1%})   "
               f"top one: {r['top_1']}/{r['questions']} ({r['top_1_rate']:.1%})   controls: {r['controls']}   "
@@ -712,7 +725,9 @@ def cmd_recall_bench(a: argparse.Namespace) -> int:
             print(f"BLIND: control question(s) missed: {', '.join(r['blind'])}", file=sys.stderr)
     for d in drops:
         print(f"RATCHET: {d}", file=sys.stderr)
-    return 5 if r["blind"] else 4 if drops else 0      # 5: blind, its own code, so the weekly unit fails it (2 is no question set)
+    if r["away"]:
+        print(f"BLIND: {len(r['away'])} question(s) ran on keywords alone, the meaning search was away: {', '.join(r['away'])}", file=sys.stderr)
+    return 5 if r["blind"] or r["away"] else 4 if drops else 0      # 5: blind, its own code, so the weekly unit fails it (2 is no question set)
 
 
 def cmd_bench(a: argparse.Namespace) -> int:
@@ -1165,8 +1180,8 @@ def parser() -> argparse.ArgumentParser:
     sc.add_argument("--deliver", choices=["announce", "silent", "tell"], default="announce",
                     help='add: "tell", a script job only (a watch): its output, when there is any, is told to the room\'s own session')
     sc.add_argument("--wakes", type=int, default=0, help="add: a watch, the most turns it wakes its room in any hour, 1 to 60 (default 6)")
-    sc.add_argument("--no-card", action="store_true", help="add: a note or a watch, the turn the room is told in leaves no card when it "
-                    "ends with nothing to say (by default its card stays, saying so)")
+    sc.add_argument("--card", action=argparse.BooleanOptionalAction, default=False, help="add: a note or a watch, the turn the room is told in "
+                    "keeps its card when it ends with nothing to say (by default it leaves nothing: nobody typed for it)")
     sc.add_argument("--cap", type=float, default=0.0, help="add: minutes before the run is stopped")
     sc.add_argument("--account", help="add: agent jobs, the account to run on")
     sc.add_argument("--week-under", type=int, metavar="PERCENT", help="add: agent jobs, a run starts only while the week of "
@@ -1191,7 +1206,8 @@ def parser() -> argparse.ArgumentParser:
                     "long a sent email waits for its answer), --room NAME (default $YERK_ROOM) and --show (the last two days, by hand, "
                     "nothing kept)")
     rb = sub.add_parser("recall-bench", help="the fixed question set against the memory index: top six and top one "
-                        "hit rates (exit 5 when a control misses, 2 no question set, 1 failure, 3 timeout, 4 a drop budgets.toml [recall] does not name)")
+                        "hit rates (exit 5 when a control misses or the meaning search stayed away, 2 no question set, 1 failure, 3 timeout, 4 a "
+                        "drop budgets.toml [recall] does not name)")
     rb.add_argument("--questions", help="the recall kind's question file (default: [memory] bench, else <private>/evals/recall-questions"
                     ".json); the episodic and self kinds are episodic-questions.json and self-questions.json beside it")
     rb.add_argument("-k", type=int, default=6, help="results per question (default 6, the recall tool's default)")
@@ -1310,7 +1326,8 @@ def parser() -> argparse.ArgumentParser:
     ch.add_argument("--dry-run", action="store_true", help="say what --gather would move, write nothing")
     cu = sub.add_parser("curate", help="the night's card curation: the sweep (repeats, superseded and past-date lines, cite "
                         "drift), then the day's facts proposed, knocked down, checked and landed only if the bench holds")
-    cu.add_argument("--since", default="", help="each day from this date (YYYY-MM-DD) to yesterday, for a backfill")
+    cu.add_argument("--since", default="", help="each day from this date (YYYY-MM-DD) to yesterday, for a backfill (default: from the day "
+                    "after the last one a finished run read, the newest seven at most)")
     cu.add_argument("--dry-run", action="store_true", help="say what it would change and propose, change nothing")
     cu.add_argument("--rules", action="store_true", help="the rule files alone: merges, cuts, condensations, moves to the topic rules, promotions "
                     "and gates (a code check named, never built) proposed into <memory>/rules-proposals/<day>.md, never applied; on a "
@@ -1335,7 +1352,7 @@ def parser() -> argparse.ArgumentParser:
     dp = sub.add_parser("deploy", help="a commit onto the running yerkd: fast-forward only, fast tests, the restart at "
                         "once, the proof card to the machine room, else the rollback")
     dp.add_argument("ref", nargs="?", help="the commit (default: the daemon's tree's HEAD)")
-    dp.add_argument("--no-tests", action="store_true", help="skip the fast tests and the recall check (the card says so)")
+    dp.add_argument("--no-tests", action="store_true", help="skip the fast tests, the recall check (the card says so) and the replay")
     dp.add_argument("--unit", action="store_true", help="also move a systemd-run daemon onto units/yerkd.service")
     dp.add_argument("--timers", action="store_true", help="only install and turn on each timer in units/ not installed yet")
     dp.add_argument("--check", action="store_true", help="only the fast tests, each add-on's and the recall controls, as a deploy "
@@ -1344,11 +1361,27 @@ def parser() -> argparse.ArgumentParser:
                     "with the commit before it, the newer ledger set aside: refused with rows written since unless --force")
     dp.add_argument("--dry-run", action="store_true", help="with --ledger-back: say what it would do, change nothing")
     dp.add_argument("--force", action="store_true", help="with --ledger-back: put the copy back over rows written since it")
-    for x in (ac, st, mo, rb, du, bn, ev, ab, su, ex, jb, sc, lc, rt, bk, rs, dc, dk, cu, dp, pc, fl, nd, ad, rm, cl, tx):
+    rp = sub.add_parser("replay", help="would a commit's gate answer the last days' real tool calls as the running one's does: both are "
+                        "asked, nothing is run, and each call they answer differently is listed, in kinds, under a mark. Exit 0: all the same "
+                        "and the replay believed, or --read with its mark; 3: something differs, or the replay is not to be believed, and "
+                        "nobody read it; 1: it could not run; 2: usage")
+    rp.add_argument("ref", nargs="?", help="the commit to ask beside the running one (default: the checkout's branch on its remote, as last fetched)")
+    rp.add_argument("--days", type=days, default=7.0, help="how many days of calls (default 7)")
+    rp.add_argument("--settings", help="a folder with the rooms.toml and yerkd.toml REF will read; one it does not hold is the install's own")
+    rp.add_argument("--text", action="store_true", help="the list keeps the input of a call from a room with people too")
+    rp.add_argument("--read", metavar="MARK", help="the mark of the list you have read: exit 0 when this replay's is the same")
+    for x in (ac, st, mo, rb, du, bn, ev, ab, su, ex, jb, sc, lc, rt, bk, rs, dc, dk, cu, dp, pc, fl, nd, ad, rm, cl, tx, rp):
         x.add_argument("--private", help="private folder (default: $YERK_PRIVATE, else "
-                       + ("the running yerkd's own, from its unit)" if x is dp else "the fake example layer)"))
+                       + ("the running yerkd's own, from its unit)" if x in (dp, rp) else "the fake example layer)"))
         x.add_argument("--state", help="state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
     return p
+
+
+def days(text: str) -> float:
+    """--days: a number of days above 0."""
+    if not 0 < (n := float(text)) < 10_000:
+        raise argparse.ArgumentTypeError(f"{text} is no number of days")
+    return n
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1357,7 +1390,7 @@ def main(argv: list[str] | None = None) -> int:
                 "jobs": cmd_jobs, "schedule": cmd_schedule, "web-watch": cmd_web_watch, "mail-watch": cmd_mail_watch, "accounts": cmd_accounts, "status": cmd_status, "morning": cmd_morning,
                 "recall-bench": cmd_recall_bench, "due": cmd_due, "cards": cmd_cards, "bench": cmd_bench, "eval": cmd_eval, "abilities": cmd_abilities, "explain": cmd_explain, "config": cmd_config,
                 "add": cmd_add, "remove": cmd_add, "setup": cmd_setup,
-                "deploy": cmd_deploy, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
+                "deploy": cmd_deploy, "replay": cmd_replay, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
                 "doctor": cmd_doctor,
                 "docs": cmd_docs, "changelog": cmd_changelog,
                 "curate": cmd_curate, "needs": cmd_needs, "calls": cmd_calls, "texting": cmd_texting}[a.cmd](a))

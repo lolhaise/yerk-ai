@@ -159,6 +159,9 @@ ROOM_WORDS = {
     "idle_compact_within": "the share of compact_window under Claude Code's own line (the window less 33,000) within which a session is "
     "compacted as soon as a turn ends with nothing waiting, not idle_compact_after later (unset: budgets.toml [session]; 0: never)",
     "layer": "the folder the room's files come from, in the private folder (default: the private folder itself)",
+    "lessons_index": "true: the session start carries each shared lesson as its index line (its summary and its file) even on an "
+    "uncapped install, and the room opens a lesson's file when it applies (default false: whole on an uncapped install, the index on "
+    "a capped one)",
     "mcp": "the room's own MCP servers, one [rooms.NAME.mcp.SERVER] table each; an owner room carries each [defaults] server it does not set; "
     "hand = true in a stdio Playwright MCP server's table runs it behind the web plug-in's hand proxy, which adds browser_hand (browser-hand); "
     "reads_logins = true in a person's room's stdio server table says it reads the room's browser.env when it starts (a launcher that works "
@@ -272,7 +275,8 @@ YERKD_WORDS = {
                 "permission_mode": "a worker's --permission-mode (default bypassPermissions)",
                 "idle_seconds": "seconds a room goes without a human message before a worker's end is told there (default 60)",
                 "per_account": "workers at once on one account (default 1)",
-                "yerk_tools": "Yerk AI tools a worker gets on its own server: recall and read_memory only (default none)",
+                "yerk_tools": "read-only Yerk AI tools a worker gets on its own server beside problem, which every worker has: recall and "
+                              "read_memory only (default none)",
                 "home": "the owner's home as a worker's unit sees it: open (all of it but the hidden secrets), hidden (empty but "
                         "its own folder, its account's token, Yerk's checkout and each plug-in's, the toolchains and the PR gate) or "
                         "needs (hidden for a need's builder, cold read and fix, open for the rest; default open)",
@@ -416,6 +420,8 @@ YERKD_WORDS = {
     "curate": {"account": "the one account the night's curation runs on", "logs": "more files in the private folder read as the owner's own stream",
                "model": "the model its worker calls run on, the conversion's too (default opus)",
                "cap_minutes": "the minutes one worker call may run (default 45)",
+               "wait_minutes": "the minutes a run waits, in all, for an account a worker is running on, a look a minute, before it gives up "
+                               "(default 60; 0: it gives up at once); the next night makes up the day of a run that gave up",
                "owner_words": "the pronouns the owner's rules use for them, a list: with the owner, owner_names and \"in reply to\", the "
                               "words that give a quote of a rule as theirs to the conversion's picker (default [\"he\", \"him\", \"his\"]; rules that say she or they set theirs)",
                "owner_names": "the names the owner goes by in their rules, a list, read beside owner_words (default none)"},
@@ -431,6 +437,9 @@ YERKD_WORDS = {
                        "true); a check whose folder or test path the wall would hide never starts, and one ended at its time limit "
                        "says so; false runs them as plain children of the deploy (or of `yerk add`), with its rights and environment, "
                        "and the card says so",
+               "replay": "a deploy that changes Yerk AI's own code asks the version that runs and the new one what each would answer on "
+                         "the last week's real tool calls, and its card says how many are answered differently; it never stops a "
+                         "deploy (default true; `yerk replay` runs it by hand and lists them)",
                "cap_minutes": "the longest a deploy, or setup's restart, waits for a full memory index rebuild to end, the one thing it waits "
                               "for (default 60)", "proof_seconds": "how long the proof may take (default 60)"},
     "retention": {"logs": "days the daemon's logs keep", "assembled": "days the rooms' assembled.jsonl keep",

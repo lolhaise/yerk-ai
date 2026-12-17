@@ -23,6 +23,8 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   line, ticked as the worker ticks them. An inotify watch on the folder wakes the daemon when a file
   there is written; the adapter edits at most once a second, the latest text winning, as it does
   for turn cards. Its words come from words.py (STYLE.md): no path and no exit code in a room.
+- The clock: `claude -p` shows a run the date and never the time, so beside a tool's result, at most once a minute, the one hook
+  it has after a tool call says how much of the cap has gone (gate_settings, hidden.py, clock.py), an agent job's too.
 - Completion: the unit's ExecStopPost writes exit.json (systemd's SERVICE_RESULT, EXIT_CODE and
   EXIT_STATUS, and how many of its processes the kernel killed for memory) and the same watch sees it. The card settles
   with the outcome in plain words (finished clean, stopped: timed out, stopped by the owner, died: why, lost; a death
@@ -44,8 +46,14 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   saying it waits for room on the PC, and the loop starts the first on each account with room within a round of the
   hold's end (look). One given `now` starts past it, one in line [workers] hold_most minutes starts anyway, and a running
   worker is never touched.
-- Tools: a shell, files and the web (TOOLS); none from Yerk AI by default. [workers] yerk_tools may give it the read-only
-  ones (recall, read_memory, nothing else) through its own stdio MCP server, which has no send, hold, worker or
+- Tools: a shell, files and the web (TOOLS), and one from Yerk AI, `problem` (gates.ALWAYS), on its own stdio MCP server, with
+  no secret and no port: a brief or a machine that looks broken, said in a line. It is appended to problems.jsonl in the
+  worker's folder, masked (problem_of), the answer the same every time; the same watch wakes the daemon, which masks it again and
+  keeps it in the ledger (file_problems), and a task of its own, which no worker's end, start or look waits for, says it once in
+  the machine room, the same one within a day counted on that post, one the room refused tried again for a day (tell_problems,
+  Yerkd.worker_problem). The owner's day log has its room, its kind and the worker's id, never its words (DiscordChannel._logged);
+  a room with people's worker's words stay in its folder. [workers] yerk_tools may give it the read-only
+  ones (recall, read_memory, nothing else) too, on that server, which has no send, hold, worker or
   schedule tool to give. Of the room's own add-on tools it gets the ones the room gives every worker started from it
   (rooms.toml worker_addons, an owner room's carried from [defaults]; a job's worker too, with no one to remember them) and
   the ones a start's `addons` names (need 83 of 2026-11-10: a room could not hand a worker the browser), one list with no
@@ -106,14 +114,14 @@ from .card import ROWS_SHOWN, short
 from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, TOLD_COST, audience, clamped_window, owner_alone, room_settings, uncapped, write_private
 from .context import layer_dir
 from .engine import CRASHED, claude_bin, count_of, total_of
-from .gates import EXTERNAL, GATE_FILES, room_external
+from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
 from .ledger import Ledger
 from .room import CardText, Inbound
 
 log = logging.getLogger("yerk.workers")
 UNIT = "yerk-worker-"
 UNSTARTED = "the unit never started; the card says so"   # a worker that did not start: why no relay
-EXIT, TASKS, REPORT = "exit.json", "TASKS.md", "REPORT.md"
+EXIT, TASKS, REPORT, PROBLEMS = "exit.json", "TASKS.md", "REPORT.md", "problems.jsonl"
 # a worker's git worktrees in its folder, by the names every need brief gives them (needs.py): `wt`, Yerk's, and
 # `<plug-in>-wt`, a plug-in's; an owner room's Read, Grep and Glob reach them, and the worker's own files too except in a sealed room (Yerkd.worker_reads)
 WORKTREES = ("wt", "*-wt")
@@ -122,7 +130,63 @@ TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch
 ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "TMPDIR",
             "XDG_RUNTIME_DIR", "UV_CACHE_DIR")  # what claude gets from the unit's environment; the rest stays out
 TICK = re.compile(r"^\s*[-*+]\s*\[([ xX])\]\s*(.+?)\s*$")
-WORKER_TOOLS = ("recall", "read_memory")       # the only Yerk AI tools a worker may get: read-only
+WORKER_TOOLS = ("recall", "read_memory")       # the Yerk AI tools [workers] yerk_tools may give a worker beside ALWAYS: read-only
+# a problem a worker files (its server's `problem`, a JSON line each in PROBLEMS): its kinds, anything else "other"; the characters
+# kept of its words, after the mask, and the most the mask reads; and, as the daemon reads the file (file_problems), the bytes and
+# the lines of one worker it takes at most and the seconds one line's post may take
+PROBLEM_KINDS, PROBLEM_MOST, PROBLEM_READ = ("task", "file", "credential", "tool", "network", "other"), 300, 2000
+PROBLEM_BYTES, PROBLEM_LINES, PROBLEM_WAIT = 64 << 10, 10, 20.0
+PROBLEM_AGAIN, PROBLEM_DAY = 300.0, 86400.0    # seconds: from a post the room refused to the next try, and how long it is tried
+# the mask of a problem's words, beside the masker's own shapes (problem_of, in its order; every pattern here is linear in the text).
+# What no screen shows: the format characters and joiners, the blank letters, the variation selectors, every TAG character (a flag's
+# too), the private ones; and a terminal's codes, each whole
+UNSEEN = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ue000-\uf8ff\ufe00-\ufe0f"
+                    "\ufeff\uffa0\ufff9-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+                    r"|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[ -/]*[0-~]")
+PEM = re.compile(r"(?<!-)-+\s?BEGIN[A-Z0-9 ]*PRIVATE KEY[A-Z ]*-*.*?(?:--\s?END[A-Z0-9 ]*-*|\Z)", re.S)    # a private key, its body too
+# a run of white space or of what moves a terminal, a shell's backslash before it: one space where it is spaces alone, else a break
+GAP = re.compile(r"(?:\\(?=[\r\n]))?[\s\x00-\x1f\x7f-\x9f]+")
+BREAK = re.compile("(\n|[\ud800-\udfff\ufffd]+" r"|(?<!\\)\\+(?:[nrt]|u[0-9a-fA-F]{4}|(?:x1b|u001b|033|e)\[[0-9;]*[A-Za-z]|x[0-9a-fA-F]{2}))")    # a break, half a character, one spelled out
+CODES = re.compile(r"((?i:(?<![a-z])(?:error|exit|status|return|https?)[\[( _-]{0,3}code)[\"']?(?:\s?[:=]|\s(?:is|was|of))?\s?[\"'(]?\d{1,10}(?![\w-]))")
+GIANT = re.compile(rf"(?<!\S)(?=[A-Za-z]*[^\sA-Za-z])\S{{{PROBLEM_MOST + 1},}}")     # a word longer than all that is kept, letters alone aside
+# a value by the name before it, in any case and after any letter, quoted or not; by its flag; before an address's @. Each pattern's
+# group 1 stays, the value after it goes; the quoted ones by name are tried before the masker, which would take one word of it
+SECRET_NAME = (r"(?i:pass(?:words?|wd|phrase|code)?|pwd|(?<![a-z])pw|secrets?|token(?:s(?!\W{1,4}\d))?|credentials?"
+               r"|(?:api|access|private|signing|encryption|auth)[ _-]?keys?|otp|pin|cookies?|authorization)")
+# what stands in a value's and a long word's place, each one private character until the end (MARKS), so the text never grows under
+# the mask and none of a worker's can be one (UNSEEN); and what is withheld already, left alone
+OUT, LONG_OUT, MARKS = "\ue000", "\ue001", {0xe000: "[value withheld]", 0xe001: "[long word withheld]"}
+HELD = r"(?!\[[a-z -]{1,24} withheld|[\ue000\ue001])"
+QUOTE, TO_QUOTE = r"(?P<b>\\*)(?P<q>[\"'`])", r"(?:(?!(?<!\\)(?P=b)(?P=q)).)+"       # an opening quote, then all before its own closing one
+BY_NAME = (rf"{SECRET_NAME}(?:[_-]\w{{1,24}}|[A-Z]\w{{0,24}})?(?:\\*[\"'`]|&quot;|&#34;|%22)?\s?(?:[-=]>|:=|[:=>|]|%3[AaDd])\s?"     # <password>X too, a table's row,
+           r"(?:[|>][-+]?\s)?+(?:(?i:bearer|basic|token|digest)\s)?+")                                                          # YAML's block, a login header
+SHOWS = r"(?=\S*\d)(?=\S*[A-Za-z!@#$%^&*+~])"                                       # a value that shows itself: a digit, and a letter or a mark
+BY_NAME_QUOTED = re.compile(rf"({BY_NAME}{QUOTE}){HELD}{TO_QUOTE}", re.S)
+VALUES = tuple(re.compile(x, re.S) for x in (
+    rf"({BY_NAME}{QUOTE}){HELD}{TO_QUOTE}", rf"({BY_NAME})(?!\\*[\"'`]){HELD}\S+",
+    rf"((?<![\w-])--?[\w-]{{0,24}}?{SECRET_NAME}(?:-\w{{1,24}})?\s{QUOTE}){HELD}{TO_QUOTE}",                         # --password "X"
+    rf"((?<![\w-])--?[\w-]{{0,24}}?{SECRET_NAME}(?:-\w{{1,24}})?\s)(?![\"'`]|--?[a-z]){HELD}\S+",                   # --password X
+    # -pX, no port, no path and none of the words that begin so; -p X, when X shows itself
+    rf"((?<![\w-])-p)(?!(?:ath|arallel|ass|edantic|erm|i?pe|ort|r(?:e|i|o|une)|thread)\w*(?!\S)|(?:\d{{1,5}}[.:]){{0,6}}\d{{1,5}}(?:/\w{{3}})?(?!\S)){HELD}[^\s-]\S{{2,}}",
+    rf"((?<![\w-])-p\s[\"']?+)(?!\S*[/:]){HELD}{SHOWS}\S{{4,}}",
+    rf"((?<![\w-])(?:-u|--user(?:name)?)[\s=][\"']?+[^\s:]{{1,64}}:){HELD}\S+",                                    # -u app:X
+    rf"((?:://|(?<![\w:/@.+-]))[\w.+%-]{{0,64}}:)(?!//){HELD}\S+(?=@[\w\[])",                                      # app:X@host, ://:X@host
+    rf"({SECRET_NAME}(?:\s(?:for|of|to)\s\S{{1,40}})?\s(?:(?:is|was)\s)?[\"'`(]?+){HELD}{SHOWS}\S{{4,}}",              # "the password X is refused"
+    rf"({SECRET_NAME}(?:\s(?:for|of|to)\s[^\s:=]{{1,40}})\s?[:=]\s?[\"'`]?+){HELD}\S+",                             # "password for app: X"
+    rf"((?i:\bbearer)\s)(?!(?i:tokens?|auth\w*|scheme|header|credentials?|missing|expired|invalid|rejected|refused|failed)\b){HELD}\S{{6,}}", r"((?i:code)\\*[\"']?\s?[:=]\s?\\*[\"']?)\d{4,8}(?!\d)"))          # {"code": "482913"}
+# the words of a text, what is withheld already each one of them; the parts of a plain path or file name, each one word with a number
+# at most after it, a number, a time or a short id; its ending; and words as a sentence has them, which are no piece of a key
+BITS = re.compile(r"([\ue000\ue001]|\[[a-z -]{1,24} withheld\]|[A-Za-z0-9+/=_%~-]+(?:(?:\.|::)[A-Za-z0-9+/=_%~-]+)*)")
+PART = re.compile(r"(?:[A-Z]+|[A-Z]?[a-z]+(?:[A-Z][a-z]+)*)?\d{0,4}|\d{5,8}|\d{2,8}T\d{2,6}Z?|[0-9a-f]{6,8}")
+PARTS, EXT = re.compile(r"[-_+=/%~.:]+"), re.compile(r"\.[A-Za-z]{1,7}\d?$")
+WORD = re.compile(r"(?:[A-Z]?[a-z]+|[A-Z]+|)\d*(?:[-_/.](?:[A-Z]?[a-z]+|[A-Z]+|)\d*)*")
+STARTS = re.compile(r"(?:sk-(?:ant|proj|svcacct)-|gsk_|gh[posu]_|github_pat_|xox[abprs]-|AKIA|AIza|ya29\.|[rs]k_live_|eyJ)[\w-]{2}")   # as a key known by its start
+LONG, ODD, PIECE, NEAR = 16, 12, 6, 6          # characters: of a long word, of it in parts no word has, of a piece of one, between two pieces
+# a path words.no_paths leaves: in quotes, spaces and all; after a scheme that is no web page's; after a colon; a Windows one
+QUOTED = re.compile(r"([\"'`])(?:(?:~|\.{1,2})?/|[A-Za-z]:[/\\]|\\\\)[^\"'`]*\1")
+SCHEME = re.compile(r"(?<![\w+.-])(?!https?:)([a-z][a-z0-9+.-]{1,15})://([^\s/\"'`<>]*)/([^\s\"'`<>]*)")
+LOCAL = re.compile(r"(?<![\w/.])(?:~|\.{1,2})?(?:/(?:[\w.@+%,=~-]|\\ )+){2,}/?")
+WINDOWS = re.compile(r"(?<!\w)(?:[A-Za-z]:|\\)\\+(?:[^\s\\\"'`<>|]+\\+)*([^\s\\\"'`<>|]*)")
 ADDON = re.compile(r"^mcp__([A-Za-z0-9_-]+?)(?:__([A-Za-z0-9_-]+))?$")   # a room's add-on tool, or all of its server's
 # a path a brief names: absolute or ~/, at a word's start or after an opening bracket, a quote, a backtick or "="; a closing
 # bracket, a quote or a backtick ends it, and the sentence's punctuation after it is not part of it (NAMED_END)
@@ -309,7 +373,7 @@ def walled_trash(gate: dict[str, Any], folder: Path) -> dict[str, Any]:
     return {**gate, "trash": [*t, "--trash-dir", str(folder / ".trash")]} if t and os.path.basename(t[0]) in ("trash", "trash-put") else gate
 
 
-CLEANS = shlex.join([sys.executable, "-I", "-S", str(PACKAGE / "hidden.py")])   # a worker's PostToolUse hook: the standard library alone
+CLEANS = shlex.join([sys.executable, "-I", "-S", str(PACKAGE / "hidden.py")])   # a worker's PostToolUse hook, before its folder: the standard library alone
 
 
 def gate_settings(folder: Path, window: int = 0, shell: dict[str, Any] | None = None) -> Path:
@@ -317,15 +381,17 @@ def gate_settings(folder: Path, window: int = 0, shell: dict[str, Any] | None = 
     process (gates.py worker-hook: no daemon round trip, no secret) with the worker's folder as the root. A hook that
     cannot start, times out or dies (a checkout that does not import mid-deploy) blocks the call (`onFailure`), as a
     hook that cannot read it does: Claude Code lets the call through otherwise. And one PostToolUse hook on every tool,
-    hidden.py run as a program (CLEANS, no `onFailure`: the tool has run), so a result holding a character a screen does not
-    show reaches the model without it, as a room's does through the daemon. `window`: its autoCompactWindow, set by
+    hidden.py run as a program (CLEANS, no `onFailure`: the tool has run) with the folder as its argument, so a result holding
+    a character a screen does not show reaches the model without it, as a room's does through the daemon, and at most once a
+    minute a line beside a result says how much of the cap has gone (clock.py): one process after a call, never two. Why not
+    the PreToolUse one: a hook there that meets its timeout refuses its call. `window`: its autoCompactWindow, set by
     Yerk since Claude Code 2.1.334's own default for -p runs on a 1M model is near 400K (Workers.start); 0: no key. `shell`:
     a people room's worker's sandbox (walled_shell)."""
     cmd = shlex.join(["env", f"PYTHONPATH={PACKAGE.parent}", sys.executable, "-P", "-m", "yerk_ai.gates", "worker-hook", str(folder)])
     path = folder / "settings.json"
     gate: dict[str, Any] = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
         {"type": "command", "command": cmd, "timeout": 15, "onFailure": "block"}]}],
-        "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": CLEANS, "timeout": 15}]}]}}
+        "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": f"{CLEANS} {shlex.quote(str(folder))}", "timeout": 15}]}]}}
     path.write_text(json.dumps({**gate, **({"autoCompactWindow": window} if window else {}), **({"sandbox": shell} if shell else {})}, indent=1))
     return path
 
@@ -341,14 +407,18 @@ def walled_shell(conf: dict[str, Any], token: str, work: Path) -> dict[str, Any]
                                                     "denyWrite": list(dict.fromkeys([str(work / "browser"), *map(str, own)]))}}
 
 
-def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: dict[str, Any] | None = None, token: str = "") -> Path:
-    """A worker's --mcp-config: its own stdio server (mcp_server.py `worker`) with only `tools`, when there are any, and the
-    room's add-on servers it was given (`servers`, from room_addons; a people room's worker's, a bridge to each). `token`: the
-    file of a people room's worker's own memory token, which its server sends in place of the worker secret."""
+def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: dict[str, Any] | None = None, token: str = "",
+               folder: str = "") -> Path:
+    """A worker's --mcp-config: its own stdio server (mcp_server.py `worker`) with `problem`, which every worker has and which
+    writes in its own folder (`folder`, its YERK_WORK_DIR), and `tools`, none by default; and the room's add-on servers it was
+    given (`servers`, from room_addons; a people room's worker's, a bridge to each). `token`: the file of a people room's
+    worker's own memory token, which its server sends in place of the worker secret. With no `folder` it is no worker's (the
+    texting writer's, texting/writer.py): `tools` alone, and no `problem`, which nobody would read there."""
     cfg: dict[str, Any] = dict(servers or {})
-    if tools:
+    if tools or folder:
         args = ["-P", "-m", "yerk_ai.mcp_server", "worker", str(state), room, ",".join(tools), *([token] if token else [])]
-        cfg["yerk"] = {"type": "stdio", "command": sys.executable, "args": args, "env": {"PYTHONPATH": str(PACKAGE.parent)}}
+        cfg["yerk"] = {"type": "stdio", "command": sys.executable, "args": args,
+                       "env": {"PYTHONPATH": str(PACKAGE.parent), **({"YERK_WORK_DIR": folder} if folder else {})}}
     path.write_text(json.dumps({"mcpServers": cfg}, indent=1))
     return path
 
@@ -984,12 +1054,14 @@ def run(spec_path: Path) -> int:
             "--session-id", str(spec["session_id"]), "--setting-sources", "", "--strict-mcp-config",
             "--tools", ",".join(spec["tools"]), "--disallowedTools", "Agent", "--permission-mode",
             str(spec["permission_mode"]), *(["--effort", str(spec["effort"])] if spec.get("effort") else [])]
-    granted = [*(f"mcp__yerk__{t}" for t in spec.get("yerk_tools") or [] if t in WORKER_TOOLS), *spec.get("addon_tools", [])]
-    if spec.get("mcp_config") and granted:     # the read-only tools from its own server, the room's add-on tools it was given
+    granted = [f"mcp__yerk__{t}" for t in (*ALWAYS, *(x for x in spec.get("yerk_tools") or [] if x in WORKER_TOOLS))] + list(spec.get("addon_tools", []))
+    if spec.get("mcp_config"):     # its own server: `problem`, the read-only tools it was given; and the room's add-on tools
         argv += ["--mcp-config", str(spec["mcp_config"]), "--allowedTools", ",".join(granted)]
     if spec.get("settings"):                                   # the gates' hook (gate_settings)
         argv += ["--settings", str(spec["settings"])]
     os.dup2(os.open(spec["prompt"], os.O_RDONLY), 0)         # the prompt on stdin; the opened fd closes on exec
+    with contextlib.suppress(OSError):                       # when its clock starts (clock.py); without it, when PROMPT.md was written
+        (spec_path.parent / ".started").write_text(f"{time.time():.0f}")
     os.execvpe(argv[0], argv, env)
 
 
@@ -1171,6 +1243,135 @@ def own_file(folder: Path, *parts: str, most: int, tail: bool = False) -> bytes 
         return None
     finally:
         os.close(fd)
+
+
+def cut(text: str, most: int) -> str:
+    """`text` held to `most` characters, between two words of it, so no half of a key is left: half of one has no shape."""
+    return text if len(text) <= most else text[:most].rpartition(" ")[0].rstrip(" ") or f"{len(text):,} characters with no space"
+
+
+def whole(text: str) -> str:
+    """`text` on one line: a break a secret runs over taken out, so the masker sees its shape, any other one space (half a
+    character, and a break spelled out as JSON spells it, left as it stands)."""
+    from . import sources
+    bits = BREAK.split(text)                                         # a piece, a break, a piece, ...
+    if len(bits) == 1:
+        return text
+    bare = "".join(bits[::2])
+    over, read = bytearray(len(bare) + 1), GIANT.sub(lambda m: "w" * len(m[0]), bare)
+    for rx in (sources.SECRET, GIANT, *VALUES):                      # every place inside one, its two ends aside
+        for m in rx.finditer(bare if rx is GIANT else read):
+            over[m.start() + 1:m.end()] = b"\1" * (m.end() - m.start() - 1)
+    out, at = [], 0
+    for piece, gap in zip(bits[::2], [*bits[1::2], ""]):
+        at += len(piece)
+        out += [piece, "" if over[at] else " " if gap == "\n" else gap]
+    return "".join(out)
+
+
+def odd(word: str) -> int:
+    """The characters of a word that stand in parts no word has: a part that is neither one word with a number after it, a number, a
+    time nor a short id (PART), and has a digit in it or letters in the cases no word has (they change at every third or oftener)."""
+    return sum(len(x) for x in PARTS.split(word) if not PART.fullmatch(x) and (
+        not x.isalpha() or sum(a.isupper() != b.isupper() for a, b in zip(x, x[1:])) * 3 >= len(x)))
+
+
+def key_like(word: str) -> bool:
+    """A word that may be a key, whole or most of one: one that starts as a known kind does (STARTS); with ODD characters or more in
+    parts no word has (odd); or a run of LONG or more, its dots aside, with a letter and a digit in it, but for a path or a file name."""
+    return bool(STARTS.match(word)) or odd(word) >= ODD or not ("/" in word or EXT.search(word)) and any(
+        len(x) >= LONG and any(map(str.isdigit, x)) and any(map(str.isalpha, x)) for x in word.split("."))
+
+
+def long_out(text: str) -> str:
+    """`text` with every long word that may be a key withheld (key_like), one broken into pieces too (two or more in a row that no
+    word is, LONG characters in all), and with each what is broken off beside it: one mark for them together. One pass."""
+    gaps, said = [""], list[str]()                                   # what stands before each word, and the words
+    for i, x in enumerate(BITS.split(text)):
+        if i % 2 and (x[0] in "[" + OUT + LONG_OUT or any(map(str.isalnum, x))):
+            said.append(x)
+            gaps.append("")
+        else:
+            gaps[-1] += x
+    n = len(said)
+    out = [x[0] in "[" + OUT + LONG_OUT or key_like(x) for x in said]
+    near = [0 < i and len(gaps[i]) <= NEAR for i in range(n)]        # beside the word before it
+    piece = [len(x) >= PIECE and odd(x) > 0 for x in said]
+    i = 0
+    while i < n:
+        k = i + 1
+        while k < n and piece[i] and piece[k] and near[k]:
+            k += 1
+        if k > i + 1 and sum(map(len, said[i:k])) >= LONG:
+            out[i:k] = [True] * (k - i)
+        i = k
+    loose = [len(x) >= PIECE and not WORD.fullmatch(x) for x in said]
+    for i in range(1, n):
+        out[i] = out[i] or near[i] and out[i - 1] and loose[i]
+    for i in range(n - 1, 0, -1):
+        out[i - 1] = out[i - 1] or near[i] and out[i] and loose[i - 1]
+    got = [gaps[0]]
+    for i, x in enumerate(said):
+        x = x if not out[i] or x[0] in "[" + OUT else LONG_OUT
+        if i and out[i] and out[i - 1] and near[i] and (LONG_OUT in (x, got[-2]) or x == got[-2]):
+            got[-2:] = [got[-2] if x == LONG_OUT else x, gaps[i + 1]]
+        else:
+            got += [x, gaps[i + 1]]
+    return "".join(got)
+
+
+def masked(text: str) -> str:
+    """`text` with every secret out: what the masker knows by its shape, then the values it does not (VALUES), then the long
+    words and what is broken off beside one that is withheld (long_out)."""
+    from . import sources
+    text = sources.scrub(BY_NAME_QUOTED.sub(r"\1" + OUT, GIANT.sub(LONG_OUT, text)))
+    for rx in VALUES:
+        text = rx.sub(r"\1" + OUT, text)
+    return long_out(text).translate(MARKS)
+
+
+def problem_of(kind: Any, what: str) -> tuple[str, str]:
+    """A problem as both who take it do, the worker's server before its write (mcp_server.worker_server) and the daemon after its
+    read (Workers.file_problems: the worker's shell can write that file too): its kind, one of PROBLEM_KINDS, anything else "other",
+    and its words on one line, no secret in them. In this order, since each would break what the next one looks for: what no
+    screen shows comes out (hidden.out, UNSEEN); a private key goes whole, its body with its header; a text past PROBLEM_READ is
+    cut between two words, because the masker's time on a line made to slow it grows by the square, with the daemon's loop held
+    for it; a secret broken over a line is put together (whole); then the mask (masked), an exit, error, status, return or HTTP
+    code's number left as it is, since it is no one-time code (CODES). It errs to withholding: a problem that loses a word is
+    still a problem. The cut to PROBLEM_MOST is the caller's, after it."""
+    from . import hidden                             # late, as sources above: it reads the mail and memory modules, and only a problem needs it
+    text = PEM.sub("[private-key withheld]", UNSEEN.sub("", hidden.out(cut(what, 4 * PROBLEM_READ))))
+    text = cut(GAP.sub(lambda m: "\n" if m[0].strip(" ") else " ", text).strip(), PROBLEM_READ)
+    bits = CODES.split(PEM.sub("[private-key withheld]", whole(text)))                # its numbers every second one
+    text = "".join(x if i % 2 else masked(x) for i, x in enumerate(bits))
+    return str(kind) if kind in PROBLEM_KINDS else "other", " ".join(text.encode("utf-8", "replace").decode().split())
+
+
+def pathless(text: str) -> str:
+    """`text` with each file path in it as its last name, as words.no_paths gives one, and the ones that leaves too: in quotes
+    with spaces in it, after file://, ssh:// and the like (the host kept), after a colon, a Windows one."""
+    def last(m: re.Match[str]) -> str:
+        q = m[0][0] if m[0][0] in "\"'`" else ""                     # a quoted one's, kept; a path of one name stays as it is
+        parts = [x for x in re.split(r"[/\\]", m[0].strip("\"'`")) if x.strip("~.")]
+        return q + parts[-1] + q if len(parts) > 1 else m[0]
+    text = QUOTED.sub(last, text)
+    text = SCHEME.sub(lambda m: (f"{m[1]}://{m[2]}/" if m[2] else "") + m[3].rstrip("/").rpartition("/")[2], text)
+    return words.no_paths(LOCAL.sub(last, WINDOWS.sub(r"\1", text)))
+
+
+def filed(line: str, started: float, now: float) -> tuple[str, str, float] | None:
+    """One line of a worker's PROBLEMS as the daemon takes it: (its kind, its words, when), the words as problem_of gives them,
+    no path in them (pathless), then cut; its own time where that lies in the worker's run so far, else `now`. None for a line
+    that is no JSON object with words in `what`."""
+    try:
+        x = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(x, dict) or not isinstance(x.get("what"), str):
+        return None
+    (kind, what), at = problem_of(x.get("kind"), x["what"]), x.get("at")
+    what = pathless(what)[:PROBLEM_MOST].strip()
+    return (kind, what, float(at) if type(at) is int and started <= at <= now else now) if what else None
 
 
 def tasks_of(path: Path) -> list[tuple[bool, str]]:
@@ -1411,6 +1612,15 @@ def started_for(row: dict[str, Any]) -> str:
     return str(spec.get("audience") or "") if isinstance(spec, dict) else ""
 
 
+def kind_of(row: dict[str, Any]) -> str:
+    """What a worker is, in a word for a log line: a need's builder, cold read, fix or fold, a job's run, a room with people's
+    worker, the pictures backfill's, or a room's."""
+    spec = Systemd._spec(Path(str(row["staging"])))
+    if isinstance(need := spec.get("need"), dict):
+        return {"read": "cold read", "": "builder"}.get(role := str(need.get("role") or ""), role)
+    return "job" if row.get("job") else "people room" if spec.get("people") else "pictures" if spec.get("pictures") else "room"
+
+
 def ending(row: dict[str, Any], x: dict[str, Any], state: str, detail: str, finished: float | None = None,
            result: str | None = None) -> dict[str, Any]:
     """`end`, a worker's end as its card, its hooks and its relay read it: how it settled and its exit record `x`. Built at
@@ -1450,6 +1660,18 @@ class Workers:
         self.say: Callable[[str], Awaitable[Any]] | None = None
         self.most: Callable[[], int] | None = None      # a need's workers at once on one account, the pipeline's (Pipeline.most); unset: per_account
         self.told: set[str] = set()
+        # a problem a worker filed, told (the daemon's, as `say` is): the ledger's rows it counts with, itself last, to where its
+        # post is, "" where there is no room to say it in; an error is a post the room refused. `teller`, the one task that tells
+        # them (tell_problems), `untold` its call to go round, `later` a row's id to when one refused may be tried again; `due`,
+        # the workers whose file waits for a look; `seen`, a running worker's id to what was read of its file; `unread`, the rows of
+        # those whose last look failed, ended or not, which the minute's pass reads again
+        self.problem: Callable[[list[dict[str, Any]]], Awaitable[str]] | None = None
+        self.teller: asyncio.Future[Any] | None = None
+        self.untold = False
+        self.later: dict[int, float] = {}
+        self.due: set[str] = set()
+        self.seen: dict[str, bytes] = {}
+        self.unread: dict[str, dict[str, Any]] = {}
         self.rooms, self.channels, self.room_confs, self.models = rooms, channels, room_confs, models or {}
         self.window = window       # a room's compaction window by its name (the daemon's Yerkd.window): its workers' unless [workers] says
         # a unit sees the state folder read-only, its own folder writable and `hidden` not at all
@@ -1458,6 +1680,7 @@ class Workers:
         # but what `reach` names (the daemon's: its repositories, the toolchains, the gate)
         self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold)
         self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external (room_gate)
+        self.key_file: Callable[[Path], bool] = lambda p: False      # is a path a key file (the daemon's, Yerkd.key_file): never a brief
         self.people_paths: dict[str, list[str]] = {}     # each room with people's own files, by its name: the daemon's (room_gate)
         self.watch: Watch | None = None
         self.live: dict[str, dict[str, Any]] = {}      # id -> its ledger row, while its unit runs
@@ -1532,18 +1755,125 @@ class Workers:
         if spec.get("people") and spec.get("yerk_tools") and (token := (own_file(d, MEMORY_TOKEN, most=256) or b"").decode(errors="replace").strip()):
             self.tokens[str(row["id"])], self.heard_by[str(row["id"])] = (token, str(row["room"])), str(spec.get("audience") or "")
 
-    def _spawn(self, coro: Any) -> None:
+    def _spawn(self, coro: Any) -> asyncio.Future[Any]:
         t = asyncio.ensure_future(coro)
         self.tasks.add(t)
         t.add_done_callback(self.tasks.discard)
+        return t
 
     def _changed(self, d: Path, name: str) -> None:
         if (row := self.live.get(d.name)) is None:
             return
         if name == TASKS:
             self._spawn(self._show(row))
+        elif name == PROBLEMS and d.name not in self.due:   # one look waiting at most, whatever the worker's shell does
+            self.due.add(d.name)
+            self._spawn(self._problems(row))
         elif name == EXIT:
             self._spawn(self.complete(d.name))
+
+    async def _problems(self, row: dict[str, Any]) -> None:
+        """A look at a running worker's problems, as its folder's watch asks for one: file_problems, which waits for nothing."""
+        self.due.discard(str(row["id"]))
+        if str(row["id"]) in self.live:                  # one that ended since was read at its end
+            self.file_problems(row)
+
+    def file_problems(self, row: dict[str, Any]) -> None:
+        """The problems this worker filed since the last look, each a ledger row, which the telling then says in the machine room
+        (tell_problems). In one go, for a look and for the worker's end alike, so its end waits for none of it. Its server appends
+        them to PROBLEMS in its folder and its shell can write there too, so the file is the worker's: read through own_file,
+        PROBLEM_BYTES of it, each line alone, the new ones (two written before the loop reads are one event), its words masked here
+        again and their paths taken out (filed); PROBLEM_LINES of a worker at most, which is read before any mask, so past them a
+        look masks nothing. A file that is not what was read of it before, or after a start shorter than the last line the ledger
+        has, was begun again: it is read from its first line, what this worker filed already passed over. A worker of a room with
+        people, or one started for others than the owner or for nobody on file (started_for), keeps its words in its folder: its
+        row has none, and so no line, log or count of it. An error is the log's, never the worker's end, and the file is read again
+        by the minute's pass (reconcile)."""
+        wid, d, now = str(row["id"]), Path(row["staging"]), time.time()
+        self.unread.pop(wid, None)
+        try:
+            mine, was = self.ledger.problems(worker=wid), self.seen.get(wid, b"")
+            text = own_file(d, PROBLEMS, most=PROBLEM_BYTES) or b""
+            lines, last = text.split(b"\n"), was.count(b"\n") + (was != b"") if wid in self.seen else self.ledger.problem_last(wid)
+            kept = bool(self.launcher._spec(d).get("people")) or started_for(row) != OWNER_AUDIENCE
+            if again := not text.startswith(was) or len(lines) - (not lines[-1]) < last:
+                log.info("worker %s: its problems file was begun again; read from its first line", wid)
+            if len(text) == PROBLEM_BYTES:
+                self._once(f"past {wid}", "worker %s: its problems file is past %d KB; what is after that is not read", wid, PROBLEM_BYTES >> 10)
+            have, known, new, read = len(mine), {(r["kind"], r["what"]) for r in mine}, 0, 0 if again else last
+            try:
+                for n, x in enumerate(lines[read:], read + 1):
+                    if x.strip() and have >= PROBLEM_LINES:          # before any mask: ten are filed
+                        self._once(f"problems {wid}", "worker %s: more than %d problems filed; the rest stay in its folder", wid, PROBLEM_LINES)
+                        break
+                    got = filed(x.decode(errors="replace"), float(row["started"] or 0), now) if x.strip() else None
+                    if got is None and n == len(lines):              # the file's end, or half a line: read again once it is whole
+                        break
+                    if got is not None and not (again and (got[0], "" if kept else got[1]) in known):
+                        self.ledger.problem_add(wid, str(row["room"]), got[0], "" if kept else got[1], n, got[2])
+                        have, new = have + 1, new + 1
+                        log.info("worker %s: a problem filed (%s)", wid, got[0])
+                    read = n
+            finally:                                                 # an error's too: what is filed is not filed again
+                if wid in self.live:
+                    self.seen[wid] = b"\n".join(lines[:read])
+            if new or any(r["post"] is None for r in mine):
+                self.tell_problems()
+        except Exception as e:
+            self.unread[wid] = row
+            self._once(f"unread {wid}", "worker %s: its problems could not all be read (%s)", wid, type(e).__name__)
+
+    def _once(self, what: str, line: str, *args: Any) -> None:
+        """A warning said once a daemon run."""
+        if what not in self.told:
+            self.told.add(what)
+            log.warning(line, *args)
+
+    def tell_problems(self) -> None:
+        """The problems not told yet, told: one task for the whole daemon, asked to go round (again, when it runs) by a look at a
+        worker with one, its last at its end too, by a start and by the minute's pass. None of them waits for it, and nothing of it
+        reaches one."""
+        self.untold = True
+        if self.problem is not None and (self.teller is None or self.teller.done()):
+            self.teller = self._spawn(self._tell_problems())
+
+    async def _tell_problems(self) -> None:
+        """Every row whose `post` is NULL, PROBLEM_DAY old at most, oldest first (tell_problems): one post or edit at a time, whoever's
+        it is, and of one problem's rows the first not told before any after it, so the same problem from two workers at once is one
+        post, counted. A post has PROBLEM_WAIT and a task of its own: one that takes longer is cut short and tried at the next
+        round, one the room refuses not before PROBLEM_AGAIN; each goes out under its row's own key (Yerkd.worker_problem), so
+        asked again it is the same post."""
+        while self.untold:
+            self.untold = False
+            try:
+                behind: set[int] = set()
+                for r in self.ledger.problems_untold(time.time() - PROBLEM_DAY):
+                    if r["first"] not in behind and not await self._tell_problem(r):
+                        behind.add(r["first"])
+            except Exception as e:
+                log.warning("workers: the problems not told yet could not be read (%s); the next pass tries again", type(e).__name__)
+
+    async def _tell_problem(self, r: dict[str, Any]) -> bool:
+        """One problem told, its row saying where; False when it is not yet."""
+        if self.problem is None or self.later.get(r["id"], 0.0) > time.monotonic():
+            return False
+        post: asyncio.Future[str] = asyncio.ensure_future(self.problem(self.ledger.problem_same(r["id"])))
+        post.add_done_callback(lambda t: t.cancelled() or t.exception())       # one cut short that ends in an error later: nobody's
+        try:
+            await asyncio.wait({post}, timeout=PROBLEM_WAIT)
+            if not post.done():
+                log.warning("worker %s: its problem %d was not told in %g s; tried again within a minute", r["worker"], r["id"], PROBLEM_WAIT)
+            elif post.cancelled() or (e := post.exception()) is not None:
+                self.later[r["id"]] = time.monotonic() + PROBLEM_AGAIN
+                self._once(f"refused {r['id']}", "worker %s: its problem %d could not be told (%s); tried again every %d min for a day",
+                           r["worker"], r["id"], "cancelled" if post.cancelled() else type(e).__name__, PROBLEM_AGAIN // 60)
+            else:
+                self.ledger.problem_told(r["id"], post.result())
+                self.later.pop(r["id"], None)
+                return True
+        finally:
+            post.cancel()
+        return False
 
     async def _show(self, row: dict[str, Any], end: dict[str, Any] | None = None) -> None:
         if (ch := self.channels.get(row["room"])) is None:
@@ -1664,6 +1994,8 @@ class Workers:
         server under a token of its own (token_room) and its add-ons served from outside its unit (serve_addons)."""
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
+        if brief_file and self.key_file(Path(brief_file)):      # read here, by the daemon, and copied where the room reads
+            return {"ok": False, "error": words.WORKER_BRIEF_KEY}
         if brief_file and not brief:
             try:
                 brief = Path(brief_file).expanduser().read_text()
@@ -1722,10 +2054,11 @@ class Workers:
             "it is done. The room's card shows these lines as you tick them.\n"
             f"- Write your report to {report}. Its first line is the one-line result; the card shows it.\n"
             "- Your last message is the deliverable: end with it, no tool call after it.\n"
-            + (f"- You have no room session and no subagents. Of Yerk AI's tools you have {' and '.join(f'mcp__yerk__{t}' for t in yerk)} and no other: "
-               f"{'they read' if yerk[1:] else 'it reads'} the memory of the room that started you, as the room does. Where the brief depends on what "
-               "the owner or the room said, decided or keeps on file, look there first. " if yerk else
-               "- You have no room session, no Yerk AI tools and no subagents. ") + f"Your cap is {cap / 60:g} minutes; past it the run is stopped.\n"
+            "- You have no room session and no subagents. Of Yerk AI's tools you have mcp__yerk__problem, for a brief or a machine that looks broken, "
+            + (f"and {' and '.join(f'mcp__yerk__{t}' for t in yerk)} and no other: {'they read' if yerk[1:] else 'it reads'} the memory of the "
+               "room that started you, as the room does. Where the brief depends on what the owner or the room said, decided or keeps on "
+               "file, look there first. " if yerk else "and no other. ")
+            + f"Your cap is {cap / 60:g} minutes; past it the run is stopped, and a `[clock]` line beside a tool's result says how many have gone.\n"
             + (f"- You have the room's own {', '.join(given[1])} too. A step that needs the owner's word (`confirmed`) is "
                "refused, since nobody is here to give it: leave that step ready, and say in your report what waits for "
                "the word, for the room to do once the owner says it.\n" if given[1] else "")
@@ -1757,9 +2090,8 @@ class Workers:
             write_private(d / ADDONS, json.dumps({"servers": given[0]}, indent=1))
             aside.mkdir(mode=0o700, exist_ok=True)
             spec["addons_unit"] = f"{UNIT}{wid}{ADDONS_UNIT}"
-        if yerk or given[1]:
-            spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", {n: bridge(d, n) for n in given[0]} if people else given[0],
-                                                str(d / MEMORY_TOKEN) if wid in self.tokens else ""))
+        spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", {n: bridge(d, n) for n in given[0]} if people else given[0],
+                                            str(d / MEMORY_TOKEN) if wid in self.tokens else "", folder=str(d)))
         (d / "worker.json").write_text(json.dumps(spec, indent=1))
         if people:                                          # one at a time: its room's own worker starting from here, read
             self.starting[room] = wid                       # with the ledger (handle, Jobs.fire) before any await; its row
@@ -1958,8 +2290,9 @@ class Workers:
 
     # completion
     async def complete(self, wid: str, lost: bool = False, failed: str = "") -> None:
-        """Settle the worker once: the ledger row, the card, then the telling half (tell: the hooks, then the relay or the
-        skip), the next in line and its use (keep_use). A relay a restart cuts is told again by retell, which never runs this."""
+        """Settle the worker once: the last problems it filed, read into the ledger (file_problems, which waits for nothing), the
+        ledger row, the card, then the telling half (tell: the hooks, then the relay or the skip), the next in line, its use
+        (keep_use) and the count of the tool's misses. A relay a restart cuts is told again by retell, which never runs this."""
         row = self.live.pop(wid, None) or self.ledger.worker_get(wid)
         if row is None or (self.ledger.worker_get(wid) or {}).get("finished"):
             return
@@ -1970,6 +2303,8 @@ class Workers:
         if (unit := self.launcher._spec(Path(row["staging"])).get("addons_unit")):
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 await asyncio.to_thread(self.launcher.stop, str(unit))
+        self.file_problems(row)                              # a line filed just before the end, or while the daemon was down
+        self.seen.pop(wid, None)
         fresh = self.ledger.worker_get(wid) or row
         x = exit_of(Path(row["staging"]))
         if failed:
@@ -2000,6 +2335,14 @@ class Workers:
         finally:
             await self.next_in_line()                        # the account is free: the next in line starts
             await self.keep_use(wid, Path(row["staging"]))   # its use last: off the loop, in a write of its own
+            self.missed(row, end)
+
+    def missed(self, row: dict[str, Any], end: dict[str, Any]) -> None:
+        """An end that is not clean of a worker that filed no problem is one log line, after all that its end tells, naming the kind
+        of worker and how it ended and no word of its: how often `problem` is called for and not used. Nothing here reaches the end."""
+        with contextlib.suppress(Exception):
+            if end["exit"] in ("timed out", "died", "lost") and not self.ledger.problems(worker=str(row["id"])):
+                log.info("worker %s (%s): ended %s, no problem filed", row["id"], kind_of(row), "stopped for memory" if for_memory(end) else end["exit"])
 
     async def keep_use(self, wid: str, folder: Path) -> None:
         """A settled worker's use of its account on its row (run_use, read off the loop), in a write of its own after the
@@ -2062,7 +2405,7 @@ class Workers:
                                relay_note=f"inbound {mid}" + (f", waiting: {busy}" if busy else "") if n is None else
                                f"inbound {mid}, asked again after a restart" + ", a second telling" * bool(n))
         msg = Inbound(mid, "yerk", text, attempt=n or 0, cap=self.conf.relay_reply, must="" if held else relay_line(row),
-                      then=then, alone=True, made="" if held else started_for(row) or OWNER_AUDIENCE)
+                      then=then, alone=True, made="" if held else started_for(row) or OWNER_AUDIENCE, card=bool(held))
         self.ask(row["room"], msg)
         return held
 
@@ -2108,6 +2451,7 @@ class Workers:
         words, in the order they were first asked; one whose second run was cut too is not run a third time (the channel's
         redeliver-once rule for a person's message). Then every worker the ledger has running: its watch and its card back
         when its unit still runs, completion when it ended while the daemon was away, settled as lost when it vanished."""
+        self.tell_problems()                             # a problem the old process had not told
         for r in self.ledger.inbound_open():           # a relay turn the old process left open
             if r["channel"] != "worker":
                 continue
@@ -2148,6 +2492,7 @@ class Workers:
                     self.watch.add(d)
                 await self._show(row)
                 log.info("worker %s: re-attached (unit %s still running)", row["id"], row["unit"])
+                self._spawn(self._problems(row))         # one it filed while the daemon was away
                 if exited(d):                            # it ended between the look and the watch
                     await self.settle_at_start(row["id"])
             else:
@@ -2200,6 +2545,10 @@ class Workers:
         between is seen."""
         for name in list(self.waiting):
             self.pump(name)
+        for row in [*self.unread.values()]:              # a look that failed, at a worker's end too: read again
+            self.file_problems(row)
+            await asyncio.sleep(0)
+        self.tell_problems()                             # a problem whose post was cut short or refused: tried again
         if not self.live:
             return
         for row in list(self.live.values()):            # "3 min of 15" moves on; an unchanged card is not edited

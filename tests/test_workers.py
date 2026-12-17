@@ -1075,7 +1075,7 @@ def test_status_lists_the_running_workers_exactly_as_the_ledger_has_them(setup):
     assert [w["state"] for w in json.loads(out.stdout)] == ["stopped", "stopped"]
 
 
-def test_a_worker_gets_only_its_own_accounts_token_path_no_mcp_no_subagents_no_room_session(setup):
+def test_a_worker_gets_only_its_own_accounts_token_path_one_mcp_server_no_subagents_no_room_session(setup):
     s = setup
 
     async def go():
@@ -1098,7 +1098,9 @@ def test_a_worker_gets_only_its_own_accounts_token_path_no_mcp_no_subagents_no_r
     assert "CLAUDE_CODE_OAUTH_TOKEN" in rec["env_keys"] and "CLAUDE_CONFIG_DIR" in rec["env_keys"]
     assert not {"SSH_AUTH_SOCK", "GPG_AGENT_INFO", "YERK_TOKEN_FILE", "PYTHONPATH"} & set(rec["env_keys"])
     argv = rec["argv"]
-    assert "--strict-mcp-config" in argv and "--mcp-config" not in argv and "--resume" not in argv
+    assert "--strict-mcp-config" in argv and "--resume" not in argv
+    assert list(json.loads(Path(argv[argv.index("--mcp-config") + 1]).read_text())["mcpServers"]) == ["yerk"]       # its own, `problem` alone
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__yerk__problem"
     assert argv[argv.index("--disallowedTools") + 1] == "Agent" and "Agent" not in argv[argv.index("--tools") + 1]
     assert argv[argv.index("--session-id") + 1] == row["session_id"] and rec["cwd"] == str(folder)
     assert row["exit"] == "done"
@@ -1238,8 +1240,8 @@ def test_a_worker_gets_only_the_read_only_yerk_tools_from_config_never_send_work
     out, row = asyncio.run(go())
     argv = json.loads((Path(out["staging"]) / "fake-record.json").read_text())["argv"]
     launched = " ".join(argv)
-    assert argv[argv.index("--allowedTools") + 1] == "mcp__yerk__recall,mcp__yerk__read_memory"
-    assert set(re.findall(r"mcp__yerk__\w+", launched)) == {"mcp__yerk__recall", "mcp__yerk__read_memory"}
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__yerk__problem,mcp__yerk__recall,mcp__yerk__read_memory"
+    assert set(re.findall(r"mcp__yerk__\w+", launched)) == {"mcp__yerk__problem", "mcp__yerk__recall", "mcp__yerk__read_memory"}
     cfg = json.loads(Path(argv[argv.index("--mcp-config") + 1]).read_text())["mcpServers"]["yerk"]
     assert cfg["type"] == "stdio" and cfg["args"][-1] == "recall,read_memory" and "--strict-mcp-config" in argv
     for name in ("send", "hold", "worker", "schedule"):
@@ -1253,29 +1255,32 @@ def preamble(prompt):
     return prompt[:prompt.index("\nThe brief (also in ")]
 
 
-BOTH = ("- You have no room session and no subagents. Of Yerk AI's tools you have mcp__yerk__recall and mcp__yerk__read_memory "
-        "and no other: they read the memory of the room that started you, as the room does. Where the brief depends on what the "
-        "owner or the room said, decided or keeps on file, look there first. Your cap is 65 minutes; past it the run is stopped.")
+HAS = "- You have no room session and no subagents. Of Yerk AI's tools you have mcp__yerk__problem, for a brief or a machine that looks broken, "
+CAP = "Your cap is {} minutes; past it the run is stopped, and a `[clock]` line beside a tool's result says how many have gone."
+BOTH = HAS + ("and mcp__yerk__recall and mcp__yerk__read_memory and no other: they read the memory of the room that started you, as the "
+              "room does. Where the brief depends on what the owner or the room said, decided or keeps on file, look there first. ") + CAP.format(65)
 
 
-def test_a_worker_given_no_yerk_ai_tool_reads_todays_line_to_the_letter_at_any_cap_and_its_add_on_line_right_after(setup):
-    """With no [workers] yerk_tools the line is the one every worker read before, byte for byte, at the default cap and at
-    another, and with an add-on given its line comes right after it."""
+def test_a_worker_given_no_read_only_tool_reads_of_problem_alone_to_the_letter_at_any_cap_and_its_add_on_line_right_after(setup):
+    """With no [workers] yerk_tools the line names `problem` and no other Yerk AI tool, byte for byte, at the default cap and
+    at another, and with an add-on given its line comes right after it."""
     s = setup
     w = s.make({"r": Busy()}, launcher=Record(s.tmp))
     w.room_confs["r"] = COUNTING
-    for kw, line in (({}, "- You have no room session, no Yerk AI tools and no subagents. Your cap is 65 minutes; past it the run is stopped.\n"),
-                     ({"cap_minutes": 10},
-                      "- You have no room session, no Yerk AI tools and no subagents. Your cap is 10 minutes; past it the run is stopped.\n")):
+    for kw, line in (({}, "- You have no room session and no subagents. Of Yerk AI's tools you have mcp__yerk__problem, for a brief or a machine that "
+                          "looks broken, and no other. Your cap is 65 minutes; past it the run is stopped, and a `[clock]` line beside a tool's "
+                          "result says how many have gone.\n"),
+                     ({"cap_minutes": 10}, f"{HAS}and no other. {CAP.format(10)}\n"), ({"cap_minutes": 1440}, f"{HAS}and no other. {CAP.format(1440)}\n")):
         bare = preamble(started(w, "r", "look", **kw)[1]).splitlines(keepends=True)
         given = preamble(started(w, "r", "look", addons=["mcp__abacus__sum"], **kw)[1]).splitlines(keepends=True)
-        assert bare[5] == given[5] == line and "mcp__yerk__" not in "".join(bare + given)
+        assert bare[5] == given[5] == line and set(re.findall(r"mcp__yerk__\w+", "".join(bare + given))) == {"mcp__yerk__problem"}
+        assert "no Yerk AI tools" not in "".join(bare + given)
         assert given[6].startswith("- You have the room's own mcp__abacus__sum too. A step that needs the owner's word (`confirmed`)")
         assert bare[6].startswith("- Your tool calls pass Yerk AI's gates") and given[7] == bare[6]
 
 
 def test_a_worker_given_both_read_only_tools_is_told_them_by_the_names_its_tool_list_shows_and_what_they_are_for(setup):
-    """Seen live: two workers given recall and read_memory read in their prompts that they had no Yerk AI tools, so a
+    """Seen live: two workers given recall and read_memory read in their prompts that they had no tools of Yerk AI's, so a
     worker read the memory only when its brief named a tool. The line names what it is granted (--allowedTools), no more."""
     s = setup
 
@@ -1289,7 +1294,7 @@ def test_a_worker_given_both_read_only_tools_is_told_them_by_the_names_its_tool_
     own = preamble((folder / "PROMPT.md").read_text())
     argv = json.loads((folder / "fake-record.json").read_text())["argv"]
     granted = set(argv[argv.index("--allowedTools") + 1].split(","))
-    assert set(re.findall(r"mcp__yerk__\w+", own)) == granted == {"mcp__yerk__recall", "mcp__yerk__read_memory"}
+    assert set(re.findall(r"mcp__yerk__\w+", own)) == granted == {"mcp__yerk__problem", "mcp__yerk__recall", "mcp__yerk__read_memory"}
     assert "no Yerk AI tools" not in own and own.splitlines()[5] == BOTH and row["exit"] == "done"
     assert json.loads((folder / "worker.json").read_text())["yerk_tools"] == ["recall", "read_memory"]
 
@@ -1299,11 +1304,11 @@ def test_a_worker_given_recall_alone_is_told_that_one_in_words_for_one_and_never
     w = s.make({"r": Busy()}, launcher=Record(s.tmp), yerk_tools=["recall"])
     out, prompt = started(w, "r", "look")
     own = preamble(prompt)
-    assert own.splitlines()[5] == ("- You have no room session and no subagents. Of Yerk AI's tools you have mcp__yerk__recall and "
-                                   "no other: it reads the memory of the room that started you, as the room does. Where the brief "
-                                   "depends on what the owner or the room said, decided or keeps on file, look there first. Your cap "
-                                   "is 65 minutes; past it the run is stopped.")
-    assert "read_memory" not in own and "they read" not in own and set(re.findall(r"mcp__yerk__\w+", own)) == {"mcp__yerk__recall"}
+    assert own.splitlines()[5] == (f"{HAS}and mcp__yerk__recall and no other: it reads the memory of the room that started you, as the "
+                                   "room does. Where the brief depends on what the owner or the room said, decided or keeps on file, look "
+                                   f"there first. {CAP.format(65)}")
+    assert "read_memory" not in own and "they read" not in own
+    assert set(re.findall(r"mcp__yerk__\w+", own)) == {"mcp__yerk__problem", "mcp__yerk__recall"}
     spec = json.loads((Path(out["staging"]) / "worker.json").read_text())
     assert spec["yerk_tools"] == ["recall"] and json.loads(Path(spec["mcp_config"]).read_text())["mcpServers"]["yerk"]["args"][-1] == "recall"
 
@@ -1318,10 +1323,9 @@ def test_a_setting_naming_tools_a_worker_may_not_get_puts_none_of_them_in_its_pr
         w = s.make({"r": Busy()}, launcher=Record(s.tmp), yerk_tools=given)
         out, prompt = started(w, "r", "look")
         own = preamble(prompt)
-        assert set(re.findall(r"mcp__yerk__\w+", own)) == names, own
+        assert set(re.findall(r"mcp__yerk__\w+", own)) == names | {"mcp__yerk__problem"}, own
         assert set(json.loads((Path(out["staging"]) / "worker.json").read_text()).get("yerk_tools", [])) == {n[11:] for n in names}
-    assert own.splitlines()[5] == ("- You have no room session, no Yerk AI tools and no subagents. Your cap is 65 minutes; past it the "
-                                   "run is stopped.") and "schedule" in caplog.text
+    assert own.splitlines()[5] == f"{HAS}and no other. {CAP.format(65)}" and "schedule" in caplog.text
 
 
 def test_a_worker_given_both_and_an_add_on_reads_two_lines_each_naming_its_own_tools_and_the_confirmed_sentence_as_before(setup):
@@ -1331,6 +1335,7 @@ def test_a_worker_given_both_and_an_add_on_reads_two_lines_each_naming_its_own_t
     out, prompt = started(w, "r", "look", addons=["mcp__abacus__sum"])
     lines = preamble(prompt).splitlines()
     assert lines[5] == BOTH and out["addons"] == ["mcp__abacus__sum"]
+    assert preamble(started(w, "r", "look", cap_minutes=1440)[1]).splitlines()[5] == BOTH.replace("65 minutes", "1440 minutes")
     assert lines[6] == ("- You have the room's own mcp__abacus__sum too. A step that needs the owner's word (`confirmed`) is refused, "
                         "since nobody is here to give it: leave that step ready, and say in your report what waits for the word, for "
                         "the room to do once the owner says it.")
@@ -1347,7 +1352,8 @@ def test_a_brief_quoting_the_old_line_or_naming_a_tool_changes_nothing_in_the_pr
         w = s.make({"r": Busy()}, launcher=Record(s.tmp), yerk_tools=given)
         prompt = started(w, "r", brief)[1]
         own = preamble(prompt)
-        assert set(re.findall(r"mcp__yerk__\w+", own)) == names and ("no Yerk AI tools" in own) == (not given)
+        assert set(re.findall(r"mcp__yerk__\w+", own)) == names | {"mcp__yerk__problem"} and "no Yerk AI tools" not in own
+        assert own.splitlines()[5].startswith(HAS + ("and mcp__yerk__recall and no other: " if given else "and no other. "))
         assert prompt.endswith(brief.strip() + "\n") and own.count("- You have no room session") == 1
 
 
@@ -1869,9 +1875,9 @@ def test_a_worker_gets_the_rooms_own_addon_tools_it_names_its_server_as_the_room
     one, both, row, _ = asyncio.run(go())
     folder = Path(one["staging"])
     argv = json.loads((folder / "fake-record.json").read_text())["argv"]
-    assert argv[argv.index("--allowedTools") + 1] == "mcp__hands__browser" and "--strict-mcp-config" in argv
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__yerk__problem,mcp__hands__browser" and "--strict-mcp-config" in argv
     cfg = json.loads(Path(argv[argv.index("--mcp-config") + 1]).read_text())["mcpServers"]
-    assert list(cfg) == ["hands"]                                   # no web, and no yerk server: none was configured
+    assert list(cfg) == ["hands", "yerk"] and cfg["yerk"]["args"][-1] == ""      # no web, and of Yerk's own `problem` alone
     assert cfg["hands"]["args"] == HANDS["args"] and cfg["hands"]["env"] == {
         "YERK_ROOM": "r", "YERK_WORKER": one["id"], "YERK_WORK_DIR": str(folder), "YERK_TOOL_TIMEOUT": "120000", "YERK_TOLD_COST": "1"}
     spec = json.loads((folder / "worker.json").read_text())
@@ -1927,7 +1933,7 @@ COUNTING = {"model": "m", "allow": ["mcp__abacus__sum", "mcp__abacus__chart", "m
 def test_a_worker_started_naming_no_add_on_gets_the_ones_its_room_gives_every_worker(setup):
     """Seen live: a booked agent job told to search the owner's mail started a worker with no mail tool, since a job
     could name no add-on and no start got one unnamed. A room's worker_addons go to every worker started from it; a room
-    with none starts the same worker as before, no add-on and no MCP server."""
+    with none starts a worker with no add-on, whose one MCP server is its own."""
     s = setup
 
     async def go():
@@ -1942,14 +1948,14 @@ def test_a_worker_started_naming_no_add_on_gets_the_ones_its_room_gives_every_wo
     spec = json.loads((folder / "worker.json").read_text())
     assert spec["addon_tools"] == out["addons"] == ["mcp__abacus__sum"] and row["exit"] == "done"
     cfg = json.loads(Path(spec["mcp_config"]).read_text())["mcpServers"]
-    assert list(cfg) == ["abacus"] and cfg["abacus"]["env"]["YERK_WORKER"] == out["id"]
+    assert list(cfg) == ["abacus", "yerk"] and cfg["abacus"]["env"]["YERK_WORKER"] == out["id"]
     prompt = (folder / "PROMPT.md").read_text()
     assert "- You have the room's own mcp__abacus__sum too." in prompt and "`confirmed`) is refused" in prompt
     argv = json.loads((folder / "fake-record.json").read_text())["argv"]
-    assert argv[argv.index("--allowedTools") + 1] == "mcp__abacus__sum"
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__yerk__problem,mcp__abacus__sum"
     plain = json.loads((Path(bare["staging"]) / "worker.json").read_text())
-    assert "addon_tools" not in plain and "mcp_config" not in plain and "addons" not in bare
-    assert not (Path(bare["staging"]) / "mcp.json").exists() and "the room's own" not in (Path(bare["staging"]) / "PROMPT.md").read_text()
+    assert "addon_tools" not in plain and "addons" not in bare and list(json.loads(Path(plain["mcp_config"]).read_text())["mcpServers"]) == ["yerk"]
+    assert "the room's own" not in (Path(bare["staging"]) / "PROMPT.md").read_text()
 
 
 @pytest.mark.parametrize(("defaults", "warned"), [(["mcp__abacus__erase"], False), (["web", "mcp__web__web_fetch"], True)])
@@ -1969,7 +1975,7 @@ def test_a_default_the_room_cannot_give_is_skipped_and_the_worker_starts_but_nam
     with caplog.at_level("WARNING", logger="yerk.workers"):
         out, named = asyncio.run(go())
     assert out["ok"] and out["addons"] == ["mcp__abacus__sum"]
-    assert list(json.loads((Path(out["staging"]) / "mcp.json").read_text())["mcpServers"]) == ["abacus"]   # no key handed over
+    assert list(json.loads((Path(out["staging"]) / "mcp.json").read_text())["mcpServers"]) == ["abacus", "yerk"]   # no key handed over
     said = [r.getMessage() for r in caplog.records if "worker_addons" in r.getMessage()]
     assert len(said) == warned and all("passes a credential" in x for x in said)       # one warning for the server, not one a tool
     assert named["ok"] is False and ("passes a credential" if warned else "no add-on tool 'mcp__abacus__erase'") in named["error"]
@@ -1990,7 +1996,7 @@ def test_the_rooms_add_ons_and_the_ones_a_start_names_are_one_list_with_no_repea
     folder = Path(out["staging"])
     assert json.loads((folder / "worker.json").read_text())["addon_tools"] == out["addons"] == [
         "mcp__abacus__sum", "mcp__abacus__chart", "mcp__slate__note"]
-    assert list(json.loads((folder / "mcp.json").read_text())["mcpServers"]) == ["abacus", "slate"]
+    assert list(json.loads((folder / "mcp.json").read_text())["mcpServers"]) == ["abacus", "slate", "yerk"]
     assert "- You have the room's own mcp__abacus__sum, mcp__abacus__chart, mcp__slate__note too." in (folder / "PROMPT.md").read_text()
 
 

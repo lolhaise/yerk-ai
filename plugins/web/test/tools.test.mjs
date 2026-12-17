@@ -20,7 +20,7 @@ import { wallFromNavError } from "../lib/fetch/l3.js";
 import { _test as local, claimSlot, markLocalBlocked } from "../lib/fetch/local.js";
 import { flushPending, resolveSettings } from "../lib/fetch/util.js";
 import { PRICE, REF, ROOM_EFFORTS, STANDING, dayStamp, findRun, newRef, usd, waitIn } from "../lib/research.mjs";
-import { buildExaBody, buildParallelPaidBody, buildYouCall, searchDuckDuckGo, searchFirecrawl, searchParallelFree } from "../lib/search/engines.js";
+import { EXA_PAGE, buildExaBody, buildParallelPaidBody, buildYouCall, mapExaResults, searchDuckDuckGo, searchFirecrawl, searchParallelFree } from "../lib/search/engines.js";
 import { resetCooldowns } from "../lib/search/provider.js";
 import { ENGINES, takeYouSlot } from "../lib/search/util.js";
 import { ENFORCED, TOOLS, callTool, fetchRows, searchRows, webFetch, webImage, webResearch, webResearchResult, webSearch } from "../lib/tools.mjs";
@@ -485,6 +485,21 @@ test("web_search answers from Exa first with the key from secrets/, counts it an
     assert.deepEqual([log.engine, log.exa_key_source], ["exa", "secrets"]);
     assert.equal(fs.readFileSync(path.join(SEARCH, `exa-${month()}`), "utf8").trim(), "1");
     assert.deepEqual(spendRows(), [{ room: "test-room", tool: "web_search", engine: "exa", usd: 0.005, note: "billed" }]);
+  } finally {
+    f.restore();
+  }
+});
+
+test("what Exa sends of a page is handed on whole, one page's and one search's bound aside", async () => {
+  const pages = (...sizes) => sizes.map((n, i) => ({ url: `https://news.example/${i}`, title: "Rain", highlights: ["r".repeat(n - 4), "end"] }));
+  const sizes = (...n) => mapExaResults(pages(...n), 10, 700).map((r) => r.snippet.length);
+  assert.deepEqual(sizes(3000, 250, 9000), [3000, 250, 9000]); // its own choice of how much, past the other engines' 700
+  assert.ok(mapExaResults(pages(3000), 10, 700)[0].snippet.endsWith("r end"));
+  assert.deepEqual(sizes(30000), [EXA_PAGE]);
+  assert.deepEqual(sizes(10000, 10000, 5000, 5000), [10000, 10000, 4000, 700]); // the search's bound, then as any engine's result
+  const f = stubFetch((url) => (url === "https://api.exa.ai/search" ? json({ requestId: "r1", results: pages(3000), costDollars: { total: 0.005 } }) : json({}, 500)));
+  try {
+    assert.ok(textOf(await webSearch({ query: "rain warning whole", count: 3 }, { at: WITH_EXA })).includes("r end"));
   } finally {
     f.restore();
   }

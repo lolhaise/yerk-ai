@@ -180,7 +180,7 @@ add a one-shot or a recurring job, remove one, or list them (the room's `schedul
 - `--room ROOM`: add: the room it lands in (default: the only room)
 - `--deliver DELIVER`: add: "tell", a script job only (a watch): its output, when there is any, is told to the room's own session; one of announce, silent, tell; default announce
 - `--wakes WAKES`: add: a watch, the most turns it wakes its room in any hour, 1 to 60 (default 6)
-- `--no-card`: add: a note or a watch, the turn the room is told in leaves no card when it ends with nothing to say (by default its card stays, saying so)
+- `--card, --no-card`: add: a note or a watch, the turn the room is told in keeps its card when it ends with nothing to say (by default it leaves nothing: nobody typed for it)
 - `--cap CAP`: add: minutes before the run is stopped
 - `--account ACCOUNT`: add: agent jobs, the account to run on
 - `--week-under PERCENT`: add: agent jobs, a run starts only while the week of the account it would run on reads under this percent, 1 to 99; else it is held and the machine room told
@@ -205,7 +205,7 @@ a watch's line: the headers of the owner's new mail read with no model, nothing 
 
 ### yerk recall-bench
 
-the fixed question set against the memory index: top six and top one hit rates (exit 5 when a control misses, 2 no question set, 1 failure, 3 timeout, 4 a drop budgets.toml [recall] does not name)
+the fixed question set against the memory index: top six and top one hit rates (exit 5 when a control misses or the meaning search stayed away, 2 no question set, 1 failure, 3 timeout, 4 a drop budgets.toml [recall] does not name)
 
 - `--questions QUESTIONS`: the recall kind's question file (default: [memory] bench, else <private>/evals/recall-questions.json); the episodic and self kinds are episodic-questions.json and self-questions.json beside it
 - `-k K`: results per question (default 6, the recall tool's default)
@@ -398,7 +398,7 @@ what each change to Yerk AI changed, newest first, as one page: each file under 
 
 the night's card curation: the sweep (repeats, superseded and past-date lines, cite drift), then the day's facts proposed, knocked down, checked and landed only if the bench holds
 
-- `--since SINCE`: each day from this date (YYYY-MM-DD) to yesterday, for a backfill
+- `--since SINCE`: each day from this date (YYYY-MM-DD) to yesterday, for a backfill (default: from the day after the last one a finished run read, the newest seven at most)
 - `--dry-run`: say what it would change and propose, change nothing
 - `--rules`: the rule files alone: merges, cuts, condensations, moves to the topic rules, promotions and gates (a code check named, never built) proposed into <memory>/rules-proposals/<day>.md, never applied; on a converted store the rulebooks as before and each lesson for a gate alone, never the index
 - `--apply DAY N`: the owner's word: proposals N[,N...] of DAY written, backed up and fitted to each file's line, or `undo`: the last apply put back; never a converted store's index or a lesson
@@ -426,13 +426,25 @@ the settings Yerk AI describes, with their values here and plain words
 a commit onto the running yerkd: fast-forward only, fast tests, the restart at once, the proof card to the machine room, else the rollback
 
 - `[REF]`: the commit (default: the daemon's tree's HEAD)
-- `--no-tests`: skip the fast tests and the recall check (the card says so)
+- `--no-tests`: skip the fast tests, the recall check (the card says so) and the replay
 - `--unit`: also move a systemd-run daemon onto units/yerkd.service
 - `--timers`: only install and turn on each timer in units/ not installed yet
 - `--check`: only the fast tests, each add-on's and the recall controls, as a deploy runs them, on the checkout as it stands: nothing moved, restarted or ledgered; 0 when all held
 - `--ledger-back`: put back the ledger copy a deploy that changed its layout kept, with the commit before it, the newer ledger set aside: refused with rows written since unless --force
 - `--dry-run`: with --ledger-back: say what it would do, change nothing
 - `--force`: with --ledger-back: put the copy back over rows written since it
+- `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the running yerkd's own, from its unit)
+- `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
+
+### yerk replay [REF]
+
+would a commit's gate answer the last days' real tool calls as the running one's does: both are asked, nothing is run, and each call they answer differently is listed, in kinds, under a mark. Exit 0: all the same and the replay believed, or --read with its mark; 3: something differs, or the replay is not to be believed, and nobody read it; 1: it could not run; 2: usage
+
+- `[REF]`: the commit to ask beside the running one (default: the checkout's branch on its remote, as last fetched)
+- `--days DAYS`: how many days of calls (default 7)
+- `--settings SETTINGS`: a folder with the rooms.toml and yerkd.toml REF will read; one it does not hold is the install's own
+- `--text`: the list keeps the input of a call from a room with people too
+- `--read MARK`: the mark of the list you have read: exit 0 when this replay's is the same
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the running yerkd's own, from its unit)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 

@@ -383,11 +383,37 @@ STANDING_HINT = (" The owner's standing word for that room, `schedule` action \"
 WORKER_THERE_ADDON = "{room} gives its workers only these add-ons: {addons}; {name} is not one of them"     # its worker's or agent job's
 WORKER_THERE_ONE = "{room} has worker {id} running or waiting already: one at a time, so wait for it or stop it first"
 WORKER_THERE_BROWSER = "no worker for {room}: its form browser folder is not a plain folder, so the owner has to put that right first"
+# a problem a worker filed (its `problem` tool) as the machine room reads it (problem), and one of a worker whose words stay with
+# its room, a room with people; then the doctor's line for each of the last week, its first part by the same rule
+WORKER_PROBLEM = "A worker of {room} reported a problem ({kind}): {what}. Worker {id}; its report will say more."
+WORKER_PROBLEM_KEPT = "A worker of {room} reported a problem ({kind}); its words stay with that room's worker. Worker {id}."
+# what the day's log keeps of that post, a worker's words never (problem_logged)
+WORKER_PROBLEM_LOGGED = "A worker of {room} reported a problem ({kind}); its words are in this post alone. Worker {id}."
+PROBLEM_FOUND = "a worker's problem ({kind}): {what}; {n} in the last 7 days, the last at {at}; `yerk worker report {id}` says more"
+PROBLEM_FOUND_KEPT = ("a problem of {room}'s worker ({kind}), its words with that worker; {n} in the last 7 days, the last at {at}; "
+                      "`yerk worker report {id}` says more")
+PROBLEMS_MORE = "and {n} more problems from workers in the last 7 days"
 # a start whose brief names a path the worker's unit hides (Systemd.unseen): said to the caller, never on a card (2026-11-18:
 # a brief named another room's work folder as a source, the start said nothing, and the worker ran one source short)
 WORKER_UNSEEN = ("this worker cannot see {paths}, and it runs without them: of the rooms' folders a worker sees only its own "
                  "room's work folder, {work}")
 GONE, STRAY, NONE_RUNNING = "gone, no result", "unknown worker {id} running", "workers: none running"
+
+
+def problem(r: dict[str, Any], most: int) -> str:
+    """A worker's problem (its ledger row) as the machine room reads it, in `most` characters at most: its words cut to what the
+    rest of the line leaves, so the worker's id is always whole; with no words (a room with people's worker), that they stay there."""
+    say = {"room": r["room"], "kind": r["kind"], "id": r["worker"]}
+    left = most - len(f"{WORKING} " + WORKER_PROBLEM.format(what="", **say))
+    what = r["what"].removesuffix(".")                  # the line has the full stop
+    what = what if len(what) <= left else what[:max(0, left - 3)].rstrip() + "..."
+    return f"{WORKING} " + (WORKER_PROBLEM if r["what"] else WORKER_PROBLEM_KEPT).format(what=what, **say)
+
+
+def problem_logged(r: dict[str, Any] | None) -> str:
+    """The same post as the day's log keeps it: the room, the kind and the worker's id, and no word of the worker's."""
+    say = {"room": r["room"], "kind": r["kind"], "id": r["worker"]} if r else {"room": "a room", "kind": "other", "id": "unknown"}
+    return f"{WORKING} " + (WORKER_PROBLEM_KEPT if r and not r["what"] else WORKER_PROBLEM_LOGGED).format(**say)
 
 
 def outcome(state: str, **say: Any) -> tuple[str, str]:
@@ -488,7 +514,7 @@ JOB_OUTPUT_HELD_LINE = ("job {name} ran, and its output was held for the owner, 
                         "when the job was set; it is in the run's folder; set the job again for the room as it is now")
 WATCH_HELD ="{n} more {findings} held back {since}; the newest is below. "
 WATCH_KIND = "script that tells the room, at most {wakes} turns an hour"     # yerk jobs list, yerk schedule list
-JOB_NO_CARD = "no card when the room has nothing to add"     # ... after the kind of a job with card = false
+JOB_CARD = "its card stays when the room has nothing to add"     # ... after the kind of a job with card = true
 TELL_NO_ROOM = "room {room!r} is not in rooms.toml, so the watch (deliver = \"tell\") has no room to tell"
 # where the owner is (location.py): an owner room's per-message line, and the day's places as one day-log line
 PLACE = "[place] near {place}, {ago}, {state}"
@@ -1161,8 +1187,8 @@ HAND_CUT = ("[your ask to {who} at {at} was cut by a restart before its answer c
 HAND_HELD = ("[an ask's answer came back after who this room answers changed; it is kept for the owner and is not told here: "
              "say that in one line, nothing more]")
 NO_REPLY, QUIET = "NO_REPLY", "read it, nothing to add"   # a final of exactly NO_REPLY posts nothing; its card says QUIET
-# ... or it leaves no card (Room._no_card): why its row closed, a turn that had posted its answer, a told turn of such a job
-CARD_SPOKE, CARD_NONE = "the turn's answer was posted before it ended", "its job asks for no card"
+# ... or it leaves no card (Room._no_card): why its row closed, a turn that had posted its answer, one nobody typed for
+CARD_SPOKE, CARD_NONE = "the turn's answer was posted before it ended", "nobody typed for it, and it had nothing to say"
 # The live page (channels/page.py): what a room reads of what the owner did on its page, and the page's own lines.
 PAGE_FROM = "[from the owner's live page]"
 PAGE_TYPED = "typed in {name}:\n{diff}"
@@ -1895,6 +1921,12 @@ TESTS_SIGNAL, OF_ADDON_SIGNAL = "a signal ended the fast tests", "a signal ended
 SIGNAL_NAMED = "signal {n}, {name}"
 RECALL, RECALL_BY, MISSED = "recall: {n} of {of} hit", " ({m} by meaning)", "missed: {name}"     # the live controls
 RECALL_NONE, RECALL_BROKE = "recall: not checked, {why}", "the recall check did not run"
+# the last days' real tool calls asked of the version that runs and of the target (replay.card, replay.said)
+REPLAYED_SAME, REPLAYED_DIFFERS = "replay: {n} calls, all the same", "replay: {said}"
+REPLAYED_GO, REPLAYED_STOP = "{n} go now", "{n} stop now"      # asked or refused before; went before
+REPLAYED_OTHER, REPLAYED_MADE = "{n} another way", "{n} samples differ"     # stopped (or let go) both times; the rules' own sample calls
+REPLAYED_NONE, REPLAYED_DOUBT = "replay: no call on record to compare", "replay: not to be believed"
+REPLAYED_LATE, REPLAYED_BROKE = "replay: did not finish in {span}", "replay: could not run"
 WAITED = "waited {span} and gave up"      # for a memory index rebuild, or a yerkd that gives no status: the next line says which
 COPY_DROPPED = "{name}'s copy dropped, {ago} in"     # a room's copy compacting off to the side when the restart came
 PROOF_UP, PROOF_CONNECTED, PROOF_STATUS = "yerkd up", "channel connected", "status answers"
