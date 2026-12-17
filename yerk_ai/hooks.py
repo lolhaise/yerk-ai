@@ -41,7 +41,8 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
     "SessionStart": "re-adds the recall pack after a `compact` (not to a copy of a session whose first message carried it) and lets the topic rules ride again (uncapped: the pack whole and "
     "the topic rules the session start did not carry, each told once); after a `startup` or `clear` "
     "that replaced a session which had answered something, it posts the reset line",
-    "PreToolUse": "runs the gates in order (gates.py): hardline, trash (a delete rewritten into the trash), restart, approval; a "
+    "PreToolUse": "runs the gates in order (gates.py): hardline, trash (a delete rewritten into the trash), restart, people files (a "
+    "write into another room's, one with people), approval; a "
     "call the daemon gave no answer for (down, slow past 8 s, an error) is refused, never run, with one line for the model; a "
     "command no gate has a word on that came with no description, all its row on the card can say, runs and is asked for one beside its result",
     "PostToolUse": "times the call into the tool_times ledger, and a result holding a character a screen does not show (a TAG "

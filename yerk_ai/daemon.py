@@ -254,6 +254,9 @@ class Yerkd:
         if self.gates.old_off:
             log.warning("yerkd.toml [gates] off now reaches the owner's rooms alone, and only a room with no gates_off; a room with "
                         "people keeps every rule. Move its names to rooms.toml [defaults] gates_off")
+        # each room with people's own files, which no other room's shell or worker writes (gates.people_hit)
+        self.people_paths = {n: self.own_files(n) for n in self.room_confs if not self.owner(n)}
+        self.workers.people_paths = self.people_paths
         self.workers.gate = {"trash": list(self.gates.trash), "private": str(self.private),   # workers pass them too: the whole
                              "external": self.gates.external, "old_off": list(self.gates.old_off)}   # list, cut per room (Workers.room_gate)
         self.rebuild_running = gates.rebuild_running
@@ -316,7 +319,7 @@ class Yerkd:
         hooks.record(self.state, name, "session_start", "", {p.name: p.size for p in parts}, "", file=str(ctx))
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
-        code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name), *self.layer_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work and own files
+        code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name), *self.layer_reads(name), *self.memory_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work and own files, its own memory
         ours = [t for t in YERK_TOOLS if (t not in OWNER_TOOLS or self.owner(name)) and (t != NEED_TOOL or self.files_needs(name))
                 and (t != PICTURE_TOOL or self.makes_pictures(name))]      # a picture is paid on the owner's keys: a room says yes
         browser = work.resolve() / "browser"
@@ -795,14 +798,38 @@ class Yerkd:
         still beat them."""
         if not self.admin(room):
             return []
-        own, state, tops = context.layer_dir(self.private, self.room_confs[room]), self.state.resolve(), (self.private.resolve(), Path.home().resolve())
+        own, state = context.layer_dir(self.private, self.room_confs[room]), self.state.resolve()
         out: dict[Path, bool] = {}
         for c in (c for n, c in self.room_confs.items() if n != room):
-            if not (t := context.layer_dir(self.private, c)).is_relative_to(state) and not any(h.is_relative_to(t) for h in (*tops, state)):
+            if self.apart(t := context.layer_dir(self.private, c)):
                 out[t] = True                   # a folder of its own: whole
             else:
                 out |= {p: False for k in ("persona", "rulebook", "voice") if c.get(k) and not (p := (t / str(c[k])).resolve()).is_relative_to(state)}
         return [f"Read(/{p}/**)" if whole else f"Read(/{p})" for p, whole in out.items() if not p.is_relative_to(own)]
+
+    def apart(self, folder: Path) -> bool:
+        """`folder` (resolved) is a folder of a room's own: not in the state folder, and neither is nor holds it, the private folder
+        or the home."""
+        state = self.state.resolve()
+        return not folder.is_relative_to(state) and not any(h.is_relative_to(folder) for h in (self.private.resolve(), Path.home().resolve(), state))
+
+    def own_files(self, room: str) -> list[str]:
+        """A room's own files (people_paths): its state folder and its layer whole, or, where that layer is no folder of its own
+        (apart) or an owner room's too, only the persona, rulebook and voice files rooms.toml names in it."""
+        conf, layer = self.room_confs[room], context.layer_dir(self.private, self.room_confs[room])
+        alone = self.apart(layer) and not any(context.layer_dir(self.private, c) == layer for n, c in self.room_confs.items() if self.owner(n))
+        return [str(self.state / "rooms" / room), *([str(layer)] if alone else [str(layer / str(conf[k])) for k in ("persona", "rulebook", "voice") if conf.get(k)])]
+
+    def memory_reads(self, room: str) -> list[str]:
+        """The Read rule opening an admin room's own layer's memory folder, at the place its links lead to, to its Read, Grep and
+        Glob (2026-12-16: a room whose layer is the private folder had a read of its own memory/ refused, a red line on its card,
+        while its shell and read_memory read the same files): the layer's own rule names the folder as written, and Claude
+        Code lets a read through a link go only where a rule reaches the file behind it too. None where that folder is, or holds,
+        the private, home or state folder. A rule, never a `read` folder: that is an --add-dir, which Claude Code's sandbox opens
+        to the room's shell for writing (F4). never_read's denies still beat it."""
+        if not self.admin(room) or not (m := (context.layer_dir(self.private, self.room_confs[room]) / "memory").resolve()).is_dir():
+            return []
+        return [] if any(h.is_relative_to(m) for h in (self.private.resolve(), Path.home().resolve(), self.state.resolve())) else [f"Read(/{m}/**)"]
 
     def sign_ins(self, room: str) -> list[str]:
         """Read denies on the browser profile of each room room_reads opens, its Read tool's and its shell's: the web plug-in's
@@ -4044,25 +4071,28 @@ class Yerkd:
         return out
 
     def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any]) -> tuple[dict[str, Any], str, str, int, Path | None]:
-        """The PreToolUse gates in order: hardline, trash, restart, approval. (answer, line for the room, the line in its place
+        """The PreToolUse gates in order: hardline, trash, restart, people-files, approval. (answer, line for the room, the line in its place
         where the room's comparison fails: HELD_OTHERS for a hold, "" for the channel's own, the hold's id, 0 for none, and the
         held call's exact text as a file when too long to show, None for none: it rides with its own hold, never by the room's
         name)."""
         tool, ti = str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})
-        v = None
-        s = self.room_gates.get(name, self.gates)               # the room's own approval rules (gates.room_external)
+        v, work = None, str(self.state / "rooms" / name / "work")
+        s, cwd = self.room_gates.get(name, self.gates), str(payload.get("cwd") or work)     # the room's own approval rules (gates.room_external)
         if tool == "Bash":
             work = self.state / "rooms" / name / "work"
             v = gates.check_shell(str(ti.get("command") or ""), str(payload.get("cwd") or work), s, root=str(work),
                                   way=words.DELETE_WAY if self.owner(name) else "", work_trash=True)   # its own trash (gates.moved)
             if v and v.new_input is not None:
                 v.new_input = {**ti, **v.new_input}
-        if v is None and (what := gates.restart_hit(tool, ti, self.private, str(payload.get("cwd") or self.state / "rooms" / name / "work"))):
+        if v is None and (what := gates.restart_hit(tool, ti, self.private, cwd)):
             why = (words.REBUILDING if self.rebuild_running()
                    else words.IN_PROGRESS if any(r.human_turn() for r in self.rooms.values()) else "")
             if why:
                 model, line = gates.refused(what, why)
                 v = gates.Verdict("restart", "deny", model, line, f"{what}; {why}")
+        if v is None and (theirs := gates.people_hit(tool, ti, self.people_paths, cwd, self.people_paths.get(name, []))):    # its own excepted
+            v = gates.Verdict("people-files", "deny", words.PEOPLE_FILES.format(room=theirs),
+                              detail=f"{theirs}: {str(ti.get('command') or ti.get('file_path') or ti.get('notebook_path') or '')[:200]}")
         if v is None and tool == texts.TOOL and (why := self.text_refusal(name, str(ti.get("to") or ""), str(ti.get("text") or ""))):
             v = gates.Verdict("text", "deny", words.TEXT_NOT_SENT.format(why=why), detail=why)    # it could not go: nothing to approve
         if v is None and tool == deletes.TOOL and (why := self.delete_refusal(name, deletes.paths_of(ti))):
@@ -4072,7 +4102,7 @@ class Yerkd:
             v = gates.Verdict("email", "deny", words.EMAIL_NOT_SENT.format(why=why), detail=why)  # the same: nothing to approve
         if v is None and tool == "mcp__yerk__schedule" and ti.get("action") == "add" and (later := self.unserved(str(ti.get("room") or ""))):
             v = gates.Verdict("schedule", "deny", words.JOB_NOT_SERVED.format(room=later), detail=f"{later}: served from the restart")
-        key, shown, cwd = "", "", str(payload.get("cwd") or self.state / "rooms" / name / "work")
+        key, shown = "", ""
         hit = gates.external_hit(tool, ti, name, s, self.room_confs) if v is None else None
         to = gates.room_named(str(ti.get("room") or ""), self.room_confs) if hit and hit[0] == gates.STANDING else None
         if hit and to and (given := self.standing(name).get(to)):        # the owner's standing word for that room: no hold

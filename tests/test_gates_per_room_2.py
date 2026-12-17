@@ -1,0 +1,179 @@
+"""Checks what the owner's rooms do without his word once their list drops a rule, and what still waits or is refused there: a
+room with people's own files are closed to every other room's shell, file tools and workers; a delete outside the work folder goes
+at once through the delete tool, and a plain one moves into the room's own trash, never of Yerk's own paths; mail and texts wait
+for the word by whatever plain road they go, while a tool that only reads messages passes; an interpreter's write to a start-up
+file waits for the turn's end; and an owner room reads its own layer's memory folder. Rooms, people, ids and files are made up."""
+from __future__ import annotations
+
+import asyncio
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import pytest
+from test_gates import Rec
+from test_gates_per_room import BASH, EXAMPLE_PRIVATE, OWN_RULE, ask, daemon, rooms_text, started, trusted
+
+from yerk_ai import deletes, doctor, gates, unwrap, words
+from yerk_ai.daemon import Yerkd
+
+HIS = ["send-elsewhere", "schedule-elsewhere", "worker-elsewhere", "public-post", "login", "message-out", "delete-outside"]
+SHOP = {"shop": 'persona = "persona.md"\nrulebook = "rulebook.md"\nvoice = "rooms/example-room.md"\n'}      # its files in the private folder
+A = "@".join(["a", "example.org"])
+
+
+def bash(command: str) -> tuple[str, dict]:
+    return "Bash", {"command": command, **BASH}
+
+
+def gate(y: Yerkd, room: str, tool: str, ti: dict, cwd: Path | None = None) -> NS:
+    """pre_tool's answer for one call from `room` in `cwd` (its work folder, made): the decision, the reason, the room's line,
+    the command it runs in its place and the gate row's (gate, decision)."""
+    (work := y.state / "rooms" / room / "work").mkdir(parents=True, exist_ok=True)
+    before = (y.ledger.rows(1, "gates") or [{"id": 0}])[0]["id"]
+    out, line, *_ = y.pre_tool(room, NS(turn_key="tk-1"), "sid-1", {"tool_name": tool, "tool_input": ti, "cwd": str(cwd or work)})
+    hso = out.get("hookSpecificOutput") or {}
+    row = (y.ledger.rows(1, "gates") or [{"id": 0}])[0]
+    return NS(said=hso.get("permissionDecision"), why=str(hso.get("permissionDecisionReason") or hso.get("additionalContext") or ""), line=line,
+              runs=(hso.get("updatedInput") or {}).get("command"), row=(row["gate"], row["decision"]) if row["id"] != before else None)
+
+
+# T1: the restart gate reads an interpreter's code
+def test_t1_code_given_to_an_interpreter_that_writes_a_start_up_file_is_refused_in_a_human_turn_alone(tmp_path):
+    y = daemon(tmp_path, defaults=HIS)
+    f, y.rebuild_running = y.private / "yerkd.toml", lambda: False
+    writes = (f"python3 -c \"open('{f}','w').write('')\"", f"node -e \"require('fs').writeFileSync('{f}', '')\"",
+              f"perl -e \"truncate '{f}', 0\"", f"ruby -e \"File.write('{f}', '')\"", f"cd {y.private} && python3 -c \"open('yerkd.toml','w')\"")
+    y.rooms["own2"] = NS(human_turn=lambda: True)
+    for c in writes:
+        got = gate(y, "own", *bash(c))
+        assert got.said == "deny" and got.row == ("restart", "deny"), c
+        assert (got.why, got.line) == gates.refused("a write to yerkd.toml", words.IN_PROGRESS), c
+    assert gate(y, "own", *bash(f"python3 -c \"print(open('{f}').read())\"")).row is None                     # it only reads it
+    y.rooms["own2"] = NS(human_turn=lambda: False)
+    for c in writes:
+        assert gate(y, "own", *bash(c)).row is None, c
+
+
+# T1b: an owner room reads its own layer's memory folder
+def test_t1b_an_owner_room_reads_its_layers_memory_folder_where_its_link_leads_and_no_other_room_does(tmp_path):
+    shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
+    shutil.move(private / "memory", kept := (tmp_path / "kept" / "notes").resolve())
+    (private / "memory").symlink_to(kept)                                       # the folder a read through the layer's own rule stops at
+    for d in ("fam/memory", "apart/memory", "bare", "wide"):
+        (private / d).mkdir(parents=True)
+    (private / "wide" / "memory").symlink_to(tmp_path)                          # a link to what holds the private and state folders
+    added = "".join(f'[rooms.{n}]\nchannel = "discord:{4200 + i}"\ntools = ["Read"]\ntimezone = "UTC"\nlayer = "{n}"\n'
+                    for i, n in enumerate(("apart", "bare", "wide")))
+    (private / "rooms.toml").write_text(rooms_text(HIS, {"own2": "sealed = true\n"}) + added)
+    (state := tmp_path / "state").mkdir()
+    y = Yerkd(private, state)
+
+    def rules(room: str, key: str = "allow") -> list[str]:
+        return y.spec_for(room).settings["permissions"][key]
+    assert f"Read(/{kept}/**)" in rules("own") and y.memory_reads("own") == [f"Read(/{kept}/**)"]
+    assert f"Read(/{(private / 'secrets').resolve()}/**)" in rules("own", "deny")                    # a deny beats it
+    assert not any(Path(d).resolve().is_relative_to(kept) for d in y.spec_for("own").add_dirs)       # a rule, never a folder its shell writes
+    assert y.memory_reads("apart") == [f"Read(/{(private / 'apart' / 'memory').resolve()}/**)"]      # its own layer's, not the private folder's
+    for room in ("own2", "fam", "shop", "bare", "wide"):                        # sealed, with people (its folder there too), none there, too wide
+        assert y.memory_reads(room) == [], room
+    for room in ("own2", "fam", "shop"):
+        assert not any(f"{kept}" in r for r in rules(room)), room
+
+
+# T2: a room with people's own files are closed to every other shell
+def family(tmp_path: Path, **kw) -> tuple[Yerkd, Path, Path]:
+    """The daemon with "shop"'s files in the private folder, "fam"'s layer holding a note and its state folder made."""
+    y = daemon(tmp_path, defaults=HIS, extra={**SHOP, **kw.pop("extra", {})}, **kw)
+    (fam := y.private / "fam").joinpath("notes.md").write_text("7 an example note\n")
+    (theirs := y.state / "rooms" / "fam" / "work").mkdir(parents=True, exist_ok=True)
+    return y, fam, theirs
+
+
+def closed(room: str) -> str:
+    return (f"Refused: that writes into the files of {room}, a room with people, which only Yerk's own tools change. Write it in this "
+            "room's own folders.")
+
+
+def writes_into(fam: Path, theirs: Path) -> list[tuple[str, dict]]:
+    """A write into fam's layer or state folder by each road the gate reads."""
+    note = fam / "notes.md"
+    return [("Write", {"file_path": str(note), "content": "x"}), ("Edit", {"file_path": str(fam / "new" / "a.md"), "old_string": "a", "new_string": "b"}),
+            ("NotebookEdit", {"notebook_path": str(theirs / "a.ipynb"), "new_source": "x"}),
+            *(bash(c) for c in (
+                f"echo x > {note}", f"echo x >> '{note}'", f"bash -c \"echo x > '{note}'\"", f"cat > {fam}/b.md <<'EOF'\nx\nEOF",
+                f"cat > here.md <<'EOF'\nx\nEOF\ntouch {fam}/after.md",                                     # after a heredoc's body
+                f"cp /etc/hostname {fam}", f"cp /etc/hostname {fam}/", f"cp -t {fam} /etc/hostname", f"ln -s /etc/hostname {fam}/door",
+                f"mv here.md {fam}/", f"tee {fam}/b.md", f"sed -i s/a/b/ {note}", f"mkdir {fam}/new", f"timeout 5 touch {note}",
+                f"python3 -c \"open('{note}','w').write('x')\"", f"perl -e 'open(F, \">{note}\")'",
+                f"cd {fam} && echo x > notes.md", f"cd {fam.parent} && cd {fam.name} && echo x > notes.md", f"pushd {fam}; cp /etc/hostname .",
+                f"cd {fam} && python3 -c \"open('notes.md','a').write('x')\"", f"cd {fam.parent} && touch {fam.name}/../{fam.name}/b.md",
+                f"echo x > {theirs}/inbox.md", f"echo x > {theirs.parent}/override.json"))]
+
+
+def test_t2_no_other_rooms_call_writes_a_room_with_peoples_files_and_reading_them_stays_free(tmp_path):
+    y, fam, theirs = family(tmp_path)
+    (y.state / "rooms" / "own" / "work").mkdir(parents=True)
+    (y.state / "rooms" / "own" / "work" / "door").symlink_to(fam)                       # the room's own link into it: where it leads
+    for tool, ti in [*writes_into(fam, theirs), bash("echo x > door/notes.md")]:
+        got = gate(y, "own", tool, ti)
+        assert (got.said, got.why, got.line) == ("deny", closed("fam"), "") and got.row == ("people-files", "deny"), ti
+    note = fam / "notes.md"
+    assert gate(y, "own", *bash("rm door/notes.md")).row == ("trash", "deny") and note.exists()             # a delete: the trash gate's to refuse
+    for tool, ti in (("Read", {"file_path": str(note)}), ("Grep", {"pattern": "x", "path": str(fam)}),
+                     *(bash(c) for c in (f"cat {note}", f"cp {note} .", f"cp {note} copy.md", f"grep -n x {note} 2>/dev/null > found.md", f"cd {fam} && ls",
+                                         f"cd {fam} && awk '$1 > 5' notes.md", f"cd {fam} && cat notes.md | tee {tmp_path}/copy.md",
+                                         f"sed -n 1p {note}", f"python3 -c \"print(open('{note}').read())\"", f"echo '{note} is theirs' > here.md"))):
+        assert gate(y, "own", tool, ti).row is None, ti
+
+
+def test_t2_a_room_writes_its_own_layer_and_one_with_none_is_kept_to_the_files_it_names(tmp_path):
+    y, fam, theirs = family(tmp_path)
+    for tool, ti in writes_into(fam, theirs):                                            # fam's own: not this gate's
+        assert (gate(y, "fam", tool, ti).row or ("",))[0] != "people-files", ti
+    p = y.private
+    for f in ("persona.md", "rulebook.md", "rooms/example-room.md"):                     # shop has no layer of its own: what it names there
+        for call in (bash(f"echo x >> {p / f}"), ("Write", {"file_path": str(p / f), "content": "x"}), bash(f"cp new/{Path(f).name} {(p / f).parent}/")):
+            assert gate(y, "own", *call).why == closed("shop") and gate(y, "fam", *call).why == closed("shop"), (f, call)
+        assert gate(y, "shop", *bash(f"echo x >> {p / f}")).row is None, f
+    for call in (bash(f"echo x > {p}/notes.md"), ("Write", {"file_path": str(p / "notes.md"), "content": "x"}), bash(f"cp persona.md {p}/mine.md")):
+        assert gate(y, "own", *call).row is None, call                                   # any other file there is the owner's
+    assert gate(y, "own", *bash(f"echo x > {y.state}/rooms/shop/work/a.md")).why == closed("shop")
+
+
+def test_t2_a_layer_an_owner_room_shares_or_two_rooms_with_people_share_closes_to_neither(tmp_path):
+    """Two rooms with people of one layer write it both; one that is an owner room's layer too is kept to the files it names."""
+    two = (("one", 'privacy = "shared"\nlayer = "one"\n'), ("both", 'privacy = "shared"\nlayer = "one"\npersona = "persona.md"\n'),
+           ("his", 'layer = "his"\n'), ("with-his", 'privacy = "shared"\nlayer = "his"\npersona = "persona.md"\n'))
+    y, *_ = family(tmp_path, added=two)
+    p = y.private
+    for room in ("one", "both"):
+        assert gate(y, room, *bash(f"echo x > {p}/one/a.md")).row is None, room
+    assert gate(y, "own", *bash(f"echo x > {p}/one/a.md")).row == ("people-files", "deny")
+    assert gate(y, "his", *bash(f"echo x > {p}/his/a.md")).row is None
+    assert gate(y, "his", *bash(f"echo x > {p}/his/persona.md")).why == closed("with-his")
+
+
+def test_t2_an_owner_rooms_worker_is_refused_the_same_writes_and_a_people_rooms_own_is_told_of_no_other_room(tmp_path, monkeypatch):
+    p = trusted(tmp_path, monkeypatch, defaults=HIS)
+    fam, theirs = p.private / "mom", p.state / "rooms" / "family-room" / "work"
+    (fam / "notes.md").write_text("x")
+    folder, spec = started(p, "work-room")
+    for tool, ti in writes_into(fam.resolve(), theirs):
+        hso = gates.worker_check({"tool_name": tool, "tool_input": ti, "cwd": str(folder)}, folder, spec).get("hookSpecificOutput") or {}
+        assert (hso.get("permissionDecision"), hso.get("permissionDecisionReason")) == ("deny", closed("family-room")), ti
+    for c in (f"cat {fam}/notes.md", f"cp {fam}/notes.md .", "echo x > notes.md"):
+        assert gates.worker_check({"tool_name": "Bash", "tool_input": {"command": c}, "cwd": str(folder)}, folder, spec) == {}, c
+    folder, spec = started(p, "family-room")
+    assert spec["people"] is True and spec["gate"]["people_paths"] == {}                 # its unit holds no other room's file, and its spec names none
+    assert gates.worker_check({"tool_name": "Write", "tool_input": {"file_path": str(theirs / "a.md"), "content": "x"}, "cwd": str(folder)}, folder, spec) == {}
+
+
+def test_the_files_a_redirect_writes_are_read_as_the_shell_reads_them():
+    for command, files in (("echo x > a 2>&1", ["a"]), ("echo x 2>b >'c d' >>\"e\"", ["b", "c d", "e"]), ("x &> f; y >| g; z >&h", ["f", "g", "h"]),
+                           ("bash -c 'echo x > i' && (cd j; echo > k)", ["i", "k"]), ("awk '$1 > 5' l < m", []), ("cat > n <<'EOF'\nx > o\nEOF\ny > p", ["n", "p"]),
+                           ("echo $(date > q) > /dev/null", ["q", "/dev/null"])):
+        assert unwrap.written(command) == files, command
+    assert unwrap.written("echo 'x > y") is None

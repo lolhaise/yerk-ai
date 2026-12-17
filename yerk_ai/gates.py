@@ -15,6 +15,8 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
 - restart: a write to a file yerkd reads at start (yerkd.toml, rooms.toml, accounts.toml) or a
   restart of yerkd is refused while the memory index rebuilds or a human turn is running, with one
   plain line to the room;
+- people files: a write into a room with people's own files (its state folder, its layer, else the persona, rulebook and voice
+  files it names) by any other room's file tools or shell, or by an owner room's worker, is refused (people_hit); reading is free;
 - one reading: the hardline, approval and restart rules read a shell command as the delete rules do, as what would really run
   (runs, unwrap), so a held command is held behind a wrapper, in a nested shell or by its full path too;
 - approval: an action named external (a send to another room, a job booked in another room or a worker started for
@@ -338,8 +340,9 @@ def moved(paths: list[str], cwd: str, root: str) -> tuple[str, str]:
 def restart_hit(tool: str, ti: dict[str, Any], private: Path, cwd: str = "") -> str | None:
     """Would this call restart yerkd, or write a file it reads only at start? -> what, else None. A shell command's write is
     read as own_gate_hit reads one: a redirect into the file (a nested shell's too), or a program that changes what it names
-    (WRITERS, sed -i, perl -i) or a copy whose target it is among what would really run (unwrap); a relative word is read
-    against `cwd`, the command's folder, and against the private folder, so a `cd` into it first is no way round."""
+    (WRITERS, sed -i, perl -i), a copy whose target it is or code given to an interpreter that names the file and writes
+    (WRITES_IN_CODE) among what would really run (unwrap); a relative word is read against `cwd`, the command's folder, and
+    against the private folder, so a `cd` into it first is no way round."""
     targets = {str((private / f).resolve()) for f in RESTART_FILES} | {str(private / f) for f in RESTART_FILES}
     if tool in WRITE_TOOLS:
         fp = str(ti.get("file_path") or ti.get("notebook_path") or "")
@@ -371,6 +374,8 @@ def restart_hit(tool: str, ti: dict[str, Any], private: Path, cwd: str = "") -> 
                                                                              if there and os.path.basename(a) in RESTART_FILES), "")
         elif name in WRITERS or name in ("sed", "perl") and any(re.match(r"-[A-Za-z]*i|--in-place", a) for a in args):
             hit = next((n for a in words if (n := start_file(a.removeprefix("of=") if name == "dd" else a))), "")
+        elif name.startswith(INTERPRETERS) and WRITES_IN_CODE.search(code := " ".join(args)):
+            hit = next((n for w in re.findall(r"[^\s'\"<>|;&=(),]+", code) if (n := start_file(w))), "")
         else:
             hit = ""
         if hit:
@@ -421,6 +426,61 @@ def own_gate_hit(tool: str, ti: dict[str, Any], folder: Path, cwd: str) -> str |
         if hit:
             return hit
     return None
+
+
+def people_hit(tool: str, ti: dict[str, Any], protected: dict[str, list[str]], cwd: str, own: Iterable[str] = ()) -> str | None:
+    """Would this call write a room with people's own files (`protected`: each such room's paths by its name, Yerkd.people_paths),
+    which only Yerk's own tools change? -> that room's name, else None. Read as own_gate_hit reads a worker's gate file: a file
+    tool by its path; a shell command with the write evident in its text: a redirect into one (quoted or not, a nested shell's
+    too: unwrap.written), a program that changes what it names (WRITERS, sed -i, perl -i) with one among its words, a copy or a
+    move that lands on one, or code given to an interpreter that names one and writes (WRITES_IN_CODE). A word is theirs when
+    it is one of the paths or lies under one, as written or where its links lead; a relative one is read against `cwd` and
+    against each folder the command goes to (cd, pushd). One of `own`, the calling room's, is never a hit. Reading any of it
+    is free by any program."""
+    def forms(path: str) -> tuple[str, str]:
+        return os.path.normpath(path), os.path.realpath(path)
+    theirs = [(room, q) for room, paths in protected.items() for p in paths for q in forms(p)]
+    mine, at = [q for p in own for q in forms(p)], [cwd]
+
+    def whose(word: str) -> str:
+        there = os.path.expanduser(os.path.expandvars(word))
+        for q in (q for a in at for q in forms(os.path.join(a, there))) if word else ():
+            if not any(q == m or q.startswith(m + os.sep) for m in mine) and (
+                    room := next((r for r, t in theirs if q == t or q.startswith(t + os.sep)), "")):
+                return room
+        return ""
+    if tool in WRITE_TOOLS:
+        return whose(str(ti.get("file_path") or ti.get("notebook_path") or "")) or None
+    if tool != "Bash":
+        return None
+    command = str(ti.get("command") or "")
+    cmds = [(os.path.basename(argv[0]), argv[1:]) for argv in unwrap.unwrap(command, whole=True) or [] if argv]
+    for to in (next((a for a in args if not a.startswith("-")), "~") for name, args in cmds if name in _MOVERS):
+        at += [q for a in dict.fromkeys((cwd, at[-1])) if (q := os.path.join(a, os.path.expanduser(os.path.expandvars(to)))) not in at]
+    # a redirect as the shell reads it; one written inside an interpreter's own code by its whole path alone, since a relative
+    # word after a `>` there is any comparison (`awk '$1 > 5'` in a folder of theirs is a read)
+    into = [*(unwrap.written(command) or []), *(m[1] for m in REDIRECT.finditer(shellguard.strip_heredocs(command)) if m[1][0] in "/~")]
+    for name, args in cmds:
+        words = [a for a in args if not a.startswith("-")]
+        if name in COPIERS or name == "mv":          # what it lands on: its last word, or a source's name in that folder
+            last = folder_named(args) if name != "rsync" else ""
+            last, froms = (last, words) if last else (words[-1], words[:-1]) if len(words) > 1 else (".", words)
+            into += [last] * (last != ".") + [os.path.join(last, os.path.basename(a.rstrip("/"))) for a in froms]
+        if name in (*WRITERS, "mkdir", "rmdir") or name in ("sed", "perl") and any(re.match(r"-[A-Za-z]*i|--in-place", a) for a in args):
+            into += [a.removeprefix("of=") for a in words if name != "dd" or a.startswith("of=")]
+        elif name.startswith(INTERPRETERS) and WRITES_IN_CODE.search(code := " ".join(args)):
+            into += re.findall(r"[^\s'\"<>|;&=(),]+", code)
+    return next((room for w in dict.fromkeys(into) if (room := whose(w))), None)
+
+
+def folder_named(args: list[str]) -> str:
+    """The folder a cp, mv, ln or install names before its sources (-t DIR, --target-directory=DIR), "" when it names none."""
+    for k, a in enumerate(args):
+        if a == "--target-directory" or re.fullmatch(r"-[A-Za-z]*t", a):
+            return args[k + 1] if k + 1 < len(args) else ""
+        if a.startswith(("--target-directory=", "-t")):
+            return a.partition("=")[2] if a.startswith("--") else a[2:]
+    return ""
 
 
 def room_named(value: str, rooms: dict[str, dict[str, Any]]) -> str | None:
@@ -546,8 +606,9 @@ def is_go(prompt: str, sender: str, s: Settings) -> bool:
 def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) -> dict[str, Any]:
     """A worker's PreToolUse (workers.py writes the hook): the room's gates on what it would run, with
     deletes held to the worker's own folder. A worker has nobody to say the word, so an external action,
-    a write to Yerk AI's config or a restart of it is refused, never held; so is a write to its own gate files (own_gate_hit),
-    an MCP tool it was not given (given) and an add-on call that carries the owner's word, `confirmed` (need 83)."""
+    a write to Yerk AI's config or a restart of it is refused, never held; so is a write to its own gate files (own_gate_hit)
+    or into a room with people's own files (people_hit, an owner room's worker's), an MCP tool it was not given (given) and an
+    add-on call that carries the owner's word, `confirmed` (need 83)."""
     g = dict(spec.get("gate") or {})
     s = Settings(trash=tuple(g.get("trash") or find_trash()),
                  external={str(k): dict(v) for k, v in dict(g.get("external") or EXTERNAL).items()})
@@ -556,6 +617,8 @@ def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) ->
     if (name := own_gate_hit(tool, ti, folder, str(payload.get("cwd") or folder))):
         v = Verdict("worker", "deny", f"Refused: {name} is this worker's own gate file, written by the daemon, and a worker never "
                                       "changes it. Read it if you need it; write your own files beside it.")
+    if v is None and (theirs := people_hit(tool, ti, dict(g.get("people_paths") or {}), str(payload.get("cwd") or folder))):
+        v = Verdict("people-files", "deny", words.PEOPLE_FILES.format(room=theirs))
     if v is None and (seen := walled_hit(tool, ti, spec, str(payload.get("cwd") or folder))):
         v = Verdict("worker", "deny", f"Refused: {seen} holds this worker's login or its processes' environment, and a worker "
                                       "from a room with people never reads it. Go on with the brief without it.")
