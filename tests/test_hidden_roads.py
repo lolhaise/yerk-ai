@@ -108,7 +108,7 @@ def test_a_workers_settings_hold_the_cleaning_hook_whose_very_command_prints_the
     assert got["hooks"]["PreToolUse"] == [{"matcher": "*", "hooks": [{"type": "command", "command": cmd, "timeout": 15, "onFailure": "block"}]}]
     assert (got["autoCompactWindow"], got["sandbox"], sorted(got)) == (400_000, {"enabled": True}, ["autoCompactWindow", "hooks", "sandbox"])
     post_hook = got["hooks"]["PostToolUse"]
-    assert post_hook == [{"matcher": "*", "hooks": [{"type": "command", "command": shlex.join([sys.executable, "-I", "-S", str(PACKAGE / "hidden.py")]),
+    assert post_hook == [{"matcher": "*", "hooks": [{"type": "command", "command": shlex.join([sys.executable, "-I", "-S", str(PACKAGE / "hidden.py"), str(tmp_path)]),
                                                      "timeout": 15}]}]
     run = post_hook[0]["hooks"][0]["command"]
     env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": "/nonexistent"}       # -I: none of it is read

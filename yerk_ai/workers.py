@@ -23,6 +23,8 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   line, ticked as the worker ticks them. An inotify watch on the folder wakes the daemon when a file
   there is written; the adapter edits at most once a second, the latest text winning, as it does
   for turn cards. Its words come from words.py (STYLE.md): no path and no exit code in a room.
+- The clock: `claude -p` shows a run the date and never the time, so beside a tool's result, at most once a minute, the one hook
+  it has after a tool call says how much of the cap has gone (gate_settings, hidden.py, clock.py), an agent job's too.
 - Completion: the unit's ExecStopPost writes exit.json (systemd's SERVICE_RESULT, EXIT_CODE and
   EXIT_STATUS, and how many of its processes the kernel killed for memory) and the same watch sees it. The card settles
   with the outcome in plain words (finished clean, stopped: timed out, stopped by the owner, died: why, lost; a death
@@ -309,7 +311,7 @@ def walled_trash(gate: dict[str, Any], folder: Path) -> dict[str, Any]:
     return {**gate, "trash": [*t, "--trash-dir", str(folder / ".trash")]} if t and os.path.basename(t[0]) in ("trash", "trash-put") else gate
 
 
-CLEANS = shlex.join([sys.executable, "-I", "-S", str(PACKAGE / "hidden.py")])   # a worker's PostToolUse hook: the standard library alone
+CLEANS = shlex.join([sys.executable, "-I", "-S", str(PACKAGE / "hidden.py")])   # a worker's PostToolUse hook, before its folder: the standard library alone
 
 
 def gate_settings(folder: Path, window: int = 0, shell: dict[str, Any] | None = None) -> Path:
@@ -317,15 +319,17 @@ def gate_settings(folder: Path, window: int = 0, shell: dict[str, Any] | None = 
     process (gates.py worker-hook: no daemon round trip, no secret) with the worker's folder as the root. A hook that
     cannot start, times out or dies (a checkout that does not import mid-deploy) blocks the call (`onFailure`), as a
     hook that cannot read it does: Claude Code lets the call through otherwise. And one PostToolUse hook on every tool,
-    hidden.py run as a program (CLEANS, no `onFailure`: the tool has run), so a result holding a character a screen does not
-    show reaches the model without it, as a room's does through the daemon. `window`: its autoCompactWindow, set by
+    hidden.py run as a program (CLEANS, no `onFailure`: the tool has run) with the folder as its argument, so a result holding
+    a character a screen does not show reaches the model without it, as a room's does through the daemon, and at most once a
+    minute a line beside a result says how much of the cap has gone (clock.py): one process after a call, never two. Why not
+    the PreToolUse one: a hook there that meets its timeout refuses its call. `window`: its autoCompactWindow, set by
     Yerk since Claude Code 2.1.334's own default for -p runs on a 1M model is near 400K (Workers.start); 0: no key. `shell`:
     a people room's worker's sandbox (walled_shell)."""
     cmd = shlex.join(["env", f"PYTHONPATH={PACKAGE.parent}", sys.executable, "-P", "-m", "yerk_ai.gates", "worker-hook", str(folder)])
     path = folder / "settings.json"
     gate: dict[str, Any] = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
         {"type": "command", "command": cmd, "timeout": 15, "onFailure": "block"}]}],
-        "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": CLEANS, "timeout": 15}]}]}}
+        "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": f"{CLEANS} {shlex.quote(str(folder))}", "timeout": 15}]}]}}
     path.write_text(json.dumps({**gate, **({"autoCompactWindow": window} if window else {}), **({"sandbox": shell} if shell else {})}, indent=1))
     return path
 
@@ -989,6 +993,8 @@ def run(spec_path: Path) -> int:
     if spec.get("settings"):                                   # the gates' hook (gate_settings)
         argv += ["--settings", str(spec["settings"])]
     os.dup2(os.open(spec["prompt"], os.O_RDONLY), 0)         # the prompt on stdin; the opened fd closes on exec
+    with contextlib.suppress(OSError):                       # when its clock starts (clock.py); without it, when PROMPT.md was written
+        (spec_path.parent / ".started").write_text(f"{time.time():.0f}")
     os.execvpe(argv[0], argv, env)
 
 
