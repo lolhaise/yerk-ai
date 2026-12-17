@@ -236,6 +236,17 @@ def test_a_hit_that_says_again_what_one_above_it_says_makes_room_for_the_next(tm
     assert ids(memory.fuse(half, half, 2)) == [1, 2]
 
 
+def test_what_every_line_of_a_rooms_log_shares_makes_no_copy_of_two_things_said():
+    """A day-log line's time, room, author and marks: with them two short messages of one room share most of their words."""
+    line = "- 09:{}:05+00:00 den#discord:100200300 owner@someone: {} [c:private] [m:{}]".format
+    for one, two in (("is the blue kettle fixed", "swimming ends when tonight exactly"),
+                     ("is the blue kettle back from the repair shop", "what is the time of the swimming class tonight")):
+        rows = said(line(11, one, 71), line(12, two, 72), *OTHERS)
+        assert ids(memory.fuse(rows, rows, 2)) == [1, 2], one
+    again = said(line(11, SAID, 71), f"notes of the day\n{line(12, SAID, 72)}", *OTHERS)                  # the same thing said twice still is one
+    assert ids(memory.fuse(again, again, 2)) == [1, 3]
+
+
 def test_the_copy_stands_in_the_twelve_a_room_is_given_below_the_six(tmp_path, monkeypatch):
     s, rows, _ = bench_layer(tmp_path)
     pick = [dict(rows[i], text=t) for i, t in enumerate((SAID, COPY, *OTHERS))]

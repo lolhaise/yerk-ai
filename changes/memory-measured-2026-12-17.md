@@ -3,7 +3,8 @@
 - A line of a fact card, a file in the memory's own `facts/`, counts one and a half times a note's on the same ranks, so what a card
   says comes up before the days that only mention it. A folder of that name anywhere else is notes, as before.
 - One thing said in three places takes one place. Among a search's first six hits, one that shares 60 percent of the shorter one's
-  words with a hit above it gives its place to the next; a room that asks for twelve finds it below the six. The first hit of each of
+  words with a hit above it gives its place to the next (the time, room, author and marks every day-log line has are left out of the
+  count); a room that asks for twelve finds it below the six. The first hit of each of
   the two searches, by words and by meaning, always stays, and nothing is dropped when there is no next one. A search by words alone
   (no yerk-index, or no key) ranks its copies as before: the rule was measured with both.
 - `yerk curate`, the memory's nightly upkeep, skips no night. It reads each day after the last one a finished run read, the newest

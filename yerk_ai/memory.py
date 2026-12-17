@@ -1451,8 +1451,12 @@ RECORD = 0.5         # a stored message's share of the fused score beside a note
                      # the window (measured on the 164-question set after the Oct 21 import: top six 99 to 105, top one 56 to 60)
 FACT = 1.5           # a fact card's line beside a note's: the card says how a thing is, the days only mention it
 COPY = 0.6           # a chunk that shares this part of the shorter one's words with a hit above it says the same thing again (`uncopied`; with
-                     # FACT, on the 209-question set, Dec 16, one half of it kept shut while they were tried: top six 125 to 134)
+                     # FACT, on the 209-question set, Dec 16, one half of it kept shut while they were tried: top six 125 to 132; of 24
+                     # real searches whose six changed, read without knowing which was which, 12 better, 5 worse)
 COPY_WORDS = 8       # and each of the two is of this many words or more: two short lines share words by chance
+# what a day-log line has beside what was said (format_line: its time, room and who, its marks), shared by every line of a room: out of
+# the words two chunks are compared by, since with it nearly half the copies among such lines were two different things said
+FRAME = re.compile(r"^- \d\d:\d\d:\d\d(?:[+-]\d\d:\d\d)? \S+ [\w-]+(?:@\S+)?: | \[[acm]:[^\]\s]*\]", re.M)
 MEANING_WAIT = 5.0   # seconds a recall waits for yerk-index's meaning search (its own provider wait is shorter)
 INDEX_SEEN = "YERK_INDEX_SEEN"   # the pid a deploy saw yerk-index alive under, for its walled checks (deploy.index_held)
 READ_ON = 2000       # a room that may not read everything reads on at most this many keyword rows past the pool (memindex.search), past the
@@ -1553,14 +1557,14 @@ def meaning(s: Settings, query: str, pool: int = POOL, deadline_s: float = MEANI
 
 
 def uncopied(order: list[dict[str, Any]], held: list[int], k: int) -> set[int]:
-    """The ids of the k hits of `order`, best first, that are shown: each but a copy, which shares COPY of the shorter one's words with a
-    hit kept above it, both of COPY_WORDS or more, and makes room for the next. A `held` one always stays, and so does a copy when no
+    """The ids of the k hits of `order`, best first, that are shown: each but a copy, which shares COPY of the shorter one's words (a day-log
+    line's FRAME aside) with a hit kept above it, both of COPY_WORDS or more, and makes room for the next. A `held` one always stays, and so does a copy when no
     next one is left to take its place."""
     kept, out, copies = list[frozenset[str]](), set(held), list[int]()
     for h in order:
         if len(out) >= k:
             break
-        bag = frozenset(memindex.WORD.findall(memindex.norm(h["text"])))
+        bag = frozenset(memindex.WORD.findall(memindex.norm(FRAME.sub(" ", h["text"]))))
         if h["id"] in out or not any((n := min(len(bag), len(b))) >= COPY_WORDS and len(bag & b) >= COPY * n for b in kept):
             out.add(h["id"])
             kept.append(bag)
