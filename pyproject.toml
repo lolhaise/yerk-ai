@@ -1,5 +1,5 @@
-# The Python project file: the package's name and version, the libraries it needs, the three commands it installs
-# (yerk, yerkd and yerk-index), the files its wheel carries, and the settings of its test, type and lint tools. You
+# The Python project file: the package's name and version, the libraries it needs, the four commands it installs
+# (yerk, yerkd, yerk-index and yerk-relay), the files its wheel carries, and the settings of its test, type and lint tools. You
 # change it by hand to add a library or a command; `uv sync` installs what it names, at the versions pinned in uv.lock.
 [project]
 name = "yerk-ai"
@@ -21,6 +21,7 @@ dependencies = [
 yerk = "yerk_ai.cli:main"
 yerkd = "yerk_ai.daemon:main"
 yerk-index = "yerk_ai.memindex:main"
+yerk-relay = "yerk_ai.relay.__main__:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "mypy>=1.15", "hypothesis>=6.100", "ruff>=0.8", "pip-audit>=2.7"]

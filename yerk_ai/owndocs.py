@@ -65,7 +65,7 @@ def parser_lines(p: argparse.ArgumentParser, depth: int) -> list[str]:
 
 def commands() -> str:
     scripts = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["scripts"]
-    out = head("Commands", "the parsers in " + ", ".join(f"yerk_ai/{v.split(':')[0].split('.')[-1]}.py" for v in scripts.values()),
+    out = head("Commands", "the parsers in " + ", ".join(v.split(":")[0].replace(".", "/") + ".py" for v in scripts.values()),
                "The commands pyproject.toml installs, each command and flag with the help its parser gives it.")
     for name, target in scripts.items():
         p = importlib.import_module(target.split(":")[0]).parser()
