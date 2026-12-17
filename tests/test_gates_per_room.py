@@ -45,8 +45,11 @@ SAMPLE = {
     "text-out": ("mcp__yerk__text", {"to": "an example person", "text": "Hello."}),
     "email-out": ("mcp__yerk__email", {"to": "@".join(["someone", "example.org"]), "subject": "Hello", "body": "Hello."}),
     "delete-outside": ("mcp__yerk__delete", {"paths": ["/nonexistent/example/old.txt"]}),
+    "people-files": ("Bash", {"command": "echo x | tee rooms/fam/work/a.md rooms/shop/work/a.md", **BASH}),     # from the state folder (ask)
 }
-FIRST = {"text-out": "text", "email-out": "email", "delete-outside": "delete"}   # the tool's own refusal of a room not the owner's
+# a room not the owner's is refused before the word is asked: by the tool itself, or (people-files) by whose files they are
+FIRST = {"text-out": "text", "email-out": "email", "delete-outside": "delete", "people-files": "people-files"}
+WORKERS = {k: v for k, v in SAMPLE.items() if k != "people-files"}       # a worker's is by the paths its spec names (test_gates_per_room_2, T2)
 
 
 def rooms_text(defaults=None, extra=None, raw="", added=()) -> str:
@@ -166,6 +169,7 @@ def test_t3_every_rule_holds_in_a_room_with_people_and_for_its_workers_whatever_
     for rule in () if dropped else (r for r in every if r not in FIRST):                   # a text, an email, a delete: its own check first
         tool, ti = SAMPLE[rule]
         assert ask(y, "own2", tool, ti) == ("deny", ("approval", "hold", rule)), rule
+    assert goes(y, "own2", *SAMPLE["people-files"]) if dropped else held(y, "own2", "people-files")
     for room in ("fam", "shop"):                                                           # I1
         for rule, (tool, ti) in SAMPLE.items():
             said, row = ask(y, room, tool, ti)
@@ -173,10 +177,10 @@ def test_t3_every_rule_holds_in_a_room_with_people_and_for_its_workers_whatever_
             assert said == "deny" and row and row[:2] == want and (rule in FIRST or row[2] == rule), (how, room, rule, row)
     p = trusted(tmp_path / "workers", monkeypatch, **conf)
     his = started(p, "work-room")                                                          # his room's worker dropped it
-    assert refused(his, *SAMPLE["public-post"]) is not dropped and all(dropped or refused(his, *SAMPLE[r]) for r in every)
+    assert refused(his, *SAMPLE["public-post"]) is not dropped and all(dropped or refused(his, *call) for call in WORKERS.values())
     for worker in (started(p, "family-room"), job_worker(p, tmp_path / "workers", "family-room", "recipes")):   # I2, I3
         assert worker[1]["people"] is True
-        for rule, (tool, ti) in SAMPLE.items():
+        for rule, (tool, ti) in WORKERS.items():
             assert refused(worker, tool, ti), (how, rule)
 
 

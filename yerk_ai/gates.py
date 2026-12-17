@@ -17,13 +17,14 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
   restart of yerkd is refused while the memory index rebuilds or a human turn is running, with one
   plain line to the room;
 - people files: a write into a room with people's own files (its state folder, its layer, else the persona, rulebook and voice
-  files it names) by any other room's file tools or shell, or by an owner room's worker, is refused (people_hit); reading is free;
+  files it names, people_hit) by another room with people is refused, and by an owner room's worker; from an owner room it is held
+  as an approval rule of its own (people-files), off in a room whose list drops it, its workers too; reading is free;
 - one reading: the hardline, approval and restart rules read a shell command as the delete rules do, as what would really run
   (runs, unwrap), so a held command is held behind a wrapper, in a nested shell or by its full path too;
 - approval: an action named external (a send to another room, a job booked in another room or a worker started for
   another room, an owner room's line to the machine room excepted, a public post, a login, money, a
-  message out through another tool, a text or an email in the owner's name, a delete for good outside the work folder, or a rule in
-  yerkd.toml [gates.external]) is held, one plain
+  message out through another tool, a text or an email in the owner's name, a delete for good outside the work folder, a write into the
+  files of a room with people, or a rule in yerkd.toml [gates.external]) is held, one plain
   line to the room, until an approver says the word in the room's running turn; then that same call
   (its normalised text, and a shell command's working folder) runs once, and any other call is held again. A job an
   owner room books in a room the owner gave it their standing word for (`schedule`'s `standing`) is not held (STANDING).
@@ -112,6 +113,9 @@ EXTERNAL: dict[str, dict[str, str]] = {
     "email-out": {"tool": r"^mcp__yerk__email$", "what": "an email in your name"},  # the same: off, no email goes (emails.py)
     # its paths shown; off in an owner room's list: each goes unasked (Yerkd.tool_delete), its refusals kept (deletes.why)
     "delete-outside": {"tool": r"^mcp__yerk__delete$", "what": "a delete for good"},
+    # a write into a room with people's own files, known by its paths (people_hit; external_hit is handed whose), so no tool's name is
+    # here; off in an owner room's list, that room and its workers write them unasked. A room with people is refused, never held
+    "people-files": {"tool": r"^$", "what": "a change to the files of a room with people"},
 }
 # need 192: the one rule the owner's standing word lifts, for a job an owner room books in a room it names (Yerkd.standing); a
 # worker started there and a send there wait for the word as before
@@ -541,11 +545,12 @@ def machine_room(frm: str, to: str, rooms: dict[str, dict[str, Any]]) -> bool:
 
 
 def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
-                 rooms: dict[str, dict[str, Any]] | None = None) -> tuple[str, str, str] | None:
+                 rooms: dict[str, dict[str, Any]] | None = None, theirs: str = "") -> tuple[str, str, str] | None:
     """(rule, what in plain words, the call in one line) for an action named external, else None. With `rooms`
     (rooms.toml's) a send names a room by its channel too (room_named); without, by its name only. A rule for another
     room ("other") holds a call that names any room but its own; one an owner room dropped ("people", room_external) holds
-    it toward a room with people or a room it cannot name, and passes another owner room."""
+    it toward a room with people or a room it cannot name, and passes another owner room. `theirs`: the room with people whose
+    own files the call writes (people_hit), held as people-files when no other rule holds the call: a mail names itself first."""
     parts = shell(str(ti.get("command") or "")) if tool == "Bash" else []
     read = [norm for _, _, norm in parts] + (runs(str(ti.get("command") or "")) if tool == "Bash" else [])   # as written, then as it would run
     for name, rule in s.external.items():
@@ -570,6 +575,9 @@ def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
         if ti.get("room"):
             what = f"{what} ({to or ti['room']})"
         return name, what, f"{tool} {str(ti)[:140]}"
+    if theirs and "people-files" in s.external:
+        what = s.external["people-files"].get("what", "people-files")
+        return "people-files", f"{what} ({theirs})", str(ti.get("command") if tool == "Bash" else f"{tool} {ti}")[:160]
     return None
 
 
@@ -644,7 +652,7 @@ def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) ->
     """A worker's PreToolUse (workers.py writes the hook): the room's gates on what it would run, with
     deletes held to the worker's own folder. A worker has nobody to say the word, so an external action,
     a write to Yerk AI's config or a restart of it is refused, never held; so is a write to its own gate files (own_gate_hit)
-    or into a room with people's own files (people_hit, an owner room's worker's), an MCP tool it was not given (given) and an
+    or into a room with people's own files (people_hit, an owner room's worker's, unless its room's list drops people-files), an MCP tool it was not given (given) and an
     add-on call that carries the owner's word, `confirmed` (need 83)."""
     g = dict(spec.get("gate") or {})
     s = Settings(trash=tuple(g.get("trash") or find_trash()),
@@ -654,7 +662,8 @@ def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) ->
     if (name := own_gate_hit(tool, ti, folder, str(payload.get("cwd") or folder))):
         v = Verdict("worker", "deny", f"Refused: {name} is this worker's own gate file, written by the daemon, and a worker never "
                                       "changes it. Read it if you need it; write your own files beside it.")
-    if v is None and (theirs := people_hit(tool, ti, dict(g.get("people_paths") or {}), str(payload.get("cwd") or folder))):
+    if v is None and "people-files" in s.external and (
+            theirs := people_hit(tool, ti, dict(g.get("people_paths") or {}), str(payload.get("cwd") or folder))):
         v = Verdict("people-files", "deny", words.PEOPLE_FILES.format(room=theirs))
     if v is None and (seen := walled_hit(tool, ti, spec, str(payload.get("cwd") or folder))):
         v = Verdict("worker", "deny", f"Refused: {seen} holds this worker's login or its processes' environment, and a worker "
