@@ -469,18 +469,26 @@ export function buildExaBody(opts, now = new Date()) {
   return body;
 }
 
-// The shoot-out's parsing: the highlights joined, else the summary, else the first 600 characters of text.
+// The shoot-out's parsing: the highlights joined, else the summary, else the first 600 characters of text. They come through whole: since
+// 2026-12-16 Exa itself decides how much of each page the query deserves (Dynamic Highlights, the default of `highlights: true`), about 15,000
+// characters a search of six at most. The other engines' 700 kept 30 percent of that and lost the point of one result in four, on 12 searches
+// (2026-12-17). One page has EXA_PAGE at most and a search EXA_SEARCH; past that a result falls back to snippetChars.
+export const EXA_PAGE = 12000;
+export const EXA_SEARCH = 24000;
 export function mapExaResults(list, count, snippetChars) {
   const results = [];
+  let left = EXA_SEARCH;
   for (const r of Array.isArray(list) ? list : []) {
     const url = toHttpUrl(r?.url);
     if (!url) continue;
     const highlights = Array.isArray(r.highlights) ? r.highlights.filter((h) => typeof h === "string") : [];
     const text = highlights.join(" ") || (typeof r.summary === "string" ? r.summary : "") || (typeof r.text === "string" ? r.text.slice(0, 600) : "");
+    const snippet = clip(cleanMarkdown(text), Math.max(snippetChars, Math.min(EXA_PAGE, left)));
+    left -= snippet.length;
     results.push({
       title: String(r.title || "").replace(/\s+/g, " ").trim() || siteNameOf(url) || url,
       url,
-      snippet: clip(cleanMarkdown(text), snippetChars),
+      snippet,
       published: normalizePublished(r.publishedDate),
       siteName: siteNameOf(url),
     });
