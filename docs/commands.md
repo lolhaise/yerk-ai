@@ -470,5 +470,6 @@ run the relay until it is stopped; it exits with 2 when starting it again would 
 - `--token-file FILE`: the file that holds the bot's token, which no other user may read
 - `--listen HOST:PORT`: where installs reach it, behind a web server that adds TLS
 - `--public-url URL`: the address installs are given for it, like https://relay.example
+- `--memory MIB`: how much it may hold of what is on its way for everyone together, past which the server that holds most is let go; the program itself comes on top (default: %(default)s)
 - `--discord-api URL`: another address for Discord's REST API, for a test; default https://discord.com/api/v10
 - `--discord-gateway URL`: another address for Discord's gateway, for a test; default wss://gateway.discord.gg/

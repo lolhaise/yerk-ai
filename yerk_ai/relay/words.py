@@ -11,6 +11,7 @@ NOT_MANAGER = "🔴 not done: it needs Manage Server here\nAsk someone who manag
 NO_CODE = "🔴 not paired: that code is not live\nA code works once, for 10 minutes. Your computer can show a new one."
 SERVER_TAKEN = "🔴 not paired: this server already has a Yerk\n`/unpair` here first, then the code again."
 INSTALL_TAKEN = "🔴 not paired: your Yerk has another server\nOne Yerk, one server: `/unpair` there first."
+THREE = "🔴 not paired: you have three servers already\nThree is the most for one person: `/unpair` in one of them first."
 NOT_PAIRED = "⚪ nothing to undo: this server has no Yerk"
 NOT_SAVED = "🔴 not done: the relay could not save it\nNothing changed. Try again in a minute."
 OFFLINE = "🔴 not done: this server's Yerk is offline\nMessages wait in the channel and are read when it is back."

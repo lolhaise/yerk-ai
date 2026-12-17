@@ -4,6 +4,7 @@ the body), so a test can say what reached Discord and, above all, what did not. 
 import asyncio
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from aiohttp import WSMsgType, web
@@ -16,6 +17,7 @@ BOT, APP = "540001", "540002"
 MANAGER, PERSON = "550001", "550002"
 OWNER_ID, OWNER_NAME = "560001", "owner-canary"                       # the person the bot belongs to, whom no install may learn of
 USER = {"id": BOT, "username": "shared-bot", "discriminator": "0", "avatar": None, "bot": True}
+OF_THE_ACCOUNT = {"verified": True, "email": "owner-canary", "mfa_enabled": True, "flags": 0}        # what READY says of the bot beside it
 WHEN = "2026-01-02T03:04:05.000000+00:00"
 
 
@@ -47,9 +49,10 @@ def message(mid, cid, content, server=None, author=None):
             "embeds": [], "components": [], "pinned": False, "flags": 0, **({"guild_id": server} if server else {})}
 
 
-def typed(name, server=A, cid=A_ROOM, code=None, permissions=1 << 5, iid="570001", token="interaction-token-one", kind=2, uid=MANAGER):
-    """An INTERACTION_CREATE: a slash command typed in a server, /pair with its code among them."""
-    data = {"id": "570009", "name": name, "type": 1, "guild_id": server}
+def typed(name, server=A, cid=A_ROOM, code=None, permissions=1 << 5, iid="570001", token="interaction-token-one", kind=2, uid=MANAGER, own=None):
+    """An INTERACTION_CREATE: a slash command typed in a server, /pair with its code among them. A server's `own` command names that server in its
+    data; the bot's global ones, /pair and /unpair unless a test says otherwise, do not."""
+    data = {"id": "570009", "name": name, "type": 1, **({"guild_id": server} if (name not in ("pair", "unpair") if own is None else own) else {})}
     if code is not None:
         data["options"] = [{"type": 3, "name": "code", "value": code}]
     return {"id": iid, "application_id": APP, "type": kind, "token": token, "version": 1, "channel_id": cid, "channel": channel(cid, server or A),
@@ -65,6 +68,11 @@ class Seen:
     auth: str | None
     body: bytes
     at: float
+    heads: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def kind(self):
+        return self.heads.get("Content-Type", "")
 
     @property
     def what(self):
@@ -85,6 +93,9 @@ class FakeDiscord:
     beat: float = 41.25                                               # seconds, what its HELLO asks for
     calls: list[Seen] = field(default_factory=list)
     played: dict[str, Played] = field(default_factory=dict)           # "METHOD /path" -> what it answers
+    odd: dict[str, Callable] = field(default_factory=dict)            # the same, for an answer of any kind: called with the request
+    hold: dict[str, asyncio.Event] = field(default_factory=dict)      # the same, for an answer that comes once this is set
+    mute: int = 0                                                     # gateway connections that are taken and never told a word
     identified: list[dict] = field(default_factory=list)              # the `d` of each IDENTIFY, RESUME and heartbeat
     resumed: list[dict] = field(default_factory=list)
     beats: list[object] = field(default_factory=list)
@@ -132,6 +143,11 @@ class FakeDiscord:
         ws = web.WebSocketResponse(max_msg_size=4096)
         await ws.prepare(request)
         self.queries.append(request.path_qs)
+        if self.mute:
+            self.mute -= 1
+            async for _ in ws:
+                pass
+            return ws
         await ws.send_str(json.dumps({"op": 10, "d": {"heartbeat_interval": int(self.beat * 1000)}, "s": None, "t": None}))
         async for m in ws:
             if m.type is not WSMsgType.TEXT:
@@ -150,7 +166,7 @@ class FakeDiscord:
                     await ws.close(code=4014)
                 else:
                     self.ws, self.s = ws, 0
-                    await self.push("READY", {"v": 10, "user": USER, "guilds": [{"id": g, "unavailable": True} for g in self.servers],
+                    await self.push("READY", {"v": 10, "user": {**USER, **OF_THE_ACCOUNT}, "guilds": [{"id": g, "unavailable": True} for g in self.servers],
                                               "session_id": f"session-{len(self.identified)}", "resume_gateway_url": self.gateway + "-again",
                                               "application": {"id": APP, "flags": 1 << 19}})
                     for g, channels in self.servers.items():
@@ -171,7 +187,12 @@ class FakeDiscord:
     async def _rest(self, request):
         path = request.raw_path.removeprefix("/api/v10")
         body = await request.read()
-        self.calls.append(seen := Seen(request.method, path, request.headers.get("Authorization"), body, asyncio.get_running_loop().time()))
+        self.calls.append(seen := Seen(request.method, path, request.headers.get("Authorization"), body, asyncio.get_running_loop().time(),
+                                       dict(request.headers)))
+        if seen.what in self.hold:
+            await self.hold[seen.what].wait()
+        if seen.what in self.odd:
+            return self.odd[seen.what](request)
         play = self.played.get(seen.what)
         if play and play.times != 0:
             play.times = play.times and play.times - 1
@@ -215,6 +236,7 @@ class FakeDiscord:
 N = r"(\d+)"
 ROUTES = [(shape, answer) for shape, answer in (
     (r"GET /users/@me", lambda f, seen: (USER, 200)),
+    (r"GET /gateway", lambda f, seen: ({"url": "wss://gateway.example"}, 200)),
     (r"GET /oauth2/applications/@me", lambda f, seen: ({"id": APP, "name": "shared", "description": "", "icon": None, "bot_public": True,
                                                         "bot_require_code_grant": False, "verify_key": "", "flags": 0,
                                                         "owner": person(OWNER_ID, OWNER_NAME)}, 200)),

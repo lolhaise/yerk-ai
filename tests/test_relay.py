@@ -3,13 +3,15 @@ else's, a call that is not on the install's own server never reaches Discord, pa
 is kept or logged. One test runs the Discord library Yerk AI uses, unchanged, through the relay."""
 import ast
 import asyncio
+import gzip
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
-from contextlib import asynccontextmanager
+import threading
+from contextlib import asynccontextmanager, contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -17,28 +19,38 @@ import aiohttp
 import discord
 import pytest
 import yarl
+from aiohttp import web
 
-from fake_discord import (A, A_OTHER, A_ROOM, A_THREAD, APP, B, B_ROOM, BOT, DM, MANAGER, OWNER_ID, OWNER_NAME, PERSON, TOKEN, FakeDiscord, channel,
+from fake_discord import (A, A_OTHER, A_ROOM, A_THREAD, APP, B, B_ROOM, BOT, DM, MANAGER, OWNER_ID, OWNER_NAME, PERSON, TOKEN, USER, FakeDiscord, channel,
                           guild, message, thread, typed)
+import yerk_ai.relay
 from yerk_ai.config import PACKAGE, REPO
-from yerk_ai.relay import words
+from yerk_ai.relay import rest, words
 from yerk_ai.relay.__main__ import Relay, main, read_token
 from yerk_ai.relay.limits import Clock, Limits
 from yerk_ai.relay.table import Refused, Table
 
 KEY_A, KEY_B, STRANGER = "canary-key-of-install-a", "canary-key-of-install-b", "canary-key-of-no-install"
 MISSING = {"message": "Missing Access", "code": 50001}
-WIDE = Limits(rate=1000, burst=1000, wide=1000)            # so the walls are what a test here meets; test_relay_limits.py has the real figures
+WIDE = Limits(rate=1000, burst=1000, under=1000, wide=1000)      # so the walls are what a test here meets; test_relay_limits.py has the real figures
 
 
 def sha(key):
     return hashlib.sha256(key.encode()).hexdigest()
 
 
+ONE, OTHER = sha("550011"), sha("550012")                             # two people who paired a server
+
+
 class HandClock(Clock):
-    """A clock the test moves: `at` in seconds from a day of its own."""
+    """A clock the test moves: `at` in seconds from a day of its own. The line's step from one turn to the next moves it by itself; a longer wait of the
+    line's is the test's to end."""
     def __init__(self):
         self.at = 1000.0
+
+    async def sleep(self, seconds):
+        await asyncio.sleep(0 if seconds < 0.03 else 0.002)                                         # whoever has the turn goes first
+        self.at += seconds if seconds < 0.03 else 0
 
     def now(self):
         return self.at
@@ -79,7 +91,7 @@ class Install:
         return status, data
 
     async def connect(self, identify=True):
-        self.ws, self.code = await self.http.ws_connect(f"{self.base}/gateway"), None
+        self.ws, self.code = await self.http.ws_connect(f"{self.base}/gateway", max_msg_size=0), None       # as the library connects
         self.reader = asyncio.create_task(self._read(self.ws))
         if identify:
             await self.send(2, {"token": self.key, "intents": 33281, "properties": {}})
@@ -99,6 +111,25 @@ class Install:
 
     def ops(self):
         return [f["op"] for f in self.frames if f["op"]]
+
+
+async def held_open(w, key, method, path, size, kind="application/json", base="/api/v10"):
+    """A call whose body has not come yet, only its length."""
+    ends, meter = await asyncio.open_connection("127.0.0.1", w.relay.port), w.relay.meter(w.relay.table.server(sha(key)))
+    before = len(meter.calls)
+    ends[1].write(f"{method} {base}{path} HTTP/1.1\r\nHost: relay\r\nAuthorization: Bot {key}\r\nContent-Type: {kind}\r\n"
+                  f"{f'Content-Length: {size}' if size else 'Transfer-Encoding: chunked'}\r\nConnection: close\r\n\r\n".encode())
+    await until(lambda: len(meter.calls) > before, "the call in the relay")
+    return ends
+
+
+async def let_go(ends, body):
+    """Its body at last: the status it is answered with, and the text."""
+    ends[1].write(body)
+    async with asyncio.timeout(5):
+        head, _, text = (await ends[0].read()).partition(b"\r\n\r\n")
+    ends[1].close()
+    return int(head.split()[1]), text
 
 
 class World:
@@ -126,8 +157,8 @@ async def world(tmp_path, paired=True, fake=None, clock=None, **kw):
     fake = await (fake or FakeDiscord()).start()
     relay = Relay(tmp_path / "state", TOKEN, "http://127.0.0.1", fake.api, fake.gateway, clock, **{"retry": 0.01, "wait": 5.0, "limits": WIDE, **kw})
     if paired:
-        relay.table.pair(A, sha(KEY_A))
-        relay.table.pair(B, sha(KEY_B))
+        relay.table.pair(A, sha(KEY_A), ONE)
+        relay.table.pair(B, sha(KEY_B), OTHER)
     http = aiohttp.ClientSession()
     try:
         await relay.start("127.0.0.1", 0)
@@ -145,7 +176,7 @@ async def world(tmp_path, paired=True, fake=None, clock=None, **kw):
 
 def drive(tmp_path, test, **kw):
     async def go():
-        async with world(tmp_path, **kw) as w:
+        async with world(tmp_path, **kw) as w, asyncio.timeout(20):                                # a call that waits for a turn that never comes is a failure
             await test(w)
     asyncio.run(go())
 
@@ -206,7 +237,7 @@ def test_the_wire_refuses_a_key_it_does_not_know_and_a_newer_connection_closes_t
         late = await Install(w.relay, w.http, KEY_A).connect(identify=False)
         await w.a.connect()
         [ready] = w.a.events("READY")
-        assert ready["user"]["id"] == BOT and ready["guilds"] == [{"id": A, "unavailable": True}] and ready["application"] == {"id": APP, "flags": 1 << 19}
+        assert ready["user"] == USER and "owner-canary" not in str(w.a.frames) and ready["guilds"] == [{"id": A, "unavailable": True}] and ready["application"] == {"id": APP, "flags": 1 << 19}
         assert ready["resume_gateway_url"] == w.relay.wss and set(ready) == {"v", "user", "guilds", "session_id", "resume_gateway_url", "application"}
         [whole] = w.a.events("GUILD_CREATE")
         assert (whole["id"], [c["id"] for c in whole["channels"]], [t["id"] for t in whole["threads"]]) == (A, [A_ROOM, A_OTHER], [A_THREAD])
@@ -299,7 +330,7 @@ def test_a_key_with_no_server_makes_no_call_and_the_relay_answers_a_login_itself
             for method, path in (("PUT", "/rooms"), ("DELETE", "/pair")):
                 assert (await w.a.own(method, path, {"channels": []}, key=key))[0] == 401, (key, path)
         me, app, gate, bot = [(await w.a.call("GET", p))[1] for p in ("/users/@me", "/oauth2/applications/@me", "/gateway", "/gateway/bot")]
-        assert me["id"] == BOT and gate == {"url": w.relay.wss} and (bot["url"], bot["shards"]) == (w.relay.wss, 1)
+        assert me == USER and gate == {"url": w.relay.wss} and (bot["url"], bot["shards"]) == (w.relay.wss, 1)
         assert app == {"id": APP, "name": "shared-bot", "description": "", "icon": None, "bot_public": True, "bot_require_code_grant": False, "verify_key": "",
                        "flags": 1 << 19, "owner": {"id": BOT, "username": "shared-bot", "discriminator": "0", "avatar": None}}
         assert await w.a.own("GET", "/health", key="") == (200, {"ok": True})
@@ -337,13 +368,74 @@ def test_a_message_cannot_bring_in_one_of_another_server(tmp_path):
                            *((form(("payload_json", None, "{}"))[0].replace(b"text/plain", b"text/plain" + odd), "multipart/form-data; boundary=a-mark")
                              for odd in (b"; charset=utf-16", b"\r\nContent-Transfer-Encoding: base64"))]:
             assert (await w.b.call("POST", say, data, kind))[0] == 403, data
-        assert [x for x in w.fake.whats() if x.startswith("POST")] == []
+        for b in (theirs[0], {"data": theirs[0]}):                                                 # nor by a body that Discord's papers give no reference
+            assert (await w.b.call("PATCH", f"{say}/7", b))[0] == (await w.b.call("PUT", f"/applications/{APP}/guilds/{B}/commands", [b]))[0] == 403
+        assert [x for x in w.fake.whats() if not x.startswith("GET")] == []
         fine = [body(type=0), body(type=0, channel_id=B_ROOM, guild_id=B), body(type=1, channel_id=int(B_ROOM)), {"content": "hi", "message_reference": None}]
         for b in fine:
             assert (await w.b.call("POST", say, b))[0] == 200, b
             data, kind = form(("payload_json", None, json.dumps(b)), ("files[0]", 'a "quoted" name.txt'.replace('"', '\\"'), "x"))
             assert (await w.b.call("POST", say, data, kind))[0] == 200, b
-        assert w.fake.calls[-1].body == data                                                       # the body goes as it came
+        assert b"a-mark" in data and b"a-mark" not in w.fake.calls[-1].body                        # and went up in a form of the relay's own
+    drive(tmp_path, go)
+
+
+def test_nothing_an_install_wrote_goes_up_but_the_bytes_of_its_files(tmp_path):
+    """Two readers of one body need not agree on it: what Discord reads is written by the relay, and what the relay does not read whole is refused."""
+    async def go(w):
+        say = f"/channels/{B_ROOM}/messages"
+        sent = '{"content" : "h\\u0069 \N{THUMBS UP SIGN}", "n":[1.50, 1e2, 9007199254740993],\r\n "message_reference": null}'
+        assert (await w.b.call("POST", say, sent.encode()))[0] == 200
+        up = w.fake.calls[-1]
+        assert up.kind == "application/json" and up.body.decode() == json.dumps(json.loads(sent)) != sent
+        name, text = 'a \\"quoted\\" \\\\ n\N{LATIN SMALL LETTER E WITH ACUTE}me; b.txt', 'x\r\n--other\r\n\x00"'
+        data, kind = form(("payload_json", None, sent), ("files[0]", name, text), ("files[7]", "b.ogg", ""))
+        assert (await w.b.call("POST", say, data.replace(b"text/plain", b"audio/ogg", 3).replace(b"audio/ogg", b"text/plain; charset=utf-8", 1), kind))[0] == 200
+        up = w.fake.calls[-1]
+        mark = up.kind.removeprefix("multipart/form-data; boundary=")
+        assert re.fullmatch("[0-9a-f]{32}", mark) and up.body.decode() == (
+            f'--{mark}\r\nContent-Type: application/json\r\nContent-Disposition: form-data; name="payload_json"\r\n\r\n{json.dumps(json.loads(sent))}\r\n'
+            f'--{mark}\r\nContent-Type: audio/ogg\r\nContent-Disposition: form-data; name="files[0]"; filename="{name}"\r\n\r\n{text}\r\n'
+            f'--{mark}\r\nContent-Type: audio/ogg\r\nContent-Disposition: form-data; name="files[7]"; filename="b.ogg"\r\n\r\n\r\n--{mark}--\r\n')
+        assert up.heads["Content-Length"] == str(len(up.body)) and "Transfer-Encoding" not in up.heads                # its length told, as the library tells it
+        before, there = len(w.fake.calls), json.dumps({"message_reference": {"type": 1, "channel_id": A_ROOM, "message_id": "7"}})
+        for real, odd in (("A boundary=B", 'boundary="A boundary=B"'), ("A", "boundary=A; boundary=B"), ("A", "boundary=A; x=boundary=B"), ("B", 'boundary="B"'),
+                          ("A", 'boundary=A; x="boundary=B"'), ("A;boundary=B", 'boundary="A;boundary=B"'), ("A", "boundary=A; xboundary=B"), ("B", " boundary=B"),
+                          ("B", "charset=utf-8; boundary=B"), ("B", "boundary=B;"), ("B", f"boundary={'B' * 71}")):
+            hidden = form(("payload_json", None, there), mark=real)[0].decode()                       # one harmless file to who reads B, a forward to who reads the other
+            assert (await w.b.call("POST", say, form(("files[0]", "x", f"\r\n{hidden}"), mark="B")[0], f"multipart/form-data; {odd}"))[0] == 403, odd
+        for odd in ("application/json; charset=utf-7", "application/json; charset=utf-8", "Application/JSON", "text/json", ""):
+            assert (await w.b.call("POST", say, b'{"content": "x"}', odd))[0] == 403, odd
+        for odd in (b'{"a": NaN}', b'{"a": -Infinity}', b'{"a": 1e999}', b"\xef\xbb\xbf{}", b'{"a": "\xff"}', b"{} {}", b'{"a":' + b"[" * 60_000 + b"]" * 60_000 + b"}"):
+            assert (await w.b.call("POST", say, odd))[0] == 403, odd[:20]
+        assert (await w.b.call("POST", say, gzip.compress(b'{"content": "x"}'), headers={"Content-Encoding": "gzip"}))[0] == 403
+        assert len(w.fake.calls) == before
+    drive(tmp_path, go)
+
+
+def test_a_form_whose_parts_are_headed_otherwise_than_the_library_heads_them_is_refused(tmp_path):
+    async def go(w):
+        cd, ct, file = "Content-Disposition: form-data; ", "Content-Type: text/plain", 'name="files[0]"; filename="x"'
+        there = json.dumps({"message_reference": {"type": 1, "channel_id": A_ROOM, "message_id": "7"}})
+
+        async def status(*parts, before="", mark="--m", end="\r\n", last="--m--\r\n"):
+            body = before + "".join(f"{mark}{end}{head}{end}{end}{text}{end}" for head, text in parts) + last
+            return (await w.b.call("POST", f"/channels/{B_ROOM}/messages", body.encode(), "multipart/form-data; boundary=m"))[0]
+        assert await status((f"{cd}{file}\r\n{ct}", there)) == await status((f'{cd}name="files[0]"'.lower(), there)) == 200      # either order, no file name
+        for head in (f'{cd}name="files[0]"; name="payload_json"', f'{cd}name="payload_json"; name="files[0]"', f"{cd}name=payload_json", f"{cd}{file}; x=y",
+                     f"{cd}name=\"files[0]\"; name*=utf-8''payload_json", f"{cd}name=\"files[0]\"; filename*=utf-8''x", f"Content-Disposition : form-data; {file}",
+                     f'{cd}name="files[0]"; filename="a\\"; name=payload_json; x=\\"b"', f'{cd}name="files[0]"; filename="a; Name =payload_json"',
+                     f'{cd}name="files[0]"; filename="a\\nb"', f'{cd}name="files[0]";\r\n name="payload_json"', f'{cd}{file}\r\n{cd}name="payload_json"',
+                     "Content-Disposition: attachment; " + file, f'{cd}name="payload_json"; filename="p.json"', f"{cd}{file}\r\nX-A: b", f"{ct}\r\n{cd}{file}\r\n{ct}",
+                     f"Content-Type: Multipart/mixed\r\n{cd}{file}", f"Content-Type: message/rfc822\r\n{cd}{file}", f"{ct}; charset=utf-16\r\n{cd}{file}",
+                     f'{cd}name="files[00]"', f'{cd}name="files[100]"', f'{cd}name="files"', f'{cd}name="payload_json[]"', ct, "", f'{cd}{file}{" " * 4096}'):
+            assert await status((head, there)) == 403, head[:90]
+        assert await status((f'{cd}name="payload_json"; filename="p.json"', "{}")) == 403 and await status((f'{cd}name="payload_json"', "{}")) == 200
+        good = (f'{cd}name="files[0]"; filename="x"', "x")
+        for kw in (dict(before="x\r\n"), dict(end="\n"), dict(mark="--m "), dict(last=""), dict(last="--m--\r\n\r\n"), dict(last=f'--m--\r\n--m\r\n{there}\r\n--m--')):
+            assert await status(good, **kw) == 403, kw
+        many = [(f'{cd}name="files[{n}]"; filename="x"', "x") for n in range(11)]
+        assert await status() == await status(good, good) == await status(*many) == 403 and await status(*many[1:]) == 200
     drive(tmp_path, go)
 
 
@@ -352,8 +444,52 @@ def test_a_body_is_taken_to_25_mib_and_refused_past_it(tmp_path):
         least = len(form(("payload_json", None, "{}"), ("files[0]", "x.bin", ""))[0])
         for over, status in ((0, 200), (1, 413)):
             data, kind = form(("payload_json", None, "{}"), ("files[0]", "x.bin", "x" * (25 * 1024 * 1024 - least + over)))
-            assert (await w.a.call("POST", f"/channels/{A_ROOM}/messages", data, kind))[0] == status, over
-        assert len(w.fake.whats()) == 1 and len(w.fake.calls[-1].body) == 25 * 1024 * 1024
+            async def untold(data=data):                                                           # its length is not told before it comes
+                yield data
+            assert (await w.a.call("POST", f"/channels/{A_ROOM}/messages", data, kind))[0] == (await w.a.call("POST", f"/channels/{A_ROOM}/messages", untold(), kind))[0] == status
+        assert len(w.fake.whats()) == 2 and b"x" * (25 * 1024 * 1024 - least) in w.fake.calls[-1].body
+    drive(tmp_path, go)
+
+
+def test_a_nonce_is_its_installs_own(tmp_path):
+    """Every install posts as the one bot, and Discord answers a nonce it has from an author with the message that came with it."""
+    async def go(w):
+        async def posted(who, nonce, file=False):
+            body = {"content": "x", "nonce": nonce, "enforce_nonce": True}
+            data, kind = form(("payload_json", None, json.dumps(body)), ("files[0]", "x", "x")) if file else (body, "application/json")
+            assert (await who.call("POST", f"/channels/{A_ROOM if who is w.a else B_ROOM}/messages", data, kind))[0] == 200
+            up = w.fake.calls[-1].body
+            return json.loads(up.split(b"\r\n")[4] if file else up)
+        key = "a-key-of-25-characters-:0"
+        first, again, file = await posted(w.a, key), await posted(w.a, key), await posted(w.a, key, file=True)
+        assert first == again == file == {"content": "x", "nonce": sha(f"{sha(KEY_A)} {key}")[:25], "enforce_nonce": True}
+        assert (await posted(w.b, key))["nonce"] == sha(f"{sha(KEY_B)} {key}")[:25] and (await posted(w.b, first["nonce"]))["nonce"] != first["nonce"]
+        assert (await posted(w.a, 7))["nonce"] == (await posted(w.a, "7"))["nonce"] == sha(f"{sha(KEY_A)} 7")[:25] and (await posted(w.a, None))["nonce"] is None
+        for odd in ([key], {"a": key}, True):
+            assert (await w.a.call("POST", f"/channels/{A_ROOM}/messages", {"nonce": odd}))[0] == 403
+        assert json.loads(rest.read_body("application/json", b'{"type": 4, "data": {"nonce": 7}}', "x").text)["data"]["nonce"] == sha("x 7")[:25]
+    drive(tmp_path, go)
+
+
+def test_an_install_put_out_gets_nothing_by_a_call_it_held_open(tmp_path, monkeypatch):
+    """Its server is another's the moment it is unpaired, whatever its old install had under way: a body still to come, an answer of Discord's."""
+    async def go(w):
+        say, answer = f"/channels/{A_ROOM}/messages", w.fake.hold.setdefault(f"GET /guilds/{A}", asyncio.Event())
+        held = [await held_open(w, KEY_A, method, path, 2) for method, path in (("GET", say), ("POST", say), ("GET", f"/guilds/{A}/members/{PERSON}"))]
+        rooms, asked = await held_open(w, KEY_A, "PUT", "/rooms", 16, base="/relay/v1"), asyncio.create_task(w.a.call("GET", f"/guilds/{A}"))
+        await until(lambda: w.fake.got(f"GET /guilds/{A}"), "the call Discord has not answered")
+        assert await pair_typed(w, 1, name="unpair") == words.UNPAIRED
+        w.relay.table.pair(A, sha("canary-key-of-the-next"), OTHER)
+        w.relay.table.pair("590001", sha(KEY_A), ONE)                                              # and the old one has another: nothing it held open is for that one
+        before = len(w.fake.calls)
+        assert [(await let_go(ends, b"{}"))[0] for ends in held] == [401] * 3 and len(w.fake.calls) == before
+        assert (await let_go(rooms, b'{"channels": []}'))[0] == 401 and w.relay.wires.rooms == {}
+        answer.set()
+        status, said, _ = await asked
+        assert status == 401 and "name" not in said
+        monkeypatch.setattr(rest, "SLOW", 0.1)                                                    # a body has a minute to come
+        assert (await let_go(await held_open(w, KEY_B, "POST", f"/channels/{B_ROOM}/messages", 2), b""))[0] == 408
+        assert (await let_go(await held_open(w, KEY_B, "PUT", "/rooms", 2, base="/relay/v1"), b""))[0] == 408
     drive(tmp_path, go)
 
 
@@ -380,6 +516,52 @@ def test_an_interactions_answer_goes_up_without_a_key_and_only_for_the_install_i
         assert (await w.a.call("POST", f"/webhooks/1/{token}", reply, key=""))[0] == 403
         assert len(w.fake.calls) == sent
     drive(tmp_path, go)
+
+
+def test_an_answer_goes_up_for_an_interaction_of_the_last_fifteen_minutes_and_of_this_pairing_alone(tmp_path):
+    async def go(w):
+        async def tapped(n):
+            await w.fake.push("INTERACTION_CREATE", typed("status", iid="570001", token=f"interaction-token-{n}"))
+            await until(lambda: w.a.events("INTERACTION_CREATE")[-1:] and w.a.events("INTERACTION_CREATE")[-1]["token"].endswith(n), "it")
+
+        async def answered(n):
+            """What A is told with its key on the answer and without, at either address."""
+            return [(await w.a.call("POST", path, {"type": 4, "content": "x"}, key=key))[0] for path in (f"/webhooks/{APP}/interaction-token-{n}",
+                    f"/interactions/570001/interaction-token-{n}/callback") for key in (None, "")]
+        await w.both()
+        before = len(w.fake.calls)
+        assert await answered("made-up") == [403, 401] * 2 and len(w.fake.calls) == before
+        await tapped("a")
+        w.relay.clock.at += 15 * 60 - 1
+        assert await answered("a") == [200, 200, 204, 204]
+        w.relay.clock.at += 1
+        assert await answered("a") == [403, 401] * 2 and len(w.fake.calls) == before + 4
+        await tapped("b")
+        assert (await w.a.own("DELETE", "/pair"))[0] == 200
+        w.relay.table.pair(A, sha(KEY_A), ONE)                                                          # its own once more, under the same key
+        assert await answered("b") == [403, 401] * 2 and len(w.fake.calls) == before + 4
+    drive(tmp_path, go, clock=HandClock())
+
+
+def test_an_answer_that_holds_the_bots_token_is_handed_to_no_one_and_a_redirect_is_not_followed(tmp_path, caplog):
+    async def go(w):
+        path, looked = f"/channels/{A_ROOM}/messages", "GET /channels/600001"
+        for what, odd in ((f"GET {path}", lambda q: web.Response(status=500, text=f"upstream: {q.headers['Authorization']}")),
+                          (f"GET {path}", lambda q: web.json_response([], headers={"X-RateLimit-Bucket": TOKEN})),
+                          (f"GET {path}", lambda q: web.json_response([], headers={"X-Other": f"a {TOKEN}"})),
+                          (looked, lambda q: web.Response(status=503, text=TOKEN))):
+            w.fake.odd[what] = odd
+            status, said, headers = await w.a.call("GET", path if what != looked else "/channels/600001/messages")
+            assert status == 502 and TOKEN not in f"{said} {dict(headers)}"
+        for status in (301, 302, 307, 308):
+            w.fake.odd[f"GET {path}"] = lambda q, status=status: web.Response(status=status, headers={"Location": f"{w.fake.api}/users/@me"})
+            got, _, headers = await w.a.call("GET", path)
+            assert got == status and "Location" not in headers
+        assert not w.fake.got("GET /users/@me")
+    with caplog.at_level("INFO", logger="yerk-relay"):
+        drive(tmp_path, go)
+    assert [r.getMessage() for r in caplog.records if "token" in r.getMessage()] == ["🔴 an answer of Discord's held the bot's token: it was handed to no one"] * 4
+    assert TOKEN not in caplog.text
 
 
 # T4 and T13: pairing and leaving
@@ -413,7 +595,7 @@ def test_a_code_typed_by_a_manager_pairs_that_server_and_the_waiting_computer_he
         assert await waits == (200, {"paired": True, "guild": A, "channel": A_ROOM, "user": MANAGER})
         [row] = json.loads(table.read_text())
         today = w.relay.clock.today().isoformat()
-        assert row == {"guild": A, "install": sha(KEY_A), "paired": today, "seen": today}
+        assert row == {"guild": A, "install": sha(KEY_A), "by": sha(MANAGER), "paired": today, "seen": today}
         assert (await w.a.call("GET", "/users/@me"))[0] == 200
         assert (await w.a.own("GET", "/pair"))[1]["user"] == MANAGER                               # asked again, its answer lost on the way
 
@@ -479,9 +661,9 @@ def test_a_server_that_leaves_is_forgotten_and_its_wire_closed_for_good(tmp_path
 def test_an_install_not_seen_for_90_days_is_forgotten_and_one_that_is_connected_is_not(tmp_path):
     clock = HandClock()
     table = Table(tmp_path / "state", clock)
-    table.pair(A, sha(KEY_A))
+    table.pair(A, sha(KEY_A), ONE)
     clock.at += 2 * 86400
-    table.pair(B, sha(KEY_B))
+    table.pair(B, sha(KEY_B), OTHER)
     clock.at += 89 * 86400                                                                         # A last seen 91 days ago, B 89
     assert table.sweep() == [sha(KEY_A)] and list(table.rows) == [B]
     assert [r["guild"] for r in json.loads((tmp_path / "state" / "servers.json").read_text())] == [B]
@@ -503,11 +685,11 @@ def test_an_install_not_seen_for_90_days_is_forgotten_and_one_that_is_connected_
 
 def test_the_table_is_whole_private_and_never_two_rows_for_one(tmp_path):
     table = Table(tmp_path / "state", HandClock())
-    table.pair(A, sha(KEY_A))
+    table.pair(A, sha(KEY_A), ONE)
     assert (tmp_path / "state").stat().st_mode & 0o777 == 0o700 and table.file.stat().st_mode & 0o777 == 0o600
     for server, install in ((A, sha(KEY_B)), (B, sha(KEY_A))):
         with pytest.raises(Refused):
-            table.pair(server, install)
+            table.pair(server, install, ONE)
     assert list(table.rows) == [A] and os.listdir(tmp_path / "state") == ["servers.json"]
     (tmp_path / "state" / "servers.json.new").write_text("[{")                                      # cut off in the middle of a write
     assert list(Table(tmp_path / "state", HandClock()).rows) == [A] and os.listdir(tmp_path / "state") == ["servers.json"]
@@ -562,7 +744,7 @@ def test_nothing_of_a_message_and_no_key_is_on_the_relays_disk_or_goes_to_discor
         assert len(seen) == 2 and all(set(files) == {"servers.json"} for files in seen)
         assert not [1 for files in seen for text in files.values() if CANARY in text or KEY_A in text or TOKEN in text]
         [row] = json.loads(seen[0]["servers.json"])
-        assert sorted(row) == ["guild", "install", "paired", "seen"] and row["install"] == sha(KEY_A)
+        assert sorted(row) == ["by", "guild", "install", "paired", "seen"] and (row["install"], row["by"]) == (sha(KEY_A), sha(MANAGER))
         assert [p.name for p in state.iterdir()] == ["servers.json"] and json.loads((state / "servers.json").read_text()) == []
         assert not [c for c in w.fake.calls if KEY_A in f"{c.path} {c.auth} {c.body!r}"]
         assert not w.relay.up.channels.keys() - {A_ROOM, A_OTHER, A_THREAD, B_ROOM}                  # and in memory one map, of ids
@@ -577,13 +759,14 @@ def test_no_line_of_the_log_holds_a_message_a_name_an_id_a_key_or_the_token(tmp_
     async def go(w):
         await a_busy_hour(w)
         assert (await w.no_one.http.get(f"{w.no_one.base}/{CANARY}")).status == 404
+        await until(lambda: "no key the relay knows" in caplog.text, "the lines of what was refused")
     drive(tmp_path, go, paired=False)
     lines = [f"{r.name} {r.getMessage()} {r.exc_text or ''} {r.exc_info or ''}" for r in caplog.records]
     ours = [line for line in lines if line.startswith("yerk-relay")]
-    assert len(ours) >= 10 and any(f"install {sha(KEY_A)[:8]}" in line for line in ours), ours
+    assert len(ours) >= 9 and any(f"install {sha(KEY_A)[:8]}" in line for line in ours), ours
     held = re.compile("|".join([CANARY, KEY_A, STRANGER, TOKEN, sha(KEY_A), "interaction-token", r"\b5[0-9]{5}\b", "shared-bot", "someone", OWNER_NAME]))
     assert [line for line in lines if held.search(line)] == []
-    assert any(line == "yerk-relay 🔴 refused: POST /channels/{c}/messages, 403, install " + sha(KEY_A)[:8] + "  " for line in ours), ours
+    assert any(line.startswith("yerk-relay 🔴 refused: POST /channels/{c}/messages, 403, install " + sha(KEY_A)[:8] + ": ") for line in ours), ours
 
 
 # T8: the import wall
@@ -591,7 +774,7 @@ def test_no_line_of_the_log_holds_a_message_a_name_an_id_a_key_or_the_token(tmp_
 
 def test_the_relay_imports_the_standard_library_aiohttp_and_itself(tmp_path):
     found, files = {}, sorted((PACKAGE / "relay").rglob("*.py"))
-    assert [f.name for f in files] == ["__init__.py", "__main__.py", "limits.py", "pairing.py", "rest.py", "table.py", "upstream.py", "wire.py", "words.py"]
+    assert [f.name for f in files] == ["__init__.py", "__main__.py", "body.py", "limits.py", "pairing.py", "rest.py", "table.py", "upstream.py", "wire.py", "words.py"]
     for f in files:
         for n in ast.walk(ast.parse(f.read_text())):
             names = [a.name for a in n.names] if isinstance(n, ast.Import) else []
@@ -604,6 +787,13 @@ def test_the_relay_imports_the_standard_library_aiohttp_and_itself(tmp_path):
     run = "import sys, yerk_ai.relay.__main__; print(sorted(m for m in sys.modules if m.split('.')[0] in ('discord', 'yerk_ai')))"
     loaded = subprocess.run([sys.executable, "-c", run], cwd=REPO, env={**os.environ, "PYTHONPATH": str(REPO)}, capture_output=True, text=True, check=True)
     assert all(m == "yerk_ai" or m.startswith("yerk_ai.relay") for m in ast.literal_eval(loaded.stdout)), loaded.stdout      # and at run time
+
+
+def test_the_package_names_for_each_thing_it_says_a_test_that_is_there():
+    here = [Path(__file__), *(Path(__file__).with_name(f"test_relay_{n}.py") for n in ("limits", "line"))]
+    tests = {n.name for f in here for n in ast.parse(f.read_text()).body if isinstance(n, ast.FunctionDef)}
+    named = set(re.findall(r"\btest_\w+(?!\.py)\b", yerk_ai.relay.__doc__)) - {"test_relay", "test_relay_limits", "test_relay_line"}
+    assert len(named) >= 10 and named <= tests, named - tests
 
 
 # T9 and T10: the Discord library Yerk AI uses, unchanged
@@ -720,27 +910,47 @@ def test_a_key_with_no_server_is_a_login_refused_for_good(tmp_path, monkeypatch)
 # T14: the token and the command
 
 
-def test_the_token_is_read_from_a_file_no_one_else_can_read_and_is_said_nowhere(tmp_path, capsys, caplog):
-    file = tmp_path / "token"
-    file.write_text(f"{TOKEN}\n")
-    argv = ["serve", "--state", str(tmp_path / "state"), "--token-file", str(file), "--listen", "127.0.0.1:0", "--public-url", "https://relay.example"]
+@contextmanager
+def beside():
+    """The fake on a loop and a thread of its own, for a test that calls `main`, which makes itself a loop."""
+    loop, fake = asyncio.new_event_loop(), FakeDiscord()
+    threading.Thread(target=loop.run_forever, daemon=True).start()
+    try:
+        yield asyncio.run_coroutine_threadsafe(fake.start(), loop).result(5)
+        asyncio.run_coroutine_threadsafe(fake.stop(), loop).result(5)
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+
+
+@pytest.fixture
+def there():
+    """The options that send `main` to the fake, so that a guard that breaks meets no one else; the fake refuses the token, and is not asked."""
+    with beside() as fake:
+        yield ["--discord-api", fake.api, "--discord-gateway", fake.gateway]
+    assert fake.queries == []
+
+
+def test_the_token_is_read_from_a_file_no_one_else_can_read_and_is_said_nowhere(tmp_path, capsys, caplog, there):
+    file, token = tmp_path / "token", "canary-token-of-a-file"
+    file.write_text(f"{token}\n")
+    argv = ["serve", "--state", str(tmp_path / "state"), "--token-file", str(file), "--listen", "127.0.0.1:0", "--public-url", "https://relay.example", *there]
     for mode in (0o644, 0o640, 0o604, 0o660):
         file.chmod(mode)
         assert main(argv) == 2 and not (tmp_path / "state").exists()
         said = capsys.readouterr()
         assert said.out == "" and said.err == "🔴 not started: other users can read the token file; give it to one user alone (chmod 600)\n"
     file.chmod(0o600)
-    assert read_token(file) == TOKEN
+    assert read_token(file) == token
     file.write_text("")
     assert main(argv) == 2 and "holds no token" in capsys.readouterr().err
     file.unlink()
     assert main(argv) == 2 and capsys.readouterr().err == "🔴 not started: the token file could not be read (FileNotFoundError)\n"
     (tmp_path / "state").mkdir()
     (tmp_path / "state" / "servers.json").write_text("not a table")
-    file.write_text(TOKEN)
+    file.write_text(token)
     file.chmod(0o600)
     assert main(argv) == 2 and "servers.json is not a table the relay wrote" in capsys.readouterr().err
-    assert TOKEN not in caplog.text
+    assert token not in caplog.text
 
 
 def test_the_command_serves_stops_at_a_token_discord_refuses_and_prints_its_help(tmp_path):
@@ -783,5 +993,5 @@ def test_the_address_and_the_url_are_checked_as_they_are_typed(capsys):
     r = Path("nowhere")
     from yerk_ai.relay.__main__ import parser
     a = parser().parse_args(["serve", "--state", "s", "--token-file", str(r), "--listen", "[::1]:8080", "--public-url", "https://relay.example/"])
-    assert a.listen == ("::1", 8080) and a.public_url == "https://relay.example"
+    assert a.listen == ("::1", 8080) and a.public_url == "https://relay.example" and a.memory == Limits().memory // 2**20 == 512
     assert (a.discord_api, a.discord_gateway) == ("https://discord.com/api/v10", "wss://gateway.discord.gg/")

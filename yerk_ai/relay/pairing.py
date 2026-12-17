@@ -16,6 +16,7 @@ from aiohttp import web
 
 from . import words
 from .rest import said
+from .table import OWN, digest
 
 if TYPE_CHECKING:
     from .__main__ import Relay
@@ -113,13 +114,13 @@ class Pairing:
 
     def _pair(self, where: dict[str, str], code: str) -> str:
         """Every check and the row with no wait in between, so two codes typed at once cannot both have one server."""
-        table, server = self.relay.table, where["guild"]
+        table, server, person = self.relay.table, where["guild"], digest(where["user"])
         asked = next((a for a in self._live().values() if a.code and a.code.replace("-", "") == code), None)
         line = (words.SERVER_TAKEN if table.install(server) is not None else words.NO_CODE if asked is None
-                else words.INSTALL_TAKEN if table.server(asked.install) is not None else words.NOT_SAVED)
+                else words.INSTALL_TAKEN if table.server(asked.install) is not None else words.THREE if table.has(person) >= OWN else words.NOT_SAVED)
         if asked and line == words.NOT_SAVED:
             with self.relay.saving():
-                table.pair(server, asked.install)
+                table.pair(server, asked.install, person)
                 asked.code, asked.paired, line = "", where, words.PAIRED     # spent
                 self.news.set()
                 self.news = asyncio.Event()
@@ -135,6 +136,8 @@ class Pairing:
         body = {"type": 4, "data": {"content": line, "flags": EPHEMERAL, "allowed_mentions": {"parse": []}}}
         body = {"type": 8, "data": {"choices": []}} if d["type"] == 4 else body
         path = f"/interactions/{quote(str(d['id']), safe='')}/{quote(str(d['token']), safe='')}/callback"
-        answer = await self.relay.up.call("POST", path, body=json.dumps(body).encode(), kind="application/json", bot=False)
+        if self.relay.shut:                               # its three seconds are over before Discord may be asked again
+            return
+        answer = await self.relay.call(None, "POST", path, body=[json.dumps(body).encode()], kind="application/json", bot=False)
         if answer.status >= 300:
             log.error("🔴 an answer to a person was not taken: Discord answered %d", answer.status)

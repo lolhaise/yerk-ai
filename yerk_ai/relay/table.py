@@ -1,11 +1,13 @@
-"""The relay's one file, `servers.json`: a row for each paired server, holding the server's id, the hash of its install's key and two
-dates. It is plain JSON anyone can open, so the claim that the relay keeps nothing else is easy to check. A server has one install and
-an install one server, and a row whose install has not connected for 90 days is forgotten."""
+"""The relay's one file, `servers.json`: a row for each paired server, holding the server's id, the hash of its install's key, the hash of the
+id of the person who paired it and two dates. It is plain JSON anyone can open, so the claim that the relay keeps nothing else is easy to check.
+A server has one install and an install one server, a person has three servers at most, and a row whose install has not connected for 90 days is
+forgotten, with who paired it."""
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+from collections import Counter
 from collections.abc import Container
 from datetime import date, timedelta
 from pathlib import Path
@@ -14,8 +16,9 @@ from typing import Any
 from .limits import Clock
 
 NAME = "servers.json"
-KEYS = ["guild", "install", "paired", "seen"]
+KEYS = ["by", "guild", "install", "paired", "seen"]
 FORGET = timedelta(days=90)
+OWN = 3                                                   # servers one person may have paired: what is bounded by the server is so by the person
 Row = dict[str, str]
 
 
@@ -24,15 +27,15 @@ class Refused(Exception):
 
 
 def digest(key: str) -> str:
-    """What the relay knows an install by, in lowercase hex, a log line by its first eight. The key itself is never kept."""
+    """What the relay knows an install by, in lowercase hex, a log line by its first eight, and a person. The key or the id itself is never kept."""
     return hashlib.sha256(key.encode(errors="surrogatepass")).hexdigest()
 
 
 def check(rows: Any) -> None:
-    """Each row exactly its four keys, its dates dates, and no server or install in two rows; else nothing is read or written over."""
+    """Each row exactly its five keys, its dates dates, no server or install in two rows and no person in four; else nothing is read or written over."""
     try:
         good = isinstance(rows, list) and all(sorted(r) == KEYS and date.fromisoformat(r["paired"]) and date.fromisoformat(r["seen"]) for r in rows)
-        twice = any(len({str(r[k]) for r in rows}) != len(rows) for k in KEYS[:2])
+        twice = any(len({str(r[k]) for r in rows}) != len(rows) for k in KEYS[1:3]) or max(Counter(str(r["by"]) for r in rows).values(), default=0) > OWN
     except (TypeError, ValueError):
         good = twice = False
     if not good or twice:
@@ -79,9 +82,13 @@ class Table:
     def install(self, server: str) -> str | None:
         return self.rows[server]["install"] if server in self.rows else None
 
-    def pair(self, server: str, install: str) -> None:
+    def has(self, by: str) -> int:
+        """How many servers this person has paired."""
+        return sum(r["by"] == by for r in self.rows.values())
+
+    def pair(self, server: str, install: str, by: str) -> None:
         today = self.clock.today().isoformat()
-        self._write([*self.rows.values(), {"guild": server, "install": install, "paired": today, "seen": today}])
+        self._write([*self.rows.values(), {"guild": server, "install": install, "by": by, "paired": today, "seen": today}])
 
     def forget(self, server: str) -> str | None:
         """The server's row out; the install it was for, None when it had no row."""
