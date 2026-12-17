@@ -288,9 +288,8 @@ YERKD_WORDS = {
     "gates": {"approvers": "the senders whose word releases a held action (default owner)", "word": "the word that does (default approve)",
               "approve_minutes": "a word older than this releases nothing (default 30)",
               "trash": "the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash",
-              "off": "the built-in approval rules turned off, by name, now for the owner's rooms alone, and only a room with no "
-                     "gates_off; a room with people keeps every rule. Move its names to rooms.toml [defaults] gates_off: a later "
-                     "release stops reading it",
+              "off": "read no more: every rule it names holds. The approval rules the owner's rooms do without are rooms.toml's "
+                     "[defaults] gates_off; put its names there and delete it",
               "go_ahead": "the rules whose one held action an owner room's plain go-ahead (\"send it\", \"yes send\", \"go\") releases as "
                           "the word does, from a new message sent next after it was shown (default [\"email-out\"]; [] turns it off)",
               "external": "[gates.external.NAME] tables, outward-action rules of your own: tool, command, action and what",

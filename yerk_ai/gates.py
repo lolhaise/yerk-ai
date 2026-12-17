@@ -128,15 +128,13 @@ class Settings:
     external: dict[str, dict[str, str]] = field(default_factory=lambda: dict(EXTERNAL))
     retired: tuple[str, ...] = ()               # marks a final in a room without people may not hold (Room.retired_check)
     go_ahead: tuple[str, ...] = ("email-out",)  # the rules whose one held call a plain go-ahead releases (is_go)
-    old_off: tuple[str, ...] = ()               # yerkd.toml [gates] off: read by room_external alone (an owner room with no gates_off)
 
 
 def settings(conf: dict[str, Any] | None) -> Settings:
-    """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), off (old_off, kept apart: `external`
-    holds every rule, and room_external drops those names in the owner's rooms alone, and only a room with no gates_off; a
-    room with people keeps every rule; its names move to rooms.toml [defaults] gates_off, and a later release stops reading
-    it), [gates.external.NAME] tool, command, action and what, retired_marks (none by default; each
-    without its emoji variation selector, so either way of writing a mark matches) and go_ahead (rule names)."""
+    """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), [gates.external.NAME] tool, command, action
+    and what, retired_marks (none by default; each without its emoji variation selector, so either way of writing a mark
+    matches) and go_ahead (rule names). `external` holds every rule: what a room does without is its own (room_external), and
+    the old `off` is read no more, so every rule it names holds (words.GATES_OFF_OLD says so at the start and in the doctor)."""
     c = dict(conf or {})
     if not isinstance(marks := c.get("retired_marks", []), list) or not all(isinstance(m, str) for m in marks):
         raise SystemExit('yerkd.toml: [gates] retired_marks must be a list of marks, like retired_marks = ["☐", "🟦"]')
@@ -147,20 +145,18 @@ def settings(conf: dict[str, Any] | None) -> Settings:
     return Settings(approvers=tuple(c.get("approvers", ["owner"])), word=str(c.get("word", "approve")).lower(),
                     window_s=float(c.get("approve_minutes", 30)) * 60, trash=trash, external=ext,
                     retired=tuple(x for x in (m.replace("\ufe0f", "").strip() for m in marks) if x),
-                    go_ahead=tuple(str(x) for x in c.get("go_ahead", ["email-out"])),
-                    old_off=tuple(str(x) for x in c.get("off", [])))
+                    go_ahead=tuple(str(x) for x in c.get("go_ahead", ["email-out"])))
 
 
-def room_external(external: dict[str, dict[str, str]], conf: dict[str, Any], old_off: Iterable[str] = ()) -> dict[str, dict[str, str]]:
+def room_external(external: dict[str, dict[str, str]], conf: dict[str, Any]) -> dict[str, dict[str, str]]:
     """One room's approval rules, cut from the install's whole list (`external`: EXTERNAL and yerkd.toml's own
     [gates.external.NAME] rules) by its rooms.toml table (`conf`, [defaults] inherited). A room with people (privacy not owner)
-    keeps every rule, `external` itself, whatever `conf` and `old_off` hold. An owner room does without the built-in rules its
-    gates_off names when it has the key (its own or [defaults]', [] too), else the `old_off` ones (yerkd.toml [gates] off,
-    until the install moves it): a named rule for another room ("other": a send, a job, a worker) is kept as "people", still
-    held toward a room with people or one it cannot name (external_hit); an install's own rule is never dropped."""
+    keeps every rule, `external` itself, whatever `conf` holds. An owner room does without the built-in rules its gates_off names
+    (its own or [defaults]'; none without the key): a named rule for another room ("other": a send, a job, a worker) is kept as
+    "people", still held toward a room with people or one it cannot name (external_hit); an install's own rule is never dropped."""
     if str(conf.get("privacy", "owner")) != "owner":
         return external
-    off = set(conf["gates_off"] if "gates_off" in conf else old_off)
+    off = set(conf.get("gates_off", ()))
     out: dict[str, dict[str, str]] = {}
     for name, rule in external.items():
         if name not in off or rule != EXTERNAL.get(name):

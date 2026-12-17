@@ -127,10 +127,10 @@ class Sender:
 
     async def start(self) -> None:
         """At a start in dry: what a live run left to send is dropped and listed once, in the dry card room only. In live
-        with text-out off in [gates] (`out`), the install's switch for texts, it is dropped too, with a log line."""
+        with text-out off for its report room (`out`: that room's gates_off), it is dropped too, with a log line."""
         if (self.mode == "dry" or not self.out) and (left := switched_off(self.ledger)):
             if self.mode != "dry":
-                log.warning("texting: text-out is off in [gates]: %d text(s) left to send dropped, none sent", len(left))
+                log.warning("texting: text-out is off in its report room's gates_off: %d text(s) left to send dropped, none sent", len(left))
             elif self.post is not None and self.to:
                 await self.post(self.to, words.TEXTING_SWITCHED.format(n=len(left), s="s" * (len(left) != 1), mode=self.mode))
 

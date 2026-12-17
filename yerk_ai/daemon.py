@@ -247,18 +247,16 @@ class Yerkd:
         self.pipeline = pipeline.Pipeline(self)                  # a need from filed to live with no person (pipeline.py)
         self.workers.most = self.pipeline.most                   # a need's workers' own line on an account ([needs] at_once)
         self.gates = gates.settings(self.conf.get("gates"))      # the rule-based gates (DESIGN 8)
-        # each room's own: the approval rules it does without (rooms.toml gates_off, an owner room's alone), else the old
-        # yerkd.toml [gates] off for an owner room with no gates_off; a room with people keeps every rule (gates.room_external)
-        self.room_gates = {n: dataclasses.replace(self.gates, external=gates.room_external(self.gates.external, c, self.gates.old_off))
-                           for n, c in self.room_confs.items()}
-        if self.gates.old_off:
-            log.warning("yerkd.toml [gates] off now reaches the owner's rooms alone, and only a room with no gates_off; a room with "
-                        "people keeps every rule. Move its names to rooms.toml [defaults] gates_off")
+        # each room's own: the approval rules it does without (rooms.toml gates_off, an owner room's alone); a room with people
+        # keeps every rule (gates.room_external)
+        self.room_gates = {n: dataclasses.replace(self.gates, external=gates.room_external(self.gates.external, c)) for n, c in self.room_confs.items()}
+        if "off" in dict(self.conf.get("gates") or {}):
+            log.warning("yerkd.toml %s", words.GATES_OFF_OLD)
         # each room with people's own files, which no other room's shell or worker writes (gates.people_hit)
         self.people_paths = {n: self.own_files(n) for n in self.room_confs if not self.owner(n)}
         self.workers.people_paths = self.people_paths
         self.workers.gate = {"trash": list(self.gates.trash), "private": str(self.private),   # workers pass them too: the whole
-                             "external": self.gates.external, "old_off": list(self.gates.old_off)}   # list, cut per room (Workers.room_gate)
+                             "external": self.gates.external}                                 # list, cut per room (Workers.room_gate)
         self.rebuild_running = gates.rebuild_running
         self.rewrites: dict[str, tuple[str, str, str]] = {}      # tool_use id -> (room, the trash command, its paths' names)
         self.worded: set[str] = set()                            # inbound ids whose approval word was used

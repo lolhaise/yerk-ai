@@ -1,7 +1,7 @@
 """Checks the approval rules as a list per room (rooms.toml gates_off, gates.room_external): the owner's rooms do without what
 he chose, carried from [defaults] as allow is, and every room with people, every worker started from one and every job's worker
 in one keeps every rule, by construction: the start refuses the key there and the cut never reads it there. The old yerkd.toml
-[gates] off reaches an owner room with no gates_off alone. Rooms, people, ids and files are made up."""
+[gates] off is read no more: it drops nothing in any room. Rooms, people, ids and files are made up."""
 from __future__ import annotations
 
 import asyncio
@@ -160,14 +160,19 @@ def test_t3_every_rule_holds_in_a_room_with_people_and_for_its_workers_whatever_
     every = list(gates.EXTERNAL)
     conf = {"defaults": every} if how == "defaults gates_off" else {"off": every}
     y = daemon(tmp_path / "rooms", **conf)
-    assert goes(y, "own", *SAMPLE["public-post"]) and goes(y, "own", *SAMPLE["login"])    # his rooms dropped them
+    dropped = how == "defaults gates_off"                                                  # the old key drops nothing, in his rooms too
+    assert goes(y, "own", *SAMPLE["public-post"]) is dropped and goes(y, "own", *SAMPLE["login"]) is dropped
+    for rule in () if dropped else (r for r in every if r not in FIRST):                   # a text, an email, a delete: its own check first
+        tool, ti = SAMPLE[rule]
+        assert ask(y, "own2", tool, ti) == ("deny", ("approval", "hold", rule)), rule
     for room in ("fam", "shop"):                                                           # I1
         for rule, (tool, ti) in SAMPLE.items():
             said, row = ask(y, room, tool, ti)
             want = (FIRST[rule], "deny") if rule in FIRST else ("approval", "hold")
             assert said == "deny" and row and row[:2] == want and (rule in FIRST or row[2] == rule), (how, room, rule, row)
     p = trusted(tmp_path / "workers", monkeypatch, **conf)
-    assert not refused(started(p, "work-room"), *SAMPLE["public-post"])                    # his room's worker dropped it
+    his = started(p, "work-room")                                                          # his room's worker dropped it
+    assert refused(his, *SAMPLE["public-post"]) is not dropped and all(dropped or refused(his, *SAMPLE[r]) for r in every)
     for worker in (started(p, "family-room"), job_worker(p, tmp_path / "workers", "family-room", "recipes")):   # I2, I3
         assert worker[1]["people"] is True
         for rule, (tool, ti) in SAMPLE.items():
@@ -179,7 +184,6 @@ def test_t4_a_room_with_people_keeps_every_rule_refuses_the_key_and_inherits_non
     for privacy in ("family", "shared", "made-up-word"):                                    # I4
         for conf in ({"privacy": privacy}, {"privacy": privacy, "gates_off": every}, {"privacy": privacy, "gates_off": []}):
             assert gates.room_external(gates.EXTERNAL, conf) is gates.EXTERNAL, conf
-            assert gates.room_external(gates.EXTERNAL, conf, every) is gates.EXTERNAL, conf
     for own in ('gates_off = ["public-post"]\n', "gates_off = []\n"):                       # I5
         with pytest.raises(SystemExit, match="^rooms.toml: fam: gates_off is for the owner's rooms; a room with people keeps every gate: delete the line$"):
             config.rooms(tmp_path, rooms_text(["login"], {"fam": own}))
@@ -215,34 +219,41 @@ def test_t6_a_workers_gate_takes_its_own_rooms_list(tmp_path, monkeypatch):
     assert not refused(job_worker(p, tmp_path, "work-room", "notes"), *SAMPLE["public-post"])
     assert refused(job_worker(p, tmp_path, "family-room", "recipes"), *SAMPLE["public-post"])
     _, spec = started(p, "work-room")
-    assert "old_off" not in spec["gate"] and spec["gate"]["external"] == gates.room_external(gates.EXTERNAL, {"gates_off": ["public-post"]})
+    assert spec["gate"]["external"] == gates.room_external(gates.EXTERNAL, {"gates_off": ["public-post"]})
 
 
-def test_t7_the_old_key_reaches_an_owner_room_with_no_gates_off_alone(tmp_path, monkeypatch, caplog, tree, capsys):  # noqa: F811
-    s = gates.settings({"off": ["public-post"]})
-    assert s.external == gates.EXTERNAL and s.old_off == ("public-post",)
+def test_t7_the_old_key_is_read_no_more_and_the_start_and_the_doctor_say_so(tmp_path, monkeypatch, caplog, tree, capsys):  # noqa: F811
+    every = list(gates.EXTERNAL)
+    s = gates.settings({"off": every})
+    assert s == gates.settings({}) and s.external == gates.EXTERNAL
+    said = ("[gates] off is read no more: every rule it named holds again; put its names in rooms.toml [defaults] gates_off and "
+            "delete it")
     priv, state, *_ = tree                                                                  # the doctor names the old key
-    (priv / "yerkd.toml").write_text('[gates]\noff = ["public-post"]\n')
+    (priv / "yerkd.toml").write_text(f"[gates]\noff = {json.dumps(every)}\n")
     assert doctor.main(priv, state) == 1
-    assert capsys.readouterr().out.splitlines() == [f"{words.WORKING} [gates] off reaches only an owner room with no gates_off; move its "
-                                                    "names to rooms.toml [defaults] gates_off and delete it"]
+    assert capsys.readouterr().out.splitlines() == [f"{words.WORKING} {said}"]
     with caplog.at_level(logging.WARNING, logger="yerk.daemon"):
-        y = daemon(tmp_path / "old", off=["public-post"])
-    assert caplog.text.count("yerkd.toml [gates] off now reaches the owner's rooms alone, and only a room with no gates_off; a room "
-                             "with people keeps every rule. Move its names to rooms.toml [defaults] gates_off") == 1
-    assert goes(y, "own", *SAMPLE["public-post"]) and held(y, "fam", "public-post") and held(y, "shop", "public-post")
-    p = trusted(tmp_path / "workers", monkeypatch, off=["public-post"])
-    assert not refused(started(p, "work-room"), *SAMPLE["public-post"]) and refused(started(p, "family-room"), *SAMPLE["public-post"])
-    y = daemon(tmp_path / "both", defaults=["login"], off=["public-post"])                 # gates_off alone, where a room has it
+        y = daemon(tmp_path / "old", off=every)
+    assert caplog.text.count(f"yerkd.toml {said}") == 1
+    assert all(y.room_gates[n].external == gates.EXTERNAL for n in y.room_confs)             # an owner room with no gates_off too
+    assert held(y, "own", "public-post") and held(y, "fam", "public-post") and held(y, "shop", "public-post")
+    p = trusted(tmp_path / "workers", monkeypatch, off=every)
+    for room in ("work-room", "family-room"):
+        worker = started(p, room)
+        assert refused(worker, *SAMPLE["public-post"]) and worker[1]["gate"]["external"] == gates.EXTERNAL, room
+    y = daemon(tmp_path / "both", defaults=["login"], off=["public-post"])                 # gates_off alone is read
     assert held(y, "own", "public-post") and goes(y, "own", *SAMPLE["login"]) and held(y, "fam", "login")
     y = daemon(tmp_path / "own-empty", off=["public-post"], extra={"own2": "gates_off = []\n"})
-    assert goes(y, "own", *SAMPLE["public-post"]) and held(y, "own2", "public-post")
+    assert held(y, "own", "public-post") and held(y, "own2", "public-post")
+    caplog.clear()
+    daemon(tmp_path / "none", defaults=["login"])                                          # no key, nothing said
+    assert "[gates] off" not in caplog.text
 
 
 @pytest.mark.parametrize(("rooms", "gate", "out"), [
     ('[defaults]\ngates_off = ["text-out"]\n\n', "", False),                     # his rooms drop it: its report room too
-    ("", '\n[gates]\noff = ["text-out"]\n', False),                              # the old key, its report room with no gates_off
-    ('[defaults]\ngates_off = []\n\n', '\n[gates]\noff = ["text-out"]\n', True),  # its report room's own list, not the old key
+    ("", '\n[gates]\noff = ["text-out"]\n', True),                               # the old key drops nothing
+    ('[defaults]\ngates_off = []\n\n', '\n[gates]\noff = ["text-out"]\n', True),
     ("", "", True)])
 def test_t8_the_texting_writer_follows_its_report_rooms_list(tmp_path, rooms, gate, out):
     shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
@@ -333,7 +344,7 @@ def test_t12_his_words_never_reach_that_rooms_channel_with_no_word(tmp_path, wri
     assert there.posted == [], (written, "the owner's words were posted in a room with people, and nobody said the word")
 
 
-@pytest.mark.parametrize("key", ["gates_off", "yerkd.toml [gates] off"])
+@pytest.mark.parametrize("key", ["gates_off", "yerkd.toml [gates] off"])                  # the old key: read no more, so every rule is
 def test_t13_an_installs_own_rule_under_a_built_ins_name_is_kept_in_his_rooms(tmp_path, key):
     conf = {"defaults": ["public-post"]} if key == "gates_off" else {"off": ["public-post"]}
     y = daemon(tmp_path, gate=OWN_RULE.format("public-post"), **conf)
@@ -347,23 +358,23 @@ def test_t14_an_installs_own_rule_under_its_own_name_is_never_dropped_in_his_roo
     conf = {"defaults": ["deploy", "public-post"]} if key == "gates_off" else {"off": ["deploy", "public-post"]}
     y = daemon(tmp_path, gate=OWN_RULE.format("deploy"), **conf)
     assert ask(y, "own", *FLY) == ("deny", ("approval", "hold", "deploy")), key
-    assert goes(y, "own", *SAMPLE["public-post"]), key                               # the built-in named beside it is dropped
+    assert goes(y, "own", *SAMPLE["public-post"]) is (key == "gates_off"), key        # the built-in named beside it is dropped
 
 
 @pytest.mark.parametrize(("rooms", "gate", "red", "orange"), [
     ("", "", False, False),                                                                    # neither key
     ('[defaults]\ngates_off = ["text-out"]\n\n', "", True, False),                             # its report room's gates_off
-    ("", '\n[gates]\noff = ["text-out"]\n', True, True),                                       # the old key, no gates_off
-    ('[defaults]\ngates_off = []\n\n', '\n[gates]\noff = ["text-out"]\n', False, True),        # its gates_off, [] too, over the old key
-    ('[defaults]\ngates_off = ["login"]\n\n', '\n[gates]\noff = ["text-out"]\n', False, True)])  # one without text-out, the same
-def test_t15_the_doctors_texting_line_reads_its_report_rooms_gates_off_else_the_old_key(tmp_path, rooms, gate, red, orange):
+    ("", '\n[gates]\noff = ["text-out"]\n', False, True),                                      # the old key: it drops nothing
+    ('[defaults]\ngates_off = []\n\n', '\n[gates]\noff = ["text-out"]\n', False, True),
+    ('[defaults]\ngates_off = ["text-out"]\n\n', '\n[gates]\noff = ["login"]\n', True, True)])  # its gates_off alone, the old key beside it
+def test_t15_the_doctors_texting_line_reads_its_report_rooms_gates_off_alone(tmp_path, rooms, gate, red, orange):
     shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
     (state := tmp_path / "state").mkdir()
     (private / "rooms.toml").write_text(rooms + (private / "rooms.toml").read_text())
     (private / "yerkd.toml").write_text(LIVE + gate)
     said = doctor.run(private, state, dry=True)
     assert any("[texting] live with text-out off for its report room" in x for x in said) is red, said
-    assert any("[gates] off reaches only an owner room with no gates_off" in x for x in said) is orange, said
+    assert any("[gates] off is read no more" in x for x in said) is orange, said
 
 
 @pytest.mark.parametrize("dropped", [None, list(OTHERS)], ids=["no-gates-off", "three-dropped"])
