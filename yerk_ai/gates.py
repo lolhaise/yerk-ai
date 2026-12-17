@@ -85,8 +85,22 @@ EXTERNAL: dict[str, dict[str, str]] = {
     "money-cli": {"tool": r"^Bash$", "command": r"^stripe\b", "what": "money"},
     # need 140: an add-on's purchase is one action of its tool (the browser plug-in's pay), so its `action` is read as a name is
     "money-action": {"tool": r"^mcp__(?!yerk__)", "action": r"(?i)^(?:pay|payment|purchase|checkout|buy|transfer)$", "what": "money"},
-    "message-out": {"tool": r"(?i)^mcp__(?!yerk__).*(?:send|post|publish|tweet|email|message|reply)", "what":
-                    "a message to someone"},
+    # mail through an add-on's mail tool, by its own name or by its action, apart from the other messages (the first rule that hits
+    # names the hold), and mail or a text by the shell's own roads (a mail program, SMTP code in a one-liner, Messages driven by a
+    # script; on another machine by ssh too): these four hold in the owner's rooms too, never named in gates_off. No script file, heredoc
+    # body or code built at run time is read
+    "mail-out": {"tool": r"(?i)^mcp__(?!yerk__)(?=.*(?:mail|smtp|outlook))(?!.*__(?:list|read|get|search|fetch|find|query|show|view|count"
+                         r"|browser|watch|download)(?:[_.-]|$)).*(?:send|reply|forward)", "what": "an email in your name"},
+    "mail-action": {"tool": r"(?i)^mcp__(?!yerk__).*(?:mail|smtp|outlook)", "action": r"(?i)^(?:send|reply(?:[_-]?all)?|forward)$",
+                    "what": "an email in your name"},
+    "mail-cli": {"tool": r"^Bash$", "what": "an email in your name",
+                 "command": r"(?s)^(?:ssh\b.*[\s'\"])?(?:sendmail|msmtp|mutt|neomutt|swaks|mailx?|s-nail|ssmtp)(?:\s|$)"
+                            r"|^(?:python[\d.]*|node|perl|ruby)\b.*(?:\bsmtplib\b|\bnodemailer\b|Net::SMTP|\bnet/smtp\b)"},
+    "text-cli": {"tool": r"^Bash$", "what": "a text in your name", "command": r"(?s)^(?:ssh\b.*[\s'\"])?osascript\b.*\bMessages\b"},
+    # any other message: a tool whose own part starts with a word for reading passes (a browser's console messages); read by its nouns,
+    # not as a verb, so a send whose name has none (create_message) still holds
+    "message-out": {"tool": r"(?i)^mcp__(?!yerk__)(?!.*__(?:list|read|get|search|fetch|find|query|show|view|count|browser|watch|download)"
+                            r"(?:[_.-]|$)).*(?:send|post|publish|tweet|email|message|reply)", "what": "a message to someone"},
     "text-out": {"tool": r"^mcp__yerk__text$", "what": "a text in your name"},     # the preview: off, no text goes (texts.py)
     "email-out": {"tool": r"^mcp__yerk__email$", "what": "an email in your name"},  # the same: off, no email goes (emails.py)
     # its paths shown; off in an owner room's list: each goes unasked (Yerkd.tool_delete), its refusals kept (deletes.why)

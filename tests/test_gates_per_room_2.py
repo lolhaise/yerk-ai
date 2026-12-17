@@ -226,6 +226,30 @@ def test_t3_the_list_of_the_room_that_asks_decides_one_that_keeps_the_rule_waits
     assert (junk / "c.txt").exists()
 
 
+# T4: mail apart from other messages
+def held_by(y: Yerkd, room: str, tool: str, ti: dict) -> str | None:
+    """The rule that holds the call from `room` for the word, None when it goes."""
+    said, row = ask(y, room, tool, ti)
+    assert (said, row) == (None, None) or said == "deny" and row and row[:2] == ("approval", "hold"), (room, tool, ti, row)
+    return row[2] if row else None
+
+
+def test_t4_mail_through_a_mail_tool_waits_in_every_room_and_a_tool_that_only_reads_messages_passes(tmp_path):
+    y = daemon(tmp_path, defaults=HIS)
+    for room in ("own", "fam"):
+        for tool, ti, rule in (("mcp__mailbox__send", {"to": A}, "mail-out"), ("mcp__example__reply_to_mail", {"text": "x"}, "mail-out"),
+                               ("mcp__Outlook__forward", {"id": "1"}, "mail-out"), ("mcp__example__send_smtp", {"to": A}, "mail-out"),
+                               *(("mcp__example-hands__mail", {"action": a}, "mail-action") for a in ("send", "forward", "reply", "reply_all", "Send"))):
+            assert held_by(y, room, tool, ti) == rule, (room, tool, ti)
+        for tool, ti in (("mcp__example-hands__mail", {"action": "read"}), ("mcp__example-hands__mail", {"action": "search"}),
+                         ("mcp__example-hands__mail", {}), ("mcp__mailbox__read_reply", {"id": "1"}), ("mcp__mailbox__list", {})):
+            assert held_by(y, room, tool, ti) is None, (room, tool, ti)
+    for tool in ("mcp__playwright__browser_console_messages", "mcp__example__list_messages", "mcp__example__read_message", "mcp__example__get-post"):
+        assert held_by(y, "fam", tool, {}) is None and held_by(y, "own", tool, {}) is None, tool
+    for tool in ("mcp__example__create_message", "mcp__example__post_message", "mcp__browser__send_message", "mcp__example__reader_post"):
+        assert held_by(y, "fam", tool, {"text": "x"}) == "message-out" and held_by(y, "own", tool, {"text": "x"}) is None, tool
+
+
 # T5: a plain delete outside the work folder, in a room whose list drops delete-outside
 def in_trash(y: Yerkd, room: str) -> dict[str, Path]:
     """What a room's trash holds, each file by its place below <day>/<time>-<id>/."""
@@ -282,6 +306,27 @@ def test_t5_yerks_own_paths_a_people_rooms_files_and_any_other_shape_of_a_delete
     y.people_paths["fam"].append(str(srv))
     assert gate(y, "own", *bash(f"rm {srv}/notes.md")).why == "Refused: " + words.DELETE_OWN.format(path=srv / "notes.md")
     assert (junk / "old.txt").exists() and in_trash(y, "own") == {}
+
+
+# T6: the shell's plain roads to mail and to texts
+MAILS = ("sendmail -t", f"msmtp -a x {A}", f"swaks --to {A}", f"mail -s hi {A}", f"echo hi | mailx -s hi {A}", "ssh host 'sendmail -t'",
+         f"ssh host mail -s hi {A}", "/usr/sbin/sendmail -t < note.txt", f"timeout 9 mutt -s hi {A}", "python3 -c 'import smtplib'",
+         "python3 -c '\nimport smtplib\nsmtplib.SMTP(\"mail.example.org\")\n'", "node -e 'require(\"nodemailer\")'", "perl -MNet::SMTP -e 1",
+         "ruby -e 'require \"net/smtp\"'")
+SAYS = "tell application \"Messages\" to send \"x\" to buddy \"y\""
+TEXTS = (f"osascript -e '{SAYS}'", f"osascript -e '\n{SAYS}\n'", "ssh mac \"osascript -e '" + SAYS.replace('"', '\\"') + "'\"")
+NEITHER = ("ssh host cat /var/mail/x", "ssh host ls /var/mail", "git log --grep mail", "python3 send.py", "osascript -e 'display dialog \"x\"'", "ls mail", "cat /var/mail/x",
+           "python3 -c 'print(1)'", "grep -rn smtplib src", "man sendmail", "which mutt")
+
+
+@pytest.mark.parametrize("room", ["own", "fam"])
+def test_t6_mail_and_texts_by_the_shells_plain_roads_and_an_installs_own_wait_for_the_word_in_every_room(tmp_path, room):
+    y = daemon(tmp_path, defaults=[*HIS, "deploy"], gate=OWN_RULE.format("deploy"))       # the install's own road, his list naming it too
+    for commands, rule in ((MAILS, "mail-cli"), (TEXTS, "text-cli"), (("fly deploy --now",), "deploy"), (NEITHER, None)):
+        for c in commands:
+            assert held_by(y, room, *bash(c)) == rule, c
+    said = doctor.run(y.private, y.state, dry=True)
+    assert f"{words.WORKING} room own: gates_off names no rule deploy; it drops nothing" in said, said
 
 
 def test_the_files_a_redirect_writes_are_read_as_the_shell_reads_them():
