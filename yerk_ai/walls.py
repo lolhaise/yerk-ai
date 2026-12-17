@@ -113,10 +113,13 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     for writes (what went out stays as it went), and the owner's Python libraries re-opened to it read only. A room with
     people's work/browser/profile and its KEEP are denied writes too: the web plug-in's form browser runs on that profile
     by path, outside the wall, for its whole run, so a link the shell put there would turn it onto another folder (the
-    plug-in's nolink). The sandbox pins each denied path itself in place (a mount point is never renamed), never the
-    folder above it: in bubblewrap the shell can still move browser/ aside and put a link at its name, so whatever takes
-    browser/ holds it from the room's own folder (nolink), a people worker's unit takes nothing of it (a tmpfs of its own
-    over it, workers.Systemd.back), and the rest of it stays the shell's: a browser that sees
+    plug-in's nolink). The sandbox pins each denied path in place (a mount point is never renamed), and browser/ above them
+    is a write path of its own (allowWrite, set here, whatever the table says), which Claude Code binds as a mount of its own
+    after the work folder's, so no shell of the room moves it aside or puts a link at its name, profile and KEEP pinned inside
+    it as before. Claude Code 2.1.347 already pins it by itself, as a folder above the denied profile; this line makes the pin
+    the wall's own. Whatever takes browser/ holds it from the room's own folder all the same (nolink), a people worker's unit
+    still lays a tmpfs of its own at that name (workers.Systemd.back), which now covers the folder under every name, since it
+    has no other, and the rest of it stays the shell's: a browser that sees
     that folder alone (a container's) puts a file on a form from there (need 164). A room with people's shell is denied
     every door a worker's unit shuts, there or not (Claude Code reads each named deny again at every command: a door that
     appears while the process runs is hidden from its next command), read from workers.DOORS as the wall is built (/run, the user's runtime
@@ -136,12 +139,14 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     fs = {k: [str(x) for x in v] for k, v in dict(own.get("filesystem") or {}).items()}
     walled = [str(p) for p in shut]
     outbox = str((state / "rooms" / name / "outbox").resolve())
-    browser = [str((state / "rooms" / name / "work").resolve() / "browser" / p) for p in ("profile", "KEEP")] if people else []
+    browser = (state / "rooms" / name / "work").resolve() / "browser"     # its form browser's folder, spelled once: the write path and the denies in it
     mine = people and tmp is not None and any(tmp.is_relative_to(o) for o in kept)    # its bridge's folder, its own: never under the deny
     shared = around(TMP.resolve(), kept) if mine else []
     doors = [*(q for p in [*(d for d, _ in workers.DOORS), VAR_TMP, *HOST_DOORS] for q in around(p.resolve(), kept)), *shared] if people else []   # owner rooms: none
     fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled, *map(str, doors)]))
-    fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *browser]))
+    fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *(str(browser / p) for p in ("profile", "KEEP") if people)]))
+    if people:      # a mount of its own, so no shell of the room renames it: set, never merged with the table's
+        fs["allowWrite"] = [str(browser)]
     fs["allowRead"] = [str(p) for p in [*site_packages(), *science.reads(state), *workers.resolver(doors=doors)]]   # the rooms' data-science Python too, DNS
     never = [q for q in dict.fromkeys([*shared, TMP.resolve() / "claude"]) if not any(q.is_relative_to(o) or o.is_relative_to(q) for o in kept)] if mine else []
     hidden = {"credentials": {"files": [{"path": str(q), "mode": "deny"} for q in never]}} if never else {}   # never bound back, /tmp/claude by name
