@@ -95,6 +95,7 @@ import secrets
 import shutil
 import site
 import socket
+import sqlite3
 import stat
 import struct
 import subprocess
@@ -2292,10 +2293,34 @@ class Workers:
     async def complete(self, wid: str, lost: bool = False, failed: str = "") -> None:
         """Settle the worker once: the last problems it filed, read into the ledger (file_problems, which waits for nothing), the
         ledger row, the card, then the telling half (tell: the hooks, then the relay or the skip), the next in line, its use
-        (keep_use) and the count of the tool's misses. A relay a restart cuts is told again by retell, which never runs this."""
+        (keep_use) and the count of the tool's misses. A relay a restart cuts is told again by retell, which never runs this. A
+        ledger another process holds past its wait settles nothing (until 2026-12-17 the worker was then in no list until a
+        restart): the row goes back among the live ones, out of any line it stood in, with why its start failed when it did, the
+        error goes on, and the next minute's pass (reconcile) settles it as what it was."""
         row = self.live.pop(wid, None) or self.ledger.worker_get(wid)
-        if row is None or (self.ledger.worker_get(wid) or {}).get("finished"):
+        try:
+            end = await self._settle(wid, row, lost, failed)
+        except sqlite3.Error:
+            if row is not None:
+                self.live[wid] = {**row, "waiting": 0, **({"failed": failed} if failed else {})}
+            raise
+        if row is None or end is None:
             return
+        await self._show(row, end)
+        log.info("worker %s: %s (%s)", wid, end["exit"], end["detail"])
+        try:
+            await self.tell(row, end)
+        finally:
+            await self.next_in_line()                        # the account is free: the next in line starts
+            await self.keep_use(wid, Path(row["staging"]))   # its use last: off the loop, in a write of its own
+            self.missed(row, end)
+
+    async def _settle(self, wid: str, row: dict[str, Any] | None, lost: bool, failed: str) -> dict[str, Any] | None:
+        """complete's ledger half, up to the write that says the row finished: how it ended, None for a row that is gone or
+        finished already. Cut short by the ledger, it is run again whole: nothing before that write is done once only."""
+        if row is None or (self.ledger.worker_get(wid) or {}).get("finished"):
+            return None
+        failed = failed or str(row.get("failed") or "")      # a start that failed, its first settle cut short
         if self.watch:
             self.watch.drop(Path(row["staging"]))
         self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing more
@@ -2328,14 +2353,7 @@ class Workers:
         self.ledger.worker_set(wid, finished=round(end["finished"], 3), exit=state, exit_detail=detail, result=end["result"])
         row["card"] = row.get("card") or fresh.get("card")
         row["job"] = row.get("job") or fresh.get("job")
-        await self._show(row, end)
-        log.info("worker %s: %s (%s)", wid, state, detail)
-        try:
-            await self.tell(row, end)
-        finally:
-            await self.next_in_line()                        # the account is free: the next in line starts
-            await self.keep_use(wid, Path(row["staging"]))   # its use last: off the loop, in a write of its own
-            self.missed(row, end)
+        return end
 
     def missed(self, row: dict[str, Any], end: dict[str, Any]) -> None:
         """An end that is not clean of a worker that filed no problem is one log line, after all that its end tells, naming the kind
@@ -2542,7 +2560,8 @@ class Workers:
     async def reconcile(self) -> None:
         """A missed watch event never strands a worker: an exit file that is there completes it, a unit
         that is gone with none settles it as lost. Units are listed first, so an exit written in
-        between is seen."""
+        between is seen. One whose end the ledger would not take (complete) ends the pass with a log line and is tried
+        last by the next, so none keeps the others from theirs for longer than the ledger is held."""
         for name in list(self.waiting):
             self.pump(name)
         for row in [*self.unread.values()]:              # a look that failed, at a worker's end too: read again
@@ -2562,10 +2581,16 @@ class Workers:
             d = Path(row["staging"])
             if row.get("waiting"):
                 continue
-            if exited(d):
-                await self.complete(wid)
-            elif row["unit"] not in units and await self._gone(row):
-                await self.complete(wid, lost=True)
+            try:
+                if exited(d) or row.get("failed"):
+                    await self.complete(wid)
+                elif row["unit"] not in units and await self._gone(row):
+                    await self.complete(wid, lost=True)
+            except sqlite3.Error as e:
+                if wid not in self.live:                 # it is settled: what failed is its telling, said as any error is
+                    raise
+                log.warning("worker %s: the ledger did not take its end (%s); the next pass tries again", wid, e)
+                return
         await self.next_in_line()
 
     async def _gone(self, row: dict[str, Any]) -> bool:
