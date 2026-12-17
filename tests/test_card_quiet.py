@@ -1,7 +1,9 @@
 """What a turn leaves when its final is exactly NO_REPLY. One that posted its answer before it ended (a `send` into its own room,
-a file, a voice note) leaves that answer and no card over it; a told turn of a job that asks for no card (`card = false`)
-leaves nothing; every other one keeps the note it kept before: its card, reading "read it, nothing to add". The case behind it: a
-room posted its answer partway through a turn and ended quiet, and the card above the answer said nothing was added.
+a file, a voice note) leaves that answer and no card over it; one nobody typed for, the room told something by Yerk AI itself (a
+watch's finding, a due note, a worker's report), leaves nothing, unless its job asks for its card (`card = true`); every other one
+keeps the note it kept before: its card, reading "read it, nothing to add". The cases behind it: a room posted its answer partway
+through a turn and ended quiet, and the card above the answer said nothing was added; and a room whose watches poll all day filled
+up with such cards while nobody had typed a word.
 Whole turns: the daemon's rooms on the Discord adapter's stand-in client and the stand-in Claude, whose turn is held in a tool
 call until the test lets it go on, so what the test does meanwhile is mid-turn. Every room, id, job and sentence is made up."""
 import asyncio
@@ -22,7 +24,7 @@ from yerk_ai.config import OWNER_AUDIENCE, audience
 from yerk_ai.daemon import Yerkd
 from yerk_ai.jobs import JobError, make_job
 from yerk_ai.ledger import Ledger
-from yerk_ai.room import HARNESS, Inbound
+from yerk_ai.room import HARNESS, SEVERAL, Inbound
 
 from test_audience import FAKE, joined, until, wait_idle
 from test_discord import HOOK, OTHER_CH, OWNER, ROOM_CH, Client, card_hows, on_a_loop
@@ -31,8 +33,8 @@ from test_ledger_hot_reads import room_with, steps
 from test_people import install
 
 QUIET, VERDICT = f"{words.DONE} {words.QUIET}", f"{words.NOT_DONE} {words.NO_VERDICT}"
-SPOKE, ASKED_NONE = "the turn's answer was posted before it ended", "its job asks for no card"     # why a card's row closed
-LISTED = "no card when the room has nothing to add"                                                # the jobs list's words
+SPOKE, NOBODY = "the turn's answer was posted before it ended", "nobody typed for it, and it had nothing to say"     # why a card's row closed
+LISTED = "its card stays when the room has nothing to add"                                         # the jobs list's words
 DEN, ATTIC = "example-room", "example-quiet"
 HELD = "GROW:1000\nREAD_ALONG a made-up question"      # held in one tool call until on(), then a final of exactly NO_REPLY
 ANSWER = "It opens at nine."
@@ -330,18 +332,18 @@ def test_what_a_turn_left_standing_is_read_by_its_key_alone_and_costs_nothing_of
     assert led1.turn_posts("r", "") == led1.turn_posts("r", "nokey") == [] and b <= a + 2, f"{a} ticks in a room of 100 replies and {b} in one of 4,000"
 
 
-# D2: a job that asks for no card
-def test_t6_a_job_that_asks_for_no_card_leaves_none_when_its_told_turn_says_nothing_and_one_without_the_key_its_note(house, capsys):
+# D2: a turn nobody typed for
+def test_t6_a_told_turn_that_says_nothing_leaves_nothing_and_one_whose_job_asks_for_its_card_keeps_the_note(house, capsys):
     h = house
     h.room(DEN, ROOM_CH)
-    h.watch("shop", "READ_ALONG nothing new", "--no-card")
-    h.watch("gate", "READ_ALONG nothing new")
+    h.watch("shop", "READ_ALONG nothing new")
+    h.watch("gate", "READ_ALONG nothing new", "--card")
     said, table = capsys.readouterr().out.splitlines(), jobs.load(h.y.private / jobs.FILE)[0]
-    assert "\ncard = false\n" in (h.y.private / jobs.FILE).read_text() and (table["shop"].card, table["gate"].card) == (False, True)
-    assert [LISTED in x for x in said] == [True, False]
+    assert (h.y.private / jobs.FILE).read_text().count("\ncard = ") == 1 and (table["shop"].card, table["gate"].card) == (False, True)
+    assert [LISTED in x for x in said] == [False, True]
     run = h.told(h.fire("shop"))
     [card] = h.sent(DEN)
-    assert card.deleted and not [e for e in card.edits if words.QUIET in e] and card_hows(h.d) == {str(card.id): ASKED_NONE}
+    assert card.deleted and not [e for e in card.edits if words.QUIET in e] and card_hows(h.d) == {str(card.id): NOBODY}
     assert (run["result"], run["delivery"], run["message_ids"], run["card"]) == ("output", "delivered", "", 0)
     assert h.answered(f"watch-{run['id']}") == ("answered", "") and h.ledger.cards_open(DEN) == []
     plain = h.told(h.fire("gate"))
@@ -350,15 +352,15 @@ def test_t6_a_job_that_asks_for_no_card_leaves_none_when_its_told_turn_says_noth
     assert (plain["result"], plain["delivery"], plain["message_ids"], plain["card"]) == ("output", "delivered", str(note.id), 1)
     assert h.yerk("jobs", "list") == h.yerk("schedule", "list") == 0
     lines = capsys.readouterr().out.splitlines()
-    assert [LISTED in x for x in lines if x.startswith("shop: ")] == [True] * 2 and [LISTED in x for x in lines if x.startswith("gate: ")] == [False] * 2
+    assert [LISTED in x for x in lines if x.startswith("shop: ")] == [False] * 2 and [LISTED in x for x in lines if x.startswith("gate: ")] == [True] * 2
     rows = {r["name"]: r for r in jobs.schedule_list(h.y.private / jobs.FILE, h.sd)["jobs"]}
-    assert rows["shop"]["card"] is False and "card" not in rows["gate"]
+    assert rows["gate"]["card"] is True and "card" not in rows["shop"]
 
 
 def test_t6_a_told_turn_that_has_something_to_say_says_it_whatever_the_key_and_one_that_already_did_answers_with_it(house):
     h = house
     h.room(DEN, ROOM_CH)
-    h.watch("shop", "a made-up finding", "--no-card")
+    h.watch("shop", "a made-up finding")
     run = h.told(h.fire("shop"))
     card, reply = h.sent(DEN)
     assert card.deleted and "a made-up finding" in reply.content and run["message_ids"] == str(reply.id)
@@ -376,20 +378,20 @@ def test_t6_the_key_is_the_runs_own_kept_at_its_making_and_never_read_by_its_job
     h = house
     h.room(DEN, ROOM_CH)
     file = h.y.private / jobs.FILE
-    h.watch("shop", "READ_ALONG nothing new", "--no-card")
-    run = h.told(h.fire("shop", between=lambda: file.write_text(file.read_text().replace("card = false\n", ""))))
-    assert run["delivery"] == "delivered" and h.sent(DEN)[0].deleted
-    run = h.told(h.fire("shop", between=lambda: file.write_text(file.read_text().replace("deliver = ", "card = false\ndeliver = "))))
-    assert run["delivery"] == "delivered" and h.sent(DEN)[1].edits[-1].split("\n")[0] == QUIET
+    h.watch("shop", "READ_ALONG nothing new", "--card")
+    run = h.told(h.fire("shop", between=lambda: file.write_text(file.read_text().replace("card = true\n", ""))))
+    assert run["delivery"] == "delivered" and not h.sent(DEN)[0].deleted and h.sent(DEN)[0].edits[-1].split("\n")[0] == QUIET
+    run = h.told(h.fire("shop", between=lambda: file.write_text(file.read_text().replace("deliver = ", "card = true\ndeliver = "))))
+    assert run["delivery"] == "delivered" and h.sent(DEN)[1].deleted
     with pytest.raises(ValueError, match="written once"):
-        h.ledger.job_run_set(run["id"], card=0)
+        h.ledger.job_run_set(run["id"], card=1)
 
 
 def test_t6_a_turn_that_took_in_a_message_of_the_owners_keeps_its_note_whatever_the_key(house):
-    """A mixed turn: the job's told message and one the owner wrote meanwhile, which asked for no silence."""
+    """A mixed turn: the job's told message and one the owner wrote meanwhile, which must not look unread."""
     h = house
     h.room(DEN, ROOM_CH)
-    h.watch("shop", "HOLD_OPEN READ_ALONG nothing new", "--no-card")
+    h.watch("shop", "HOLD_OPEN READ_ALONG nothing new")
     rid = h.fire("shop")
     h.held(DEN)
     assert h.ask(DEN, "701", "and one more thing") == "folded"
@@ -399,12 +401,12 @@ def test_t6_a_turn_that_took_in_a_message_of_the_owners_keeps_its_note_whatever_
 
 
 def test_t6_the_line_that_says_a_finding_is_held_is_owed_to_the_room_so_its_silent_turn_keeps_the_note(house, monkeypatch):
-    """Set for others than the room answers now: the room is asked to say one line, not the finding, which the job's key
-    does not silence. Held as it is told (Jobs.tell), or as it is written (who the room answers changed in between)."""
+    """Set for others than the room answers now: the room is asked to say one line, not the finding, and that line is owed
+    though nobody typed. Held as it is told (Jobs.tell), or as it is written (who the room answers changed in between)."""
     h = house
     room = h.room(DEN, ROOM_CH)
     monkeypatch.setattr(words, "FOUND_HELD", "READ_ALONG " + words.FOUND_HELD)
-    h.watch("shop", "a made-up finding", "--no-card")
+    h.watch("shop", "a made-up finding")
     job = jobs.load(h.y.private / jobs.FILE)[0]["shop"]
     jobs.stamp(h.y.state, "shop", DEN, "made-for-others", jobs.taken(h.y.state, job.name))
     rid = h.fire("shop")
@@ -413,7 +415,7 @@ def test_t6_the_line_that_says_a_finding_is_held_is_owed_to_the_room_so_its_sile
     noted(h, DEN, f"watch-{rid}")
     assert h.ledger.job_run_get(rid)["delivery"] == words.JOB_HELD
     h.ledger.inbound_add("watch-99", DEN, "watch", HARNESS, 9)
-    room.submit(Inbound("watch-99", HARNESS, "READ_ALONG a made-up finding", alone=True, made="made-for-others", held=words.FOUND_HELD, card=False))
+    room.submit(Inbound("watch-99", HARNESS, "READ_ALONG a made-up finding", alone=True, made="made-for-others", held=words.FOUND_HELD))
     h.ended(DEN)
     note = h.sent(DEN)[-1]
     assert not note.deleted and note.edits[-1].split("\n")[0] == QUIET and h.answered("watch-99") == ("answered", str(note.id))
@@ -424,7 +426,7 @@ def test_t6_a_told_turn_whose_room_answers_others_by_its_end_is_run_again_for_th
     for who the room answers now, as any quiet end's does, and there the job, set for others, is the one line."""
     h = house
     h.room("her-room", ROOM_CH)
-    h.watch("shop", HELD, "--no-card", room="her-room")
+    h.watch("shop", HELD, room="her-room")
     rid = h.fire("shop")
     h.held("her-room")
     joined(h.y, 41)
@@ -441,7 +443,7 @@ def test_t6_a_told_turn_that_left_no_card_is_not_told_again_by_the_start_after_a
     note's row, and tells the finding no second time."""
     h = house
     h.room(DEN, ROOM_CH)
-    h.watch("shop", "READ_ALONG nothing new", "--no-card")
+    h.watch("shop", "READ_ALONG nothing new")
     rid = h.told(h.fire("shop"))["id"]
     h.ledger.job_run_set(rid, delivery=jobs.WAITING, message_ids=None)
     h.ledger.inbound_set(f"watch-{rid}", state="running", reply_ids=None)
@@ -454,30 +456,62 @@ def test_t6_a_told_turn_that_left_no_card_is_not_told_again_by_the_start_after_a
 
 
 # the key itself
-def test_the_key_is_for_a_job_its_room_is_told_of_a_note_or_a_watch_and_true_unless_said():
+def test_the_key_is_for_a_job_its_room_is_told_of_a_note_or_a_watch_and_false_unless_said():
     note = {"kind": "note", "schedule": "*:00", "tz": "UTC", "room": "r", "message": "Look at the kettle."}
     tell = {"kind": "script", "schedule": "*:00", "tz": "UTC", "room": "r", "command": "true", "deliver": "tell"}
     for raw in (note, tell):
-        assert [make_job("k", {**raw, **x}).card for x in ({}, {"card": True}, {"card": False})] == [True, True, False]
+        assert [make_job("k", {**raw, **x}).card for x in ({}, {"card": True}, {"card": False})] == [False, True, False]
         for bad in ("false", 0, 1, "no"):
             with pytest.raises(JobError, match="`card` must be true or false"):
                 make_job("k", {**raw, "card": bad})
     for raw in ({**tell, "deliver": "announce"}, {**tell, "deliver": "silent"}, {"kind": "agent", "schedule": "*:00", "tz": "UTC", "room": "r", "message": "m"}):
-        assert make_job("k", raw).card is True
-        with pytest.raises(JobError, match="`card` is for a job its room is told of in a turn"):
-            make_job("k", {**raw, "card": False})
+        assert make_job("k", raw).card is False
+        for said in (True, False):
+            with pytest.raises(JobError, match="`card` is for a job its room is told of in a turn"):
+                make_job("k", {**raw, "card": said})
     assert "read it, nothing to add" in jobs.KEYS["card"] and "card" in jobs.CONTENT
 
 
-def test_a_note_takes_the_key_too_and_its_told_turn_leaves_nothing(house, capsys):
+def test_a_due_notes_told_turn_leaves_nothing_either_and_takes_the_key_too(house, capsys):
     h = house
     h.room(DEN, ROOM_CH)
-    assert h.yerk("schedule", "add", "kettle", "--kind", "note", "--no-card", "--when", "*:00", "--tz", "UTC", "--what", "READ_ALONG look at the kettle", "--room", DEN) == 0
-    run = h.told(h.fire("kettle"))
-    [card] = h.sent(DEN)
-    assert card.deleted and (run["exit"], run["result"], run["delivery"], run["message_ids"]) == ("done", "note", "delivered", "")
-    [line] = [x for x in jobs.schedule_list(h.y.private / jobs.FILE, h.sd)["lines"] if x.startswith("kettle: ")]
-    assert line.endswith(f", note, {LISTED}")
+    for name, flags in (("kettle", ()), ("lamp", ("--no-card",)), ("stove", ("--card",))):
+        assert h.yerk("schedule", "add", name, "--kind", "note", *flags, "--when", "*:00", "--tz", "UTC", "--what", "READ_ALONG look at it", "--room", DEN) == 0
+        run, card = h.told(h.fire(name)), h.sent(DEN)[-1]
+        assert (run["exit"], run["result"], run["delivery"]) == ("done", "note", "delivered")
+        assert (card.deleted, run["message_ids"]) == ((True, "") if name != "stove" else (False, str(card.id)))
+    lines = {x.split(": ")[0]: x for x in jobs.schedule_list(h.y.private / jobs.FILE, h.sd)["lines"]}
+    assert [lines[n].endswith(f", note, {LISTED}") for n in ("kettle", "lamp", "stove")] == [False, False, True] and lines["kettle"].endswith(", note")
+
+
+@pytest.mark.parametrize("sender, by, typed", [(HARNESS, "", False), ("owner", str(OWNER), True), ("person", "41", True),
+                                               ("test-webhook", str(HOOK), True), (SEVERAL, SEVERAL, True)])
+def test_t7_who_sent_it_decides_so_no_message_yerk_ai_tells_a_room_leaves_the_note_and_every_one_somebody_typed_does(house, sender, by, typed):
+    """By construction, never a list of the roads that tell a room: one added later, saying nothing of its card, leaves none."""
+    h = house
+    room = h.room(DEN, ROOM_CH)
+    h.ledger.inbound_add("701", DEN, str(ROOM_CH), sender, 9)
+    room.submit(Inbound("701", sender, "READ_ALONG made up", by=by))
+    until(lambda: h.answered("701")[0] == "answered")
+    h.ended(DEN)
+    if typed:
+        noted(h, DEN, "701")
+    else:
+        [card] = h.sent(DEN)
+        assert card.deleted and h.answered("701") == ("answered", "") and card_hows(h.d) == {str(card.id): NOBODY}
+
+
+
+def test_t7_a_workers_report_held_from_its_room_is_one_line_owed_so_that_turn_alone_keeps_its_card(house, monkeypatch, tmp_path):
+    """The report itself: a silent turn on it leaves nothing, its worker's own card being in the room. Held (the room answers others
+    than at the worker's start): the fixed line that says so is owed, though nobody typed."""
+    h, asked, row = house, [], {"id": "w1", "room": DEN, "report": str(tmp_path / "REPORT.md")}
+    h.room(DEN, ROOM_CH)
+    monkeypatch.setattr(h.y.workers, "ask", lambda room, msg: asked.append(msg))
+    for why in ("", words.HELD_CHANGED):
+        monkeypatch.setattr(h.y.workers, "withheld", lambda row, session="", why=why: why)
+        assert h.do(h.y.workers.relay(row, {"exit": "done"}, text="a made-up report")) == why
+    assert [(m.sender, m.text, m.card) for m in asked] == [(HARNESS, "a made-up report", False), (HARNESS, words.RELAY_HELD, True)]
 
 
 def test_a_job_without_the_key_holds_the_fingerprint_it_held_before_it_so_no_taking_is_renewed_by_the_upgrade():
@@ -489,10 +523,10 @@ def test_a_job_without_the_key_holds_the_fingerprint_it_held_before_it_so_no_tak
         assert jobs.fingerprint(job) == hashlib.sha256(json.dumps([[k, getattr(job, k)] for k in was]).encode()).hexdigest()[:16]
     lined = make_job("k", {**base, "kind": "agent", "message": "m", "week_under": 70})
     assert jobs.fingerprint(lined) == hashlib.sha256(json.dumps([[k, getattr(lined, k)] for k in (*was, "week_under")]).encode()).hexdigest()[:16]
-    assert jobs.fingerprint(make_job("k", {**tell, "card": False})) != jobs.fingerprint(make_job("k", tell)) == jobs.fingerprint(make_job("k", {**tell, "card": True}))
+    assert jobs.fingerprint(make_job("k", {**tell, "card": True})) != jobs.fingerprint(make_job("k", tell)) == jobs.fingerprint(make_job("k", {**tell, "card": False}))
 
 
-def test_a_run_made_before_runs_kept_the_key_leaves_todays_note(tmp_path):
+def test_a_run_made_before_runs_kept_the_key_leaves_none_either(tmp_path):
     """A ledger written before the column: it is added at the open, and a run with none kept is read as a job without the key."""
     db = sqlite3.connect(tmp_path / "l.sqlite")
     db.execute("CREATE TABLE job_runs (id INTEGER PRIMARY KEY, job TEXT, kind TEXT, room TEXT, unit TEXT, planned REAL, fired REAL, ended REAL, "
@@ -501,7 +535,7 @@ def test_a_run_made_before_runs_kept_the_key_leaves_todays_note(tmp_path):
     db.commit()
     db.close()
     run = Ledger(tmp_path / "l.sqlite").job_run_get(1)
-    assert run["card"] is None and jobs.card_of(run) is True and [jobs.card_of({"card": x}) for x in (0, 1)] == [False, True]
+    assert run["card"] is None and jobs.card_of(run) is False and [jobs.card_of({"card": x}) for x in (0, 1)] == [False, True]
 
 
 def test_a_page_beside_the_channel_takes_its_typing_mark_away_at_an_end_that_leaves_no_card():

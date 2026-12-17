@@ -514,7 +514,7 @@ JOB_OUTPUT_HELD_LINE = ("job {name} ran, and its output was held for the owner, 
                         "when the job was set; it is in the run's folder; set the job again for the room as it is now")
 WATCH_HELD ="{n} more {findings} held back {since}; the newest is below. "
 WATCH_KIND = "script that tells the room, at most {wakes} turns an hour"     # yerk jobs list, yerk schedule list
-JOB_NO_CARD = "no card when the room has nothing to add"     # ... after the kind of a job with card = false
+JOB_CARD = "its card stays when the room has nothing to add"     # ... after the kind of a job with card = true
 TELL_NO_ROOM = "room {room!r} is not in rooms.toml, so the watch (deliver = \"tell\") has no room to tell"
 # where the owner is (location.py): an owner room's per-message line, and the day's places as one day-log line
 PLACE = "[place] near {place}, {ago}, {state}"
@@ -1202,8 +1202,8 @@ HAND_CUT = ("[your ask to {who} at {at} was cut by a restart before its answer c
 HAND_HELD = ("[an ask's answer came back after who this room answers changed; it is kept for the owner and is not told here: "
              "say that in one line, nothing more]")
 NO_REPLY, QUIET = "NO_REPLY", "read it, nothing to add"   # a final of exactly NO_REPLY posts nothing; its card says QUIET
-# ... or it leaves no card (Room._no_card): why its row closed, a turn that had posted its answer, a told turn of such a job
-CARD_SPOKE, CARD_NONE = "the turn's answer was posted before it ended", "its job asks for no card"
+# ... or it leaves no card (Room._no_card): why its row closed, a turn that had posted its answer, one nobody typed for
+CARD_SPOKE, CARD_NONE = "the turn's answer was posted before it ended", "nobody typed for it, and it had nothing to say"
 # The live page (channels/page.py): what a room reads of what the owner did on its page, and the page's own lines.
 PAGE_FROM = "[from the owner's live page]"
 PAGE_TYPED = "typed in {name}:\n{diff}"

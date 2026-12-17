@@ -137,10 +137,11 @@ def silent_heads(made, conf, rows):
 def test_a_no_reply_on_a_watched_turn_of_a_watch_audit_room_keeps_its_card_as_no_verdict(env):  # noqa: F811
     """A verdict was owed: a final of exactly NO_REPLY still posts nothing and is ledgered silent, but its card is kept saying
     no verdict came (NOT_DONE), never the quiet line. The room knows the turn by the message's inbound row, in the channel it
-    watches; one in its own channel, or a relay (channel "worker"), owes no verdict and stays quiet."""
+    watches; one typed in its own channel owes no verdict and keeps the quiet line, and a worker's report, which nobody typed,
+    leaves no card at all."""
     rows = [("1", str(WATCHED), "person"), ("2", str(OWN), "person"), ("3", "worker", "yerk")]
     heads, notes = silent_heads(env, {"watch_audit": True}, rows)
-    assert heads == [VERDICT, QUIET, QUIET] and notes == [("answered", "silent")] * 3
+    assert heads == [VERDICT, QUIET, f"no card: {words.CARD_NONE}"] and notes == [("answered", "silent")] * 3
     assert VERDICT == "🔴 no verdict: the room answered nothing" and words.width(VERDICT) <= words.PHONE
 
 

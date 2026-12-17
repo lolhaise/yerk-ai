@@ -1559,7 +1559,7 @@ class Yerkd:
         mid = f"transcripts-{int(time.time() * 1000)}"
         self.ledger.inbound_add(mid, room, "transcripts", HARNESS, len(text))
         self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, alone=True, made="" if held else made,
-                                       held=words.TRANSCRIPTS_HELD))
+                                       held=words.TRANSCRIPTS_HELD, card=held))
 
     async def tool_ask(self, room: str, text: str, channel: str = "") -> dict[str, Any]:
         """The `ask` tool (need 179): the calling room's ask posted to the other assistant in the channel it watches by its
@@ -1732,7 +1732,7 @@ class Yerkd:
                                                if r is None and not kept.get("told") else {"note": f"told in its room ({who})"}))
         held = made != self.workers.answering(room)
         self.workers.ask(room, Inbound(f"{mid}.t", HARNESS, words.HAND_HELD if held else line, cap=self.workers.conf.relay_reply,
-                                       alone=True, made="" if held else made, held=words.HAND_HELD,
+                                       alone=True, made="" if held else made, held=words.HAND_HELD, card=held,
                                        then=lambda *_: handoff.end(folder, mid)))
 
     async def rehand(self, room: str) -> None:

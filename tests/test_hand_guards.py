@@ -76,7 +76,7 @@ def test_m14_handed_holds_an_answer_for_a_session_made_for_another_audience_at_t
         asyncio.run(y.handed("example-room", mid, argv))
     assert [room for room, _ in got] == ["example-room", "example-room"]
     held, said = got[0][1], got[1][1]
-    assert (held.text, held.made, held.held, held.alone) == (words.HAND_HELD, "", words.HAND_HELD, True)
+    assert (held.text, held.made, held.held, held.alone, held.card) == (words.HAND_HELD, "", words.HAND_HELD, True, True)   # owed: its card too
     line = f"{words.HANDED.format(who='the other assistant', at=at.strftime('%H:%M'), text=ASKED)}\n" + words.HAND_ANSWERED.format(
         who="the other assistant", text=ANSWER)
-    assert (said.text, said.made, said.held, said.alone) == (line, now, words.HAND_HELD, True)
+    assert (said.text, said.made, said.held, said.alone, said.card) == (line, now, words.HAND_HELD, True, False)
