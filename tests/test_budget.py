@@ -302,11 +302,12 @@ def test_the_rules_file_is_a_part_of_its_own_so_a_full_rulebook_never_pushes_a_r
 # web_browser then (need-2026-12-07-158, 2026-12-08) as a room sends it, built from the plug-in's own list as the hands
 # entries were (a build that gives the four web entries above exactly and web_research one under): 1,580, so 5,960.
 # web_browser then (need-2026-12-09-169) with `hand` and `take` and its sentence on them, built the same way: 220 more,
-# 1,800, so 6,180.
+# 1,800, so 6,180. web_fetch and web_image then (unhobble-tools-2026-12-17) with the how-to the shared start gave up: 266 and
+# 115 more as built, web_fetch 1,494 and web_image 1,028, so 6,446.
 LIVE_PROMPT = 10889
-LIVE_TOOLS = {"Bash": 4248, "Edit": 1037, "Glob": 785, "Grep": 3362, "Read": 2006, "Write": 694, "mcp__web-ladder__web_fetch": 1228,
+LIVE_TOOLS = {"Bash": 4248, "Edit": 1037, "Glob": 785, "Grep": 3362, "Read": 2006, "Write": 694, "mcp__web-ladder__web_fetch": 1494,
               "mcp__web-ladder__web_search": 1060, "mcp__web-ladder__web_research": 1356, "mcp__web-ladder__web_research_result": 522,
-              "mcp__web-ladder__web_image": 913, "mcp__web-ladder__web_browser": 1800, "mcp__hands__browser": 8610, "mcp__hands__desktop": 2534, "mcp__hands__discord": 1168,
+              "mcp__web-ladder__web_image": 1028, "mcp__web-ladder__web_browser": 1800, "mcp__hands__browser": 8610, "mcp__hands__desktop": 2534, "mcp__hands__discord": 1168,
               "mcp__hands__mac": 1345, "mcp__hands__mail": 1525, "mcp__hands__applied": 1102, "mcp__yerk__hold": 481, "mcp__yerk__read_memory": 551, "mcp__yerk__recall": 656,
               "mcp__yerk__remember": 1656, "mcp__yerk__schedule": 2180, "mcp__yerk__send": 604, "mcp__yerk__settings": 878,
               "mcp__yerk__transcribe": 840, "mcp__yerk__voice_note": 911, "mcp__yerk__seen": 861, "mcp__yerk__need": 824,
@@ -417,8 +418,8 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
         r"(?: \(.*?\))?\s+([\d,]+)\s+([\d,]+)", out, re.M)}
     cc = b["session_start"]["claude_code"]
     assert rows == {"system prompt: Claude Code's own": (LIVE_PROMPT, cc["claude_code_prompt"]), "built-in tools": (12132, cc["builtin_tools"]),
-                    "Yerk AI's tools": (11734, cc["yerk_tools"]), "other tool entries": (6180, cc["deferred_tool_names"]),
-                    "mcp__hands__": (16284, cc["mcp__hands__"]), "mcp__web-ladder__web_image": (913, cc["mcp__web-ladder__web_image"])}
+                    "Yerk AI's tools": (11734, cc["yerk_tools"]), "other tool entries": (6446, cc["deferred_tool_names"]),
+                    "mcp__hands__": (16284, cc["mcp__hands__"]), "mcp__web-ladder__web_image": (1028, cc["mcp__web-ladder__web_image"])}
     builtin, other = (next(x for x in out.splitlines() if x.startswith(f"  {k} (")) for k in ("built-in tools", "other tool entries"))
     assert "DeferredToolPlaceholder" in other and "DeferredToolPlaceholder" not in builtin and "hands" not in other and "web_image" not in other
     assert all(sent <= line for sent, line in rows.values()), out

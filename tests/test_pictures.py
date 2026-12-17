@@ -107,11 +107,11 @@ def test_a_room_files_a_picture_it_was_sent_a_persons_room_too_each_from_its_own
 def test_a_person_in_a_photo_the_owner_sends_in_his_own_room_is_the_owner_and_no_other_name_is_guessed(tmp_path):
     """A photo the owner sends in an owner room that shows a person shows the owner unless the picture's own text
     says otherwise, so its `shows` line says "the owner", never "a man"; anyone else is named only by the picture's text.
-    One mechanics line where `seen` is, the tool's own description and the backfill brief say the same."""
+    The tool's own description and the backfill brief say it; the mechanics line, which said it too until 2026-12-17, sends a
+    picture read to `seen`, where a room reads the rest."""
     text = context.MECHANICS.read_text().strip()
     line = next(x for x in text.splitlines() if "`seen`" in x)
-    assert ("filed with `seen`, whose `shows` calls a person in it the owner (in a person's room, the sender) unless the picture's "
-            "own text says otherwise") in line
+    assert line.endswith("A picture you read is then filed with `seen`.") and "`shows`" not in text
     assert shape.offenses(line) == [] and context.chars(text) < budgets()["session_start"]["appended"]["mechanics"]
     y = daemon(tmp_path)
     tools = {t.name: t for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())}

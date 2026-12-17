@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from yerk_ai import card, context, pictures, words
+from yerk_ai import card, context, mcp_server, pictures, words
 from yerk_ai.channels.discord import message_text
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
@@ -165,9 +165,13 @@ def test_the_attachment_line_says_a_picture_past_2000_px_is_shrunk_and_only_then
                         f"[attachment] big.pdf, image/png, 10 bytes, saved at {doc}"]
 
 
-def test_the_tool_is_in_every_rooms_allow_list_on_the_card_and_in_the_mechanics(tmp_path):
+def test_the_tool_is_in_every_rooms_allow_list_on_the_card_and_its_rule_in_its_own_description(tmp_path):
+    """Its rule was a line of the start every room read until 2026-12-17 ("2000 px", "a guess", "Read the file it names", "If
+    Read refuses a picture, zoom the whole of it"); the tool's own words say each, where a room picks it, and the start no more."""
     y, _ = room(tmp_path)
     assert "mcp__yerk__zoom" in y.spec_for("example-room").settings["permissions"]["allow"]
     assert card.step("mcp__yerk__zoom", {"path": "/rooms/r/work/inbox/1001/IMG_0001.png"}) == "zooming in on IMG_0001"
-    line = next(x for x in context.MECHANICS.read_text().splitlines() if "`zoom`" in x)
-    assert all(w in line for w in ("2000 px", "a guess", "Read the file it names", "If Read refuses a picture, zoom the whole of it"))
+    said = " ".join(next(str(t.description) for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools()) if t.name == "zoom").split())
+    assert all(w in said for w in ("at most 2000 px on its long side", "the small print of a bigger one is lost", "zoom where the answer is",
+                                   "Read it, then answer", "When Read refuses a picture, zoom 0, 0, 1, 1 makes the whole of it one Read opens"))
+    assert "`zoom`" not in context.MECHANICS.read_text()

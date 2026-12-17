@@ -267,7 +267,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
     async def send(room: str, text: str = "", file: str = "", *, ctx: Context) -> str:
         """Post to a room now, before your reply: text, or a file (absolute path) with the text as its
         caption; a voice_note file goes as a voice message. `room` is a room's name; this room's own name or its
-        channel id both mean this room. Returns the posted message ids."""
+        channel id both mean this room. Returns the posted message ids. A file it refuses comes back with why."""
         return json_out(await daemon.tool_send(room, text, file, caller_room(ctx), made=caller_made(ctx)))
 
     @mcp.tool()
@@ -535,7 +535,9 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         saved beside it as NAME.pdf (an older NAME.pdf there is replaced) and returns its page count; a .pdf path returns its
         page count alone, nothing rendered. A .tex in your work folder is compiled by LaTeX (latexmk; pdflatex unless it
         loads fontspec or has a `% !TEX program` line); a failed compile says TeX's first error and its line. Use it to check a document fits a page count before you send it, and `send` the PDF
-        when the owner wants the PDF. The layout is LibreOffice's, not Word's, so a document that fits by a line in one can
+        when the owner wants the PDF. A page count or whether it fits on one page comes from this tool, never from an estimate
+        off the text unless it fails, and then say it is one, since only a render shows where its pages break. The layout is
+        LibreOffice's, not Word's, so a document that fits by a line in one can
         spill in the other: say a result near the edge as near the edge. An .html in your work folder becomes a picture,
         NAME.png beside it (an older one replaced): the whole page from top to bottom, `width` CSS pixels wide (default 1200)
         at `scale` device pixels to each (default 2), drawn by a headless browser with no network, so the page carries its
@@ -554,7 +556,8 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         them (uploaded or auto-generated; YouTube's, and any site's yt-dlp lists in json3), with their timestamps, and only
         a video with no captions is transcribed from its sound. Use it whenever the owner sends
         a video link and expects you to have watched it, since the caption, the cover picture and the comments are not the
-        video. A page that needs a login, a private post or a page with no video comes back as that, in the site's own
+        video. An answer given off them says so. A page that needs a login, a private post or a page with no video comes back
+        as that, in the site's own
         words. A long transcript comes back refused until the owner says yes; then call again with `owner_yes` true. In a
         turn no message of theirs opened, add `said`: their words that said yes. A
         video already pulled is not pulled or transcribed again. A video file sent to you, which Read cannot open, is watched
@@ -675,8 +678,8 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
 
     @mcp.tool()
     async def voice_note(script: str, name: str = "", owner_yes: bool = False, said: str = "", *, ctx: Context) -> str:
-        """Speaks `script` as a voice note in English, when the owner asks for one or to say something out loud. Write it as
-        it should sound: `[[pause]]` alone on a line between sections, `(break)` for a short pause. The daemon makes it (your
+        """Speaks `script` as a voice note in English, only when the owner asks for a voice note or to say it out loud, since
+        an unasked one interrupts. Write it as it should sound: `[[pause]]` alone on a line between sections, `(break)` for a short pause. The daemon makes it (your
         shell has no network), checks that its first 20 s read back as your opening, and returns its file, length, engine
         and `probe` words: `send` that file with no text and it goes as a voice message. A long note comes back
         refused until the owner says yes; then call again with `owner_yes` true. In a turn no message of theirs opened, add
