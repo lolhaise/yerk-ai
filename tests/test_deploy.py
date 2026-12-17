@@ -5,6 +5,7 @@ from the message, the card that cuts the name and never the fact, job alerts to 
 systemd, the channel and the daemon's /status are fakes; git is a real repository in tmp_path. Layer 7, run 2."""
 import asyncio
 import calendar
+import contextlib
 import functools
 import json
 import logging
@@ -15,15 +16,17 @@ import signal
 import sqlite3
 import stat
 import subprocess
+import sys
 import time
+import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from yerk_ai import backup, beat, deploy, gates, jobs, ledger, memory, morning, status, words, workers
+from yerk_ai import backup, beat, deploy, gates, jobs, ledger, memindex, memory, morning, status, words, workers
 from yerk_ai.accounts import Cooldowns, load_accounts
-from yerk_ai.config import EXAMPLE_PRIVATE, REPO, audience, budgets, private_dir
+from yerk_ai.config import EXAMPLE_PRIVATE, INDEX_HEADER, REPO, audience, budgets, load_toml, private_dir
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
 from yerk_ai.texting import intake
@@ -1228,6 +1231,175 @@ def test_a_deploy_restarts_yerk_index_after_yerkd_and_the_running_line_wants_bot
     out = capsys.readouterr().out.splitlines()
     assert f"{words.NOT_DONE} running {ids[2][:7]}" in out and f"{words.DONE} rolled back to {ids[1][:7]}" in out
     assert [r[3] for r in rows(state)] == ["proven", "proof failed", "proven"]
+
+
+def package(tmp_path):
+    """A repository of one commit holding the package as it is here and its lock file: what yerk-index starts from."""
+    t = tmp_path / "tree"
+    shutil.copytree(REPO / "yerk_ai", t / "yerk_ai", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy(REPO / "uv.lock", t / "uv.lock")
+    git(t, "init", "-q", "-b", "main")
+    git(t, "add", "-A")
+    git(t, "-c", "user.email=nobody", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qm", "c0")
+    return t
+
+
+def edited(tree, name, old, new):
+    """The commit that follows the checkout's with `old` made `new` in the package's `name`; the tree is put back where it was."""
+    f, at = tree / "yerk_ai" / name, deploy.head(tree)
+    assert old in (text := f.read_text())
+    f.write_text(text.replace(old, new, 1))
+    git(tree, "add", "-u")
+    git(tree, "-c", "user.email=nobody", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qm", name)
+    sha = deploy.head(tree)
+    git(tree, "reset", "-q", "--hard", at)
+    return sha
+
+
+class RealIndex(Fake):
+    """yerk-index itself as its unit runs it, out of the tree: a restart ends it and starts it on the files there then."""
+    def __init__(self, tree, priv, state, proc):
+        super().__init__(tree)
+        self.priv, self.state, self.proc, self.p, self.starts = priv, state, proc, None, 0
+        self.restart()
+
+    def restart(self):
+        self.stop()
+        env = {k: v for k, v in os.environ.items() if k not in ("YERK_PRIVATE", "YERK_STATE", "PYTHONPATH")}
+        self.p = subprocess.Popen([sys.executable, "-m", "yerk_ai.memindex", "--private", str(self.priv), "--state", str(self.state), "--interval", "0.2"],
+                                  cwd=self.tree, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.starts += 1
+        (d := self.proc / str(self.p.pid)).mkdir(parents=True)           # its line in a /proc of the test's own
+        uid = os.getuid()
+        (d / "cgroup").write_text(f"0::/user.slice/user-{uid}.slice/user" + chr(64) + f"{uid}.service/app.slice/yerk-index.service\n")
+        (d / "cmdline").write_bytes(b"/v/bin/python\x00-m\x00yerk_ai.memindex\x00")
+        return True
+
+    def stop(self):
+        if self.p is not None:                           # killed: a stop it takes would end its wait first, a second each time
+            self.p.kill()
+            self.p.wait(timeout=30)
+
+    def show(self, prop):
+        return str(self.p.pid) if prop == "MainPID" else ""
+
+    def answers(self):
+        """(its pid, the commit it says it runs), once its own port answered under its own token."""
+        end, st = time.monotonic() + 30, {}
+        while (st.get("pid") != self.p.pid or not st.get("port")) and time.monotonic() < end:
+            time.sleep(NAP)
+            with contextlib.suppress(OSError, ValueError):
+                st = json.loads((self.state / "memory" / "index.json").read_text())
+        req = urllib.request.Request(f"http://127.0.0.1:{st['port']}/status", headers={INDEX_HEADER: st["token"]})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            assert r.status == 200 and "vectors" in json.loads(r.read())
+        return st["pid"], st["commit"], st.get("runs")
+
+
+def test_a_deploy_that_moves_nothing_yerk_index_runs_on_leaves_it_up_answering_and_proves_it_on_its_own_commit(tmp_path, capsys):
+    """Every one of the last 136 deploys restarted the index, which then read its vectors again for 22 to 25 s while every room's
+    recall was keywords alone; 13 of them had moved anything it runs on. The real process on a repository of its own: a deploy
+    of the same commit, of a text of words.py it never reads, of another module and of a comment in memory.py each leave it up,
+    its port answering, and a deploy that fails its proof and rolls back leaves it up too."""
+    tree = package(tmp_path)
+    priv, state = layer(tmp_path, tree, proof_seconds=30)
+    bad: list[str] = []
+    f, ix = Fake(tree, connected=lambda commit: commit not in bad), RealIndex(tree, priv, state, tmp_path / "proc")
+    run = functools.partial(deploy.run, priv, state, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap,
+                            proc=tmp_path / "proc", systemd=lambda name: ix)
+    try:
+        up = ix.answers()
+        assert up[1] == deploy.head(tree)
+        for moved in (None, ("words.py", "retention failed: ", "the sweep failed: "), ("daemon.py", "import asyncio\n", "import asyncio\nMOVED = 1\n"),
+                      ("memory.py", "import contextvars\n", "# why this is so\n\nimport contextvars\n")):
+            want = edited(tree, *moved) if moved else deploy.head(tree)
+            assert run(want) == 0 and f.commit == deploy.head(tree) == want, moved
+            assert (ix.starts, ix.answers()) == (1, up), moved
+            assert f"{words.DONE} running {want[:7]}" in capsys.readouterr().out.splitlines()
+        (conf := priv / "yerkd.toml").write_text(conf.read_text().replace("proof_seconds = 30", "proof_seconds = 0.3"))
+        held = deploy.head(tree)
+        bad.append(edited(tree, "daemon.py", "MOVED = 1\n", "MOVED = 2\n"))             # its yerkd never connects
+        assert run(bad[0]) == 1 and deploy.head(tree) == held and (ix.starts, ix.answers()) == (1, up)
+        assert f"{words.DONE} rolled back to {held[:7]}" in capsys.readouterr().out.splitlines()
+        assert up[2] == memindex.runs_on(tree, priv, state)                             # what it said at its start, and would say now
+    finally:
+        ix.stop()
+
+
+def test_a_deploy_that_moves_what_yerk_index_runs_on_starts_it_again_on_the_new_commit(tmp_path):
+    """A module it loads, its own, a text of words.py it reads, a function of config.py it calls and [memory] in yerkd.toml."""
+    tree = package(tmp_path)
+    priv, state = layer(tmp_path, tree, proof_seconds=30)
+    f, ix = Fake(tree), RealIndex(tree, priv, state, tmp_path / "proc")
+    try:
+        seen = [ix.answers()]
+        for n, (name, old, new) in enumerate((
+                ("mentions.py", "MATCH_MAX = 6\n", "MATCH_MAX = 7\n"), ("memindex.py", "CHUNK_MAX = 900", "CHUNK_MAX = 901"),
+                ("words.py", "no open dated line this room may read", "no dated line open that this room may read"),
+                ("config.py", "def load_toml(path: Path)", "def load_toml(path: Path, moved: int = 0)"),
+                ("daemon.py", "import asyncio\n", "import asyncio\nMOVED = 1\n")), 2):
+            if name == "daemon.py":                                                      # nothing of the code: its settings
+                with (priv / "yerkd.toml").open("a") as y:
+                    y.write("\n[memory]\ninterval = 3.0\n")
+            want = edited(tree, name, old, new)
+            assert deploy.run(priv, state, want, tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap, proc=tmp_path / "proc",
+                              systemd=lambda name: ix) == 0, name
+            pid, commit, runs = ix.answers()
+            assert ix.starts == n and commit == want == deploy.head(tree) and pid not in [x[0] for x in seen], name
+            assert runs == memindex.runs_on(tree, priv, state) and runs not in [x[2] for x in seen], name
+            seen.append((pid, commit, runs))
+    finally:
+        ix.stop()
+
+
+def on_paper(tmp_path):
+    """What runs_on reads, in folders of the test's own: the ten modules and the lock file, a private layer and a state folder."""
+    for name in (*memindex.WHOLE, *memindex.PARTS):
+        (to := tmp_path / "tree" / "yerk_ai" / f"{name}.py").parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO / "yerk_ai" / f"{name}.py", to)
+    shutil.copy(REPO / "uv.lock", tmp_path / "tree" / "uv.lock")
+    priv, state = layer(tmp_path, tmp_path / "tree")
+    return tmp_path / "tree", priv, state
+
+
+@pytest.mark.parametrize("where, old, new, same", [
+    ("tree/yerk_ai/due.py", "import json\n", "\n\n# a comment, and every line under it moved\nimport json\n", True),
+    ("tree/yerk_ai/words.py", '"""The words a user reads', '"""The words any user reads', True),
+    ("tree/yerk_ai/config.py", "def toml_value(v: Any)", "def toml_value(v: Any, moved: int = 0)", True),       # none of them calls it
+    ("tree/yerk_ai/hidden.py", "import json\n", "import json\nMOVED = 1\n", False),
+    ("tree/yerk_ai/words.py", "on the example layer: pass --private", "on the example layer, pass --private", False),   # config.private_dir says it
+    ("tree/yerk_ai/words.py", "nah+|nope", "nah+|nuh|nope", False),          # dialect(), which the module calls and nothing it reads names
+    ("tree/yerk_ai/words.py", "import unicodedata\n", "import unicodedata as unicodedata\n", False),                # what width() rests on
+    ("tree/uv.lock", "version = 1\n", "version = 2\n", False),
+    ("private/rooms.toml", "[rooms.example-quiet]\n", "[rooms.another]\nchannel = \"77\"\n\n[rooms.example-quiet]\n", False),   # a new room's inbox
+    ("private/rooms.toml", 'tools = ["Read"]\nprivacy = "owner"', 'tools = ["Read"]\nprivacy = "family"', False),                       # its uploads' class
+    ("private/yerkd.toml", "[deploy]\n", "[memory]\nexclude = [\"old/*\"]\n\n[deploy]\n", False),
+    ("private/yerkd.toml", "[deploy]\n", "[needs]\nat_once = 2\n\n[deploy]\n", True)],
+    ids=["a-comment", "a-docstring", "a-function-unused", "a-module-it-loads", "what-a-name-in-use-rests-on", "what-a-bare-call-sets", "an-import",
+         "the-lock", "a-room", "a-rooms-privacy", "its-settings", "other-settings"])
+def test_what_yerk_index_runs_on_moves_with_its_code_its_lock_and_its_settings_alone(tmp_path, where, old, new, same):
+    tree, priv, state = on_paper(tmp_path)
+    was, text = memindex.runs_on(tree, priv, state), (f := tmp_path / where).read_text()
+    assert re.fullmatch(r"[0-9a-f]{12}", was) and old in text
+    f.write_text(text.replace(old, new, 1))
+    assert f.suffix != ".toml" or load_toml(f)                                           # a rooms.toml that does not parse would move it too
+    now = memindex.runs_on(tree, priv, state)
+    assert re.fullmatch(r"[0-9a-f]{12}", now) and (now == was) == same
+
+
+@pytest.mark.parametrize("where, text", [("tree/yerk_ai/due.py", None), ("tree/yerk_ai/words.py", "def f(:\n"), ("tree/uv.lock", None),
+                                         ("private/yerkd.toml", "[memory\n"), ("private/yerkd.toml", "[memory]\ntimezone = \"Nowhere/Town\"\n"),
+                                         ("private/yerkd.toml", "memory = 3\n")],
+                         ids=["a-module-gone", "a-module-that-does-not-parse", "no-lock", "settings-that-do-not-parse", "no-such-zone", "no-table"])
+def test_what_does_not_read_is_never_the_same_as_what_yerk_index_said(tmp_path, where, text):
+    """A deploy asks between its restart and its proof, so nothing is raised there; and an index that said nothing is restarted."""
+    tree, priv, state = on_paper(tmp_path)
+    f = tmp_path / where
+    f.unlink() if text is None else f.write_text(text)
+    assert memindex.runs_on(tree, priv, state) == ""
+    (state / "memory").mkdir(exist_ok=True)
+    (state / "memory" / "index.json").write_text(json.dumps({"pid": os.getpid(), "commit": "c" * 40, "runs": ""}))
+    assert deploy.indexed(state) == "c" * 40 and deploy.stays(state, priv, tree) == ""
 
 
 def test_with_no_private_given_the_fast_tests_read_the_layer_on_the_daemon_s_command_line_and_a_given_one_wins(

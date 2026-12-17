@@ -642,7 +642,15 @@ def test_the_four_index_checks_each_fire_on_their_case_and_are_quiet_when_all_is
     assert index("max", paused=True, streak=3, failed=9, last_error=stuck) == [
         f"{words.WORKING} meaning search: backfill paused after 3 failures: " + ' '.join(stuck.split())[:100] + f"; {doctor.INDEX} once the cause is fixed"]
     assert index("max", paused=True, failed=138, last_error=stuck)[0].startswith(f"{words.WORKING} meaning search: backfill paused after 138 failures")   # before streak
-    assert index("max", commit="a" * 40) == [f"{words.WORKING} memory index: runs aaaaaaa, yerkd bbbbbbb; {doctor.INDEX}"]
+    older = [f"{words.WORKING} memory index: runs aaaaaaa, yerkd bbbbbbb; {doctor.INDEX}"]
+    assert index("max", commit="a" * 40) == older                        # it never said what it runs on
+    # a deploy that moves nothing it runs on leaves it up since Dec 17 (memindex.runs_on): an older commit, the same code
+    now = memindex.runs_on(doctor.REPO, priv, state)
+    assert now and index("max", {"runs": now}, commit="a" * 40) == []
+    assert index("max", {"runs": "0" * 12}, commit="a" * 40) == older
+    with monkeypatch.context() as m:
+        m.setattr(memindex, "runs_on", lambda *a: "")                    # what a start would run on now does not read
+        assert index("max", {"runs": ""}, commit="a" * 40) == older
     # (c): two roots named `memory` and no cite of their own each, as every cite was before 2026-10-21
     for n in ("one", "two"):
         (tmp_path / n / "memory").mkdir(parents=True)

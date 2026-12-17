@@ -17,6 +17,7 @@ differently from a failure (L54). The daemon only reads the file.
 from __future__ import annotations
 
 import argparse
+import ast
 import ctypes
 import errno
 import hashlib
@@ -754,6 +755,50 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
+WHOLE = ("memindex", "due", "embeddings", "hidden", "lessons", "memory", "mentions", "nolink")    # the modules main() loads, read whole ...
+PARTS = ("config", "words")     # ... and the two it uses a few names of: most deploys move one of them, few a name in use here
+
+
+def binds(n: ast.stmt) -> set[str]:
+    """The top-level names a statement gives a value; none for one that only does something (a call, a loop, an `if`)."""
+    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return {n.name}
+    if isinstance(n, (ast.Import, ast.ImportFrom)):
+        return {(a.asname or a.name).partition(".")[0] for a in n.names}
+    to = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, (ast.AnnAssign, ast.AugAssign)) else []
+    return {x.id for t in to for x in ast.walk(t) if isinstance(x, ast.Name)}
+
+
+def uses(code: ast.AST, own: str = "") -> set[tuple[str, str]]:
+    """The names of PARTS a piece of code uses, (module, name) each: `words.NAME`, `from .config import NAME`, and in a piece of one of
+    the two (`own`) each name it says bare."""
+    got = {(x.value.id, x.attr) for x in ast.walk(code) if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id in PARTS}
+    got |= {(x.module, a.name) for x in ast.walk(code) if isinstance(x, ast.ImportFrom) and x.level == 1 and x.module in PARTS for a in x.names}
+    return got | ({(own, x.id) for x in ast.walk(code) if isinstance(x, ast.Name)} if own else set())
+
+
+def runs_on(tree: Path, private: Path, state: Path) -> str:
+    """What yerk-index runs on, in twelve characters: the code it loads from the package in `tree`, by its syntax, so a comment or a
+    moved line changes nothing (WHOLE; of PARTS the names those use, the names those rest on, and each statement that binds none, since it may
+    change any, a bare text aside), the lock file, and its settings as they resolve now, each inbox's class too. It says this of itself
+    in index.json (`runs`), and a deploy leaves it running while the same comes out here (deploy.stays): a start reads every vector
+    again, 22 to 25 s at 1.35 million, with keywords alone in every room meanwhile. "" when any of it does not read, so nothing is
+    ever taken for the same."""
+    from . import memory
+    try:
+        src = {n: ast.parse((tree / "yerk_ai" / f"{n}.py").read_bytes()) for n in (*WHOLE, *PARTS)}
+        m = memory.settings(private.resolve(), state.resolve())
+        tops = [(part, n, binds(n)) for part in PARTS for n in src[part].body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
+        used = {u for n in WHOLE for u in uses(src[n])}
+        while more := {u for part, n, names in tops if not names or any((part, x) in used for x in names) for u in uses(n, part)} - used:
+            used |= more
+        code = [src[n] for n in WHOLE] + [n for part, n, names in tops if not names or any((part, x) in used for x in names)]
+        said = [repr(m), repr([memory.INBOXES[u] for u in m.uploads]), hashlib.sha256((tree / "uv.lock").read_bytes()).hexdigest(), *map(ast.dump, code)]
+        return hashlib.sha256("\n".join(said).encode()).hexdigest()[:12]
+    except (Exception, SystemExit):                          # a deploy asks this between its restart and its proof: never a fault there
+        return ""
+
+
 def main(argv: list[str] | None = None) -> int:
     # One BLAS thread unless the unit or an operator set one, before numpy loads (embeddings, below): a search is 62 small matvecs
     # at 1,015,673 vectors, which OpenBLAS fanned over 12 threads that spun against a 300% CPU quota, 3.8 to 4.9 s against recall's
@@ -765,7 +810,7 @@ def main(argv: list[str] | None = None) -> int:
     from .memory import LATER, settings
     a = parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    m = settings(private_dir(a.private), state_dir(a.state))
+    m = settings(private := private_dir(a.private), state := state_dir(a.state))
     if a.check:
         print(json.dumps(r := check(m.index_db, m.scope, a.deadline)))
         return CHECK_EXIT[r["status"]]
@@ -780,7 +825,8 @@ def main(argv: list[str] | None = None) -> int:
     server = embeddings.Server(store, embedder, m.index_db, live, secrets.token_urlsafe(24))   # this run's own; index.json names it
     pin = Pin(m.index_db)
     if not a.once:
-        embeddings.write_status(m.index_status, commit=(commit := head(REPO)))     # the code that runs, before the load (deploy, doctor)
+        commit, runs = head(REPO), runs_on(REPO, private, state)    # the code that runs, said before the load (deploy, doctor)
+        embeddings.write_status(m.index_status, commit=commit, runs=runs)
         loaded = store.load(idx.conn, m.embeddings_model, m.embeddings_units)
         port = server.start()
         pin.start()
@@ -812,7 +858,7 @@ def main(argv: list[str] | None = None) -> int:
             for gone in sweep(m.index_db):
                 log.info("swept the old generation file %s", gone)
             if not a.once:
-                embeddings.write_status(m.index_status, port=server.port, token=server.token, chunks=chunks, commit=commit, embeddings={
+                embeddings.write_status(m.index_status, port=server.port, token=server.token, chunks=chunks, commit=commit, runs=runs, embeddings={
                     "key": embedder.available(), "model": m.embeddings_model, "dim": m.embeddings_dim, "vectors": store.n,
                     "units": m.embeddings_units, "width": store.width, **back.status(), "requests": embedder.requests,
                     "tokens": embedder.tokens, "rss_kb": embeddings.rss_kb(), "store_bytes": store.bytes()},

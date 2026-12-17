@@ -566,7 +566,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
 
     def code() -> None:                                         # yerk-index on older code than yerkd (four hours, 2026-10-20)
         ran, ix = ((status.ask(state) or {}) if status.alive(state) else {}).get("commit"), deploy.indexed(state)
-        if ran and ix and ran != ix:
+        if ran and ix and ran != ix and not deploy.stays(state, private, REPO):    # on another commit, yet on the same code: a deploy left it up
             found.append(f"{ORANGE} memory index: runs {ix[:7]}, yerkd {str(ran)[:7]}; {INDEX}")
 
     def fits() -> None:                                         # a part past its line goes out cut (2026-10-22), a topic rule on demand
