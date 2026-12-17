@@ -23,7 +23,7 @@ import discord
 import pytest
 
 from test_discord import HOOK, OWNER, ROOM_CH, Client, Room
-from yerk_ai import abilities, cli, context, memory, shape, transcribe, voice_note, words
+from yerk_ai import abilities, cli, context, mcp_server, memory, shape, transcribe, voice_note, words
 from yerk_ai.channels.discord import DiscordChannel
 from yerk_ai.config import audience, budgets
 from yerk_ai.daemon import YERK_TOOLS, Yerkd
@@ -334,10 +334,13 @@ def test_yerk_explain_voice_note_says_how_it_works_what_it_costs_and_that_it_is_
     assert abilities.state("voice_note", tab["voice_note"], tab, s) == words.ability("on")
 
 
-def test_the_room_makes_one_only_when_asked_and_every_line_it_reads_is_in_shape():
+def test_the_room_makes_one_only_when_asked_and_every_line_it_reads_is_in_shape(tmp_path):
+    """When a room makes one was a line of the start every room read until 2026-12-17; it is the tool's own words now, where a
+    room picks it, and the start names it no more."""
     text = context.MECHANICS.read_text().strip()
-    line = next(x for x in text.splitlines() if "`voice_note`" in x)
-    assert "only when the owner asks for a voice note or to say it out loud" in line and "voice message" in line
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    line = " ".join(next(str(t.description) for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools()) if t.name == "voice_note").split())
+    assert "only when the owner asks for a voice note or to say it out loud" in line and "voice message" in line and "`voice_note`" not in text
     assert context.chars(text) < budgets()["session_start"]["appended"]["mechanics"]
     for said in (line, words.VOICE_NEXT, words.VOICE_OVER_GATE, words.VOICE_PROBE_FAILED, words.VOICE_AS_FILE, words.VOICE_NO_CHECK):
         assert shape.offenses(said) == [], said

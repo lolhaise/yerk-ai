@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 import pytest
+from test_told_texts import sentences, server_texts, web_texts
 
 from yerk_ai import memory, shape, words
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets
@@ -480,10 +481,12 @@ def test_the_doctors_daily_run_reads_the_rooms_models_and_files_a_need_for_a_mod
 
 def test_the_mechanics_say_the_5_2_blocks_in_their_own_voice_and_each_absolute_carries_its_scope_and_exception():
     """Claude Fable 5.2's page: "Be explicit about exceptions." and "Name the steps that need no approval." Each mechanics
-    line is read as the store's checks read a rule, so no absolute, vague approval, think-less or reasoning line comes back."""
+    line is read as the store's checks read a rule, so no absolute, vague approval, think-less or reasoning line comes back;
+    so is each absolute that left the mechanics for its tool's own words on 2026-12-17, read there."""
     from yerk_ai import context
     text = context.MECHANICS.read_text()
-    rows = [x[2:] for x in text.splitlines() if x.startswith("- ")]
+    moved = [s for t in server_texts() + web_texts() if t.key in ("render", "web_fetch", "web_image") for s in sentences(t.text)]
+    rows = [x[2:] for x in text.splitlines() if x.startswith("- ")] + list(dict.fromkeys(s for s in moved if shape.ABSOLUTE.search(s)))
     assert sum(bool(shape.ABSOLUTE.search(x)) for x in rows) >= 9
     assert [(x[:50], k) for x in rows for k in shape.lesson("mechanics", x, None, LIMITS, read=FABLE2)
             if k in ("absolute", "approval", "think less", "reasoning")] == []

@@ -126,7 +126,8 @@ def test_capped_is_mains_assembly_byte_for_byte_with_the_switch_absent_or_false(
     part's 2,834 holding the same lines; and on need-2026-12-12-188 folded over need-2026-12-12-187, the recall part's
     2,851 holding the same lines; and on p4a-figures-2026-12-15, the recall part's 3,600, a bound now, which holds one more
     of the room's own lines on the topic in both messages, and the two rows' sizes it moves;
-    and on people-cost-2-2026-12-15, its two mechanics lines its only change): the start file,
+    and on people-cost-2-2026-12-15, its two mechanics lines its only change; and on unhobble-tools-2026-12-17, its mechanics
+    lines its only change): the start file,
     both messages,
     the compaction, every assembled.jsonl row, the topic rules told and every log line, the same with [limits] absent and
     false."""
@@ -296,7 +297,7 @@ def test_an_uncapped_start_has_the_room_say_a_paid_calls_cost_and_asks_no_relay_
     capped, lifted = context.mechanics(), context.mechanics(True)
     assert capped == context.MECHANICS.read_text().strip().replace(context.CODE, str(context.REPO)) and ", under 1,500 characters," in capped
     assert lifted == capped.replace(", under 1,500 characters,", ",") + "\n" + context.PAID
-    assert "only when the owner asks for a voice note or to say it out loud" in lifted and shape.offenses(context.PAID) == []
+    assert "`voice_note`" not in lifted and shape.offenses(context.PAID) == []         # its when, the tool's own words (2026-12-17)
     start = assemble(tmp_path, ON)["start"]
     assert context.PAID in start and "under 1,500 characters" not in start
 

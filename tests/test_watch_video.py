@@ -198,7 +198,9 @@ def frames_of(video: Path) -> str:
     return f"file-{video.stem}-{hashlib.sha1(str(video).encode()).hexdigest()[:10]}"
 
 
-def test_the_tool_is_preloaded_allowed_in_every_room_and_the_mechanics_send_a_video_link_to_it(tmp_path):
+def test_the_tool_is_preloaded_allowed_in_every_room_and_its_own_words_send_a_video_link_to_it(tmp_path):
+    """Its words on a video in a post were a line of the start every room read until 2026-12-17 ("open them with Read", "are
+    not the video", "says so", its captions, a video file's `path`); the tool's own words say each, and the start no more."""
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     for name in ("example-room", "example-quiet"):
         y.add_room(name, ConsoleChannel())
@@ -212,10 +214,8 @@ def test_the_tool_is_preloaded_allowed_in_every_room_and_the_mechanics_send_a_vi
                                    "the video's own captions when the page has them", "with their timestamps, and only a video with "
                                    "no captions is transcribed from its sound", "A video file sent to you, which "
                                    "Read cannot open, is watched the same way from `path`", "[attachment] line", "nothing is pulled"))
-    line = next(x for x in context.MECHANICS.read_text().splitlines() if "`watch`" in x)
-    assert "open them with Read" in line and "are not the video" in line and "says so" in line
-    assert "the video's own captions when it has them, and only a video without captions is transcribed from its sound" in line
-    assert "(a video file sent to you: on its `path`, since Read cannot open one)" in line and shape.offenses(line) == []
+    assert "are not the video. An answer given off them says so." in said and shape.offenses(said) == []
+    assert "`watch`" not in context.MECHANICS.read_text()
     assert card.step("mcp__yerk__watch", {"url": REEL, "frames": 6}) == "watching a video on www.instagram.com"   # the host, never the link
     assert card.step("mcp__yerk__watch", {"path": f"/s/inbox/{INBOX}/clip.mov"}) == "watching the video clip"   # its name, never its path
 

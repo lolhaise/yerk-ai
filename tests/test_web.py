@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from test_observe import NOW, layer
+from test_told_texts import web_texts
 
 from yerk_ai import abilities, cli, context, morning, retention, status, words
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets
@@ -295,21 +296,28 @@ def test_the_rooms_template_attaches_the_plug_in_by_its_command_line_under_the_n
     assert all(f'name: "{t}"' in (REPO / "plugins" / "web" / "lib" / "tools.mjs").read_text() for t in tools)
 
 
-def test_the_mechanics_send_a_picture_on_the_web_to_web_image_and_read_never_to_the_shell():
+def test_web_images_own_words_send_a_picture_on_the_web_to_it_and_read_never_to_the_shell():
     """Seen live: a room had an X post's picture URL and spent three minutes on curl in its shell (no
-    network), web_fetch (pages, never bytes) and a mirror, then asked the owner for a screenshot."""
+    network), web_fetch (pages, never bytes) and a mirror, then asked the owner for a screenshot. The words were a line of
+    the start every room read until 2026-12-17; they are web_image's own now, in both of its texts (a room told what a call
+    cost, a room with people), and the start names it no more."""
     text = context.MECHANICS.read_text().strip()
-    line = next(x for x in text.splitlines() if "`web_image`" in x)
-    assert "picture" in line and "Read" in line and "never curl" in line and "no network" in line
+    told = [" ".join(t.text.split()) for t in web_texts() if t.key == "web_image"]
+    assert len(told) == 2 and "`web_image`" not in text
+    for line in told:
+        assert "picture" in line and "Read" in line and "Never curl" in line and "no network" in line
     assert context.chars(text) < budgets()["session_start"]["appended"]["mechanics"]
 
 
-def test_the_mechanics_read_an_x_post_through_fxtwitter_first_never_the_x_com_page():
+def test_web_fetchs_own_words_read_an_x_post_through_fxtwitter_first_never_the_x_com_page():
     """Seen live: web_fetch of the post's x.com link climbed to the paid L3n rung for 33.6 s and got its login page;
-    fxtwitter's API answered at F1 in 0.3 s with the text and the picture's URL."""
-    line = next(x for x in context.MECHANICS.read_text().splitlines() if "api.fxtwitter.com" in x)
-    assert all(w in line for w in ("x.com or twitter.com", "`web_fetch` `https://api.fxtwitter.com/<user>/status/<id>` first",
-                                   "never the x.com page, even if that fetch fails, since", "`web_image`"))
+    fxtwitter's API answered at F1 in 0.3 s with the text and the picture's URL. The words were a line of the start every
+    room read until 2026-12-17; they are web_fetch's own now, in both of its texts, and the start names fxtwitter no more."""
+    told = [" ".join(t.text.split()) for t in web_texts() if t.key == "web_fetch"]
+    assert len(told) == 2 and "fxtwitter" not in context.MECHANICS.read_text()
+    for line in told:
+        assert all(w in line for w in ("x.com or twitter.com", "fetch `https://api.fxtwitter.com/<user>/status/<id>` first",
+                                       "never the x.com page, even if that fetch fails, since", "then through web_image"))
 
 
 def test_a_room_s_browser_server_with_hand_runs_behind_the_hand_proxy_and_a_worker_s_never_does(tmp_path):

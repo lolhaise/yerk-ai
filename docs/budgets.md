@@ -20,7 +20,7 @@ The session start: what a room's Claude Code process is handed before its first 
 
 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 151,814): 151,814 to 152,816, the 1,002 of Yerk AI's `picture` tool's entry on yerk_tools below; no other line lowered.
 
-- `total = 159075`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
+- `total = 157575`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
 
 ## [session_start.claude_code]
 
@@ -354,7 +354,9 @@ Yerk AI's own parts, joined into the one file passed by --append-system-prompt-f
 
 2026-12-15, people-cost-2-2026-12-15: the line on an x.com post and the one on a video in a post name no price, for every room: the mechanics file 9,171 to 9,158, inside the 9,300, so the line and the total stay.
 
-- `mechanics = 9300`
+2026-12-17, unhobble-tools-2026-12-17: the how-to notes of seven tools (zoom, web_image, an x.com post, watch, send and hold, voice_note, render) moved to the tools' own descriptions, where a room picks the tool and a room without it never reads them, and two lines lost the clauses their tools' words hold: the mechanics file 9,159 to 7,295, 7,418 with a checkout's path of 130 characters; so 7,800, a bound the file stays under, so the room the notes gave up is not filled again unseen (tests/test_tool_howtos.py holds the line there too). The total falls by the 1,500.
+
+- `mechanics = 7800`
 - `persona = 11800`
 - `rulebook = 14000`
 - `room_voice = 5500`

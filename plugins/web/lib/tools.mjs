@@ -108,7 +108,7 @@ export const TOOLS = [
   {
     name: "web_fetch",
     description:
-      "Read a web page through the fetch ladder: a plain fetch from this machine, then its stealth browser and trawl when installed (all free), then Browserbase (paid) only when a site blocks those. Returns the page as markdown with the rung that read it (F1 to F3 free, L1 to L3 Browserbase), or names the wall when every rung failed (login_required, captcha_unsolved, geo_blocked, http_404 and so on) with each rung tried. A PDF or a Word file (.docx, .doc, .odt) comes back as its words, a PDF page by page, saved in this room's work folder, where Read opens a PDF's pages. An ÖBB ticket shop link (" + OEBB_SHAPE + ") comes back as its trains from that time, their legs and fares. A hard site can take up to about two minutes.",
+      "Read a web page through the fetch ladder: a plain fetch from this machine, then its stealth browser and trawl when installed (all free), then Browserbase (paid) only when a site blocks those. Returns the page as markdown with the rung that read it (F1 to F3 free, L1 to L3 Browserbase), or names the wall when every rung failed (login_required, captcha_unsolved, geo_blocked, http_404 and so on) with each rung tried. A PDF or a Word file (.docx, .doc, .odt) comes back as its words, a PDF page by page, saved in this room's work folder, where Read opens a PDF's pages. An ÖBB ticket shop link (" + OEBB_SHAPE + ") comes back as its trains from that time, their legs and fares. A hard site can take up to about two minutes. An x.com or twitter.com post: fetch `https://api.fxtwitter.com/<user>/status/<id>` first (text, counts and picture URLs, under a second), never the x.com page, even if that fetch fails, since it serves a login page on every rung; its picture then through web_image.",
     inputSchema: {
       type: "object",
       properties: {
@@ -171,7 +171,7 @@ export const TOOLS = [
   {
     name: "web_image",
     description:
-      "Save one picture from the web so you can see it: the picture's own URL (a picture in a post or a page; web_fetch's text carries the URL), read by a plain fetch from this machine first (free) and Browserbase Fetch (paid) only when a site refuses that. Keeps a jpeg, png, gif or webp up to 15 MB in this room's work folder and returns its path, bytes, type, width and height and the rung that read it: Read that path to see it. The same URL within a day is the saved copy, nothing fetched.",
+      "Save one picture from the web so you can see it: the picture's own URL (a picture in a post or a page; web_fetch's text carries the URL), read by a plain fetch from this machine first (free) and Browserbase Fetch (paid) only when a site refuses that. Keeps a jpeg, png, gif or webp up to 15 MB in this room's work folder and returns its path, bytes, type, width and height and the rung that read it: Read that path to see it. The same URL within a day is the saved copy, nothing fetched. Never curl a picture from a shell that has no network, even when this tool refuses it; a shell with a network may.",
     inputSchema: {
       type: "object",
       properties: {
@@ -214,7 +214,7 @@ const UNTOLD = [
   {
     name: "web_fetch",
     description:
-      "Read a web page through the fetch ladder: a plain fetch from this machine, then its stealth browser and trawl when installed, then Browserbase only when a site blocks those. Returns the page as markdown with the rung that read it (F1 to F3 on this machine, L1 to L3 Browserbase), or names the wall when every rung failed (login_required, captcha_unsolved, geo_blocked, http_404 and so on) with each rung tried. A PDF or a Word file (.docx, .doc, .odt) comes back as its words, a PDF page by page, saved in this room's work folder, where Read opens a PDF's pages. An ÖBB ticket shop link (" + OEBB_SHAPE + ") comes back as its trains from that time, their legs and fares. A hard site can take up to about two minutes.",
+      "Read a web page through the fetch ladder: a plain fetch from this machine, then its stealth browser and trawl when installed, then Browserbase only when a site blocks those. Returns the page as markdown with the rung that read it (F1 to F3 on this machine, L1 to L3 Browserbase), or names the wall when every rung failed (login_required, captcha_unsolved, geo_blocked, http_404 and so on) with each rung tried. A PDF or a Word file (.docx, .doc, .odt) comes back as its words, a PDF page by page, saved in this room's work folder, where Read opens a PDF's pages. An ÖBB ticket shop link (" + OEBB_SHAPE + ") comes back as its trains from that time, their legs and fares. A hard site can take up to about two minutes. An x.com or twitter.com post: fetch `https://api.fxtwitter.com/<user>/status/<id>` first (text, counts and picture URLs, under a second), never the x.com page, even if that fetch fails, since it serves a login page on every rung; its picture then through web_image.",
   },
   {
     name: "web_search",
@@ -234,7 +234,7 @@ const UNTOLD = [
   {
     name: "web_image",
     description:
-      "Save one picture from the web so you can see it: the picture's own URL (a picture in a post or a page; web_fetch's text carries the URL), read by a plain fetch from this machine first and by Browserbase Fetch only when a site refuses that. Keeps a jpeg, png, gif or webp up to 15 MB in this room's work folder and returns its path, bytes, type, width and height and the rung that read it: Read that path to see it. The same URL within a day is the saved copy, nothing fetched.",
+      "Save one picture from the web so you can see it: the picture's own URL (a picture in a post or a page; web_fetch's text carries the URL), read by a plain fetch from this machine first and by Browserbase Fetch only when a site refuses that. Keeps a jpeg, png, gif or webp up to 15 MB in this room's work folder and returns its path, bytes, type, width and height and the rung that read it: Read that path to see it. The same URL within a day is the saved copy, nothing fetched. Never curl a picture from a shell that has no network, even when this tool refuses it; a shell with a network may.",
   },
 ];
 const untold = (t) => {

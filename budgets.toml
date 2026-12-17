@@ -847,8 +847,13 @@ skills = 0
 # the 200, to 143,489 on main's 143,289.
 # 2026-12-15, people-cost-2-2026-12-15: the line on an x.com post and the one on a video in a post name no price, for every
 # room: the mechanics file 9,171 to 9,158, inside the 9,300, so the line and the total stay.
+# 2026-12-17, unhobble-tools-2026-12-17: the how-to notes of seven tools (zoom, web_image, an x.com post, watch, send and
+# hold, voice_note, render) moved to the tools' own descriptions, where a room picks the tool and a room without it never
+# reads them, and two lines lost the clauses their tools' words hold: the mechanics file 9,159 to 7,295, 7,418 with a
+# checkout's path of 130 characters; so 7,800, a bound the file stays under, so the room the notes gave up is not filled
+# again unseen (tests/test_tool_howtos.py holds the line there too). The total falls by the 1,500.
 [session_start.appended]
-mechanics = 9300
+mechanics = 7800
 persona = 11800
 rulebook = 14000
 room_voice = 5500
