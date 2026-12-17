@@ -23,9 +23,11 @@ if __name__ == "__main__" and not sys.flags.safe_path:     # run by its path: th
 
 import argparse
 import ast
+import bisect
 import builtins
 import contextlib
 import errno
+import hashlib
 import importlib
 import inspect
 import io
@@ -40,7 +42,7 @@ import time
 import tomllib
 import traceback
 from collections import Counter, defaultdict
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NamedTuple, NoReturn
@@ -613,6 +615,172 @@ def ask(argv: list[str]) -> int:
         print(f"{type(e).__name__}{f': {why}' if why else ''}", file=sys.stderr)
         return 1
     return 0
+
+
+# -- the comparison
+class Asked(NamedTuple):
+    """What one version answered: each answer that is not a plain pass, a call's by its line in the record, a made-up call's by its
+    rule and room; and its last line."""
+    calls: dict[int, Answer]
+    made: dict[tuple[str, str], Answer]
+    says: dict[str, Any]
+
+
+def answered(out: str) -> Asked:
+    try:
+        *rows, last = [json.loads(x) for x in out.splitlines() if x.strip()]
+        last["asked"]
+    except (ValueError, KeyError, TypeError) as e:
+        raise CannotRun("a version's answers ended before their last line") from e
+    return Asked({r.pop("n"): r for r in rows if "n" in r}, {(r.pop("made"), r.pop("room")): r for r in rows if "made" in r}, last)
+
+
+def key(a: Answer) -> tuple[str, str, str]:
+    return a["gate"], a["decision"], a["rule"]
+
+
+def way(o: Answer, n: Answer) -> str:
+    """What the change means to the person whose call it is."""
+    was, now = o["decision"] in GOES, n["decision"] in GOES
+    return (OTHER_GO if now else NOW_STOPS) if was else NOW_GOES if now else OTHER_STOP
+
+
+def marked(kinds: list[dict[str, Any]], why: Iterable[str] = ()) -> str:
+    """The mark: twelve characters over the kinds and their rooms, never over the calls, so one more call of a kind already read
+    asks for no second reading and a new kind, room or direction does. A reason not to believe the replay is read as a kind is, its
+    numbers left out: with none of it in the mark, one read "nothing differs, but blind" would pass for every later one."""
+    ids = ["|".join([*(k[x] for x in ("way", "who", "tool", "old", "new", "by")), room]) for k in kinds for room in k["rooms"]]
+    return hashlib.sha256("\n".join(sorted([*ids, *{re.sub(r"[\d,.]+", "N", x) for x in why}])).encode()).hexdigest()[:12]
+
+
+def compare(record: Path, old: Asked, new: Asked, mid: Asked | None = None, by: str = "the code", apart: Iterable[str] = ()) -> dict[str, Any]:
+    """The calls whose (gate, decision, rule) the two versions answer differently, in kinds: what the change means, who called, the
+    tool, the two answers and whether the code or the settings did it (`mid`: the new code on the settings as they are, asked when
+    both moved; `by`, the one that moved when only one did). Beside them how many were answered alike, how many of those in other words,
+    and how many one version had no answer to, which are never alike. A call of a room `apart` (not in both settings) is in none."""
+    kinds: dict[tuple[str, ...], Counter[str]] = defaultdict(Counter)
+    rows, alike, words, unanswered, out = list[dict[str, Any]](), 0, 0, 0, set(apart)
+
+    def differ(o: Answer, n: Answer, m: Answer, who: str, tool: str, room: str, **more: Any) -> None:
+        did = by if mid is None else "the code" if key(m) == key(n) else "the settings" if key(m) == key(o) else "the code and the settings"
+        k = (way(o, n), who, tool, *(" ".join(x for x in key(a) if x) for a in (o, n)), did)
+        kinds[k][room] += 1
+        rows.append({"kind": " | ".join(k), "room": room, "old": o, "new": n, **more})
+    with open(record, encoding="utf-8", errors="surrogatepass") as f:
+        for i, line in enumerate(f):
+            o, n, m = (v.calls.get(i, PASS) if v else PASS for v in (old, new, mid))
+            c = json.loads(line) if out or key(o) != key(n) else {}
+            if c and c["room"] in out:
+                continue
+            if o["gate"] in NO_ANSWER or n["gate"] in NO_ANSWER:
+                unanswered += 1
+            elif key(o) == key(n):
+                alike, words = alike + 1, words + (o != n)
+            else:
+                differ(o, n, m, c["who"], str(c["payload"]["tool_name"]), c["room"], t=c["t"], worker=c["worker"], call=c["payload"])
+    for at in sorted(old.made.keys() | new.made.keys()):
+        o, n, m = (v.made.get(at, PASS) if v else PASS for v in (old, new, mid))
+        if key(o) != key(n) and not {o["gate"], n["gate"]} & {*NO_ANSWER}:
+            differ(o, n, m, MADE_UP, str(o.get("tool") or n.get("tool")), at[1], made=at[0])
+    said = [{**dict(zip(("way", "who", "tool", "old", "new", "by"), k)), "rooms": dict(sorted(rooms.items()))}
+            for k, rooms in sorted(kinds.items(), key=lambda x: (x[0][1] == MADE_UP, x[0][0], -x[1].total(), x[0]))]
+    return {"alike": alike, "words": words, "unanswered": unanswered, "kinds": said, "rows": rows, "mark": marked(said)}
+
+
+# -- whether it is to be believed
+def known(state: Path, record: Path, old: Asked, since: float, until: float, apart: Iterable[str] = ()) -> dict[str, Any]:
+    """The answers already known: each call a room made from `since` (the running version and its settings in place) to `until`, what
+    the replay says the running version answers against the row the live gate wrote. A row is its call's by the call's id where it has
+    one, else by room, tool and time: the nearest call before it, or of those made within half a minute of that one (a message's own calls,
+    run one after another) the one it fits. A word that was on file counts as the hold it released; a call with no row went."""
+    Call = dict[str, Any]
+    out, by, ids = set(apart), dict[tuple[str, str], list[Call]](), dict[str, Call]()
+    with open(record, encoding="utf-8", errors="surrogatepass") as f:
+        for i, line in enumerate(f):
+            if (c := json.loads(line))["who"] == "room" and c["room"] not in out and since <= (t := when(c["t"])) <= until:
+                tool = "Bash" if c["payload"]["tool_name"] in ("Monitor", "PowerShell") else str(c["payload"]["tool_name"])     # as pre_tool writes it
+                one = {"t": t, "room": c["room"], "said": key(old.calls.get(i, PASS)), "live": None}
+                by.setdefault((c["room"], tool), []).append(one)
+                ids[c["payload"]["tool_use_id"]] = one
+    for calls in by.values():
+        calls.sort(key=lambda c: float(c["t"]))
+    with contextlib.closing(sqlite3.connect(f"file:{state / 'ledger.sqlite'}?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        rows = [dict(r) for r in db.execute("SELECT * FROM gates WHERE t >= ? AND COALESCE(tool, '') != '' AND COALESCE(session_id, '') != '' AND decision IN "
+                                            "('deny', 'hold', 'rewrite', 'release', 'standing') ORDER BY t, id", (since,))]
+    for r in rows:
+        live = ("approval", "hold", r["rule"] or "") if r["decision"] == "release" else (r["gate"], r["decision"], r["rule"] or "")
+        if use := r.get("tool_use_id"):
+            if use in ids:
+                ids[use]["live"] = live
+            continue
+        calls = by.get((r["room"], r["tool"]), [])
+        near = [c for c in calls[bisect.bisect_left(calls, r["t"] - 900, key=lambda c: c["t"]):bisect.bisect_right(calls, r["t"] + 2, key=lambda c: c["t"])]
+                if c["live"] is None]
+        if near:
+            near = [c for c in near if c["t"] >= near[-1]["t"] - 30]
+            (next((c for c in reversed(near) if c["said"] == live), None) or next((c for c in reversed(near) if c["t"] <= r["t"]), near[-1]))["live"] = live
+    every = [c for calls in by.values() for c in calls]
+    off = Counter(c["room"] for c in every if (c["live"] or key(PASS)) != c["said"])
+    return {"calls": len(every), "same": len(every) - off.total(), "off": dict(off.most_common()), "of": dict(Counter(c["room"] for c in every)), "since": since}
+
+
+def trusted(asked: dict[str, Asked], rec: dict[str, Any], was: dict[str, Any] | None, apart: Iterable[str] = (),
+            there: Callable[[str], bool] = os.path.lexists, name: Callable[[str], str] = str) -> list[str]:
+    """Why the replay is not to be believed, a line a reason; empty when it is. `asked`: each version by what it is called, the running
+    one first. A field, or a call, a version had no answer to; a file its code looked for and did not find, when this box has it
+    (the wall hid it) or only a newer version looks (the running one's own misses are what the live gate sees too); a room with too
+    few of its calls on record; and answers already known (`was`: known's) that came out otherwise."""
+    why, last, first = list[str](), list[str](), next(iter(asked.values())).says["missing"]
+    for i, (who, v) in enumerate(asked.items()):
+        said = [f"{did} {what}: " + (f"{n:,} calls" if n else "made-up calls alone")
+                for did, of in (("is blind on", "blind"), ("raised", "errors")) for what, n in v.says[of].items()]
+        said += [f"looks for {name(p)}, which " + ("this replay could not see" if there(p) else "is not there") for p in v.says["missing"] if there(p) or p not in first]
+        why += [f"{who} {x}" for x in said if i < 2 or x not in last]     # the new code on today's settings: what it alone lacks
+        last = said
+    why += [f"{room}: {n['room']:,} of the {n['asked']:,} calls its gate was asked about are on record" for room, n in rec["rooms"].items()
+            if n["asked"] >= FEWEST and n["room"] < ON_RECORD * n["asked"] and room not in set(apart)]
+    if was and was["calls"] >= FEWEST and was["same"] < AGREE * was["calls"]:
+        rooms = ", ".join(f"{r} {n:,} of {was['of'][r]:,}" for r, n in was["off"].items())
+        why.append(f"the live gate answered {was['calls'] - was['same']:,} of {was['calls']:,} calls otherwise than this replay says ({rooms})")
+    return why
+
+
+def parts(code: bytes) -> dict[str, str]:
+    """Each function of a file's `code` by its name, its docstring off, and each of its own tables, one of named rows row by row."""
+    out: dict[str, str] = {}
+
+    def walk(body: list[ast.stmt], pre: str) -> None:
+        for x in body:
+            if isinstance(x, ast.ClassDef):
+                walk(x.body, f"{pre}{x.name}.")
+            elif isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                x.body = x.body[1:] if ast.get_docstring(x, clean=False) is not None else x.body
+                out[pre + x.name] = ast.dump(x)
+            elif isinstance(x, (ast.Assign, ast.AnnAssign)) and x.value is not None and not pre:
+                rows = x.value if isinstance(x.value, ast.Dict) else None
+                for t in x.targets if isinstance(x, ast.Assign) else [x.target]:
+                    out.update({f"{ast.unparse(t)}[{k.value!s}]": ast.dump(v) for k, v in zip(rows.keys, rows.values) if isinstance(k, ast.Constant)} if rows
+                               else {ast.unparse(t): ast.dump(x.value)})
+    walk(ast.parse(code).body, "")
+    return out
+
+
+def changed(old: Path, new: Path, ran: Iterable[str]) -> list[str]:
+    """The rules whose code is not the same in the two trees: each function that ran while either version decided (`ran`), and each
+    table of the gates' own files."""
+    names: dict[str, set[str]] = {f: set() for f in TABLES}
+    for f, _, fn in (x.partition(":") for x in ran):
+        names.setdefault(f, set()).add(fn)
+    out = []
+    for f, mine in sorted(names.items()):
+        was, now = (p.read_bytes() if (p := tree / "yerk_ai" / f).is_file() else b"" for tree in (old, new))
+        if was == now:
+            continue
+        a, b = parts(was), parts(now)
+        rules = {q for q in a.keys() | b.keys() if f in TABLES and q.split("[")[0].isupper()}
+        out += [f"{f.removesuffix('.py').replace('/', '.')}.{q}" for q in sorted(mine | rules) if a.get(q) != b.get(q)]
+    return out
 
 
 if __name__ == "__main__":

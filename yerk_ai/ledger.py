@@ -183,6 +183,7 @@ ADDED["approvals"] = {**ADDED["approvals"], "word_id": "TEXT"}
 # a planned stop's mark on each message of the turn it cut (cut): that turn's key, until the message is written into a session
 # again, and how many stops its own room asked for cut it (discord.py CUT_MOST)
 ADDED["inbound"] = {**ADDED["inbound"], "cut_turn": "TEXT", "cuts": "INTEGER"}
+ADDED["gates"] = {"tool_use_id": "TEXT"}     # the call the gate decided on (Yerkd.pre_tool); NULL on a row that is of none, or older
 # the call an approval let through, by its tool_use id, and when that call came back (Yerkd._hook): with a `use` and no `ended`
 # it may have run, whatever stopped it
 ADDED["approvals"] = {**ADDED["approvals"], "use": "TEXT", "ended": "REAL"}
