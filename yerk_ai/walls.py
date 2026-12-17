@@ -24,7 +24,8 @@ SANDBOX = {"enabled": True, "autoAllowBashIfSandboxed": True}
 # A trusted room's (shell = "trusted"): no command retried outside it, no start without it (Claude Code would run unsandboxed)
 WALL = {**SANDBOX, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
 # A room with people's shell is denied each of the worker units' DOORS, there or not, and this, the second folder PrivateTmp gives
-# a unit of its own (wall). And /tmp, where every session's shell output (the owner rooms' among it), the daemon's work folders and
+# a unit of its own (wall). Left open: /var/lib (TeX keeps its formats there: pdflatex stops) and /var/cache (the fonts' cache: about
+# half a second more for each command that uses a font). And /tmp, where every session's shell output (the owner rooms' among it), the daemon's work folders and
 # other units' private folders stand, once the wall is given the room's own temp folder (room_tmp, its TMPDIR) inside its own
 # folders: Claude Code keeps the room's temp root and its network bridge's socket there, which the shell sees read only
 # (bridge_seen), so nothing of the room's is in /tmp. Claude Code binds its default write path /tmp/claude back, writable, inside
@@ -32,11 +33,6 @@ WALL = {**SANDBOX, "allowUnsandboxedCommands": False, "failIfUnavailable": True}
 # denies of /tmp is named there too, and /tmp/claude by name (a folder made there later is in no list of entries).
 VAR_TMP = Path("/var/tmp")
 TMP = Path("/tmp")
-# Two more doors of a room with people's shell, beside VAR_TMP and as it is (a worker's unit is not this list's): the cgroup tree,
-# whose names are the services that run now, and /var/backups, the box's package state of the last days; no tool of a shell reads
-# either. Left open: /var/lib (TeX keeps its formats there: pdflatex stops) and /var/cache (the fonts' cache: about half a second
-# more for each command that uses a font).
-HOST_DOORS = (Path("/sys/fs/cgroup"), Path("/var/backups"))
 # A room with people's temp folder (room_tmp) holds its Claude Code's network bridge sockets, and Linux binds a socket path of
 # at most 108 bytes (sun_path, no NUL needed). Claude Code 2.1.321 makes one in every session, `claude-http-`, 16 hex and `.sock`
 # (34 bytes past the folder with its slash), and `claude-socks-` (35) only when the settings name a SOCKS proxy port other than the
@@ -123,11 +119,11 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     that folder alone (a container's) puts a file on a form from there (need 164). A room with people's shell is denied
     every door a worker's unit shuts, there or not (Claude Code reads each named deny again at every command: a door that
     appears while the process runs is hidden from its next command), read from workers.DOORS as the wall is built (/run, the user's runtime
-    folder, /mnt, /dev/shm, the journals' /var/log, /dev/vsock, /dev/fuse, /dev/dxg), and /var/tmp (VAR_TMP): one list,
+    folder, /mnt, /dev/shm, the cgroup tree, the journals' /var/log, /var/backups, /dev/vsock, /dev/fuse, /dev/dxg), and /var/tmp (VAR_TMP): one list,
     so a door shut to a people room's workers is shut to its shell, and a door added to DOORS later to both. /mnt whole,
     whatever is mounted there: WSLg mounts the whole disk again under it and Windows' drives sit there, where the sandbox,
-    which hides each denied path where it is named, lays nothing; the journals hold every room's log lines. The cgroup tree
-    and /var/backups too (HOST_DOORS). And /tmp, only when the wall is given the room's temp folder `tmp` lying inside its own
+    which hides each denied path where it is named, lays nothing; the journals hold every room's log lines, the cgroup tree's
+    names are the services that run now. And /tmp, only when the wall is given the room's temp folder `tmp` lying inside its own
     folders (TMP says why): built without it, or with one outside them, it takes no /tmp, so no wall hides a bridge there.
     A door that holds the room's own folders (`kept`, owned) is denied around them, as the home is. The resolver's file is
     re-opened read only when it lives under one of those doors (workers.resolver), as a hidden worker's unit binds it back,
@@ -142,7 +138,7 @@ def wall(name: str, room_confs: dict[str, dict[str, Any]], state: Path, shut: li
     browser = (state / "rooms" / name / "work").resolve() / "browser"     # its form browser's folder, spelled once: the write path and the denies in it
     mine = people and tmp is not None and any(tmp.is_relative_to(o) for o in kept)    # its bridge's folder, its own: never under the deny
     shared = around(TMP.resolve(), kept) if mine else []
-    doors = [*(q for p in [*(d for d, _ in workers.DOORS), VAR_TMP, *HOST_DOORS] for q in around(p.resolve(), kept)), *shared] if people else []   # owner rooms: none
+    doors = [*(q for p in [*(d for d, _ in workers.DOORS), VAR_TMP] for q in around(p.resolve(), kept)), *shared] if people else []   # owner rooms: none
     fs["denyRead"] = list(dict.fromkeys([*fs.get("denyRead", []), *walled, *map(str, doors)]))
     fs["denyWrite"] = list(dict.fromkeys([*fs.get("denyWrite", []), *walled, outbox, *(str(browser / p) for p in ("profile", "KEEP") if people)]))
     if people:      # a mount of its own, so no shell of the room renames it: set, never merged with the table's

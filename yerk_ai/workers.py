@@ -209,23 +209,26 @@ GIT_RW = ("objects", "refs", "logs", "FETCH_HEAD")   # all of .git a commit and 
 # outside the home, the doors a hidden home shuts with it (2026-11-24, each measured in a throwaway unit): /run empty and
 # read-only but for the unit's own runtime folder (the user bus, rootless Docker, the SSH agent, the system bus, every service's
 # socket, WSL's interop, tailscaled's: what nobody listed is shut too); /mnt empty (Windows' drives, and the whole disk again
-# under WSLg); /dev/shm the unit's own; the journals (every other program's log) not there. Each only when it is there; /tmp is
-# the unit's own too (PrivateTmp)
+# under WSLg); /dev/shm the unit's own; the cgroup tree, whose names are the services that run now (54 of them to a worker until
+# 2026-12-17), empty but for the unit's own folder (own_cgroup, which its stop step reads); the journals (every other program's
+# log) and /var/backups (the box's package state of the last days) not there. Each only when it is there; /tmp is the unit's own
+# too (PrivateTmp). A room with people's shell is denied the same list (walls.wall), and a deploy's checks run behind it (check_props)
 MNT = Path("/mnt")         # Windows' drives, and the whole disk again under WSLg: a people room's wall shuts it too (Yerkd.wall)
 DOORS = ((Path("/run"), "empty"), (Path(f"/run/user/{os.getuid()}"), "own"), (MNT, "empty"), (Path("/dev/shm"), "own"),
-         (Path("/var/log"), "gone"), (Path("/dev/vsock"), "gone"), (Path("/dev/fuse"), "gone"), (Path("/dev/dxg"), "gone"))
+         (CGROUP, "empty"), (Path("/var/log"), "gone"), (Path("/var/backups"), "gone"), (Path("/dev/vsock"), "gone"),
+         (Path("/dev/fuse"), "gone"), (Path("/dev/dxg"), "gone"))
 # what else a hidden unit may not do: sockets past FAMILIES (WSL's Windows side answers any process on the virtual machine's, the
 # drives' file server too, with no path and no bus involved), by the other ABI or by io_uring either; a setuid program's rights;
 # the owner's other processes (its list of them is its own, so none is seen, signalled or traced; process 1 of it is INIT, which
-# reaps every orphan, and the command its child); the kernel's log, the cgroup tree; a write anywhere but its own folders.
+# reaps every orphan, and the command its child); the kernel's log; a write anywhere but its own folders.
+# Not ProtectControlGroups: it lays the real tree, read-only, back over the empty one the DOORS put there.
 # Not PrivateDevices (it leaves no pseudo-terminal, and a suite opens them), nor
 # RestrictNamespaces (a run in bubblewrap makes them; what it inherits stays locked). Not PrivateIPC: under a user manager the unit's stop step
 # cannot join its namespace ("Failed at step NAMESPACE"), so no exit.json is written and the worker never ends (seen 2026-11-24)
 FAMILIES, NO_CALLS = "AF_UNIX AF_INET AF_INET6 AF_NETLINK", "~io_uring_setup io_uring_enter io_uring_register"
-WALLS = ("PrivateTmp=yes", "PrivatePIDs=yes", "ProtectSystem=strict", "ProtectControlGroups=yes",
-         "ProtectKernelTunables=yes", "ProtectKernelLogs=yes", "NoNewPrivileges=yes", "RestrictSUIDSGID=yes",
-         "LockPersonality=yes", f"RestrictAddressFamilies={FAMILIES}", "SystemCallArchitectures=native", f"SystemCallFilter={NO_CALLS}",
-         "SystemCallErrorNumber=ENOSYS")
+WALLS = ("PrivateTmp=yes", "PrivatePIDs=yes", "ProtectSystem=strict", "ProtectKernelTunables=yes", "ProtectKernelLogs=yes",
+         "NoNewPrivileges=yes", "RestrictSUIDSGID=yes", "LockPersonality=yes", f"RestrictAddressFamilies={FAMILIES}",
+         "SystemCallArchitectures=native", f"SystemCallFilter={NO_CALLS}", "SystemCallErrorNumber=ENOSYS")
 CHECK_UNIT, CHECK_ENV = "yerk-deploy-check-", ("HOME", "USER", "LOGNAME", "LANG", "PATH")   # a deploy's walled check (checked)
 CHECK_PASS = ("YERK_DENYLIST_FILE", "YERK_INDEX_SEEN")   # the two of the deploy's own variables its check is given, when set
 OWN_CONFIG = ".claude-home"     # a hidden worker's Claude config folder, in its own folder (Systemd.own)
@@ -333,6 +336,13 @@ def doors() -> list[str]:
     deploy check's (check_props)."""
     shut = {"own": "TemporaryFileSystem={}:mode=0700", "gone": "InaccessiblePaths={}", "empty": "TemporaryFileSystem={}:ro"}
     return [*(shut[how].format(p) for p, how in DOORS if p.exists()), *(f"BindReadOnlyPaths={p}" for p in resolver())]
+
+
+def own_cgroup(unit: str) -> Path:
+    """Where this user's manager keeps the cgroup of a service started with no slice named, as every worker's is (Systemd.start):
+    its memory.events is how its stop step counts what the kernel killed for memory (oom_kills)."""
+    uid = os.getuid()
+    return CGROUP / "user.slice" / f"user-{uid}.slice" / f"user@{uid}.service" / "app.slice" / f"{unit}.service"
 
 
 def twins(table: Path = Path("/proc/self/mountinfo")) -> list[Path]:
@@ -678,7 +688,8 @@ class Systemd:
         """A hidden home's unit: the home an empty read-only filesystem (systemd.exec's TemporaryFileSystem), the state folder
         too where it lives outside it (_roots), with only what the worker's job reaches bound back (back); its own gate files
         read-only, and a hidden path outside both (a private secrets/ elsewhere), as an open unit has them; then the DOORS
-        that are there shut (the resolver's file back when it lives under one) and the WALLS."""
+        that are there shut (the resolver's file back when it lives under one), its own folder of the cgroup tree back
+        read-only (own_cgroup) and the WALLS."""
         roots, token = self._roots(), env.get("YERK_TOKEN_FILE", "")
         props = ["PrivateUsers=yes", *(f"TemporaryFileSystem={r}:ro" for r in roots)]
         for p, how in self.back(spec, folder, env):
@@ -702,7 +713,7 @@ class Systemd:
         for p in (h for h in self.hidden if not any(h.is_relative_to(r) for r in roots)):
             mine = bool(token) and Path(token).is_relative_to(p)
             props += [f"TemporaryFileSystem={p}:ro", f"BindReadOnlyPaths=-{token}"] if mine else [f"InaccessiblePaths=-{p}"]
-        return [*props, *doors(), *WALLS]
+        return [*props, *doors(), f"BindReadOnlyPaths=-{own_cgroup(UNIT + folder.name)}", *WALLS]
 
     def back(self, spec: dict[str, Any], folder: Path, env: dict[str, str]) -> list[tuple[Path, str]]:
         """What a hidden home binds back, as (path, "rw" | "ro" | "repo", "-" after one the daemon names that may be missing;
@@ -784,12 +795,12 @@ class Systemd:
 
     def walls(self, spec: dict[str, Any], folder: Path, env: dict[str, str]) -> list[tuple[Path, tuple[Path, ...]]]:
         """A hidden home's fence, as _fence's for an open one: what is hidden whole (_roots) with all it binds back (back),
-        each of the DOORS that is there with nothing, and a hidden path outside both with its token. The one reading the
-        unit (walled) and the question (unseen) share for a hidden worker."""
+        each of the DOORS that is there with nothing (the cgroup tree with the unit's own folder), and a hidden path outside
+        both with its token. The one reading the unit (walled) and the question (unseen) share for a hidden worker."""
         roots, token, back = self._roots(), env.get("YERK_TOKEN_FILE", ""), self.back(spec, folder, env)
         backs = tuple(p for p, how in back if how != "hide")       # a hidden one (its room's browser folder) is hidden here too
         out = [(r, backs) for r in roots] + [(p, ()) for p, how in back if how == "hide"]
-        out += [(p, ()) for p, _ in DOORS if p.exists()] + [(g, ()) for g in self._gitless(spec)]
+        out += [(p, (own_cgroup(UNIT + folder.name),) if p == CGROUP else ()) for p, _ in DOORS if p.exists()] + [(g, ()) for g in self._gitless(spec)]
         return out + [(h, (Path(token),) if token and Path(token).is_relative_to(h) else ()) for h in self.hidden
                       if not any(h.is_relative_to(r) for r in roots)]
 

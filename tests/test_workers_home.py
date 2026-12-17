@@ -10,6 +10,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from test_deploy_wall import own_folder
 
 from yerk_ai import workers
 
@@ -109,7 +110,9 @@ def test_a_hidden_home_binds_back_only_what_a_workers_job_reaches(tmp_path, monk
         f"BindReadOnlyPaths={plug}", *(f"BindPaths={plug / '.git' / n}" for n in workers.GIT_RW),
         *(f"BindReadOnlyPaths={home / '.local' / 'bin' / n}" for n in ("uv", "uvx", "trash")), f"BindPaths={home / '.cache' / 'yerk' / 'uv'}",
         f"BindReadOnlyPaths={home / '.local' / 'share' / 'uv'}", f"BindReadOnlyPaths={home / '.local' / 'lib' / 'py' / 'site-packages'}",
-        f"BindReadOnlyPaths={home / '.cache' / 'ms-playwright'}", f"BindReadOnlyPaths={home / 'ws' / 'tools' / 'pr-check'}"]
+        f"BindReadOnlyPaths={home / '.cache' / 'ms-playwright'}", f"BindReadOnlyPaths={home / 'ws' / 'tools' / 'pr-check'}",
+        *(f"BindReadOnlyPaths={p}" for p in workers.resolver()),                # the box's own, where a door would hide it
+        f"BindReadOnlyPaths=-{own_folder(folder.name)}"]                        # and its own folder of the cgroup tree, for its stop step
     assert f"ReadOnlyPaths={folder / 'worker.json'}" in props                   # its own gate stays as the daemon wrote it
     assert f"BindPaths={repo / '.git'}" not in props and not any("hooks" in p or "/config" in p for p in props)   # .git/config read-only
     assert (repo / ".git" / "worktrees").is_dir() and (repo / ".git" / "FETCH_HEAD").is_file()   # made as git would, then bound
@@ -160,8 +163,8 @@ def test_a_hidden_home_shuts_the_other_doors_each_only_when_it_is_there(tmp_path
     # as the owner's Windows user, /mnt/wslg/distro was the whole disk again, and tailscaled answered for the tailnet. Each is
     # shut here, the runtime folder the unit's own (the uid is the process's), each only when it is there
     assert workers.DOORS == ((Path("/run"), "empty"), (Path(f"/run/user/{__import__('os').getuid()}"), "own"), (Path("/mnt"), "empty"),
-                             (Path("/dev/shm"), "own"), (Path("/var/log"), "gone"), (Path("/dev/vsock"), "gone"), (Path("/dev/fuse"), "gone"),
-                             (Path("/dev/dxg"), "gone"))
+                             (Path("/dev/shm"), "own"), (Path("/sys/fs/cgroup"), "empty"), (Path("/var/log"), "gone"), (Path("/var/backups"), "gone"),
+                             (Path("/dev/vsock"), "gone"), (Path("/dev/fuse"), "gone"), (Path("/dev/dxg"), "gone"))
     home, reach = _home(tmp_path, monkeypatch)
     state, keys, folder, hidden = _walled(home)
     run, own, mnt, log = tmp_path / "run", tmp_path / "run" / "user" / "7", tmp_path / "mnt", tmp_path / "log"
@@ -171,7 +174,7 @@ def test_a_hidden_home_shuts_the_other_doors_each_only_when_it_is_there(tmp_path
     monkeypatch.setattr(workers, "resolver", lambda: [])
     s = workers.Systemd(state, hidden, workers.MEMORY_MAX, "hidden", reach)
     props = s.sandbox(folder, _env(home, keys))[1::2]
-    last = list(workers.WALLS)
+    last = [f"BindReadOnlyPaths=-{own_folder(folder.name)}", *workers.WALLS]               # what comes after the doors
     assert props[-4 - len(last):] == [f"TemporaryFileSystem={run}:ro", f"TemporaryFileSystem={own}:mode=0700", f"TemporaryFileSystem={mnt}:ro",
                                       f"InaccessiblePaths={log}", *last]
     assert not any(p.startswith(("BindPaths=", "BindReadOnlyPaths=")) and str(tmp_path / "run") in p for p in props)   # none comes back
@@ -293,8 +296,9 @@ def test_a_hidden_unit_makes_no_socket_past_the_families_it_needs_and_is_walled_
     # SystemCallArchitectures with the family filter, or the other ABI's socket call goes round it (systemd.exec)
     assert workers.FAMILIES.split() == ["AF_UNIX", "AF_INET", "AF_INET6", "AF_NETLINK"]
     assert workers.NO_CALLS == "~io_uring_setup io_uring_enter io_uring_register"
+    # (not ProtectControlGroups since 2026-12-17: it would lay the real tree back over the empty one of the DOORS)
     assert workers.WALLS == (
-        "PrivateTmp=yes", "PrivatePIDs=yes", "ProtectSystem=strict", "ProtectControlGroups=yes",
+        "PrivateTmp=yes", "PrivatePIDs=yes", "ProtectSystem=strict",
         "ProtectKernelTunables=yes", "ProtectKernelLogs=yes", "NoNewPrivileges=yes", "RestrictSUIDSGID=yes",
         "LockPersonality=yes", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK", "SystemCallArchitectures=native",
         "SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register", "SystemCallErrorNumber=ENOSYS")

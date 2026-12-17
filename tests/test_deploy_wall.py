@@ -203,7 +203,8 @@ def test_a_check_that_ran_and_failed_is_its_own_result_and_ctrl_c_stops_its_unit
 
 
 def test_a_worker_s_own_walled_unit_is_as_it_was(tmp_path, monkeypatch):
-    """This build shares the doors with a hidden worker's unit (workers.doors) and changes nothing of it: its answer, whole."""
+    """A deploy's check shares the doors with a hidden worker's unit (workers.doors), whose answer is here whole: after the doors
+    its own folder of the cgroup tree, which the empty one laid over the tree would hide from its stop step, read-only."""
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
     state = home / "state"
@@ -214,7 +215,14 @@ def test_a_worker_s_own_walled_unit_is_as_it_was(tmp_path, monkeypatch):
     assert workers.Systemd(state, home="hidden").walled({}, folder, {}) == [
         "PrivateUsers=yes", f"TemporaryFileSystem={home}:ro", f"BindPaths={folder}", f"BindReadOnlyPaths={state / 'docs'}",
         *(shut[how].format(p) for p, how in workers.DOORS if p.exists()), *(f"BindReadOnlyPaths={p}" for p in workers.resolver()),
-        *workers.WALLS]
+        f"BindReadOnlyPaths=-{own_folder('abc123')}", *workers.WALLS]
+    assert f"TemporaryFileSystem={workers.CGROUP}:ro" in workers.doors() or not workers.CGROUP.exists()
+
+
+def own_folder(wid):
+    """Where systemd's user manager keeps a worker's unit in the cgroup tree, written out here by its own names."""
+    uid = os.getuid()
+    return f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user" + chr(64) + f"{uid}.service/app.slice/yerk-worker-{wid}.service"
 
 
 def in_worker(pid: int = 0) -> bool:
