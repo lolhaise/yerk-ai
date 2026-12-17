@@ -1085,9 +1085,9 @@ DELETE_WAY_FREE = (" For one that is still there (your shell's sandbox reads tha
 # yerkd.toml's old [gates] off, at the start (its log) and in the doctor: it drops nothing
 GATES_OFF_OLD = ("[gates] off is read no more: every rule it named holds again; put its names in rooms.toml [defaults] gates_off and "
                  "delete it")
-# a room's or a worker's write into the files of a room with people that is not its own (gates.people_hit)
-PEOPLE_FILES = ("Refused: that writes into the files of {room}, a room with people, which only Yerk's own tools change. Write it in "
-                "this room's own folders.")
+# a worker's write into the files of a room with people, and one by another room with people (gates.people_hit); an owner room's is held
+PEOPLE_FILES = ("Refused: that writes into the files of {room}, a room with people, and this worker never does. Write it in your own folder and "
+                "say in your report where it belongs; the room puts it there on the owner's word.")
 PEOPLE_FILES_HERE = "Refused: that writes outside this room's own folders. Write it in them."     # a room with people: never another room's name
 # a transcript's head (TRANSCRIPT_HEAD's `how`) when a video's own captions wrote it (captions.py)
 FROM_CAPTIONS = "the video's own captions, their timestamps"
