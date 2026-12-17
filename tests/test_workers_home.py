@@ -56,6 +56,7 @@ def test_open_is_todays_unit_to_the_letter_and_never_asks_what_a_job_reaches(tmp
     # D1: "open", the default, is the property list every unit had before the setting, the whole list held here, and it
     # never asks the daemon's reach, so nothing new runs at a launch
     home, _ = _home(tmp_path, monkeypatch)
+    monkeypatch.setattr(workers, "twins", lambda: [])           # a machine whose disk has one name (test_gates_per_room_2, T9: one with two)
     state, keys, folder, hidden = _walled(home)
     asked: list[int] = []
     inside = {"CLAUDE_CONFIG_DIR": str(state / "accounts" / "two")}

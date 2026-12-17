@@ -112,6 +112,36 @@ def test_a_delete_is_held_with_its_paths_shown_and_the_owners_word_runs_it_once_
     assert y.ledger.rows(10, "gates")[1]["detail"].startswith(f"3 of 3, {words.size(took)} freed: {j['dump']}")   # the receipt
 
 
+def test_what_the_owner_keeps_is_never_deleted_held_or_not(tmp_path, monkeypatch):
+    y, room, ch, j = setup(tmp_path)
+    monkeypatch.setattr(deletes, "mounts", lambda: [])
+    (deep := tmp_path / "kept" / "deep").mkdir(parents=True), (one := tmp_path / "one").mkdir()
+    for f in (a := deep / "a.txt", b := one / "b.txt"):
+        f.write_text("x")
+    (tmp_path / "way").symlink_to(tmp_path / "kept")
+    for keep in ([f"{tmp_path}/kept/**", str(one)], [f"{tmp_path}/way/**", f"{one}/"]):             # by its own name, and by a link to it
+        y.keep = deletes.kept({"keep": keep})
+        for p, kept in ((a, tmp_path / "kept"), (deep, tmp_path / "kept"), (tmp_path / "kept", tmp_path / "kept"), (one, one)):
+            no = words.NOT_DELETED.format(why=words.DELETE_KEPT.format(path=p, kept=kept))
+            assert denied(pre(y, {"paths": [str(p)]})) == no and delete(y, [str(p)])["error"] == no, (keep, p)    # said before the word is asked
+        assert denied(pre(y, {"paths": [str(b)]})).startswith("Held: a delete for good")          # kept itself, not what lies in it
+    y.keep = []
+    got = deletes.run([str(a), str(b)], [], Path.home(), deletes.kept({"keep": [f"{tmp_path}/kept/**"]}))
+    assert got["deleted"] == [str(b)] and a.exists() and got["failed"][0]["path"] == str(a)      # asked again as it runs
+
+
+def test_the_homes_keys_are_kept_with_no_entry_and_a_list_that_is_not_whole_paths_stops_the_start(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for d in (".ssh", ".gnupg"):
+        (tmp_path / d).mkdir()
+        (f := tmp_path / d / "made-up").write_text("x")
+        assert deletes.why(str(f), [], tmp_path, [], deletes.kept({})) == words.DELETE_KEPT.format(path=f, kept=f.parent)
+    assert deletes.kept({"keep": ["~/notes"]})[0] == (tmp_path / "notes", False)
+    for bad in ("~/notes", [1], ["notes"], ["/**"], {"a": 1}):
+        with pytest.raises(SystemExit, match=r"^yerkd.toml: \[deletes\] keep must be a list of whole paths"):
+            deletes.kept({"keep": bad})
+
+
 def test_an_edit_is_a_new_hold_and_the_word_runs_only_the_newest(tmp_path):
     y, room, ch, j = setup(tmp_path)
     one, both = [str(j["dump"])], [str(j["dump"]), str(j["backup"])]
