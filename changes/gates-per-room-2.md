@@ -2,7 +2,8 @@
 
 - Mail is held apart from other messages, in every room: an add-on's mail tool that sends, replies or forwards, by its own name
   (`mail-out`) or by its `action` (`mail-action`). `message-out` holds every other message as before, but a tool whose own name
-  starts with a word for reading passes now in every room: a browser's console messages, a list of messages, one read.
+  is reading words alone passes now in every room: a browser's console messages, a list of messages, one read. Any other word
+  in the name (`browser_send`) and it holds.
 - The shell's plain roads to mail and texts are held in every room: a mail program, or SMTP code in a one-liner (`mail-cli`), and
   Messages driven by `osascript` (`text-cli`), over ssh too. A script file, a heredoc's body and code built at run time are not read.
 - In an owner room whose `gates_off` names `delete-outside`, the `delete` tool runs at once, with no hold, and a plain `rm`,
@@ -14,8 +15,8 @@
   refused, a delete of them too, wherever the layer is. Reading them stays free.
 - While a person's turn runs or the memory index rebuilds, code given to an interpreter (`python3 -c`, `node -e`) that writes a
   start-up file is refused, as a redirect or a `cp` onto one was.
-- An owner room that is not sealed reads its own layer's `memory` folder with Read, Grep and Glob when that folder is a link out of
-  the layer; those reads were refused while its shell read the same files.
+- An owner room that is not sealed reads the memory folder with Read, Grep and Glob, whatever its layer; those reads were refused, a
+  red line on its card each time, while its shell read the same files.
 - yerkd.toml `[gates] off` is read no more: it drops nothing in any room. The start's log and the doctor name the key while it is there.
 - **Upgrading:** nothing to set for the new rules: `mail-out`, `mail-action`, `mail-cli` and `text-cli` hold in every room from the
   restart and never belong in `gates_off`. An owner room whose `gates_off` already names `delete-outside` deletes what you order
