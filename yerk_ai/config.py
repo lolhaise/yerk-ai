@@ -286,6 +286,9 @@ YERKD_WORDS = {
                              "has room, its card saying so; 0 lets it wait with no limit (default 60)",
                 "compact_window": "tokens a worker's session keeps before Claude Code compacts it, kept within 100,000 to "
                                   "1,000,000 as a room's is; 0 leaves it to the model (default: the window of the room it starts for)"},
+    "deletes": {"keep": "whole paths no delete takes from any room, asked for or approved, by the delete tool or a plain rm: each path itself "
+                        "and any folder holding it, and all that lies in it where /** follows it, like [\"~/Documents/**\", \"~/projects\"]; the "
+                        "home's .ssh and .gnupg are kept with no entry"},
     "gates": {"approvers": "the senders whose word releases a held action (default owner)", "word": "the word that does (default approve)",
               "approve_minutes": "a word older than this releases nothing (default 30)",
               "trash": "the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash",

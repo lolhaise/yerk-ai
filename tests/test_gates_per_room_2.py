@@ -19,9 +19,9 @@ import pytest
 from test_gates import Rec
 from test_gates import call as hook
 from test_gates import setup as served
-from test_gates_per_room import BASH, EXAMPLE_PRIVATE, OWN_RULE, ask, daemon, rooms_text, started, trusted
+from test_gates_per_room import BASH, EXAMPLE_PRIVATE, OWN_RULE, SAMPLE, ask, daemon, pw, rooms_text, started, trusted
 
-from yerk_ai import backup, deletes, doctor, gates, unwrap, words
+from yerk_ai import backup, deletes, doctor, gates, unwrap, words, workers
 from yerk_ai.daemon import Yerkd
 from yerk_ai.room import Inbound
 
@@ -100,6 +100,10 @@ def waits(got: NS, room: str) -> bool:
     """Held for the owner's word as a change to `room`'s files: the model is told so, the room is shown a line."""
     return (got.said == "deny" and got.row == ("approval", "hold") and bool(got.line)
             and got.why.startswith(f"Held: a change to the files of a room with people ({room}) (`"))
+
+
+def waits_on_a_timer(got: NS, room: str) -> bool:
+    return got.row == ("approval", "hold") and got.why.startswith(f"Held: a change to the files of a room with people ({room}), on a timer (`")
 
 
 def writes_into(fam: Path, theirs: Path) -> list[tuple[str, dict]]:
@@ -402,3 +406,61 @@ def test_the_files_a_redirect_writes_are_read_as_the_shell_reads_them():
                            ("echo $(date > q) > /dev/null", ["q", "/dev/null"])):
         assert unwrap.written(command) == files, command
     assert unwrap.written("echo 'x > y") is None
+
+
+# T9: a script put on a timer, a key file for a brief, and the disk's other name
+def timed(line: str, **more) -> tuple[str, dict]:
+    return "mcp__yerk__schedule", {"action": "add", "name": "fern", "kind": "script", "when": "2099-01-03 10:00", "what": line, **more}
+
+
+def test_t9_a_script_jobs_line_is_read_by_the_shells_rules_as_it_is_booked(tmp_path, monkeypatch):
+    y, fam, theirs = family(tmp_path, gate=OWN_RULE.format("ship"), extra={"own2": "gates_off = []\n"})
+    lines = {"ship": "fly deploy --now", **{rule: ti["command"] for rule, (tool, ti) in SAMPLE.items() if rule in ("mail-cli", "text-cli", "money-cli")}}
+    for room in ("own", "fam"):
+        for rule, line in lines.items():
+            assert held_by(y, room, *timed(line)) == rule, (room, rule)
+    got = gate(y, "own", *timed("cd /srv/made-up && sendmail -t"))                            # the hold shows the whole line
+    assert got.why.startswith("Held: an email in your name, on a timer (`sendmail -t`)") and "cd /srv/made-up && sendmail -t" in got.line
+    assert waits_on_a_timer(gate(y, "own", *timed(f"echo x > {fam}/notes.md")), "fam")
+    assert held_by(y, "own2", *timed("git push origin main")) == "public-post" and held_by(y, "own", *timed("git push origin main")) is None    # its own list
+    for tool, ti in (timed("df -h"), timed("grep -n sendmail notes.md"), timed("sendmail -t", kind="note"), timed("sendmail -t", kind="agent"),
+                     timed("sendmail -t", action="remove")):
+        assert gate(y, "own", tool, ti).row is None, ti                                     # no send in it, or no line that runs
+    monkeypatch.setattr(y, "standing", lambda room: {"fam": {"room": "fam", "by": "owner"}})    # his standing word for jobs booked there
+    assert gate(y, "own", *timed("df -h", room="fam")).row == ("approval", "standing")
+    assert held_by(y, "own", *timed("sendmail -t", room="fam")) == "mail-cli"               # never for a mail
+
+
+def test_t9_the_owner_keeps_a_folder_from_a_plain_delete_too(tmp_path, monkeypatch):
+    y, junk = outside(tmp_path, monkeypatch)
+    (junk / "a.txt").write_text("x"), (junk / "b.txt").write_text("x")
+    assert gate(y, "own", *bash(f"rm {junk}/a.txt")).row == ("trash", "rewrite")
+    y.keep = deletes.kept({"keep": [f"{junk}/**"]})
+    got = gate(y, "own", *bash(f"rm {junk}/b.txt"))
+    assert got.row == ("trash", "deny") and words.DELETE_KEPT.format(path=junk / "b.txt", kept=junk) in got.why
+
+
+def test_t9_a_key_file_is_no_workers_brief_by_any_name_it_has(tmp_path, monkeypatch):
+    p = trusted(tmp_path, monkeypatch, defaults=HIS)
+    (keys := p.private / "secrets").mkdir(exist_ok=True)
+    (key := keys / "made-up.key").write_text("not a key"), (brief := tmp_path / "brief.md").write_text("Sort the example recipes.")
+    (tmp_path / "way.md").symlink_to(key)
+    twin = tmp_path / "twin"
+    monkeypatch.setattr(workers, "twins", lambda: [twin])
+    token = p.state / "rooms" / "family-room" / "hook-header"
+    for f in (key, tmp_path / "way.md", Path(f"{twin}{key.resolve()}"), p.state / "secrets" / "x", token):
+        out, = pw.go(p.y.tool_worker("work-room", {"action": "start", "brief_file": str(f)}))
+        assert out == {"ok": False, "line": words.WORKER_BRIEF_KEY}, f
+    out, = pw.go(p.y.tool_worker("work-room", {"action": "start", "brief_file": str(brief)}))
+    assert out.get("ok"), out
+
+
+def test_t9_the_disks_other_name_is_shut_to_a_worker_of_an_owner_room(tmp_path, monkeypatch):
+    (table := tmp_path / "mountinfo").write_text(
+        "29 1 8:48 / / rw - ext4 /dev/sdd rw\n31 29 8:48 / /mnt/other\\040name rw - ext4 /dev/sdd rw\n"
+        "32 29 8:48 /srv/a /srv/b rw - ext4 /dev/sdd rw\n33 29 0:21 / /proc rw - proc proc rw\n34 29 8:64 / /mnt/disk rw - ext4 /dev/sde rw\n")
+    assert workers.twins(table) == [Path("/mnt/other name")] and workers.twins(tmp_path / "none") == []
+    p = trusted(tmp_path, monkeypatch, defaults=HIS)
+    folder, spec = started(p, "work-room")
+    monkeypatch.setattr(workers, "twins", lambda: [Path("/mnt/other name")])
+    assert 'InaccessiblePaths="-/mnt/other name"' in p.y.workers.launcher.sandbox(folder, {})

@@ -256,6 +256,7 @@ class Yerkd:
         # each room with people's own files, which an owner room writes on the owner's word and no other room at all (gates.people_hit)
         self.people_paths = {n: self.own_files(n) for n in self.room_confs if not self.owner(n)}
         self.workers.people_paths = self.people_paths
+        self.keep = deletes.kept(dict(self.conf.get("deletes") or {}))       # what no delete takes; a wrong list stops the start
         self.workers.gate = {"trash": list(self.gates.trash), "private": str(self.private),   # workers pass them too: the whole
                              "external": self.gates.external}                                 # list, cut per room (Workers.room_gate)
         self.rebuild_running = gates.rebuild_running
@@ -975,6 +976,12 @@ class Yerkd:
         p, (folders, files) = path.expanduser().resolve(), self.secrets_at()
         roots = [context.layer_dir(self.private, self.room_confs[room]), (self.state / "rooms" / room / "work").resolve()]
         return any(p.is_relative_to(r) for r in roots) and not any(p.is_relative_to(d) for d in folders) and p not in files
+
+    def key_file(self, path: Path) -> bool:
+        """Is `path`, or what its links lead to, one of secrets_at's, by any name its disk has here (workers.twins)?"""
+        p, (folders, files) = path.expanduser().resolve(), self.secrets_at()
+        p = next((Path("/") / p.relative_to(t) for t in workers.twins() if p.is_relative_to(t)), p)
+        return any(p.is_relative_to(d) for d in folders) or p in files
 
     def held_file(self, room: str, p: Path) -> nolink.Folder | None:
         """The folder of `p`, a file of the room's own folders (may_send's), held part by part with O_NOFOLLOW from the room's
@@ -2992,7 +2999,7 @@ class Yerkd:
         if not self.owner(room):
             return words.DELETE_OWNER_ROOMS
         mounted, own = deletes.mounts(), self.own_paths()
-        return next((w for p in paths if (w := deletes.why(p, own, Path.home(), mounted))), "" if paths else words.DELETE_NO_PATHS)
+        return next((w for p in paths if (w := deletes.why(p, own, Path.home(), mounted, self.keep))), "" if paths else words.DELETE_NO_PATHS)
 
     async def tool_delete(self, room: str, paths: list[str]) -> dict[str, Any]:
         """The `delete` tool: whole paths outside the room's work folder deleted for good by the daemon (deletes.run), whose
@@ -3005,7 +3012,7 @@ class Yerkd:
             if (room, key := gates.call_key(deletes.TOOL, {"paths": paths})) not in self.released:
                 return {"ok": False, "error": words.DELETE_NOT_RELEASED}
             self.released.discard((room, key))
-        r = await asyncio.to_thread(deletes.run, paths, self.own_paths(), Path.home())
+        r = await asyncio.to_thread(deletes.run, paths, self.own_paths(), Path.home(), self.keep)
         how, rp = "deleted" if r["ok"] else "partly" if r["deleted"] else "failed", self.rooms[room].rp
         self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="delete", decision=how,
                          tool=deletes.TOOL, rule="delete-outside", detail=f"{len(r['deleted'])} of {len(paths)}, {r['freed']} freed: "
@@ -3434,6 +3441,8 @@ class Yerkd:
             return refused
         if named and named != room and named in self.room_confs and not self.owner(named):
             return await self.worker_there(named, req)
+        if action == "start" and req.get("brief_file") and not self.people(room) and self.key_file(Path(str(req["brief_file"]))):
+            return {"ok": False, "line": words.WORKER_BRIEF_KEY}        # the daemon reads it, and copies it where the room reads
         return await self.workers.handle(room, req, people=self.people(room))
 
     async def tool_schedule(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
@@ -4109,7 +4118,7 @@ class Yerkd:
             free = self.owner(name) and "delete-outside" not in s.external       # his list drops it: a delete out there goes unasked
             v = gates.check_shell(str(ti.get("command") or ""), cwd, s, root=work, work_trash=True,      # its own trash (gates.moved)
                                   way="" if not self.owner(name) else words.DELETE_WAY_FREE if free else words.DELETE_WAY,
-                                  outside=(lambda p: deletes.why(p, self.own_paths(), Path.home(), deletes.mounts())) if free else None)
+                                  outside=(lambda p: deletes.why(p, self.own_paths(), Path.home(), deletes.mounts(), self.keep)) if free else None)
             if v and v.new_input is not None:
                 v.new_input = {**ti, **v.new_input}
         if v is None and (what := gates.restart_hit(tool, ti, self.private, cwd)):
@@ -4118,7 +4127,7 @@ class Yerkd:
             if why:
                 model, line = gates.refused(what, why)
                 v = gates.Verdict("restart", "deny", model, line, f"{what}; {why}")
-        theirs = gates.people_hit(tool, ti, self.people_paths, cwd, self.people_paths.get(name, [])) if v is None else None    # its own excepted
+        theirs = gates.people_hit(*gates.as_shell(tool, ti), self.people_paths, cwd, self.people_paths.get(name, [])) if v is None else None    # its own excepted
         if theirs and not self.owner(name):                   # an owner room's is held below (the people-files rule)
             v = gates.Verdict("people-files", "deny", words.PEOPLE_FILES_HERE,
                               detail=f"{theirs}: {str(ti.get('command') or ti.get('file_path') or ti.get('notebook_path') or '')[:200]}")

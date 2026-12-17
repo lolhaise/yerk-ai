@@ -334,6 +334,16 @@ def doors() -> list[str]:
     return [*(shut[how].format(p) for p, how in DOORS if p.exists()), *(f"BindReadOnlyPaths={p}" for p in resolver())]
 
 
+def twins(table: Path = Path("/proc/self/mountinfo")) -> list[Path]:
+    """Where the root's whole disk is mounted a second time (WSL's /mnt/wslg/distro): there every path has another name, so what a
+    unit hides by its own stays readable by that one."""
+    with contextlib.suppress(OSError, IndexError):
+        rows = [r.split() for r in table.read_text().splitlines() if r.strip()]
+        disk = [r[2] for r in rows if r[4] == "/"][-1]
+        return [Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), r[4])) for r in rows if r[2] == disk and r[3] == "/" and r[4] != "/"]
+    return []
+
+
 def memory_max(conf: dict[str, Any]) -> str:
     """[workers] memory_max, a worker unit's memory ceiling: a whole number of bytes, or one with K, M, G or T after it (any
     case, base 1024, as systemd reads MemoryMax). Anything else (a word, a fraction, a percentage, infinity, zero, past 64
@@ -647,6 +657,7 @@ class Systemd:
             props.append(f"TemporaryFileSystem={rooms}:ro")
             if back:
                 props.append(f"BindPaths=-{back}")
+        props += [f'InaccessiblePaths="-{t}"' for t in twins()]       # all of the above again, under the disk's other name
         return [x for p in [*props, *self.shown(spec)] for x in ("-p", p)]
 
     def shown(self, spec: dict[str, Any]) -> list[str]:
