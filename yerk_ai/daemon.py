@@ -1274,14 +1274,14 @@ class Yerkd:
             log.info("show page: room %s, %s, picture beside it: %s", room, p.name, "yes" if fresh else "no")
         return {"ok": True, "line": "; ".join(lines)} if got["ok"] or got["opened"] else {"ok": False, "error": "; ".join(lines)}
 
-    async def tool_transcribe(self, room: str, path: str, owner_yes: bool = False) -> dict[str, Any]:
+    async def tool_transcribe(self, room: str, path: str, owner_yes: bool = False, said: str = "") -> dict[str, Any]:
         """The `transcribe` tool: an audio file from the calling room's own folders (may_send's rule; its inbox holds what
         was sent) made text off the loop (transcribe.run) on the install's one OpenAI key, with who talks when on the Meta
         key and how each line was said on the Gemini key when they are there, each paid call a spend row."""
         p = Path(path).expanduser().resolve()
         if room not in self.rooms or not self.may_send(room, p):
             return {"ok": False, "error": f"{p.name} is outside this room's folders; transcribe reads the files sent to it"}
-        owner_yes = owner_yes and bool(self.rooms[room].owner_turn())   # the owner's yes, in the owner's own turn alone
+        owner_yes = await asyncio.to_thread(self.said_yes, room, owner_yes, said)
         if (at := self.held_file(room, p)) is None:   # not audio: ffmpeg says so before anything is paid
             return {"ok": False, "error": f"there is no file {p.name} in this room's folders"}
         whole, paid = uncapped(self.budgets), list[float]()     # [limits] uncapped: no money gate, the cost in the result instead
@@ -1377,7 +1377,8 @@ class Yerkd:
         log.info("render: %s, %s", room, said)
         return r
 
-    async def tool_watch(self, room: str, url: str, frames: int = watch.FRAMES, owner_yes: bool = False, path: str = "") -> dict[str, Any]:
+    async def tool_watch(self, room: str, url: str, frames: int = watch.FRAMES, owner_yes: bool = False, path: str = "",
+                         said: str = "") -> dict[str, Any]:
         """The `watch` tool: a video in a post pulled from its link by yt-dlp into the calling room's work folder off the loop
         (watch.run), one download at a time across rooms, its frames taken and its transcript the page's own captions, else
         its sound transcribed as transcribe's is, on the same keys and gate, each paid call a spend row under `watch`; a post
@@ -1386,7 +1387,7 @@ class Yerkd:
         Discord message's link (watch.message): its first video saved to the inbox by the room's adapter (pull), then as `path`."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
-        owner_yes = owner_yes and bool(self.rooms[room].owner_turn())   # the owner's yes, in the owner's own turn alone
+        owner_yes = await asyncio.to_thread(self.said_yes, room, owner_yes, said)
         p = Path(path).expanduser().resolve() if path.strip() else None
         if p and url.strip():
             return {"ok": False, "error": words.WATCH_BOTH}
@@ -1427,7 +1428,7 @@ class Yerkd:
         return r
 
     async def tool_transcripts(self, room: str, url: str, links: list[str], owner_yes: bool = False, most: int = 0,
-                               path: str = "") -> dict[str, Any]:
+                               path: str = "", said: str = "") -> dict[str, Any]:
         """The `transcripts` tool: a profile's videos listed off the loop now (transcripts.listing; `links` in its place, a
         list of video links, or `path`, a file of them in the room's own folders by may_send's rule, transcripts.from_file),
         the most the run can cost said and held past transcribe's US$1 gate for the owner's yes, and the run started on the
@@ -1440,7 +1441,7 @@ class Yerkd:
         call while it runs is told its name and count only so (TRANSCRIPTS_BUSY_HELD otherwise, the room still busy)."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
-        owner_yes = owner_yes and bool(self.rooms[room].owner_turn())   # the owner's yes, in the owner's own turn alone
+        owner_yes = await asyncio.to_thread(self.said_yes, room, owner_yes, said)
         made = self.workers.calling(room)
         p = Path(path).expanduser().resolve() if path.strip() else None
         if sum(map(bool, (url.strip(), links, p))) > 1:
@@ -2231,6 +2232,30 @@ class Yerkd:
         except (OSError, ValueError):
             c = None
         return await self.discord_read(c.key, c.ids[0]) if c is not None else "none"
+
+    def said_yes(self, room: str, claimed: bool, said: str = "") -> bool:
+        """Whether a paid call past its limit has the owner's yes, the model's `owner_yes` (`claimed`) alone never being one: in a
+        turn of the owner's own (Room.owner_turn) that holds a message of theirs it is taken as given there. A turn that only Yerk
+        opened in their room (a job's result, a watch's finding, a note) holds none, so there the yes is tied to one on file: `said`,
+        three words or more, stands in a message the owner wrote in this room in the last 14 days (the day logs, role owner; spacing,
+        line breaks and case aside; of one edited since, as it reads now), and the log names that message. Else no: the tool answers
+        with its own line, the room asks, and the owner's answer opens a turn of theirs."""
+        if not claimed or not (turn := self.rooms[room].owner_turn()):
+            return False
+        if any(m.sender == "owner" for m in turn):
+            return True
+
+        def plain(text: str) -> str:                         # a day-log line has " / " where the message broke a line
+            return " ".join(w for w in text.split() if w != "/").casefold()
+        theirs: dict[str, tuple[str, int, str]] = {}          # a message of theirs -> the last line of it: an edit's, once it has one
+        for day, n, ln, _ in memory.room_lines(self.memory, room, rid=room_id(room, self.room_confs.get(room, {}))):
+            if ln.role == "owner":
+                mid = ln.mid.split(".e")[0]
+                theirs[mid] = max(theirs.get(mid, ("", 0, "")), (day, n, plain(ln.body)))
+        want = plain(said)
+        by = next((m for m, (_, _, body) in theirs.items() if want in body), "") if len(want.split()) >= 3 else ""
+        log.info("room %s: an owner_yes in a turn only Yerk opened: %s", room, f"by the owner's message {by}" if by else "not taken, no message of theirs says it")
+        return bool(by)
 
     def owner_said(self, room: str, said: str) -> Inbound | None:
         """The owner's own message in `room`'s running turn holding `said` (spacing and case aside), read where said_in_turn
@@ -3252,12 +3277,12 @@ class Yerkd:
                 await self.pipeline.again(day, n)        # queued instead while the machine is held ([needs] hold)
         return True
 
-    async def tool_voice_note(self, room: str, script: str, name: str = "", owner_yes: bool = False) -> dict[str, Any]:
+    async def tool_voice_note(self, room: str, script: str, name: str = "", owner_yes: bool = False, said: str = "") -> dict[str, Any]:
         """The `voice_note` tool: a script made a voice note off the loop (voice_note.run) in the calling room's own work
         folder, where `send` takes it from, each paid call a spend row, as transcribe's are."""
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
-        owner_yes = owner_yes and bool(self.rooms[room].owner_turn())   # the owner's yes, in the owner's own turn alone
+        owner_yes = await asyncio.to_thread(self.said_yes, room, owner_yes, said)
         told = self.told_cost(room)                   # a room with people: no `usd` in the result, no figure in the gate's words
         try:                       # held from the room's own folder (nolink): a link on the way refused, never followed
             with nolink.Folder(self.state / "rooms" / room, "work", voice_note.FOLDER) as into:

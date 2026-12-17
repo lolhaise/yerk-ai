@@ -101,7 +101,7 @@ def test_thirty_five_preloaded_tools_with_slim_schemas(tmp_path):
     assert list(tools["usage"].inputSchema["properties"]) == ["room", "days"]
     assert list(tools["codes"].inputSchema["properties"]) == ["minutes", "wait"]
     assert list(tools["new_room"].inputSchema["properties"]) == ["name", "person", "voice", "who", "said", "like", "standing"]
-    assert list(tools["transcripts"].inputSchema["properties"]) == ["url", "links", "owner_yes", "most", "path"]
+    assert list(tools["transcripts"].inputSchema["properties"]) == ["url", "links", "owner_yes", "most", "path", "said"]
     assert list(tools["logins"].inputSchema["properties"]) == ["op", "name", "site", "user", "length", "symbols"]
     assert list(tools["unsend"].inputSchema["properties"]) == ["messages", "text"]
     assert list(tools["saved"].inputSchema["properties"]) == ["name", "part"]
@@ -117,11 +117,11 @@ def test_thirty_five_preloaded_tools_with_slim_schemas(tmp_path):
     assert not any(x in tools["texting"].description for x in ("sheet", "release", "class", "decision", "log", "knows", "report"))
     assert list(tools["github_state"].inputSchema["properties"]) == ["branch_or_pr"]
     assert list(tools["delete"].inputSchema["properties"]) == ["paths"]
-    assert list(tools["transcribe"].inputSchema["properties"]) == ["path", "owner_yes"]
+    assert list(tools["transcribe"].inputSchema["properties"]) == ["path", "owner_yes", "said"]
     assert list(tools["render"].inputSchema["properties"]) == ["path", "width", "scale"] and "`render`" in context.MECHANICS.read_text()
-    assert list(tools["watch"].inputSchema["properties"]) == ["url", "path", "frames", "owner_yes"] and "`watch`" in context.MECHANICS.read_text()
+    assert list(tools["watch"].inputSchema["properties"]) == ["url", "path", "frames", "owner_yes", "said"] and "`watch`" in context.MECHANICS.read_text()
     assert list(tools["seen"].inputSchema["properties"]) == ["path", "text", "shows"] and "`seen`" in context.MECHANICS.read_text()
-    assert list(tools["voice_note"].inputSchema["properties"]) == ["script", "name", "owner_yes"]
+    assert list(tools["voice_note"].inputSchema["properties"]) == ["script", "name", "owner_yes", "said"]
     assert list(tools["remember"].inputSchema["properties"]) == ["text", "about", "replaces", "job", "triggers", "said", "source", "older", "retire",
                                                                "due", "owes", "until", "event"]
     said = " ".join(str(tools["remember"].description).split())   # a filed commitment's date (2026-11-25), in three sentences; an end, in two

@@ -102,13 +102,13 @@ class Daemon(Protocol):
     async def tool_worker(self, room: str, req: dict[str, Any]) -> dict[str, Any]: ...
     async def tool_schedule(self, room: str, req: dict[str, Any]) -> dict[str, Any]: ...
     async def tool_settings(self, room: str, model: str, effort: str, account: str = "") -> dict[str, Any]: ...
-    async def tool_transcribe(self, room: str, path: str, owner_yes: bool = False) -> dict[str, Any]: ...
+    async def tool_transcribe(self, room: str, path: str, owner_yes: bool = False, said: str = "") -> dict[str, Any]: ...
     async def tool_picture(self, room: str, prompt: str, file: str = "", model: str = "", made: str | None = None) -> dict[str, Any]: ...
-    async def tool_voice_note(self, room: str, script: str, name: str = "", owner_yes: bool = False) -> dict[str, Any]: ...
+    async def tool_voice_note(self, room: str, script: str, name: str = "", owner_yes: bool = False, said: str = "") -> dict[str, Any]: ...
     async def tool_render(self, room: str, path: str, width: int = 1200, scale: int = 2) -> dict[str, Any]: ...
-    async def tool_watch(self, room: str, url: str, frames: int = 6, owner_yes: bool = False, path: str = "") -> dict[str, Any]: ...
+    async def tool_watch(self, room: str, url: str, frames: int = 6, owner_yes: bool = False, path: str = "", said: str = "") -> dict[str, Any]: ...
     async def tool_transcripts(self, room: str, url: str, links: list[str], owner_yes: bool = False, most: int = 0,
-                               path: str = "") -> dict[str, Any]: ...
+                               path: str = "", said: str = "") -> dict[str, Any]: ...
     async def tool_seen(self, room: str, path: str, text: str, shows: str) -> dict[str, Any]: ...
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]: ...
     async def tool_turn_down(self, room: str, need: str, said: str, why: str = "", back: bool = False) -> dict[str, Any]: ...
@@ -506,13 +506,14 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json_out(await daemon.tool_usage(caller_room(ctx), room, days))
 
     @mcp.tool()
-    async def transcribe(path: str, owner_yes: bool = False, *, ctx: Context) -> str:
+    async def transcribe(path: str, owner_yes: bool = False, said: str = "", *, ctx: Context) -> str:
         """A voice note or recording as text, since you take in sound only this way: `path` is the file's saved path from
         its [attachment] line, or another audio file in this room's folders. The daemon transcribes it and returns the
         words with a timestamp and, when two or more talk, a speaker letter per segment, saved beside the audio as
         NAME.transcript.txt. A segment marked (uncertain) has two readings that disagree, so give it as unsure or ask. A
-        long recording comes back refused until the owner says yes; then call again with `owner_yes` true."""
-        return json_out(await daemon.tool_transcribe(caller_room(ctx), path, owner_yes))
+        long recording comes back refused until the owner says yes; then call again with `owner_yes` true. In a turn no
+        message of theirs opened, add `said`: their words that said yes."""
+        return json_out(await daemon.tool_transcribe(caller_room(ctx), path, owner_yes, said))
 
     @mcp.tool()
     async def picture(prompt: str, file: str = "", model: str = "", *, ctx: Context) -> str:
@@ -541,7 +542,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json_out(await daemon.tool_render(caller_room(ctx), path, width, scale))
 
     @mcp.tool()
-    async def watch(url: str = "", path: str = "", frames: int = 6, owner_yes: bool = False, *, ctx: Context) -> str:
+    async def watch(url: str = "", path: str = "", frames: int = 6, owner_yes: bool = False, said: str = "", *, ctx: Context) -> str:
         """A video in a post, its frames and its transcript, since your shell has no network to pull it: `url` is the link to
         a post that holds a video (an Instagram reel or post, a TikTok, an X post, a YouTube link, or any page yt-dlp knows).
         The daemon pulls the video into this room's work folder under videos/, takes `frames` still pictures spread evenly
@@ -551,24 +552,26 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         a video with no captions is transcribed from its sound. Use it whenever the owner sends
         a video link and expects you to have watched it, since the caption, the cover picture and the comments are not the
         video. A page that needs a login, a private post or a page with no video comes back as that, in the site's own
-        words. A long transcript comes back refused until the owner says yes; then call again with `owner_yes` true. A
+        words. A long transcript comes back refused until the owner says yes; then call again with `owner_yes` true. In a
+        turn no message of theirs opened, add `said`: their words that said yes. A
         video already pulled is not pulled or transcribed again. A video file sent to you, which Read cannot open, is watched
         the same way from `path`, its saved path from its [attachment] line, in place of `url`; nothing is pulled. A video
         attached to a Discord message is watched from the message's link as `url` (discord.com/channels/SERVER/CHANNEL/MESSAGE),
         saved to this room's inbox first; a message in a channel this room does not read is refused."""
-        return json_out(await daemon.tool_watch(caller_room(ctx), url, frames, owner_yes, path))
+        return json_out(await daemon.tool_watch(caller_room(ctx), url, frames, owner_yes, path, said))
 
     @mcp.tool()
-    async def transcripts(url: str = "", links: list[str] | None = None, owner_yes: bool = False, most: int = 0, path: str = "", *,
-                          ctx: Context) -> str:
+    async def transcripts(url: str = "", links: list[str] | None = None, owner_yes: bool = False, most: int = 0, path: str = "",
+                          said: str = "", *, ctx: Context) -> str:
         """Every video on a profile as text in one run, never watch once a video: `url` is the profile's link (a TikTok
         account, a YouTube channel, any page yt-dlp lists), or `links` a list of video links, or `path` a file of them, one
         a line, in this room's folders (Instagram lists a profile signed in only: the saved account, or a browser tool's
         reels action); `most` keeps the newest that many. The daemon lists them now and answers with the
         count; the run goes on in the background, reading each video's own captions, else hearing its sound once, and this
         room is asked a turn when it ends, with one file a video and one of them all under transcripts/. A long run comes
-        back refused until the owner says yes; then call again with `owner_yes` true."""
-        return json_out(await daemon.tool_transcripts(caller_room(ctx), url, list(links or []), owner_yes, most, path))
+        back refused until the owner says yes; then call again with `owner_yes` true. In a turn no message of theirs opened,
+        add `said`: their words that said yes."""
+        return json_out(await daemon.tool_transcripts(caller_room(ctx), url, list(links or []), owner_yes, most, path, said))
 
     async def seen(path: str, text: str, shows: str, *, ctx: Context) -> str:
         """After you Read a picture sent to you and before your answer: file what you read on it, so a later recall finds
@@ -668,13 +671,14 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json_out(await daemon.tool_github_state(caller_room(ctx), branch_or_pr))
 
     @mcp.tool()
-    async def voice_note(script: str, name: str = "", owner_yes: bool = False, *, ctx: Context) -> str:
+    async def voice_note(script: str, name: str = "", owner_yes: bool = False, said: str = "", *, ctx: Context) -> str:
         """Speaks `script` as a voice note in English, when the owner asks for one or to say something out loud. Write it as
         it should sound: `[[pause]]` alone on a line between sections, `(break)` for a short pause. The daemon makes it (your
         shell has no network), checks that its first 20 s read back as your opening, and returns its file, length, engine
         and `probe` words: `send` that file with no text and it goes as a voice message. A long note comes back
-        refused until the owner says yes; then call again with `owner_yes` true."""
-        return json_out(await daemon.tool_voice_note(caller_room(ctx), script, name, owner_yes))
+        refused until the owner says yes; then call again with `owner_yes` true. In a turn no message of theirs opened, add
+        `said`: their words that said yes."""
+        return json_out(await daemon.tool_voice_note(caller_room(ctx), script, name, owner_yes, said))
 
     @mcp.tool()
     async def page(code: str = "", tests: str = "", marks: list[dict[str, Any]] | None = None, hint: str | None = None,

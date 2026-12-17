@@ -204,7 +204,7 @@ def test_the_tool_is_preloaded_allowed_in_every_room_and_the_mechanics_send_a_vi
         y.add_room(name, ConsoleChannel())
         assert "mcp__yerk__watch" in y.spec_for(name).settings["permissions"]["allow"], name
     tools = {t.name: t for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())}
-    assert list(tools["watch"].inputSchema["properties"]) == ["url", "path", "frames", "owner_yes"]
+    assert list(tools["watch"].inputSchema["properties"]) == ["url", "path", "frames", "owner_yes", "said"]
     assert not tools["watch"].inputSchema.get("required")                    # a link or a file's path, either one
     said = " ".join(str(tools["watch"].description).split())
     assert all(w in said for w in ("an Instagram reel or post, a TikTok, an X post, a YouTube link", "under videos/", "1 to 12",

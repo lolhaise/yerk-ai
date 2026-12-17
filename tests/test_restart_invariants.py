@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fake_channel import ConsoleChannel
@@ -336,8 +336,64 @@ def test_the_restart_invariants_hold_one_row_each(tmp_path, name, check):
 
 def test_in_a_room_with_people_a_turn_of_the_harness_alone_gives_no_owner_yes(tmp_path, monkeypatch):
     """T6: in a room that answers people, owner_yes reads as given only in a turn that holds the owner's own message: a turn of
-    the harness's messages alone (a relay, a job's result) gives none, nor one with a person's; in an owner's room a turn of the
-    harness's alone reads as it did, given. Each of the four tools that take it: transcribe, watch, transcripts, voice_note."""
+    the harness's messages alone (a relay, a job's result) gives none, nor one with a person's; nor, since Dec 17, in an owner's
+    room, on the model's word alone. Each of the four tools that take it: transcribe, watch, transcripts, voice_note."""
+    y, room, tools = paid(tmp_path, monkeypatch)
+    relay, job = one(HARNESS, "", "relay-1", "a worker's report"), one(HARNESS, "", "job-1", "a job's result")
+    turns = [("people", "the harness's alone", [relay, job], False),
+             ("people", "the harness's and the owner's", [relay, one("owner", str(OWNER), "m-1", "yes, go ahead")], True),
+             ("people", "the harness's and a person's", [relay, one("person", "31", "p-1", "yes, go ahead")], False),
+             ("owner", "the harness's alone", [relay, job], False),
+             ("owner", "the harness's and the owner's", [relay, one("owner", str(OWNER), "m-1", "yes, go ahead")], True)]
+    owners = dict(room.conf)
+    for name, call_tool in tools:
+        for kind, what, turn, given in turns:
+            room.conf.clear()
+            room.conf.update(owners if kind == "owner" else {**owners, **NOW})
+            room.busy, room.inflight = True, turn
+            assert call_tool() is given, (name, kind, what)
+
+
+def test_in_the_owners_room_a_turn_only_yerk_opened_takes_the_yes_by_words_of_theirs_on_file_there_and_by_no_other(tmp_path, monkeypatch, caplog):
+    """The model's word was enough there: a job's result could carry a paid call past its limit on a yes nobody gave. It is tied
+    now to a message the owner wrote in this room in the last 14 days, read from the day log so that it outlives a restart, and
+    the log names it. Each of the four tools."""
+    caplog.set_level("INFO", logger="yerk")
+    y, room, tools = paid(tmp_path, monkeypatch)
+    now = datetime.now(timezone.utc)
+
+    def filed(mid, role, text, days=1.0, where="example-room", **k):
+        assert y.daily.capture(where, mid, role, text, when=now - timedelta(days=days), **k)
+    filed("901", "owner", "Yes,  run the\nwhole lot tonight")
+    filed("902", "yerk", "shall I go on past the limit with it")
+    filed("903", "person", "sure, spend what it takes", who="sam")
+    filed("904", "note", "the owner is fine with the cost of it")
+    filed("905", "owner", "hear the three long ones too", where="another-room")
+    filed("906", "owner", "do every video they ever made", days=15.5)
+    filed("907", "owner", "take the long road with these")
+    filed("907", "owner", "leave these alone for now", edited=True)
+    relay = one(HARNESS, "", "relay-1", "ready: do I go on with the rest of them")
+    said = {"": False, "go ahead": False, "run the": False,                                            # the model's word alone; two words
+            "go on with the rest of them": False, "go on past the limit": False,                       # Yerk's own, in this turn and on file
+            "spend what it takes": False, "fine with the cost": False,                                 # a person's; the room's own note
+            "the three long ones": False, "every video they ever made": False,                         # another room's; past the 14 days
+            "take the long road": False, "leave these alone": True,                                    # as the message reads since its edit
+            "yes, run THE whole lot": True}                                                            # over a line break, spacing and case aside
+    person = [relay, one("person", "31", "p-1", "run the whole lot tonight")]
+    for name, call_tool in tools:
+        for words_, given in said.items():
+            room.busy, room.inflight = True, [relay]
+            caplog.clear()
+            assert call_tool(words_) is given, (name, words_)
+            line, = [r.getMessage() for r in caplog.records if "an owner_yes in a turn only Yerk opened" in r.getMessage()]
+            assert line.rpartition(" ")[2] == ("901" if "run" in words_ else "907") if given else "not taken" in line, (name, words_, line)
+            room.inflight = person
+            assert call_tool(words_) is False, (name, "a person's message in the turn", words_)
+
+
+def paid(tmp_path, monkeypatch):
+    """(the daemon, its one room, the four tools that take an owner_yes as (name, its call with `said`)), each claiming the yes and
+    answering whether it was taken; nothing is heard, spoken, pulled or paid."""
     asked: list[bool] = []
 
     def heard(audio, openai_key, groq_key, book, owner_yes=False, meta_key=None, gemini_key=None, **_):
@@ -365,20 +421,8 @@ def test_in_a_room_with_people_a_turn_of_the_harness_alone_gives_no_owner_yes(tm
     def over(r):                                  # the gate's refusal, its figures said in an owner's room, not in one with people
         return r.get("error") in {t.format(n=1, minutes=round(transcripts.GUESS / 60), usd=5.0, engine="groq/" + transcribe.PASSES["groq"][1])
                                   for t in (words.TRANSCRIPTS_OVER_GATE, words.TRANSCRIPTS_OVER_GATE_PEOPLE)}
-    tools = [("transcribe", lambda: asyncio.run(y.tool_transcribe("example-room", str(inbox / "memo.ogg"), True)) and asked.pop()),
-             ("watch", lambda: asyncio.run(y.tool_watch("example-room", link, 1, True)) and asked.pop()),
-             ("voice_note", lambda: asyncio.run(y.tool_voice_note("example-room", "a short script", "", True)) and asked.pop()),
-             ("transcripts", lambda: (y.transcribing.clear(), not over(asyncio.run(y.tool_transcripts("example-room", "", [link], True)))
-                                      )[1])]
-    relay, job = one(HARNESS, "", "relay-1", "a worker's report"), one(HARNESS, "", "job-1", "a job's result")
-    turns = [("people", "the harness's alone", [relay, job], False),
-             ("people", "the harness's and the owner's", [relay, one("owner", str(OWNER), "m-1", "yes, go ahead")], True),
-             ("people", "the harness's and a person's", [relay, one("person", "31", "p-1", "yes, go ahead")], False),
-             ("owner", "the harness's alone", [relay, job], True)]
-    owners = dict(room.conf)
-    for name, call_tool in tools:
-        for kind, what, turn, given in turns:
-            room.conf.clear()
-            room.conf.update(owners if kind == "owner" else {**owners, **NOW})
-            room.busy, room.inflight = True, turn
-            assert call_tool() is given, (name, kind, what)
+    return y, room, [
+        ("transcribe", lambda said="": asyncio.run(y.tool_transcribe("example-room", str(inbox / "memo.ogg"), True, said)) and asked.pop()),
+        ("watch", lambda said="": asyncio.run(y.tool_watch("example-room", link, 1, True, said=said)) and asked.pop()),
+        ("voice_note", lambda said="": asyncio.run(y.tool_voice_note("example-room", "a short script", "", True, said)) and asked.pop()),
+        ("transcripts", lambda said="": (y.transcribing.clear(), not over(asyncio.run(y.tool_transcripts("example-room", "", [link], True, said=said))))[1])]
