@@ -22,7 +22,7 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
 - one reading: the hardline, approval and restart rules read a shell command as the delete rules do, as what would really run
   (runs, unwrap), so a held command is held behind a wrapper, in a nested shell or by its full path too;
 - approval: an action named external (a send to another room, a job booked in another room or a worker started for
-  another room, an owner room's line to the machine room excepted, a public post, a login, money, a
+  another room, an owner room's line to the machine room excepted, a note in another of the other assistant's channels, a public post, a login, money, a
   message out through another tool, a text or an email in the owner's name, a delete for good outside the work folder, a write into the
   files of a room with people, or a rule in yerkd.toml
   [gates.external]; a script job's line too, read as it is booked: as_shell) is held, one plain
@@ -83,6 +83,9 @@ EXTERNAL: dict[str, dict[str, str]] = {
     # script's output, a note's or a watch's turn, a worker's card and result), so each waits for the word as a send there does
     "schedule-elsewhere": {"tool": r"^mcp__yerk__schedule$", "room": "other", "action": r"^add$", "what": "a job booked in another room"},
     "worker-elsewhere": {"tool": r"^mcp__yerk__worker$", "room": "other", "action": r"^start$", "what": "a worker started for another room"},
+    # need 204: an owner room's note to the other assistant in another of its channels, one the owner names (`ask`'s `channel`):
+    # others may read there, so it waits for the word as a send to another room does; an ask where the room watches does not
+    "ask-elsewhere": {"tool": r"^mcp__yerk__ask$", "channel": r"\S", "what": "a note in another channel of the other assistant's"},
     "public-post": {"tool": r"^Bash$", "what": "a public post",
                     "command": r"^(?:git\s+(?:(?:-C|-c|--git-dir|--work-tree)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*push"
                                r"|gh\s+(?:-R\s+\S+\s+)?(?:issue|pr|release|gist|repo)\s+(?:create|comment|edit|delete"
@@ -580,6 +583,8 @@ def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
             continue                                       # another owner room: a room with people, or none named, still holds
         if rule.get("action") and not re.search(rule["action"], str(ti.get("action") or "")):
             continue                                       # an action rule holds only the action it names
+        if rule.get("channel") and not re.search(rule["channel"], str(ti.get("channel") or "")):
+            continue                                       # a channel rule only a call that names a channel it matches
         what = rule.get("what", name)
         if rule.get("command"):
             hit = next((norm for norm in read if re.search(rule["command"], norm)), None)
@@ -588,6 +593,8 @@ def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
             return name, what, hit[:160]
         if ti.get("room"):
             what = f"{what} ({to or ti['room']})"
+        elif rule.get("channel"):
+            what = f"{what} (#{str(ti['channel']).strip().lstrip('#')})"
         return name, what, f"{tool} {str(ti)[:140]}"
     if theirs and "people-files" in s.external:
         what = s.external["people-files"].get("what", "people-files")

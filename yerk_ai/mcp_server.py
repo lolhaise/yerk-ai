@@ -134,7 +134,7 @@ class Daemon(Protocol):
                           said: str = "") -> dict[str, Any]: ...
     async def tool_usage(self, room: str, of: str = "", days: int = 7) -> dict[str, Any]: ...
     async def tool_codes(self, room: str, minutes: int = CODE_MINUTES, wait: int = 0) -> dict[str, Any]: ...
-    async def tool_ask(self, room: str, text: str) -> dict[str, Any]: ...
+    async def tool_ask(self, room: str, text: str, channel: str = "") -> dict[str, Any]: ...
 
 
 def json_out(value: Any) -> str:
@@ -456,14 +456,17 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json_out(await daemon.tool_codes(caller_room(ctx), minutes, wait))
 
     @mcp.tool()
-    async def ask(text: str, *, ctx: Context) -> str:
+    async def ask(text: str, channel: str = "", *, ctx: Context) -> str:
         """Asks the other assistant, the box's own, for a step only it can do or hands it a note to act on, when the work you
         were asked needs one (a page signed in only on its browser, a mailbox, a screen or a file only it reaches): `text` the
         whole ask as it should read there, with what it should send back. It is posted under a mention of that assistant in
         the channel this room watches, else handed to it by the box's own command, and your turn ends: its answer comes back
         here as a turn of its own, or a line that none came within the wait (10 min there, longer while it shows it is at
-        work; 15 by the command). One ask at a time; the owner's own rooms only."""
-        return json_out(await daemon.tool_ask(caller_room(ctx), text))
+        work; 15 by the command). One ask at a time; the owner's own rooms only.
+        `channel`: when the owner names another of that assistant's own channels or threads for it (its name as Discord
+        shows it, its link or its id), the note goes there instead, held for the owner's word as a send to another room is;
+        its answer stays there for the owner, so your turn goes on."""
+        return json_out(await daemon.tool_ask(caller_room(ctx), text, channel))
 
     @mcp.tool()
     async def setup(op: str = "list", name: str = "", *, ctx: Context) -> str:

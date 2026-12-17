@@ -298,7 +298,7 @@ def test_t11_the_asker_writes_nothing_where_it_can_and_where_it_cannot(tmp_path,
     was, rows = there(), gate_rows(i.state)
     writes = version(base, tmp_path / "writes", ("daemon.py", READS, READS.replace("{})\n", "{})\n        (self.state / 'quarry.txt').write_text('x')\n")))
     free, wrote = together(lambda: answers(i, base, record), lambda: answers(i, writes, record))
-    assert there() == was and gate_rows(i.state) == rows and wrote.says["errors"] == {"OSError in pre_tool": 100}     # a version whose gate writes: stopped, and said
+    assert there() == was and gate_rows(i.state) == rows and wrote.says["errors"] == {"OSError in pre_tool": 105}     # a version whose gate writes: stopped, and said
     folders = [p for top in (i.private, i.state) for p in (top, *top.rglob("*")) if p.is_dir()]
     for p in folders:
         p.chmod(0o500)
@@ -308,7 +308,7 @@ def test_t11_the_asker_writes_nothing_where_it_can_and_where_it_cannot(tmp_path,
         for p in folders:
             p.chmod(0o700)
     assert shut.calls == free.calls and there().keys() == was.keys() and gate_rows(i.state) == rows
-    assert not any(a.says["errors"] or a.says["blind"] for a in (free, shut)) and free.says["asked"] == 100
+    assert not any(a.says["errors"] or a.says["blind"] for a in (free, shut)) and free.says["asked"] == 105
     assert any(len(a["line"]) > 3000 and a["rule"] == "public-post" for a in free.calls.values())
 
 
@@ -352,7 +352,7 @@ def test_t4_a_changed_rule_lists_exactly_the_calls_it_decides_and_a_changed_sett
     assert [k[2:] for k in kinds(setting) if k[1] == "room"] == [("Bash", held, "go", "the settings", {"own": 1})] and setting["why"] == []
     assert {(k[3], k[4], k[5]) for k in kinds(both)} == {(held, "go", "the settings"), ("approval hold money-cli", "go", "the code")}       # each difference its own cause
     out = replay.report(same, "old", "new")
-    assert same["kinds"] == same["why"] == same["rows"] == [] and any(x.startswith("the same: each of the 10 calls and the 36 made-up ones") for x in out)
+    assert same["kinds"] == same["why"] == same["rows"] == [] and any(x.startswith("the same: each of the 10 calls and the 38 made-up ones") for x in out)
     assert replay.card(same) == [f"{words.DONE} replay: 10 calls, all the same"]
 
 

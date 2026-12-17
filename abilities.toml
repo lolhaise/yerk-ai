@@ -3039,6 +3039,26 @@ free_path = "this is the free path"
 asked_as = ["hand a note to the box", "pass the box a note", "tell the box's assistant", "note to the other assistant",
             "the room watches no channel", "ask the box from this room"]
 
+# need-2026-12-17-204: a room asked to put a note in another of the other assistant's channels, one the owner named, had no
+# way there: `ask` posted only where the room watches, and `send` to that channel's id was held for the owner's word,
+# approved, then refused as no room, since `send` knows Yerk's own rooms alone.
+[abilities.assistant-note]
+state = "built"
+what = "An owner room leaves the other assistant a note in another of its own channels or threads, the one the owner names: the room's `ask` tool with a `channel`, one post there under a mention of that assistant, its answer staying there for the owner to read."
+how = [
+  "Which channel: its name as Discord shows it (a #, the case and the spaces, hyphens and underscores between its words aside), its link or its id, among the text channels and active threads of the room's own server (an id or a link reaches an archived thread too); a name two share, one of another server, a room's own channel (`send` posts there) and the one the room watches (`ask` with no channel, whose answer comes back) are each refused in words.",
+  "Whose: one of `[watch] assistants` has spoken there in its last 50 messages, the newest of them the one mentioned, that one mention all the post lets ping; a channel none has spoken in is refused in words.",
+  "Posted by yerkd's Discord bot with a line under it naming the room it came from and that its answer stays there; nothing waits on it, so the room's turn goes on, and the room's day log files it as its own post, the ledger an outbound row.",
+  "Held for the owner's word as a send to another room is, others perhaps reading there: the built-in `ask-elsewhere` rule shows the exact text, and an owner room's `gates_off` drops it. Its words meet the rules a send's do; owner rooms only.",
+  "Never held for a word it would fail on: the gate looks at the channel before any hold and refuses a note it could not post, as it now refuses a `send` to a name no room has, whose words name this way on an install with another assistant.",
+]
+tier = "free"
+needs = "an owner room on Discord, another assistant's Discord user id in yerkd.toml [watch] assistants, and that assistant taking a bot's message that mentions it (an OpenClaw one: channels.discord.allowBots true or \"mentions\")"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["send it to the other assistant's channel", "post it in its thread", "tell the other bot in that channel",
+            "put it in the other assistant's thread", "a note in another channel of the other assistant's"]
+
 # [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
 
 [menu.browser]
@@ -3227,6 +3247,7 @@ abilities = [
   "assistant-ask",
   "assistant-files",
   "assistant-hand",
+  "assistant-note",
   "attachments",
   "browser-folder",
   "browser-uploads",

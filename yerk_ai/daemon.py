@@ -80,6 +80,9 @@ WEBHOOK = re.compile(r"https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api(?:/
 CONFIG_CAP = 5.0          # s: yerkd's stop waits so long for a config call in flight to end with its row (configs_end)
 CUT: contextvars.ContextVar[tuple[bool | str, str, str]] = contextvars.ContextVar("config_cut")   # a config call's row, were it cut here
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
+ASK_LOOK_WAIT = hooks.GATE_WAIT - 3.0   # s: the gate's look at the channel an ask names (ask_refusal); past it the note is refused, never held.
+# It ends inside the gate curl's own wait, 3 s left for pre_tool and the answer: past that wait Claude Code refuses the call itself (GATE_DOWN)
+# while the daemon goes on, and a look done then would still hold the call and post its card
 SAVED_PARTS = {"card": paycards.PARTS, "login": logins.PARTS}   # what the `saved` tool's tap and /saved show of each kind, in order
 PAST_HITS = 6          # a question about the past: the recall tool's own first six hits, cut to the prompt hook's part
 PACK_HITS = 6          # the text writer's pack: those six, whatever the recall tool's own default is
@@ -1031,7 +1034,7 @@ class Yerkd:
         if caller in self.rooms and not self.owner(caller) and room != caller:     # a room that is not the owner's posts to itself only
             return {"ok": False, "error": f"room {caller} posts to itself only; it is not one of the owner's rooms"}
         if room not in self.rooms:
-            return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
+            return {"ok": False, "error": self.no_room(caller, room)}
         if not text and not file:
             return {"ok": False, "error": "nothing to send: give text, a file, or both"}
         ch, src = self.channels[room], self.rooms.get(caller) or self.rooms[room]
@@ -1070,6 +1073,14 @@ class Yerkd:
         log.info("send: %s -> %s, %d message(s)%s", caller or "?", room, len(ids), f", the voice note as a plain file: {why}" if why else "")
         return {"ok": True, "message_ids": ids, **({"voice_message": not why} if voice else {}),
                 **({"note": words.VOICE_AS_FILE.format(why=why)} if why else {})}
+
+    def no_room(self, caller: str, room: str) -> str:
+        """Why a send to `room` cannot go when it names no room: the rooms there are, and in an owner room on an install with
+        another assistant named ([watch] assistants), the way to post in one of that assistant's own channels, `ask` with its
+        `channel` (need 204: a send to a channel no room has was held, approved, then refused as no room). Said by the tool,
+        and by the gate before any hold where no room of rooms.toml's has that name or channel (pre_tool)."""
+        hint = dict(self.conf.get("watch") or {}).get("assistants") and self.owner(caller)
+        return words.SEND_NO_ROOM.format(room=room, rooms=", ".join(self.rooms)) + (words.SEND_NO_ROOM_ASK if hint else "")
 
     async def turned_back(self, caller: str, room: str, text: str, file: str = "", tool: str = "send") -> str:
         """The rules a room's own words meet before they post, in `send` and in an `unsend` edit alike, so an edit is no way
@@ -1553,17 +1564,20 @@ class Yerkd:
         self.workers.ask(room, Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, alone=True, made="" if held else made,
                                        held=words.TRANSCRIPTS_HELD, card=held))
 
-    async def tool_ask(self, room: str, text: str) -> dict[str, Any]:
+    async def tool_ask(self, room: str, text: str, channel: str = "") -> dict[str, Any]:
         """The `ask` tool (need 179): the calling room's ask posted to the other assistant in the channel it watches by its
         adapter (DiscordChannel.ask), whose hold there brings the answer back as a turn of its own; a room that watches none
         hands it over by the box's own command (need 194, hand). The owner's rooms only (spec_for leaves it off every other
         room's allow too), since that assistant acts as the owner; the words meet the rules a send's do first (turned_back).
+        With `channel` (need 204), a note in another of that assistant's own channels, the one the owner names (ask_there).
         Free: no spend row."""
         if room not in self.rooms:
             return {"ok": False, "error": words.ASK_NO_ROOM}
         if not self.owner(room):
             log.warning("ask: room %s is not an owner room; its ask was refused", room)
             return {"ok": False, "error": words.ASK_OWNER_ONLY}
+        if channel.strip():
+            return await self.ask_there(room, text.strip(), channel.strip())
         if not self.room_confs[room].get("watch"):
             return await self.hand(room, text.strip())
         if not (text := text.strip()):
@@ -1579,6 +1593,50 @@ class Yerkd:
             return {"ok": False, "error": str(e)}
         log.info("ask: %s asked %s in #%s, message %s", room, r["asked"], r["channel"], r["message"])
         return {"ok": True, **r, "next": words.ASK_NEXT.format(who=r["asked"])}
+
+    async def ask_there(self, room: str, text: str, channel: str) -> dict[str, Any]:
+        """`ask` with a `channel` (need 204): the room's note posted in another of the other assistant's own channels, the one
+        the owner names, by its adapter (DiscordChannel.note), the words meeting the rules a send's do first (turned_back); held
+        for the owner's word by default as a send to another room is (gates' ask-elsewhere), since others may read that
+        channel, and refused at the gate before any hold where it could not go (ask_refusal). Its answer stays there, where the
+        owner reads it, so the turn goes on. Free: no spend row."""
+        if not text:
+            return {"ok": False, "error": words.ASK_NOTHING}
+        if (note := getattr(self.channels.get(room), "note", None)) is None:
+            return {"ok": False, "error": words.WATCH_NO_DISCORD}
+        if bounce := await self.turned_back(room, room, text, tool="ask"):
+            return {"ok": False, "error": bounce}
+        try:
+            r = await note(room, text, channel)
+        except watch.Failed as e:
+            log.info("ask: %s, its note not posted: %s", room, str(e)[:160])
+            return {"ok": False, "error": str(e)}
+        log.info("ask: %s left %s a note in #%s, message %s", room, r["asked"], r["channel"], r["message"])
+        return {"ok": True, **r, "next": words.ASK_THERE_NEXT.format(who=r["asked"], channel=r["channel"])}
+
+    async def ask_refusal(self, room: str, payload: dict[str, Any]) -> str:
+        """Why an `ask` call that names a `channel` cannot go, "" when it can or is no such call: asked at the gate before any
+        hold (the adapter's own look, DiscordChannel.elsewhere, on the loop: the hook's pre_tool runs in a thread), so the owner
+        is never asked to approve a note that would not go, and again by the tool when it runs. The look waits ASK_LOOK_WAIT at
+        most, inside the wait of the gate's curl (hooks.GATE_WAIT): a slow one is refused here in words before Claude Code gives
+        up on the call, never held after it has."""
+        ti = dict(payload.get("tool_input") or {})
+        if str(payload.get("tool_name") or "") != "mcp__yerk__ask" or not (given := str(ti.get("channel") or "").strip()):
+            return ""
+        if not self.owner(room):
+            return words.ASK_OWNER_ONLY
+        if not str(ti.get("text") or "").strip():
+            return words.ASK_NOTHING
+        if (look := getattr(self.channels.get(room), "elsewhere", None)) is None:
+            return words.WATCH_NO_DISCORD
+        try:
+            await asyncio.wait_for(look(room, given), ASK_LOOK_WAIT)
+        except watch.Failed as e:
+            return str(e)
+        except Exception as e:                           # a look that broke or took too long: refused, never held, the hook alive
+            log.warning("ask: room %s, the look at the channel its ask names failed: %s", room, type(e).__name__)
+            return words.ASK_DOWN
+        return ""
 
     async def hand(self, room: str, text: str) -> dict[str, Any]:
         """`ask` from an owner room that watches no channel: the box's hand command (handoff.command, [watch] hand else an
@@ -3989,7 +4047,8 @@ class Yerkd:
         if event == "PreToolUse":
             if not room or not name:
                 return {}
-            out, line, in_place, hold, held = await asyncio.to_thread(self.pre_tool, name, room, sid, payload)
+            looked = await self.ask_refusal(name, payload)      # an ask in a channel it could not post in: refused, never held
+            out, line, in_place, hold, held = await asyncio.to_thread(self.pre_tool, name, room, sid, payload, looked)
             if line:                          # compared as the session that made the call, right before its send (hook_made)
                 self.notify_later(name, line, held, room.fits_kept(made), in_place, hold)
             return out
@@ -4132,11 +4191,12 @@ class Yerkd:
             self.rooms[name].evidence.give(f"{prompt}\n{added}", recall=any(h in added for h in hooks.HEADS))
         return out
 
-    def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any]) -> tuple[dict[str, Any], str, str, int, Path | None]:
+    def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any],
+                 looked: str = "") -> tuple[dict[str, Any], str, str, int, Path | None]:
         """The PreToolUse gates in order: hardline, trash, restart, people-files, approval. (answer, line for the room, the line in its place
         where the room's comparison fails: HELD_OTHERS for a hold, "" for the channel's own, the hold's id, 0 for none, and the
         held call's exact text as a file when too long to show, None for none: it rides with its own hold, never by the room's
-        name)."""
+        name). `looked`: why an ask in another channel could not go, read on the loop before (ask_refusal), "" for none."""
         tool, ti = str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})
         tool = "Bash" if tool in ("Monitor", "PowerShell") else tool             # each runs its `command` in a shell
         v, work = None, str(self.state / "rooms" / name / "work")
@@ -4162,6 +4222,10 @@ class Yerkd:
             v = gates.Verdict("text", "deny", words.TEXT_NOT_SENT.format(why=why), detail=why)    # it could not go: nothing to approve
         if v is None and tool == deletes.TOOL and (why := self.delete_refusal(name, deletes.paths_of(ti))):
             v = gates.Verdict("delete", "deny", words.NOT_DELETED.format(why=why), detail=why)    # the same: nothing to approve
+        if v is None and tool == "mcp__yerk__send" and gates.room_named(named := str(ti.get("room") or name), self.room_confs) is None:
+            v = gates.Verdict("send", "deny", words.SEND_NOT_SENT.format(why=self.no_room(name, named)), detail=f"no room {named!r}")   # the same
+        if v is None and looked:
+            v = gates.Verdict("ask", "deny", words.ASK_NOT_THERE.format(why=looked), detail=looked)   # the same: nothing to approve
         mail = self.email_check(name, ti) if v is None and tool == emails.TOOL else None    # its files read once: key and preview
         if mail and (why := mail[2]):
             v = gates.Verdict("email", "deny", words.EMAIL_NOT_SENT.format(why=why), detail=why)  # the same: nothing to approve

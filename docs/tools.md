@@ -292,9 +292,13 @@ whole ask as it should read there, with what it should send back. It is posted u
 the channel this room watches, else handed to it by the box's own command, and your turn ends: its answer comes back
 here as a turn of its own, or a line that none came within the wait (10 min there, longer while it shows it is at
 work; 15 by the command). One ask at a time; the owner's own rooms only.
+`channel`: when the owner names another of that assistant's own channels or threads for it (its name as Discord
+shows it, its link or its id), the note goes there instead, held for the owner's word as a send to another room is;
+its answer stays there for the owner, so your turn goes on.
 ```
 
 - `text`: string, required
+- `channel`: string, default ""
 
 ## setup
 

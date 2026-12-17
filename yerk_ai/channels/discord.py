@@ -114,6 +114,8 @@ ANSWER_MAX = 2500     # characters of the answer the room reads, its whitespace 
 ASK_WAIT = 600.0      # the least seconds a room's own ask (`ask`) waits for the answer there, a step's while; its card's patience too
 ASK_LOOK = 50         # messages read back for the assistant `ask` mentions, when [watch] assistants lists more than one
 ASK_MENTION = re.compile(r"^<@!?\d+>\s*")   # the mention an ask's post opens with (words.ASK_POST)
+# a channel an ask's `channel` names by its id (need 204): a channel's or a message's link, a mention as Discord writes one, the id
+CHANNEL_BY_ID = re.compile(r"https://(?:(?:www|ptb|canary)\.)?discord(?:app)?\.com/channels/\d+/(\d{1,20})(?:/\d{1,20})?/?|<#(\d{1,20})>|(\d{1,20})")
 SAID = (discord.MessageType.default, discord.MessageType.reply)   # what a person types; the rest are Discord's lines
 LOST = (aiohttp.ClientError, OSError, asyncio.TimeoutError)        # a post that died on the connection, taken or not
 CUT = (aiohttp.ClientError, asyncio.TimeoutError)                  # a file's download cut off or timed out: once more (stage)
@@ -239,6 +241,24 @@ def shrunk(path: Path) -> str:
 def fault(e: BaseException) -> str:
     """An exception for a log line: its type, then its text where it has one (a timeout's is empty)."""
     return f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+
+
+def asked_why(e: BaseException) -> str:
+    """Why an ask was not posted or its channel not read: Discord's own words for a refusal (its text, else its status), else
+    that it did not answer (a connection lost or timed out)."""
+    return str(e.text or e.status)[:120] if isinstance(e, discord.HTTPException) else words.ASK_DOWN
+
+
+def channel_named(given: str) -> int | None:
+    """The channel an ask's `channel` names by its id (CHANNEL_BY_ID), None for one named by its name."""
+    m = CHANNEL_BY_ID.fullmatch(given.strip())
+    return int(next(g for g in m.groups() if g)) if m else None
+
+
+def folded(name: str) -> str:
+    """A channel's name as a person says it and as Discord shows it alike ("#Garden Club", "garden-club", "garden_club"): the #
+    in front, the case and the spaces, hyphens and underscores between its words set aside."""
+    return " ".join(w for w in re.split(r"[\s_-]+", name.strip().lstrip("#").casefold()) if w)
 
 
 def unfetched(m: Any, e: BaseException) -> list[dict[str, Any]]:
@@ -1603,7 +1623,7 @@ class DiscordChannel:
         self._file(room, str(mid), "yerk", text or words.UNSENT, edited=True)
         return str(mid)
 
-    async def ask(self, room: str, text: str) -> dict[str, str]:
+    async def ask(self, room: str, text: str, channel: str = "") -> dict[str, str]:
         """The `ask` tool's post (Yerkd.tool_ask): `text` in the channel `room` watches, under a mention of the assistant
         there (_whom), that one mention let through and nothing else pinged, so an assistant that takes a bot's message only
         when it is mentioned takes it. One post a call, sent once more under its nonce when the connection drops it; its
@@ -1612,7 +1632,10 @@ class DiscordChannel:
         answer after it to settle comes back as a turn of its own (_release), else the line that it had not come within
         ASK_WAIT. One ask at a time, its slot (asking) taken before the first await after the check, so a second call made
         at once is refused too. Returns who was asked, the channel and the post's id; a miss is watch.Failed in words, a
-        Discord fault on the way too (the channel's fetch, the read for whom to mention, the post)."""
+        Discord fault on the way too (the channel's fetch, the read for whom to mention, the post). With `channel`, a note in
+        another of that assistant's own channels instead (note)."""
+        if channel.strip():
+            return await self.note(room, text, channel.strip())
         r, cid = next((x for x in self.rooms.values() if x.name == room), None), self._watched(room)
         if r is None or cid is None:
             raise watch.Failed(words.ASK_NO_WATCH)
@@ -1632,15 +1655,7 @@ class DiscordChannel:
                 body = words.ASK_POST.format(mention=f"<@{bot}>", text=text.strip(), channel=getattr(own, "name", None) or self.names[room])
                 if len(body) > MAX:
                     raise watch.Failed(words.ASK_TOO_LONG.format(n=len(text.strip()), most=MAX - len(body) + len(text.strip())))
-                key = f"a{uuid.uuid4().hex[:12]}"
-                for tries in (1, 2):
-                    try:
-                        m = await ch.send(body, nonce=nonce_for(key), allowed_mentions=discord.AllowedMentions(
-                            everyone=False, roles=False, replied_user=False, users=[discord.Object(id=bot)]))
-                        break
-                    except LOST:
-                        if tries == 2:
-                            raise
+                m = await self._mentioning(ch, body, bot)
                 mid = str(m.id)
                 self.ledger.outbound(room=room, channel=str(cid), kind="ask", message_id=mid, chars=len(body), body=body)
                 self.ledger.inbound_add(mid, room, str(cid), HARNESS, len(text), created=stamp(m))
@@ -1650,8 +1665,7 @@ class DiscordChannel:
                 self.asking.discard(room)
         except (discord.HTTPException, *LOST) as e:
             log.warning("room %s: its ask in %s not posted: %s", room, cid, fault(e))
-            why = str(e.text or e.status)[:120] if isinstance(e, discord.HTTPException) else words.ASK_DOWN
-            raise watch.Failed(words.ASK_NOT_POSTED.format(channel=where, why=why)) from None
+            raise watch.Failed(words.ASK_NOT_POSTED.format(channel=where, why=asked_why(e))) from None
         return {"asked": who, "channel": str(where), "message": mid, "waits": words.span(self.held[room].wait)}
 
     def _watched(self, room: str) -> int | None:
@@ -1667,6 +1681,84 @@ class DiscordChannel:
             if m.author.id in self.assistants:
                 return int(m.author.id)
         return None
+
+    async def _mentioning(self, ch: Any, body: str, bot: int) -> Any:
+        """One post of an ask in `ch` that lets only the mention of `bot` ping, never everyone or a role, so an assistant that
+        takes a bot's message only when it is mentioned takes it; sent once more under its nonce when the connection drops it,
+        so Discord returns the first post for the second."""
+        key, let = nonce_for(f"a{uuid.uuid4().hex[:12]}"), discord.AllowedMentions(
+            everyone=False, roles=False, replied_user=False, users=[discord.Object(id=bot)])
+        try:
+            return await ch.send(body, nonce=key, allowed_mentions=let)
+        except LOST:
+            return await ch.send(body, nonce=key, allowed_mentions=let)
+
+    def _who(self, room: str) -> str:
+        """Who the owner talks to where `room` watches (`watch_assistant`), else the other assistant: an ask's `asked`."""
+        r = next((x for x in self.rooms.values() if x.name == room), None)
+        return str(getattr(r, "conf", {}).get("watch_assistant") or words.OTHER_ASSISTANT)
+
+    async def elsewhere(self, room: str, given: str) -> tuple[Any, int, str]:
+        """The channel an ask's `channel` names (need 204), one of the other assistant's own in the room's own server: (the
+        channel, whom to mention, its name). By its link, its mention or its id (channel_named; fetched when the cache lacks
+        it, an archived thread too), else by its name as Discord shows it (folded) among the text channels and active threads
+        of the server the room's own channel and the one it watches are in. That assistant's own: one of `[watch] assistants`
+        has spoken in its last ASK_LOOK messages, the newest of them there the one mentioned. watch.Failed in words for no
+        assistant named, none found or several, one outside that server, the channel the room watches (an ask there comes
+        back: no `channel`), a room's own channel (`send` posts there), one none of them has spoken in, and a Discord fault on
+        the way (the fetch, the read). The gate asks it before any hold (Yerkd.ask_refusal), and the post again (note)."""
+        if not self.assistants:
+            raise watch.Failed(words.ASK_NO_ASSISTANT)
+        watched, cid, name = self._watched(room), channel_named(given), given.strip().lstrip("#")
+        homes = (self.client.get_channel(c) for c in (self.names.get(room), watched) if c is not None)
+        servers = {at: g for g in (getattr(c, "guild", None) for c in homes) if (at := getattr(g, "id", None)) is not None}
+        try:
+            if cid is not None:
+                ch = self.client.get_channel(cid) or await self.client.fetch_channel(cid)
+                if getattr(getattr(ch, "guild", None), "id", None) not in servers:
+                    raise watch.Failed(words.ASK_THERE_OUTSIDE)
+            else:
+                found = [c for g in servers.values() for c in (*getattr(g, "text_channels", ()), *getattr(g, "threads", ()))
+                         if folded(given) and folded(str(getattr(c, "name", "") or "")) == folded(given)]
+                if len(found) != 1:
+                    raise watch.Failed((words.ASK_THERE_MANY if found else words.ASK_THERE_NONE).format(channel=name, n=len(found)))
+                ch = found[0]
+            name = str(getattr(ch, "name", None) or ch.id)
+            if not callable(getattr(ch, "history", None)) or not callable(getattr(ch, "send", None)):   # a category, a forum
+                raise watch.Failed(words.ASK_THERE_NONE.format(channel=name))
+            if ch.id == watched:
+                raise watch.Failed(words.ASK_THERE_WATCHED.format(channel=name))
+            if (own := next((n for n, c in self.names.items() if c == ch.id), None)) is not None:
+                raise watch.Failed(words.ASK_THERE_ROOM.format(channel=name, room=own))
+            async for m in ch.history(limit=ASK_LOOK):
+                if m.author.id in self.assistants:
+                    return ch, int(m.author.id), name
+        except (discord.HTTPException, *LOST) as e:
+            log.warning("room %s: the channel its ask names not read: %s", room, fault(e))
+            raise watch.Failed(words.ASK_NOT_POSTED.format(channel=name, why=asked_why(e))) from None
+        raise watch.Failed(words.ASK_THERE_NOT_THEIRS.format(channel=name, who=self._who(room), n=ASK_LOOK))
+
+    async def note(self, room: str, text: str, given: str) -> dict[str, str]:
+        """`ask` with a `channel` (need 204): `text` as a note in another of the other assistant's own channels, the one the
+        owner names (elsewhere), under a mention of that assistant alone (_mentioning), a line under it naming the room it came
+        from and that the answer stays there. Nothing is held and no turn waits on it: the owner reads the answer there. Its
+        row is an outbound ask's and the room's day log files it as its own post. Returns whom it mentioned, the channel's
+        name, the post's id and its link; a miss is watch.Failed in words, a Discord fault on the way too."""
+        ch, bot, where = await self.elsewhere(room, given)
+        own = self.client.get_channel(self.names[room])
+        body = words.ASK_THERE_POST.format(mention=f"<@{bot}>", text=text.strip(), channel=getattr(own, "name", None) or self.names[room])
+        if len(body) > MAX:
+            raise watch.Failed(words.ASK_TOO_LONG.format(n=len(text.strip()), most=MAX - len(body) + len(text.strip())))
+        try:
+            m = await self._mentioning(ch, body, bot)
+        except (discord.HTTPException, *LOST) as e:
+            log.warning("room %s: its note in %s not posted: %s", room, ch.id, fault(e))
+            raise watch.Failed(words.ASK_NOT_POSTED.format(channel=where, why=asked_why(e))) from None
+        mid = str(m.id)
+        self.ledger.outbound(room=room, channel=str(ch.id), kind="ask", message_id=mid, chars=len(body), body=body)
+        self._file(room, mid, "yerk", body, when=getattr(m, "created_at", None))
+        return {"asked": self._who(room), "channel": where, "message": mid,
+                "link": f"https://discord.com/channels/{getattr(ch.guild, 'id', '@me')}/{ch.id}/{mid}"}
 
     def _asked_line(self, room: Room, m: Any) -> str:
         """The room's own ask in a held group, as its answer's turn reads it: whom it asked, where, at its own time in the
