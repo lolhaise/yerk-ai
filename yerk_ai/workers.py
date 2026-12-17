@@ -108,7 +108,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
 
-from . import hold, logins, memory, nolink, words
+from . import cuts, hold, logins, memory, nolink, words
 from .walls import WALL, room_browser  # noqa: F401  (moved: walls.py)
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
@@ -1650,7 +1650,8 @@ def ending(row: dict[str, Any], x: dict[str, Any], state: str, detail: str, fini
 
 def retold(end: dict[str, Any]) -> str:
     """The line a relay told again after a restart ends with when its first telling had begun (RELAY_AGAIN): run and cut short by a
-    crash ("again", its tries), or by a planned stop, which counts no try ("cut"); "" else."""
+    crash ("again", its tries), or by a planned stop, which counts no try ("cut": the session that was cut hears cuts.of's line
+    in its place, relay); "" else."""
     return "\n" + words.RELAY_AGAIN if end.get("again") or end.get("cut") else ""
 
 
@@ -2404,8 +2405,10 @@ class Workers:
         "" when the turn is asked or waiting). `text` replaces the harness line (a job's result);
         `after` hears how the turn ended, after the ledger does. `end`'s "again" (retell's) is a relay a restart cut, asked
         again: its own inbound row back to received, its attempts so far carried, so a third run never happens, and past
-        none, RELAY_AGAIN at its end (retold). Held (`withheld`, returned): its room answers others than at its start, so the
-        turn is RELAY_HELD alone, `after` never hears it, and the report stays in its folder for the owner."""
+        none, RELAY_AGAIN at its end (retold); where a planned stop cut it ("cut", its row's cut_turn), the session that was cut
+        is told in that line's place what was cut and what of it is done (cuts.of), and any other session that line as before.
+        Held (`withheld`, returned): its room answers others than at its start, so the turn is RELAY_HELD alone, `after` never
+        hears it, and the report stays in its folder for the owner."""
         room = self.rooms.get(row["room"])
         why = "no such room in this daemon" if room is None else ""
         if end["exit"] == "did not start":
@@ -2417,6 +2420,9 @@ class Workers:
         held = self.withheld(row)                            # its room answers others now: the fixed line alone, never its report
         text, n = words.RELAY_HELD if held else text or relay_text(row, end, self.conf.relay_message, retold(end)), end.get("again")
         mid = f"relay-{row['id']}"
+        turn = str((self.ledger.inbound_get(mid) or {}).get("cut_turn") or "") if end.get("cut") and not held else ""
+        if cut := cuts.of(self.ledger, row["room"], turn, retold(end), self.ledger.files_sent_for([mid])) if turn else ():
+            text = text.removesuffix(retold(end)) + cut[0][1]    # any other session gets retold's line back (Room._write)
         if n is None:
             self.ledger.inbound_add(mid, row["room"], "worker", "yerk", len(text))
         else:
@@ -2434,7 +2440,7 @@ class Workers:
                                relay_note=f"inbound {mid}" + (f", waiting: {busy}" if busy else "") if n is None else
                                f"inbound {mid}, asked again after a restart" + ", a second telling" * bool(n))
         msg = Inbound(mid, "yerk", text, attempt=n or 0, cap=self.conf.relay_reply, must="" if held else relay_line(row),
-                      then=then, alone=True, made="" if held else started_for(row) or OWNER_AUDIENCE, card=bool(held))
+                      then=then, alone=True, made="" if held else started_for(row) or OWNER_AUDIENCE, card=bool(held), cut=cut)
         self.ask(row["room"], msg)
         return held
 

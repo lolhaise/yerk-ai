@@ -399,7 +399,7 @@ class Ledger:
                         "IS NOT NULL ORDER BY released DESC LIMIT 1", (room, rule, call, *folder))
         return float(r["released"]) if r and r["use"] and r["ended"] is None and r["released"] < before else None
 
-    # a planned stop (Room.shutdown) and what the next start reads of it (discord.py _cut)
+    # a planned stop (Room.shutdown) and what the next start reads of it (cuts.of)
     def cut(self, room: str, turn: str, session_id: str, began: float, rows: dict[str, int], asked: bool = False) -> int:
         """A planned stop's record of the turn it cuts, written before that turn's process ends, all of it or none: on each
         message of `rows` (its id, its attempts before this run) still open, the turn's key and those attempts, so a stop is

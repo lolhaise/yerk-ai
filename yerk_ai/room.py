@@ -113,7 +113,7 @@ class Inbound:
                                           # One anybody typed keeps its card whatever this says (Room._no_card)
     by: str = ""                          # who sent it on the channel: its Discord author's id (a site's webhook id), "several"
                                           # for a watched channel's hold merged from more than one; "" from elsewhere
-    cut: tuple[tuple[str, str, str], ...] = ()   # the reply to it a restart cut (discord.py _cut): the session that was cut, the
+    cut: tuple[tuple[str, str, str], ...] = ()   # the reply to it a restart cut (cuts.of): the session that was cut, the
                                           # line in `text` that tells it so, and the line any other session is given there (_write)
     into: str = ""                        # the session it was last written into: the one a stop cuts it in (shutdown)
 

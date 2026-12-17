@@ -377,9 +377,10 @@ def test_a_released_call_keeps_its_id_and_its_end_and_one_cut_between_has_none(t
     assert y2.uses == set() and [y2.ledger.approval(i)["ended"] for i in (stopped, killed)] == [None, None]
 
 
-def test_a_report_a_stop_cut_is_told_again_marked_as_before_though_the_stop_was_no_try(tmp_path):
+def test_a_report_a_stop_cut_is_told_again_with_what_was_cut_though_the_stop_was_no_try(tmp_path):
     """T2, a worker's report (its own road at the start, Workers.reattach): cut in its telling by a planned stop, its row says no try
-    and which turn was cut, and it is told again with the line that says so; one whose turn never began goes plain."""
+    and which turn was cut, and it is told again with the line that says what was cut, for the session that was cut, and the old
+    line for any other; one whose turn never began goes plain."""
     led = Ledger(tmp_path / "l.sqlite")
     w = workers.Workers(led, workers.Settings(root=tmp_path / "workers"), [Account("one", tmp_path / "cfg1")], Cooldowns(None),
                         {"r": SimpleNamespace(idle_reason=lambda *a: "a turn is running", conf={})}, {}, {"r": {"model": "m"}})
@@ -392,8 +393,11 @@ def test_a_report_a_stop_cut_is_told_again_marked_as_before_though_the_stop_was_
     assert led.cut("r", "tk-1", "s-1", time.time(), {"relay-cut": 0, "gone": 0}) == 1
     asyncio.run(w.reattach())
     told = {m.id: m for m in w.waiting["r"]}
-    assert told["relay-cut"].text.endswith("\n" + words.RELAY_AGAIN) and told["relay-cut"].attempt == 0
+    n = int(re.search(r"restart (\d+) s ago", told["relay-cut"].text)[1])
+    assert told["relay-cut"].text.endswith("; do not paste it]\n" + cut_line(n=n)) and told["relay-cut"].attempt == 0
+    assert told["relay-cut"].cut == (("s-1", "\n" + cut_line(n=n), "\n" + words.RELAY_AGAIN),) and words.RELAY_AGAIN not in told["relay-cut"].text
     assert words.RELAY_AGAIN not in told["relay-plain"].text and led.inbound_get("relay-cut")["state"] == "received"
+    assert told["relay-plain"].cut == ()
 
 
 # T4b
