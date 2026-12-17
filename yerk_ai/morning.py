@@ -2,12 +2,13 @@
 report, for the 06:30 timer (units/yerk-morning.timer). In plain words, a line each (DESIGN 9, L196, L197,
 L204): every room's payload against the last delivered diff (`yerk map`'s numbers, so a planted change shows
 up), yesterday's messages, queue wait and time to the first visible line, stalls, dead turns (a person's
-message in the last 24 hours with no reply or notice for it) and shadow-gate flags from the run ledger, the
-night's sweep, memory and CPU per unit from the running yerkd's /status, and the account meters. It is
-posted through the running yerkd to the room whose rooms.toml entry says role = "machine", and to no other
-room; with no such room it is only written under the state folder, and one line says where. A finding the
-last delivered diff did not have is an alert: the diff opens with it. The sizes and findings are stamped
-only once the diff is delivered, so a failed post shows the same change again the next morning."""
+message in the last 24 hours with no reply or notice for it, and how many of those a restart cut) and
+shadow-gate flags from the run ledger, the night's sweep, memory and CPU per unit from the running yerkd's
+/status, and the account meters. It is posted through the running yerkd to the room whose rooms.toml entry
+says role = "machine", and to no other room; with no such room it is only written under the state folder,
+and one line says where. A finding the last delivered diff did not have is an alert: the diff opens with
+it. The sizes and findings are stamped only once the diff is delivered, so a failed post shows the same
+change again the next morning."""
 from __future__ import annotations
 
 import json
@@ -28,6 +29,7 @@ from .meters import Meters, meter_short
 
 DAY = 86400.0
 CALLS_SHOWN = 20                                         # a day's calls shown a line each, then their count (claim 19)
+NAME = 19                                                # the most of a room's name on a dead row of two lines, its first's end
 STATIC = ("mechanics", "persona", "rulebook", "room_voice", "pinned_memory", "rules")   # the parts whose change is
                                                                                         # a finding: the recall pack moves daily
 
@@ -169,10 +171,14 @@ def build(private: Path, state: Path, accounts: list[Account], cooldowns: Cooldo
         rows.append(("stalls" if stalls else "", status.stall_line(stalls, W.YESTERDAY, partly)))
     dead = ledger.dead_turns(now - DAY, now - status.BLOCKED)    # a turn still inside its 10 minutes is not dead
     if dead:
-        names = sorted({str(d["room"]) for d in dead})
-        rows.append(("dead " + " ".join(sorted(str(d["message_id"]) for d in dead)), W.named(
-            f"{W.NOT_DONE} {W.DEAD}", names[0] if len(names) == 1 else W.ROOMS_N.format(n=len(names)), n=len(dead),
-            at=W.clock(float(dead[-1]["received"]), now))))
+        names, cut = sorted({str(d["room"]) for d in dead}), sum(1 for d in dead if d["cut_turn"])
+        name = names[0] if len(names) == 1 else W.ROOMS_N.format(n=len(names))
+        facts: dict[str, Any] = {"n": len(dead), "at": W.clock(float(dead[-1]["received"]), now)}
+        said = W.named(f"{W.NOT_DONE} {W.DEAD}", name, **facts)
+        if cut:                                           # the clause takes it past one phone line: two, broken after the name
+            two = (W.DEAD + W.DEAD_CUT).replace("{name}, ", "{name},\n")
+            said = f"{W.NOT_DONE} " + two.format(name=W.line(name, NAME), k=cut, **facts)
+        rows.append(("dead " + " ".join(sorted(str(d["message_id"]) for d in dead)), said))
     elif live is None:                                    # messages sent while no yerkd ran were never ledgered
         add("unknown dead", W.NOT_DONE, W.UNKNOWN.format(what="dead turns", why=W.NO_YERKD))
     else:
@@ -189,10 +195,9 @@ def build(private: Path, state: Path, accounts: list[Account], cooldowns: Cooldo
     elif (spent := ledger.spent(since, until)).get("n"):   # the paid calls, a spend row each (transcribe, voice_note, plugins/web)
         add("", W.PLAIN, W.SPENT.format(day=W.YESTERDAY, **spent))
     rows += web_alerts(state, float(last.get("alerts") or since), until)     # the plug-in's plan alerts, each once
-    for d in ledger.deploys(now - DAY):                  # its card may never have reached the machine room
-        if d["outcome"] != "proven" or (d["cut"] or 0) > 0:      # a proven one that cut a person's turn too
+    for d in ledger.deploys(now - DAY):                  # its card may never have reached the machine room; a reply one cut is
+        if d["outcome"] != "proven":                     # picked up again, and one that was not is a dead turn above
             said = W.UNPROVEN.format(kind=d["kind"], commit=str(d["after"] or d["before"] or "?")[:7], outcome=d["outcome"])
-            said += W.UNPROVEN_CUT.format(n=d["cut"]) if d["cut"] else ""
             at = W.UNPROVEN_AT.format(at=W.clock(float(d["at"]), now))
             add(f"deploy {d['id']}", W.NOT_DONE, said + at if W.width(f"{W.NOT_DONE} {said}{at}") <= W.PHONE else said)
     for name, (_, began, _) in jobs.failing_jobs(jobs.load(private / jobs.FILE, now=0)[0], ledger.job_runs).items():   # a failing job, its streak's

@@ -598,9 +598,10 @@ class Ledger:
         by its id (i.turn_id, or a link's row_key, which _link writes as the id's text), a part by the key range
         under the turn's key (`<key>:` to `<key>;`, `<key>-s` to `<key>-t`, the keys LIKE matched: a turn key is
         lowercase hex), a post by its id; the unary + keeps the planner off the link table's (tbl, ...) key. A text in a
-        watched chat (room `texting`) is no room's message: it gets a decision, never a turn, and is never one of these."""
+        watched chat (room `texting`) is no room's message: it gets a decision, never a turn, and is never one of these.
+        `cut_turn`: the turn a restart cut it in, while no start has taken it up again."""
         return self._select(
-            "SELECT i.message_id, i.room, i.received FROM inbound i WHERE i.received >= ? AND i.received < ? AND "
+            "SELECT i.message_id, i.room, i.received, i.cut_turn FROM inbound i WHERE i.received >= ? AND i.received < ? AND "
             "i.room != 'texting' AND i.sender != 'yerk' AND i.state != 'ignored' AND NOT EXISTS (SELECT 1 FROM turns t JOIN "
             "(SELECT ':' AS lo, ';' AS hi UNION ALL SELECT '-s', '-t') k JOIN deliveries d ON d.state = 'sent' AND d.key >= t.turn_key || k.lo "
             "AND d.key < t.turn_key || k.hi WHERE t.turn_key != '' AND t.id IN (SELECT i.turn_id UNION ALL SELECT "

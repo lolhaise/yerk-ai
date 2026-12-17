@@ -1798,6 +1798,7 @@ WEB_WHAT = {"fetchCalls": "web fetches", "proxy": "web proxy", "browser": "web b
             "parallel-paid": "Parallel searches"}                   # whose meter: Browserbase's three, then the search engines
 UNKNOWN, NOT_ANSWERING_WHY = "{what}: unknown, {why}", "yerkd not answering"
 DEAD, NO_YERKD, NO_DEAD = "dead turns: {n}, {name}, last {at}", "no yerkd answers", "dead turns: none in 24h"
+DEAD_CUT = ", {k} cut by a restart"     # DEAD's end: those of its messages whose reply a restart cut and no start took up
 SWEPT, SWEEP_FAILED = "swept: {kinds}", "retention failed: {why}"     # the night's sweep (retention.py)
 SWEPT_FROM, SWEPT_MORE = "; scratch: {rooms}", ", and {n} more"     # the rooms its scratch left and their top folders
 SWEPT_NOTE = ("# What the nightly sweep took\n\nThe sweep of {at} moved these out of this room's scratch, each to where it waits "
@@ -1947,7 +1948,7 @@ COPY_DROPPED = "{name}'s copy dropped, {ago} in"     # a room's copy compacting 
 PROOF_UP, PROOF_CONNECTED, PROOF_STATUS = "yerkd up", "channel connected", "status answers"
 PROOF_COMMIT, PROOF_ROOMS = "running {commit}", "rooms served: {n} of {of}"
 PROOF_FILE = "unit runs from its file"
-NO_CUT, CUT, NOT_COUNTED = "no turn cut", "turns cut: {n}", "turns cut: not counted"
+NO_CUT, CUT, NOT_COUNTED = "no turn cut", "turns cut: {n}, each picked up again where it was", "turns cut: not counted"
 NO_UNIT, UNIT_FOUND, NO_ROW = "no unit found: set [deploy] unit", "unit {name}, from its pid", "{kind} outcome not in the ledger"
 NO_LAYER, THE_DAEMONS = "no private folder: pass --private", "private folder: the daemon's"
 EXAMPLE_LAYER = "on the example layer: pass --private"   # stderr, once, when a command falls back to it (config.private_dir)
@@ -1962,8 +1963,7 @@ LEDGER_SINCE, LEDGER_UNCOUNTED = "{n} rows since the {at} copy", "rows since the
 LEDGER_SINCE_1, LEDGER_IN, NO_KEPT = "1 row since the {at} copy", "most in {table}: {n}", "no ledger copy is kept"
 LEDGER_BACK, LEDGER_ASIDE = "ledger back to its {at} copy", "newer ledger set aside in trash"   # deploy.way_back
 WOULD_BACK, NOT_FORCED = "would put the {at} copy back", "nothing changed without --force"     # yerk deploy --ledger-back
-UNPROVEN, UNPROVEN_AT = "{kind} {commit}: {outcome}", ", {at}"   # the morning diff: a deploys row not proven,
-UNPROVEN_CUT = ", {n} cut"                                         # or one that cut a person's turn
+UNPROVEN, UNPROVEN_AT = "{kind} {commit}: {outcome}", ", {at}"   # the morning diff: a deploys row not proven
 
 
 def secs(seconds: float) -> str:

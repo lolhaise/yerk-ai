@@ -809,8 +809,8 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
                     moved.clear()
                 return False, [W.line(f"{W.PLAIN} {fault(e)}"), W.line(f"{W.PLAIN} {W.NOTHING_STOPPED}")], "fault"
             lines, outcome = [W.line(f"{W.NOT_DONE} {fault(e)}")], "fault"
-        said = (W.CUT.format(n=n) if n else W.NO_CUT) if counted else W.NOT_COUNTED
-        card.extend(lines + [W.line(f"{W.NOT_DONE if n or not counted else W.PLAIN} {said}")] + over)
+        said = (W.CUT.format(n=n) if n else W.NO_CUT) if counted else W.NOT_COUNTED    # a cut reply is picked up: never a fault
+        card.extend(lines + [f"{W.PLAIN if counted else W.NOT_DONE} {said}"] + over)   # whole: past a phone's line it wraps there
         outcome = outcome or ("proven" if ok else "proof failed")
         card.extend(lost + ledgered(kind, before=came_from, after=want, outcome=outcome, cut=n if counted else None,
                                     proof="; ".join(lines)))
