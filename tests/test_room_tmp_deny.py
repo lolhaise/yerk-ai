@@ -17,7 +17,7 @@ from pathlib import Path
 from test_room_wall_doors import owner_room
 from test_trusted_room import MOM, TOOLS, covered, layout
 
-from yerk_ai import science, walls
+from yerk_ai import science, walls, workers
 from yerk_ai.daemon import Yerkd
 
 SOCKET = "claude-http-0123456789abcdef.sock"     # the bridge's name in TMPDIR: claude-http-, 16 hex, .sock
@@ -216,6 +216,16 @@ def test_a_people_rooms_wall_denies_the_cgroup_tree_and_an_owner_rooms_does_not(
     y = Yerkd(private, state)
     assert "/sys/fs/cgroup" in y.wall("family-room")["filesystem"]["denyRead"], "a room with people's shell reads the cgroup tree"
     assert "/sys/fs/cgroup" not in [e for v in y.wall("work-room")["filesystem"].values() for e in v], "an owner room's wall names the cgroup tree"
+
+
+def test_a_people_rooms_wall_reads_both_from_the_one_list_its_workers_units_shut_in_that_lists_order(tmp_path, monkeypatch):
+    """They were two doors of the wall's own beside a hidden worker's DOORS, so a worker saw what the shell did not (Dec 17)."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    t = made_tmp(tmp_path, monkeypatch)
+    denied = Yerkd(private, state).wall("family-room", t / "made-elsewhere")["filesystem"]["denyRead"]
+    doors = [str(Path(d).resolve()) for d, _ in workers.DOORS]
+    assert [d for d in denied if d in doors] == list(dict.fromkeys(doors)) and {"/sys/fs/cgroup", "/var/backups"} < set(doors)
+    assert denied.index(doors[-1]) < denied.index(str(walls.VAR_TMP.resolve())) and not hasattr(walls, "HOST_DOORS")
 
 
 def test_a_people_rooms_wall_denies_var_backups_and_neither_wall_names_var_lib_or_var_cache(tmp_path, monkeypatch):

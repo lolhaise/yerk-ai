@@ -1292,7 +1292,8 @@ def parser() -> argparse.ArgumentParser:
     rt = sub.add_parser("retention", help="the daily sweep: logs, transcripts, timing rows, finished workers and rooms' scratch "
                         "past their days ([retention] in yerkd.toml) into the trash, never a work folder holding a file named KEEP, "
                         "each swept room told in its work/RETENTION.md, a finished worker's built and pytest folders deleted where they "
-                        "stand, and the trash past its days deleted")
+                        "stand, the big folders a clean-ended worker of the machine room left beside its report too, and the trash past "
+                        "its days deleted")
     rt.add_argument("--dry-run", action="store_true", help="say what would move or be deleted and how much, change nothing")
     bk = sub.add_parser("backup", help="one dated archive with a manifest, read back off the disk before an older one goes: the "
                         "private folder, the state's ledger, sessions and index metadata, the units; into [backup] path (yerkd.toml), the "

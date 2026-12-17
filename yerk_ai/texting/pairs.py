@@ -3,7 +3,8 @@
 writer before its next decision for that person (`shown`). A pair is kept where the owner's own text answers the row that holds
 their newest text before it (the intake, before that row is closed: `Pairs.answer`), and where his `edit` on a card makes a
 new draft (`Pairs.edited`). Their words are in no ledger: the intake hands each text of theirs here as it files it (`heard`),
-kept in memory only, so after a restart a card's quotes stand in. Nothing here decides, sends, closes a row or changes a sheet;
+kept in memory only. A restart loses them, so before the link watches a chat again it reads the last two hours' of them from the
+bridge (`Pairs.unheard`, `again`); where that fails a card's quotes stand in. Nothing here decides, sends, closes a row or changes a sheet;
 what goes wrong is one log line with the person's key and the error's class name, never a word of a text."""
 from __future__ import annotations
 
@@ -173,6 +174,28 @@ class Pairs:
         h.move_to_end(guid)
         while len(h) > HEARD:
             h.popitem(last=False)
+
+    def unheard(self, key: str, now: float) -> set[str]:
+        """Their texts of the last WITHIN on the ledger, the newest HEARD, whose words are not in memory: a restart lost them."""
+        if not plain(key):
+            return set()
+        try:
+            texts = [str(x["message_id"]) for x in self.ledger.texting_day(key, now - WITHIN, math.nextafter(now, math.inf))
+                     if "message_id" in x and x.get("sender") == key and x.get("note") not in TAPS]
+        except Exception as e:                  # asked as the link connects, which no pair may keep from it
+            log.warning("texting: the last texts of %s were not looked up: %s", key, type(e).__name__)
+            return set()
+        return set(texts[-HEARD:]) - (self.heard.get(key) or {}).keys()
+
+    def again(self, key: str, rows: list[dict[str, Any]], now: float) -> None:
+        """The words of exactly those texts out of rows the bridge read again, kept as `said` keeps them, ahead of any heard since.
+        None of them is a new text, so the pair his next text would join stays open."""
+        try:
+            want = self.unheard(key, now)
+            old = {str(r.get("guid")): words_of(r.get("text")) for r in sorted(rows, key=lambda r: int(r.get("id") or 0)) if str(r.get("guid")) in want}
+            self.heard[key] = OrderedDict([*old.items(), *(self.heard.get(key) or {}).items()][-HEARD:])
+        except Exception as e:                  # a row that is no row: the pair is made as it would be without them
+            log.warning("texting: the last texts of %s were not read again: %s", key, type(e).__name__)
 
     def answer(self, key: str, text: str, at: float | None) -> None:
         """The owner's own text to `key`, read before the intake closes anything: joined to his open pair, else one pair for the

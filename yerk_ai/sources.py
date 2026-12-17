@@ -49,6 +49,17 @@ SECURITY = re.compile(r"\b(?:pass)?codes?\b|\bpasswords?\b|\bverif(?:y|ied|ies|y
 EXTRA = re.compile(r"\bOTP\b|\bone[- ]time\b|(?-i:\bPIN\b)|\b(?:2FA|MFA)\b|\btwo[- ](?:factor|step)\b|token"
                    r"|\b(?:api|secret|private|access)[ _-]?keys?\b|\bclient[ _-]?secret\b"
                    r"|(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])", re.I)
+# A private key goes whole, its body with its header (until 2026-12-17 the header alone did): all to its END line, at most 20,000
+# characters on (a 16,384-bit one is under 13,000) and never past another key's header; with no END, one cut short, OpenSSL's and PGP's
+# own header lines and each run of 16 or more of a key's letters that follows, past what stands between two of its lines (BETWEEN); and the
+# private lines of PuTTY's file, whose short last line its MAC marks. Where none follows, the header alone, so a sentence that names one
+# keeps its words. Possessive and counted, since a live message is read with it too: no text makes it try the same piece twice.
+BETWEEN = r"(?:\\[rnt]|[^A-Za-z0-9+/=]|(?<=\s)[+/=](?=\s)){0,40}+"      # a line's end, a mail's quote, an indent, JSON's \n, a day log's " / "
+KEY_RUN, KEY_OWN = BETWEEN + r"[A-Za-z0-9+/=]{16,}+", BETWEEN + r"(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID):"
+KEY_NEXT = f"(?={KEY_OWN}|{KEY_RUN})"                # an own line's value ends here: at its line's end, or on one line at the first place it can
+PRIVATE_KEY = (r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:(?s:(?:(?!-----BEGIN ).){0,20000}?)-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+               rf"|(?:(?>{KEY_OWN}(?:[^\n\r\\]{{0,200}}+(?![^\n\r\\]){KEY_NEXT}|[^\n]{{0,80}}?(?<=\S){KEY_NEXT})){{0,6}}+(?:{KEY_RUN})++)?)"
+               rf"|\bPrivate-Lines: \d+(?:{KEY_RUN})*+(?:{BETWEEN}[A-Za-z0-9+/=]{{1,15}}+(?={BETWEEN}Private-(?:MAC|Hash):))?")
 # A secret's own shape: never written, wherever it is, its kind in its place (the high-precision kinds of the
 # 2026-10-21 scrub, a code said as one or after its word, a password's value and a link's token: 91, 82 and 6 lines
 # from long-number senders and others passed the rest on the 2026-10-20 texts)
@@ -58,12 +69,12 @@ SECRETS = {"anthropic-key": r"sk-ant-[A-Za-z0-9_-]{20,}", "openai-key": r"(?<![A
            "slack-token": r"xox[abprs]-[A-Za-z0-9-]{10,}", "aws-key-id": r"(?<![A-Z0-9])AKIA[0-9A-Z]{16}(?![A-Z0-9])",
            "google-api-key": r"AIza[0-9A-Za-z_-]{35}", "google-oauth": r"ya29\.[0-9A-Za-z_-]{20,}",
            "discord-token": r"(?<![A-Za-z0-9])[MNO][A-Za-z\d_-]{23,27}\.[\w-]{6}\.[\w-]{27,40}",
-           "jwt": r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}", "private-key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+           "jwt": r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}", "private-key": PRIVATE_KEY,
            "presigned-url": r"X-Amz-Signature=[0-9a-f]{20,}", "stripe-key": r"(?:sk|rk)_live_[A-Za-z0-9]{20,}",
            "telegram-token": r"(?<!\d)\d{8,10}:AA[A-Za-z0-9_-]{30,}",
            "one-time-code": r"(?<![0-9])\d{4,8}(?![0-9])(?i:(?=[\"”']?\s+is your [\w ]{0,30}(?:code|verification)))",
            "code": r"(?i:\b(?:passcode|code|pin|otp)\b\W{0,3}(?:is\W{0,3})?)\d{4,8}(?!\d)",
-           "password": r"(?i:\b(?:password|passwd|passcode|pwd|pw)\b\s*(?:is\s*:?|[:=-])\s*)(?=\S*[0-9!@#$%^&*_+=~-])\S{6,}",
+           "password": r"(?i:\b(?:password|passwd|passcode|pwd|pw)\b\s*(?:is\s*:?|[:=-])\s*)(?!\S{0,3}-----BEGIN )(?=\S*[0-9!@#$%^&*_+=~-])\S{6,}",
            "link-token": r"(?i:[?&#](?:token|access_token|auth\w*|code|key|sig|signature|reset\w*|magic\w*|otp|login\w*|pwd)=)[\w.%-]{16,}"}
 SECRET = re.compile("|".join(f"(?P<{k.replace('-', '_')}>{v})" for k, v in SECRETS.items()))
 CODE = re.compile(r"(?<!\d)\d{4,8}(?!\d)")          # a code's shape: in a short code's text, and in a security mail's subject

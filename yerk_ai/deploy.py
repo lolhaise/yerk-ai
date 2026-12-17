@@ -18,7 +18,9 @@ ledger row with the commits and the turns cut; the card goes to the machine room
 terminal. `--unit` moves a systemd-run daemon onto units/yerkd.service under its own name, and a failed proof
 puts the transient unit back. The unit is [deploy] unit, else the user service whose main process is the running
 yerkd's pid (the card names it), else nothing is touched; yerk-index's unit, found from its pid, restarts after
-it and the proof wants it on the commit too. Each row is written before its restart. A fault, Ctrl-C, SIGTERM or
+it and the proof wants it on the commit too, but where nothing it runs on moved (memindex.runs_on: its modules, the names it
+uses of words.py and config.py, the lock file, its settings) it is left running, since a start costs every room the meaning half
+of its recall until the vectors are read, and the proof wants it alive on the commit it was on (stays). Each row is written before its restart. A fault, Ctrl-C, SIGTERM or
 SIGHUP from the wait to the proof is never a traceback: once the daemon was stopped or moved it is a
 failed proof and the rollback runs; before that, a refusal with the daemon as it was. With no --private and no
 $YERK_PRIVATE the private and state folders are the daemon's own, from its unit's command line (the card says
@@ -46,7 +48,7 @@ import traceback
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from . import addons, backup, jobs, replay, status, words, workers
+from . import addons, backup, jobs, memindex, replay, status, words, workers
 from .config import EXAMPLE_PRIVATE, REPO, head, load_toml, rooms, write_private
 from .ledger import MIGRATIONS, Ledger
 from .workers import systemctl, unit_line
@@ -451,14 +453,22 @@ def quiet(state: Path, ask: Ask, blind_ok: bool = False, over: list[str] | None 
     return True, ""
 
 
-def indexed(state: Path) -> str:
-    """The commit the running yerk-index started on (its index.json says it before the vectors load); "" when none runs."""
+def indexed(state: Path, what: str = "commit") -> str:
+    """The commit the running yerk-index started on, or `what` else it said of itself then (`runs`: memindex.runs_on), in its
+    index.json before the vectors load; "" when none runs."""
     try:
         d = json.loads((state / "memory" / "index.json").read_text())
         os.kill(int(d["pid"]), 0)
-        return str(d.get("commit") or "")
+        return str(d.get(what) or "")
     except (OSError, ValueError, KeyError, TypeError):
         return ""
+
+
+def stays(state: Path, private: Path, tree: Path) -> str:
+    """The commit of a yerk-index that may be left running: alive, and what it runs on is what a start from `tree` would run on now
+    (memindex.runs_on, "" never the same); "" for one that needs a restart."""
+    runs = memindex.runs_on(tree, private, state)
+    return indexed(state) if runs and indexed(state, "runs") == runs else ""
 
 
 def plain(argv: list[str], cwd: Path, tree: Path, private: Path, state: Path, timeout: float | None = None,
@@ -651,16 +661,16 @@ def recalled(r: dict[str, Any]) -> tuple[bool, list[str]]:
 
 
 def prove(state: Path, sd: Systemd, ask: Ask, served: set[str], want: str, wait: float,
-          sleep: Callable[[float], None], unit_file: str = "", index: bool = False) -> tuple[bool, list[str]]:
+          sleep: Callable[[float], None], unit_file: str = "", index: str = "") -> tuple[bool, list[str]]:
     """Checked until all hold or `wait` seconds pass; a line per check, its colour first. After the move
     onto `unit_file`, the unit runs from that file as Type=notify (a transient one left loaded fails). With
-    `index`, the running line wants yerk-index on the commit too."""
+    `index`, the running line wants yerk-index alive on that commit too: the new one, or its own when it was left running."""
     end = time.monotonic() + wait
     while True:
         s = ask(state) if status.alive(state) else None
         got = {r["room"] for r in (s or {}).get("rooms", [])}
         checks = [(sd.active(), words.PROOF_UP), (bool(s and s.get("connected")), words.PROOF_CONNECTED),
-                  (s is not None, words.PROOF_STATUS), (bool(s and s.get("commit") == want) and (not index or indexed(state) == want),
+                  (s is not None, words.PROOF_STATUS), (bool(s and s.get("commit") == want) and (not index or indexed(state) == index),
                                                         words.PROOF_COMMIT.format(commit=want[:7])),
                   (served <= got, words.PROOF_ROOMS.format(n=len(served & got), of=len(served)))]
         if unit_file:
@@ -767,6 +777,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         lost: list[str] = []
         over: list[str] = []                            # a room's copy in flight, the restart went over it
         turns: set[str] = set()                         # the rooms in a turn when it came: their open messages are its to cut
+        index = ""                                      # the commit the proof wants yerk-index on, when there is one
         try:
             with interruptible():
                 while not (q := quiet(state, ask, blind_ok=kind == "rollback", over=over, turns=turns))[0]:
@@ -782,10 +793,11 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
                     return False, refused, "refused"
                 begun = True
                 restart()
-                if ix:                                  # yerk-index next, on the same code (it ran an older mentions.py for 4 h, 2026-10-20)
+                if ix and not (index := stays(state, private, tree)):   # yerk-index next, on the same code (it ran an older
+                    index = want                        # mentions.py for 4 h, 2026-10-20), unless nothing it runs on moved
                     systemd(ix).restart()
                 n, counted = cut(ledger, opened, time.time()), True
-                ok, lines = prove(state, sd, ask, served, want, wait, sleep, moved.get("file", "") if kind == "deploy" else "", bool(ix))
+                ok, lines = prove(state, sd, ask, served, want, wait, sleep, moved.get("file", "") if kind == "deploy" else "", index)
         except BaseException as e:                      # KeyboardInterrupt too: the way back runs, then exit 130
             if not isinstance(e, Exception):
                 stopped.append(e)
@@ -938,7 +950,7 @@ def way_back(state: Path, tree: Path, sd: Systemd, facts: dict[str, Any], ask: A
     (start or sd.start)()
     if ix:
         systemd(ix).restart()
-    ok, proof = prove(state, sd, ask, served, str(facts["before"]), wait, sleep, index=bool(ix))
+    ok, proof = prove(state, sd, ask, served, str(facts["before"]), wait, sleep, index=str(facts["before"]) if ix else "")
     lost = logged(state, kind="rollback", unit=sd.unit, before=facts["target"], after=facts["before"], outcome="proven" if ok
                   else "proof failed", proof="; ".join(proof), note=f"ledger back to its copy; {counted(n)}")
     return ok, [W.line(f"{W.DONE if ok else W.NOT_DONE} {(W.ROLLED_BACK if ok else W.ROLLBACK_FAILED).format(commit=facts['before'][:7])}"),

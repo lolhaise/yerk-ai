@@ -371,11 +371,13 @@ A voice note or recording as text, since you take in sound only this way: `path`
 its [attachment] line, or another audio file in this room's folders. The daemon transcribes it and returns the
 words with a timestamp and, when two or more talk, a speaker letter per segment, saved beside the audio as
 NAME.transcript.txt. A segment marked (uncertain) has two readings that disagree, so give it as unsure or ask. A
-long recording comes back refused until the owner says yes; then call again with `owner_yes` true.
+long recording comes back refused until the owner says yes; then call again with `owner_yes` true. In a turn no
+message of theirs opened, add `said`: their words that said yes.
 ```
 
 - `path`: string, required
 - `owner_yes`: boolean, default false
+- `said`: string, default ""
 
 ## picture
 
@@ -425,7 +427,8 @@ them (uploaded or auto-generated; YouTube's, and any site's yt-dlp lists in json
 a video with no captions is transcribed from its sound. Use it whenever the owner sends
 a video link and expects you to have watched it, since the caption, the cover picture and the comments are not the
 video. A page that needs a login, a private post or a page with no video comes back as that, in the site's own
-words. A long transcript comes back refused until the owner says yes; then call again with `owner_yes` true. A
+words. A long transcript comes back refused until the owner says yes; then call again with `owner_yes` true. In a
+turn no message of theirs opened, add `said`: their words that said yes. A
 video already pulled is not pulled or transcribed again. A video file sent to you, which Read cannot open, is watched
 the same way from `path`, its saved path from its [attachment] line, in place of `url`; nothing is pulled. A video
 attached to a Discord message is watched from the message's link as `url` (discord.com/channels/SERVER/CHANNEL/MESSAGE),
@@ -436,6 +439,7 @@ saved to this room's inbox first; a message in a channel this room does not read
 - `path`: string, default ""
 - `frames`: integer, default 6
 - `owner_yes`: boolean, default false
+- `said`: string, default ""
 
 ## transcripts
 
@@ -446,7 +450,8 @@ a line, in this room's folders (Instagram lists a profile signed in only: the sa
 reels action); `most` keeps the newest that many. The daemon lists them now and answers with the
 count; the run goes on in the background, reading each video's own captions, else hearing its sound once, and this
 room is asked a turn when it ends, with one file a video and one of them all under transcripts/. A long run comes
-back refused until the owner says yes; then call again with `owner_yes` true.
+back refused until the owner says yes; then call again with `owner_yes` true. In a turn no message of theirs opened,
+add `said`: their words that said yes.
 ```
 
 - `url`: string, default ""
@@ -454,6 +459,7 @@ back refused until the owner says yes; then call again with `owner_yes` true.
 - `owner_yes`: boolean, default false
 - `most`: integer, default 0
 - `path`: string, default ""
+- `said`: string, default ""
 
 ## seen
 
@@ -610,12 +616,14 @@ Speaks `script` as a voice note in English, when the owner asks for one or to sa
 it should sound: `[[pause]]` alone on a line between sections, `(break)` for a short pause. The daemon makes it (your
 shell has no network), checks that its first 20 s read back as your opening, and returns its file, length, engine
 and `probe` words: `send` that file with no text and it goes as a voice message. A long note comes back
-refused until the owner says yes; then call again with `owner_yes` true.
+refused until the owner says yes; then call again with `owner_yes` true. In a turn no message of theirs opened, add
+`said`: their words that said yes.
 ```
 
 - `script`: string, required
 - `name`: string, default ""
 - `owner_yes`: boolean, default false
+- `said`: string, default ""
 
 ## page
 

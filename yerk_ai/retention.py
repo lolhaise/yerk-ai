@@ -10,12 +10,12 @@ a turn in flight or waiting; rows of the timing tables (TIMED: no reader looks b
 is checkpointed; a job run's folder (jobs/<name>/<stamp>/) is kept `jobs` days after it ended, and while the ledger
 marks it undelivered whatever its age (the daemon's restart sweep reads it); a finished worker's folder and its project
 folder are kept `workers` days, its pytest temp trees (a folder named pytest-of-*, anywhere in it) `pytest` days, what its run
-built `built` days (below); a room's scratch
+built `built` days and, in the machine room, the big folders it left `scratch_workers` days (both below); a room's scratch
 (scratch(): its work folder but the person's files and a top folder holding a file named KEEP, and the copies of
 the files it sent) is kept `scratch` days, and past `scratch_mb` a room loses its oldest files first, never one
 written in the last hour and never while it has a turn in flight; the room finds what went where in its
-work/RETENTION.md, and the morning diff names the room and its top folders. What leaves, a worker's built and pytest
-trees aside (below), moves to <state>/trash/YYYY-MM-DD/ first (a cut log's original, a table's rows as gzipped JSON lines; a room's scratch
+work/RETENTION.md, and the morning diff names the room and its top folders. What leaves, what is deleted where it
+stands in a worker's folder (DELETED, below) aside, moves to <state>/trash/YYYY-MM-DD/ first (a cut log's original, a table's rows as gzipped JSON lines; a room's scratch
 under trash/scratch/), and only the trash past `trash` days is deleted, scratch's past `scratch_trash`, so a
 wrong rule costs a week (scratch: a day), not data; a room's own trash too, what its deletes became (work/.trash/<day>/,
 gates.moved), a day's folder past `trash` days, a real folder only and never while the room has a turn in flight. A
@@ -29,7 +29,12 @@ __pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules, each anywh
 link never followed or removed. These are rebuildable, so each is deleted whole where it stands (DELETED), never through
 the trash, as a room's trash day is: its folder held from the worker's own (nolink), the tree opened, read and removed
 through that hold and never by its path, so a link on the way (the worker's folder too) is passed over, nothing removed or
-counted; one that will not go stays and fails the sweep after the rest."""
+counted; one that will not go stays and fails the sweep after the rest. The same way go, `scratch_workers` days after its
+end, the folders a worker of the machine room (rooms.toml `role = "machine"`) left at the top of its own: each real folder of
+SMALL of disk or more, whatever its run built in it not counted, with no KEEP at its top and no `.git` anywhere in it (spent).
+Only where it ended clean (`done`): one that was cut may hold work no commit has, so it keeps everything its `workers` days.
+The floor keeps every script and every judge's test, which a later build reads, at next to no disk; the files at the top (the
+brief, the report, the tasks, the stream) are never touched."""
 from __future__ import annotations
 
 import contextlib
@@ -59,10 +64,11 @@ from .ledger import Ledger
 from .workers import settings as worker_settings
 
 DAY = 86400.0
-DAYS = {"logs": 14, "assembled": 14, "transcripts": 30, "ledger": 90, "jobs": 14, "workers": 30, "pytest": 1, "built": 1, "scratch": 2,
-        "trash": 7, "scratch_trash": 1}
+DAYS = {"logs": 14, "assembled": 14, "transcripts": 30, "ledger": 90, "jobs": 14, "workers": 30, "pytest": 1, "built": 1,
+        "scratch_workers": 3, "scratch": 2, "trash": 7, "scratch_trash": 1}
 BUILT = ("__pycache__", ".mypy_cache", ".ruff_cache", ".pytest_cache", "node_modules")   # built trees by name; an environment by pyvenv.cfg
-DELETED = ("built", "pytest")         # rebuildable: deleted where they stand, never through the trash; their bytes the disk freed
+DELETED = ("built", "pytest", "scratch_workers")      # deleted where they stand, never through the trash; their bytes the disk freed
+SMALL = 1 << 20                       # a folder under this much disk is no scratch_workers: a script, a judge's tests, next to no space
 CAP = {"scratch_mb": 500}             # past this a room's scratch loses its oldest files first
 TIMED = {"outbound": "sent", "hook_calls": "t", "tool_times": "t", "evidence": "t", "shadow": "t"}
 SESSION = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -152,6 +158,40 @@ def venv(path: str) -> bool:
     return False
 
 
+def rebuilt(folder: Path, due: set[str]) -> Iterator[tuple[str, Path]]:
+    """(kind, path) of each tree in a finished worker's folder that goes by days of its own, the kinds `due`: its pytest trees and
+    what its run built, found in one walk for both; none is walked into, and a link is never one."""
+    for at, ds, fs in os.walk(folder):
+        if "built" in due and at != str(folder) and "pyvenv.cfg" in fs and venv(at):
+            ds.clear()                                            # an environment, its own caches with it
+            yield "built", Path(at)
+        for name in [x for x in ds if x.startswith("pytest-of-") or "built" in due and x in BUILT]:
+            ds.remove(name)                                       # deleted whole, never walked into; a link stays
+            if (kind := "pytest" if name.startswith("pytest-of-") else "built") in due and not os.path.islink(tmp := os.path.join(at, name)):
+                yield kind, Path(tmp)
+
+
+def spent(sub: Path, trees: list[tuple[str, Path]]) -> bool:
+    """Is this entry of a finished worker's folder its scratch: a real folder of SMALL of disk or more (`trees`, which go by their own
+    days, not counted), with nothing named KEEP at its top and no `.git`, a file or a folder, anywhere in it (a worktree or a
+    repository). One that cannot be read whole is not: what it holds is not known."""
+    if sub.is_symlink() or not sub.is_dir() or sub.name == ".git" or os.path.lexists(sub / KEEP):
+        return False
+
+    def unread(e: OSError) -> None:
+        raise e
+    aside, disk = tuple(f"{p}{os.sep}" for _, p in trees), dict[tuple[int, int], int]()
+    try:
+        for at, ds, fs in os.walk(sub, onerror=unread):
+            if ".git" in ds or ".git" in fs:
+                return False
+            if not f"{at}{os.sep}".startswith(aside):
+                disk.update({(s.st_dev, s.st_ino): s.st_blocks * 512 for f in fs for s in [os.lstat(os.path.join(at, f))]})
+    except OSError:
+        return False
+    return sum(disk.values()) >= SMALL
+
+
 def size(found: list[os.stat_result]) -> int:
     return sum(s.st_size for s in found if stat.S_ISREG(s.st_mode))
 
@@ -233,12 +273,12 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
             os.rename(path.name, dest, src_dir_fd=at.fd)      # the trash is the state's own: no shell of a room writes there
             return dest
 
-    def delete(kind: str, path: Path, home: Path) -> None:
+    def delete(kind: str, path: Path, home: Path) -> bool:
         """A DELETED kind's tree gone where it stands, as a room's trash day goes: its folder held from `home` (the worker's own,
         itself opened from the workers' root) one part at a time (nolink), the tree opened, read and removed whole through that
         hold and never by its path (rmtree removes no link as a tree). A link on the way, the worker's folder too, is passed
         over: nothing removed or counted there. One a process holds stays, one that will not go stays and is said after the
-        rest (stuck)."""
+        rest (stuck). True when it went, or on a dry run would."""
         try:
             with nolink.Folder(home.parent, home.name, *path.parent.relative_to(home).parts, make=False) as at:
                 if not dry:
@@ -251,10 +291,12 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                             e.filename = os.path.join(path.parent, e.filename) if isinstance(e.filename, str) else e.filename
                             raise
                     tally(kind, 1, freed(found))          # counted once gone
+                    return True
         except nolink.Linked:
             pass                                          # a link on the way: passed over, nothing counted
         except OSError as e:
             stuck.append(e)
+        return False
     try:
         conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
         days, ledger, busy = keep(conf), Ledger(state / "ledger.sqlite"), held(proc)
@@ -293,6 +335,9 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                         for p in paths:
                             move("transcripts", p, f"projects/{d.name}/{p.relative_to(d)}")
         root = worker_settings(state, dict(conf.get("workers", {}))).root.resolve()
+        machine = set[str]()                              # the machine room's name; a rooms.toml gone or not read names none, so no
+        with contextlib.suppress(OSError, ValueError, KeyError, AttributeError):    # worker's scratch goes and the rest of the sweep does
+            machine = {str(n) for n, c in load_toml(private / "rooms.toml")["rooms"].items() if c.get("role") == "machine"}
         for w in ledger.workers(limit=10**6):
             folder = Path(str(w["staging"] or ""))
             if (w["finished"] and w["finished"] < now - days["workers"] * DAY and folder.is_absolute() and folder.is_dir()
@@ -301,16 +346,18 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                 if move("workers", folder, f"workers/{folder.name}"):
                     for d in filter(Path.is_dir, gone):
                         move("workers", d, f"projects/{d.name}")
-            due = {k for k in ("pytest", "built") if w["finished"] and now - days["workers"] * DAY <= w["finished"] < now - days[k] * DAY}
+            due = {k for k in ("pytest", "built", "scratch_workers") if w["finished"]
+                   and now - days["workers"] * DAY <= w["finished"] < now - days[k] * DAY}
+            if w["exit"] != "done" or w["room"] not in machine:           # one that was cut keeps all: it may hold work no commit has
+                due.discard("scratch_workers")
             if due and folder.is_absolute() and folder.is_dir() and not folder.is_symlink() and folder.parent.resolve() == root:
-                for at, ds, fs in os.walk(folder):                        # one walk for both; the rest of the folder waits its days
-                    if "built" in due and at != str(folder) and "pyvenv.cfg" in fs and venv(at):
-                        ds.clear()                                        # an environment, its own caches with it
-                        delete("built", Path(at), folder)
-                    for name in [x for x in ds if x.startswith("pytest-of-") or "built" in due and x in BUILT]:
-                        ds.remove(name)                                   # deleted whole, never walked into; a link stays
-                        if (kind := "pytest" if name.startswith("pytest-of-") else "built") in due and not os.path.islink(tmp := os.path.join(at, name)):
-                            delete(kind, Path(tmp), folder)
+                trees, gone = list(rebuilt(folder, due)), list[Path]()    # its scratch first, each with the trees in it, counted once
+                if "scratch_workers" in due and not os.path.lexists(folder / ".git"):    # the folder a repository: its folders are its files
+                    with contextlib.suppress(OSError):                    # one that will not be listed keeps all, and the sweep goes on
+                        gone = [p for p in sorted(folder.iterdir()) if spent(p, trees) and delete("scratch_workers", p, folder)]
+                for kind, p in trees:                                     # the rest of the folder waits its days
+                    if not any(p.is_relative_to(g) for g in gone):
+                        delete(kind, p, folder)
         runs = (state / "jobs").resolve()
         for j in ledger.job_runs(limit=10**6):           # ended and delivered past its days; one marked undelivered stays, and
             folder = Path(str(j["folder"] or ""))        # a watch's finding held (its output is what its room is told)

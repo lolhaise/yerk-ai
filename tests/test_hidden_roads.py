@@ -212,6 +212,17 @@ def test_the_day_logs_line_has_none_and_a_key_split_by_one_is_still_withheld(tmp
     assert SHOWN in text and "attachment: menu.pdf" in text and "person@sam" in text
 
 
+def test_the_day_logs_line_holds_no_line_of_a_private_keys_body(tmp_path):
+    """A key pasted into a room: its header was withheld and its body filed, indexed and embedded with the message."""
+    from test_sources import LINES, pem
+    log = memory.DailyLog(tmp_path / "daily", timezone.utc)
+    assert log.capture(ROOM, "m-4", "person", f"use this one:\n{pem()}\nfor the server")
+    assert log.capture(ROOM, "m-5", "person", f"and the rest is cut {pem('OPENSSH ', end=False)}")
+    text = "".join(p.read_text() for p in (tmp_path / "daily").glob("*.md"))
+    assert not any(x in text for x in LINES) and "PRIVATE" not in text
+    assert "use this one: / [private-key withheld] / for the server" in text and "and the rest is cut [private-key withheld]" in text
+
+
 # T10 (D4): live texts
 @pytest.fixture
 def sock():

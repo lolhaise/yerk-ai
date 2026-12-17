@@ -258,6 +258,24 @@ def test_the_doctors_key_shapes_are_the_scrub_tests(tree):
     assert PATTERNS["secret"].pattern == doctor.SECRETS["key"].pattern
 
 
+@pytest.mark.parametrize("cut", [False, True], ids=["whole", "cut-short"])
+def test_the_scrub_leaves_no_line_of_a_private_keys_body_on_a_day_logs_line(tree, capsys, cut):
+    """A message is one line of the log, its line breaks " / " there: the scrub took the key's header off it, said the line was
+    scrubbed, and left the whole body behind, with no shape left to find it by."""
+    from test_sources import LINES, pem
+    priv, state, day, *_ = tree
+    body = " / ".join(["use this one:", *pem("OPENSSH ", end=not cut).splitlines(), "for the server"])
+    was = day.read_text().split("\n")
+    line = f"- 09:30 person in a-room: {body} (class: private) [m:77]"
+    day.write_text("\n".join([*was[:3], line, *was[3:]]))
+    assert doctor.main(priv, state, scrubbing=True) == 0
+    assert "scrubbed line 4 (key)" in capsys.readouterr().out
+    now = day.read_text().split("\n")
+    assert now[3] == "- 09:30 person in a-room: use this one: / [scrubbed] / for the server (class: private) [m:77]"
+    assert [*now[:3], *now[4:]] == was and not any(x in day.read_text() for x in LINES)
+    assert doctor.unshaped(f"{pem(nl=' ')} {pem(nl=' ')}\n".encode()) == b"[scrubbed] [scrubbed]\n"
+
+
 def test_a_zeroed_day_log_line_is_backed_up_then_blank_so_every_line_number_holds(tree, capsys):
     """Seen live after a blue screen: one line was a run of NULs, another kept its text with 141 NULs after it."""
     priv, state, day, *_ = tree
@@ -642,7 +660,15 @@ def test_the_four_index_checks_each_fire_on_their_case_and_are_quiet_when_all_is
     assert index("max", paused=True, streak=3, failed=9, last_error=stuck) == [
         f"{words.WORKING} meaning search: backfill paused after 3 failures: " + ' '.join(stuck.split())[:100] + f"; {doctor.INDEX} once the cause is fixed"]
     assert index("max", paused=True, failed=138, last_error=stuck)[0].startswith(f"{words.WORKING} meaning search: backfill paused after 138 failures")   # before streak
-    assert index("max", commit="a" * 40) == [f"{words.WORKING} memory index: runs aaaaaaa, yerkd bbbbbbb; {doctor.INDEX}"]
+    older = [f"{words.WORKING} memory index: runs aaaaaaa, yerkd bbbbbbb; {doctor.INDEX}"]
+    assert index("max", commit="a" * 40) == older                        # it never said what it runs on
+    # a deploy that moves nothing it runs on leaves it up since Dec 17 (memindex.runs_on): an older commit, the same code
+    now = memindex.runs_on(doctor.REPO, priv, state)
+    assert now and index("max", {"runs": now}, commit="a" * 40) == []
+    assert index("max", {"runs": "0" * 12}, commit="a" * 40) == older
+    with monkeypatch.context() as m:
+        m.setattr(memindex, "runs_on", lambda *a: "")                    # what a start would run on now does not read
+        assert index("max", {"runs": ""}, commit="a" * 40) == older
     # (c): two roots named `memory` and no cite of their own each, as every cite was before 2026-10-21
     for n in ("one", "two"):
         (tmp_path / n / "memory").mkdir(parents=True)

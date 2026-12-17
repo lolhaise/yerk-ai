@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
+from test_deploy_wall import own_folder
 from test_jobs import FakeSystemd, Rec
 from test_trusted_room import TOOLS, layout
 from test_workers import ROOT, Busy, Record
@@ -183,7 +184,8 @@ def test_a_people_workers_unit_binds_back_its_folders_layer_and_yerks_code_alone
     assert binds == [f"BindPaths={folder}", f"BindReadOnlyPaths=-{token}", f"BindPaths=-{work}", f"BindReadOnlyPaths={layer}",
                      f"BindReadOnlyPaths={p.repo}", f"BindReadOnlyPaths={p.py}", f"BindReadOnlyPaths={p.site}", f"BindReadOnlyPaths={p.trash}",
                      f"BindReadOnlyPaths={p.state / 'yerkd.json'}"] + [x for x in binds if x.startswith("BindReadOnlyPaths=/") and
-                                                                      not x.split("=", 1)[1].startswith(str(p.home))]
+                                                                      not x.split("=", 1)[1].startswith(str(p.home))
+                                                                      ] + [f"BindReadOnlyPaths=-{own_folder(folder.name)}"]
     assert f"TemporaryFileSystem={p.repo / '.git'}:ro" in props
     assert not any(".git" in x for x in binds) and not any(str(p.y.worker_secret_file) in x for x in props)
     assert not any(x.endswith((str(p.home / ".cache" / "yerk" / "uv"), str(p.state / "docs"), str(p.home / "plug"), "pr-check")) for x in binds)
@@ -194,7 +196,8 @@ def test_a_people_workers_unit_binds_back_its_folders_layer_and_yerks_code_alone
                p.state / "rooms" / "work-room" / "work" / "b.md", p.private / "main" / "x.md", layer / "recipes.md", p.private / "rooms.toml",
                p.repo / "README.md", p.repo / ".git" / "config", p.repo / ".git" / "objects" / "ab", p.home / "plug" / "x.py",
                p.home / ".cache" / "yerk" / "uv" / "x", p.home / "tools" / "pr-check", p.state / "yerkd.json", p.y.worker_secret_file,
-               token, token.with_name("claude-a1.token"), p.py / "bin" / "python3", p.trash, Path("/usr/bin/git"), work / "browser" / "KEEP"]
+               token, token.with_name("claude-a1.token"), p.py / "bin" / "python3", p.trash, Path("/usr/bin/git"), work / "browser" / "KEEP",
+               Path(own_folder(folder.name)) / "memory.events", Path(own_folder("0a1b2c")) / "memory.events", Path("/var/backups/dpkg.status.0")]
     spec = json.loads((folder / "worker.json").read_text())
     asked = p.units.unseen("family-room", "", str(token), [str(q) for q in samples], spec, folder)
     assert asked == [str(q) for q in samples if shut(q, gone, back)]

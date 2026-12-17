@@ -17,7 +17,7 @@ from typing import Any, Awaitable, Callable
 from .. import words
 from ..ledger import Ledger
 from .bridge import attached, is_tapback, when_of
-from .pairs import Pairs
+from .pairs import HEARD, Pairs
 from .people import People, Person
 
 ROOM = "texting"             # the inbound rows' room and the day log's room id: unlisted there, so class private
@@ -89,6 +89,17 @@ class Intake:
         b.last, b.handle = now, str(msg.get("chat_identifier") or b.handle)
         b.texts.append((guid, at))
         return "them"
+
+    def unheard(self, p: Person) -> int:
+        """How many of a chat's last rows the link reads before it watches it (Link.unheard): 0 when no text of theirs a pair may
+        still want has lost its words, which a restart alone does."""
+        return 2 * HEARD if self.pairs is not None and self.pairs.unheard(p.key, self.clock()) else 0
+
+    def heard(self, p: Person, rows: list[dict[str, Any]]) -> None:
+        """Those rows (Link.heard): no row is filed or decided here, only the words of what the ledger holds as theirs already kept in
+        memory; a text it does not hold is the watch's to hand on."""
+        if self.pairs is not None:
+            self.pairs.again(p.key, rows, self.clock())
 
     def answered(self, p: Person, at: float | None) -> None:
         """The owner texted the thread: every text of theirs made before the owner's, in the open burst, a pending decision or a text

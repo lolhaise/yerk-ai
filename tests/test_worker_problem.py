@@ -676,6 +676,151 @@ def test_a_worker_is_settled_once_whoever_else_completes_it_and_its_last_problem
     assert told == [(wid, "done")] and had == [1] and len(d.chan.notified) == 1 and d.w.seen == {} and not hasattr(d.w, "settling")
 
 
+# a worker's end while another process holds the ledger past its wait (Dec 17): its row was in no list until a restart
+class Held:
+    """The ledger's write lock, held as another process holds it while it writes; the daemon's own wait for it cut to 20 ms."""
+
+    def __init__(self, d):
+        d.ledger.db.execute("PRAGMA busy_timeout=20")
+        self.db = sqlite3.connect(d.state / "ledger.sqlite", isolation_level=None, check_same_thread=False)
+
+    def __enter__(self):
+        self.db.execute("BEGIN IMMEDIATE")
+
+    def __exit__(self, *_):
+        self.db.execute("ROLLBACK")
+
+
+def not_taken(caplog):
+    return [r.getMessage() for r in caplog.records if "did not take its end" in r.getMessage()]
+
+
+def test_a_worker_that_ends_while_the_ledger_is_held_is_settled_by_the_next_pass_with_its_relay(tmp_path, monkeypatch, caplog):
+    """The write that says it finished failed after the row had left the live ones: no relay, its account held, until a restart.
+    Seen by the watch and again by a pass of the minute, both while the ledger is held; the first pass after settles it, once."""
+    caplog.set_level(logging.INFO, logger="yerk.workers")
+    d = daemon(tmp_path, monkeypatch)
+    told = []
+
+    async def hook(row, end):
+        told.append((row["id"], end["exit"], end["result"]))
+        return False
+    d.w.hooks[:] = [hook]
+
+    async def go():
+        out = await d.w.start("den", "tidy the shed")
+        (Path(out["staging"]) / "REPORT.md").write_text("the shed is tidy\n")
+        with Held(d):
+            finish(out["staging"])
+            with pytest.raises(sqlite3.OperationalError):
+                await d.w.complete(out["id"])                                    # as its watch has it
+            await d.w.reconcile()
+            assert d.ledger.worker_get(out["id"])["finished"] is None and list(d.w.live) == [out["id"]] and told == []
+        await d.w.reconcile()
+        assert d.w.live == {} and told == [(out["id"], "done", "the shed is tidy")]
+        await d.w.reconcile()
+        return out["id"]
+    wid = asyncio.run(go())
+    row = d.ledger.worker_get(wid)
+    assert (row["exit"], row["relay"]) == ("done", "waiting") and len(told) == 1
+    assert [r["message_id"] for r in d.ledger.inbound_open()] == [f"relay-{wid}"]
+    assert not_taken(caplog) == [f"worker {wid}: the ledger did not take its end (database is locked); the next pass tries again"]
+
+
+def test_a_start_that_failed_while_the_ledger_is_held_ends_did_not_start_with_its_own_words(tmp_path, monkeypatch):
+    d = daemon(tmp_path, monkeypatch)
+    held = Held(d)
+
+    def start(*a):
+        held.__enter__()                                                         # taken as the unit is refused
+        raise OSError("the user manager is out of units")
+    monkeypatch.setattr(d.w.launcher, "start", start)
+
+    async def go():
+        with pytest.raises(sqlite3.OperationalError):
+            await d.w.start("den", "look")
+        (wid, row), = d.w.live.items()
+        await d.w.reconcile()                                                    # held still: kept as it is, its words too
+        assert list(d.w.live) == [wid] and d.ledger.worker_get(wid)["finished"] is None
+        held.__exit__()
+        await d.w.reconcile()
+        return wid
+    row = d.ledger.worker_get(asyncio.run(go()))
+    assert (row["exit"], row["exit_detail"]) == ("did not start", "the user manager is out of units") and d.w.live == {}
+
+
+def test_one_worker_the_ledger_does_not_take_never_keeps_another_from_its_end_past_the_next_pass(tmp_path, monkeypatch, caplog):
+    """However often the one is refused: it is tried last the next time."""
+    caplog.set_level(logging.INFO, logger="yerk.workers")
+    d = daemon(tmp_path, monkeypatch)
+    worker_set, refused = d.ledger.worker_set, []
+
+    async def go():
+        a, b = await d.w.start("den", "look"), await d.w.start("loft", "look")
+
+        def kept(wid, **fields):
+            if "finished" in fields and wid == a["id"] and len(refused) < 3:
+                refused.append(wid)
+                raise sqlite3.OperationalError("disk I/O error")
+            return worker_set(wid, **fields)
+        monkeypatch.setattr(d.ledger, "worker_set", kept)
+        finish(a["staging"])
+        finish(b["staging"])
+        await d.w.reconcile()                                                    # it stops at the first, with a line
+        assert len(refused) == 1 and not d.ledger.worker_get(a["id"])["finished"]
+        await d.w.reconcile()
+        assert d.ledger.worker_get(b["id"])["exit"] == "done" and list(d.w.live) == [a["id"]]
+        for _ in range(2):
+            await d.w.reconcile()
+        return a["id"]
+    wid = asyncio.run(go())
+    assert d.ledger.worker_get(wid)["exit"] == "done" and d.w.live == {} and len(refused) == len(not_taken(caplog)) == 3
+
+
+def test_a_worker_stopped_in_its_line_while_the_ledger_is_held_never_starts_and_ends_stopped(tmp_path, monkeypatch):
+    """Put back among the live ones it is out of the line, so the account's next free place is never given to it."""
+    d = daemon(tmp_path, monkeypatch)
+    d.w.conf.per_account = 1
+    worker_set = d.ledger.worker_set
+
+    async def go():
+        a, b = await d.w.start("den", "look"), await d.w.start("den", "look again")
+        assert [r["id"] for r in d.w.in_line("one")] == [b["id"]]
+
+        def kept(wid, **fields):
+            if "finished" in fields and wid == b["id"]:
+                raise sqlite3.OperationalError("database is locked")
+            return worker_set(wid, **fields)
+        with monkeypatch.context() as m:
+            m.setattr(d.ledger, "worker_set", kept)
+            with pytest.raises(sqlite3.OperationalError):
+                await d.w.stop(b["id"])
+        finish(a["staging"])
+        await d.w.complete(a["id"])                                              # the account is free
+        assert len(d.w.launcher.calls) == 1 and list(d.w.live) == [b["id"]]
+        d.w.live[b["id"]]["started"] = 0.0                                       # past the minute a new unit is given
+        await d.w.reconcile()
+        return b["id"]
+    row = d.ledger.worker_get(asyncio.run(go()))
+    assert row["exit"] == "stopped" and d.w.live == {} and len(d.w.launcher.calls) == 1
+
+
+def test_an_error_of_the_ledger_in_the_telling_half_is_said_as_before_and_settles_nothing_twice(tmp_path, monkeypatch):
+    d = daemon(tmp_path, monkeypatch)
+
+    async def relay(row, end):
+        raise sqlite3.OperationalError("database is locked")
+    d.w.relay = relay
+
+    async def go():
+        out = await d.w.start("den", "look")
+        finish(out["staging"])
+        with pytest.raises(sqlite3.OperationalError):
+            await d.w.reconcile()
+        return out["id"]
+    assert d.ledger.worker_get(asyncio.run(go()))["exit"] == "done" and d.w.live == {}
+
+
 def test_an_error_of_the_ledgers_table_costs_no_end_no_relay_and_no_problem(tmp_path, monkeypatch, caplog):
     """The problems table gone while a worker ends badly: one line in the log, and the end and its relay are as ever; a look that
     failed is made again by the minute's pass, the worker long ended."""

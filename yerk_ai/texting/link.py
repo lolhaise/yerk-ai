@@ -53,6 +53,8 @@ class Link:
         self.reread, self.held_said = REREAD, False
         self.added: dict[str, float] = {}           # a person added while the link ran, with no chat watched yet -> when added
         self.relisted = asyncio.Event()             # set by relist: the link that is up reads the bridge's list again
+        self.unheard: Callable[[Person], int] | None = None    # the intake's: how many rows of a chat to read before it is watched
+        self.heard: Callable[[Person, list[dict[str, Any]]], None] | None = None    # ... and what takes them
         self.held = self._read()
 
     def _read(self) -> str:
@@ -134,7 +136,9 @@ class Link:
     async def _watch(self, b: Bridge, limit: int) -> None:
         """The listed people's 1:1 chats among the bridge's newest `limit` that are not watched yet, each watched from its
         cursor. One with none: a first start, from the newest row or tapback on it, never a replay; for a person added while
-        the link ran (`added`), from the first row made after they were added, so the text that starts a new chat is theirs."""
+        the link ran (`added`), from the first row made after they were added, so the text that starts a new chat is theirs.
+        Before the first of them is watched, the last texts of anyone whose words a restart lost are read again (`unheard`): a
+        watch hands on at once what came since, the owner's answer to them too."""
         got = (await b.request("chats.list", {"limit": limit}) or {}).get("chats", [])
         new: dict[int, Person] = {}
         for c in got if isinstance(got, list) else []:
@@ -144,6 +148,12 @@ class Link:
                 log.warning("texting: a chat of %s is not watched: %s", p.key, why)
                 continue
             new[int(c["id"])] = p
+        for cid, p in new.items():
+            if self.unheard is not None and self.heard is not None and (n := self.unheard(p)):
+                try:
+                    self.heard(p, (await b.request("messages.history", {"chat_id": cid, "limit": n}) or {}).get("messages") or [])
+                except BridgeError as e:                # the pair is made without them, as before; a bridge that is away ends the connect
+                    log.info("texting: the last texts of %s were not read again: %s", p.key, e)
         for cid, p in new.items():
             if str(cid) not in self.cursor:
                 since = self.added.get(p.key)

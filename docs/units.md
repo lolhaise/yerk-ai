@@ -181,7 +181,7 @@ One BLAS thread for the meaning scan; why, with the numbers: the comment at the 
 - IOSchedulingClass: `idle`
 - MemoryHigh: `2G`
 
-A stop ends the loop after the pass that runs (SIGTERM is handled); a pass that is a full rebuild can run past the 90 s default, and the WAL keeps the index consistent under the SIGKILL that follows. The daemon's recall reads the index file itself and treats a missing meaning search as keywords only for that query, so a restart here costs the vectors and the pinned pages until the first pass, never an answer. No setuid gain and a /tmp of its own (proven on a scratch install under systemd-run).
+A stop ends the loop after the pass that runs (SIGTERM is handled); a pass that is a full rebuild can run past the 90 s default, and the WAL keeps the index consistent under the SIGKILL that follows. The daemon's recall reads the index file itself and treats a missing meaning search as keywords only for that query, so a restart here never costs an answer, but every room's recall is keywords alone until the vectors are read (22 to 25 s at 1.35 million), and the pinned pages come back with the first pass: a deploy leaves this unit running where nothing it runs on moved (memindex.runs_on). No setuid gain and a /tmp of its own (proven on a scratch install under systemd-run).
 
 - NoNewPrivileges: `yes`
 - PrivateTmp: `yes`

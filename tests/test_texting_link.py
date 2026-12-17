@@ -58,6 +58,7 @@ class FakeBridge:
         self.subs: list[tuple[asyncio.StreamWriter, dict[str, Any]]] = []
         self.conns: list[asyncio.StreamWriter] = []
         self.server: asyncio.AbstractServer | None = None
+        self.refused: set[str] = set()                  # the methods it answers with an error
 
     async def start(self) -> None:
         self.server = await asyncio.start_unix_server(self.handle, self.path)
@@ -107,6 +108,9 @@ class FakeBridge:
             self.lines.append(req)
             m, p = req["method"], req.get("params") or {}
             after: list[dict[str, Any]] = []
+            if m in self.refused:
+                w.write((json.dumps({"jsonrpc": "2.0", "id": req["id"], "error": {"code": -32000, "message": f"no history of {A1}"}}) + "\n").encode())
+                continue
             if m == "chats.list":
                 res: Any = {"chats": list(self.chats.values())}
             elif m == "messages.history":             # a row's files only when asked for, as the Mac's bridge answers; no tapback row
@@ -362,6 +366,77 @@ def test_texting_is_off_by_default_and_with_mode_off(tmp_path, monkeypatch):
             for c in got:
                 c.close()
     assert opened == []
+
+
+@pytest.mark.parametrize("refused", [False, True], ids=["read-again", "a-history-refused"])
+def test_their_words_outlive_a_restart_in_the_pair_his_answer_makes_though_the_watch_hands_it_on_at_once(sock, tmp_path, monkeypatch, caplog, refused):
+    """A reply pair keeps their words in memory alone, so one made after a restart had none for a row with no card: a `none`, or a
+    reply drafted and not shown yet. Two daemons on the same folders, the owner's answers on the bridge between them, one of them
+    in another chat of the same person's, and the bridge hands them on as soon as a chat is watched. The texts are read again
+    before any is; where the bridge refuses, the link comes up all the same and the pair is as it was before."""
+    caplog.set_level("INFO", logger="yerk.texting")
+    private, state = tmp_path / "private", tmp_path / "state"
+    shutil.copytree(EXAMPLE_PRIVATE, private)
+    (private / "texting").mkdir()
+    listed(private / "texting")
+    (private / "yerkd.toml").write_text('[texting]\nmode = "dry"\n\n[imessage]\ncommand = ["true"]\n')
+    state.mkdir()
+    monkeypatch.setattr("yerk_ai.daemon.tlink.Link", lambda *a, **k: Link(*a, **{**k, "argv": None, "unix": sock}))
+
+    async def go() -> None:
+        fb = FakeBridge(sock)
+        fb.chat(1, A1)
+        fb.chat(2, B1)
+        fb.chat(4, A2)                                              # alex again, by address
+        await fb.start()
+        y = Yerkd(private, state)
+        tasks = [asyncio.create_task(c) for c in y.texting()]
+        link, took = y.texting_link
+        await until(lambda: link.connected)
+        said = [fb.add(4, "is the zorbquix free friday"), fb.add(2, "can I come saturday"), fb.add(2, "with the vexmorrow")]
+        for row in said:
+            fb.push(row)
+        await until(lambda: len(y.ledger.inbound_open("texting")) == 3)
+        took.quiet = 0.0
+        took.tick()                                                 # each burst closed: a row a person, decided before the restart
+        for who, cols in (("alex", {"state": "decided", "decision": "none"}),
+                          ("beta", {"state": "queued", "decision": "reply", "parts": json.dumps(["saturday is fine"])})):
+            y.ledger.texting_set(int((y.ledger.texting_last(who) or {})["id"]), **cols)
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        y.ledger.close()
+        fb.add(1, "friday works", from_me=True)                    # his own answers, made while Yerk was down
+        fb.add(2, "saturday, bring it", from_me=True)
+        fb.lines.clear()
+        fb.refused = {"messages.history"} if refused else set()
+        y = Yerkd(private, state)
+        tasks = [asyncio.create_task(c) for c in y.texting()]
+        link, took = y.texting_link
+        await until(lambda: link.connected)
+        await until(lambda: len([r for r in y.ledger.rows(20, "inbound") if r["sender"] == "owner"]) == 2)
+        pairs = {k: [json.loads(x) for x in (private / "texting" / "replies" / f"{k}.jsonl").read_text().splitlines()] for k in ("alex", "beta")}
+        theirs = {"alex": ["is the zorbquix free friday"], "beta": ["can I come saturday", "with the vexmorrow"]}
+        assert {k: [(d["chose"], d["drafted"], d["theirs"], d["his"]) for d in v] for k, v in pairs.items()} == {
+            "alex": [("none", [], theirs["alex"] * (not refused), ["friday works"])],
+            "beta": [("reply", ["saturday is fine"], theirs["beta"] * (not refused), ["saturday, bring it"])]}
+        order = [(x["method"], x["params"].get("chat_id"), x["params"].get("limit")) for x in fb.lines]
+        assert order == [("chats.list", None, 1000), ("messages.history", 1, 40), ("messages.history", 2, 40), ("messages.history", 4, 40),
+                         *(("watch.subscribe", c, None) for c in (1, 2, 4))]        # alex's first chat holds none of them, so the next is read
+        assert not took.unheard(took.people.people["alex"]) or refused              # in memory again: the next connect reads none
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        y.ledger.close()
+        await fb.stop()
+    asyncio.run(go())
+    logs = [r.getMessage() for r in caplog.records]
+    assert [x for x in logs if "not read again" in x] == [
+        f"texting: the last texts of {k} were not read again: bridge error -32000" for k in ("alex", "beta", "alex")] * refused
+    for word in ("zorbquix", "vexmorrow"):                          # in the day log as it was filed once, in the pair, and nowhere else
+        held = [f for f in tmp_path.rglob("*") if f.is_file() and word.encode() in f.read_bytes()]
+        assert sorted({f.parent.name for f in held}) == (["daily"] if refused else ["daily", "replies"]), held
+        assert sum(f.read_text().count(word) for f in held if f.parent.name == "daily") == 1 and not any(word in x for x in logs)
 
 
 C1 = "+15550000103"

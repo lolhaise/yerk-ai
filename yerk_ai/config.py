@@ -451,6 +451,10 @@ YERKD_WORDS = {
                   "built": "days what a finished worker's run built keeps in its folder: each virtual environment (a folder holding "
                            "pyvenv.cfg) and each folder named __pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules, "
                            "then deleted where it stands, never through the trash; the rest of its folder keeps `workers` days",
+                  "scratch_workers": "days a finished worker of the machine room (the room with `role = \"machine\"` in rooms.toml) that ended "
+                                     "clean keeps each folder of 1 MiB of disk or more at the top of its own, then deleted where it stands, "
+                                     "never through the trash; never one with a file named KEEP at its top or a .git anywhere in it, and a "
+                                     "worker of another room, or one that was cut, keeps all such folders `workers` days",
                   "scratch": "days a room's scratch, its work folder but inbox/ and any top folder holding a file named KEEP, keeps",
                   "scratch_mb": "megabytes a room's scratch keeps, its oldest files out first", "trash": "days the trash keeps what left",
                   "scratch_trash": "days the trash keeps a room's scratch"},

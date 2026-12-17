@@ -7,6 +7,7 @@ text and a mail. Every value here is a placeholder."""
 import base64
 import sqlite3
 import stat
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -367,6 +368,64 @@ def test_the_secret_rules_write_a_kind_and_never_the_secret():
     assert sources.body_line(h, b"a gateway token for you") == sources.HELD_MAIL
     assert sources.body_line(h, b"pin the note to the fridge") == "pin the note to the fridge"
     assert sources.body_line(h, b"") is None
+
+
+# Private keys, made up: each built here from pieces, so the repository's own scan finds none.
+LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+LINES = [*("".join(LETTERS[(7 * n * n + 13 * i * n + 5 * i + i * i) % 64] for i in range(64)) for n in range(1, 21)), "Qx7/pZ3+LmQ=="]
+OWN = ("Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-128-CBC,0123456789ABCDEF0123456789ABCDEF", "")
+GPG = ("Version: GnuPG v2", "Comment: made with https://example.test/averylongpathname here", "")
+
+
+def pem(kind="RSA ", nl="\n", before="", own=(), end=True, block=""):
+    """A made-up key, its lines parted by `nl`, each after `before`; with `end` False cut short in its last whole line."""
+    rows = [f"-----BEGIN {kind}" + f"PRIVATE KEY{block}-----", *own, *(LINES if end else LINES[:-1])]
+    rows += [f"-----END {kind}" + f"PRIVATE KEY{block}-----"] if end else []
+    return nl.join(before + x for x in rows)
+
+
+WHOLE = {"pkcs8": pem(""), "rsa": pem(), "ec": pem("EC "), "openssh": pem("OPENSSH "), "crlf": pem(nl="\r\n"), "quoted-in-a-mail": pem(before="> "),
+         "indented": pem(before="    "), "old-headers": pem(own=OWN), "on-one-line": pem(nl=" "), "inside-json": pem("", nl="\\n"),
+         "cut-short": pem(end=False), "pgp": pem("PGP ", own=GPG, block=" BLOCK")}
+CUT = {"crlf": pem(nl="\r\n", end=False), "quoted-twice": pem(before="> > ", end=False), "deep": pem(before=" " * 24, end=False),
+       "json-crlf": pem("", nl="\\r\\n", end=False), "old-headers": pem(own=OWN, end=False), "old-headers-on-one-line": pem(nl=" ", own=OWN, end=False),
+       "old-headers-in-json": pem(nl="\\n", own=OWN, end=False), "pgp": pem("PGP ", own=GPG, block=" BLOCK", end=False),
+       "a-day-logs-line": pem(nl=" / ", end=False), "a-string-joined": pem("", nl='\\n" +\n  "', end=False)}
+
+
+@pytest.mark.parametrize("key", [*WHOLE.values(), *CUT.values()], ids=[*WHOLE, *(f"cut-short-{k}" for k in CUT)])
+def test_a_private_key_goes_whole_with_its_body_and_what_stands_before_and_after_it_stays(key):
+    """Until Dec 17 the masker knew a private key by its header line alone, and left the whole body in every shape a mail, a text
+    or a room's message brings one in. A key cut short has no END line, so each long run of its letters goes."""
+    lead = key[:key.index("-----BEGIN")]                                                   # a quote's mark or an indent, before the first line
+    for masker in (sources.scrub, sources.keys_out):
+        assert masker(f"here is the key\n{key}\nthanks, talk at 9") == f"here is the key\n{lead}[private-key withheld]\nthanks, talk at 9"
+
+
+def test_puttys_private_lines_go_with_the_short_last_one_and_the_files_other_lines_stay():
+    shown = ["PuTTY-User-Key-File-3: ssh-rsa", "Public-Lines: 1", "A" * 40]
+    got = "\n".join([*shown, "Private-Lines: 21", *LINES, "Private-MAC: 0a1b"])
+    assert sources.scrub(got) == sources.keys_out(got) == "\n".join([*shown, "[private-key withheld]", "Private-MAC: 0a1b"])
+
+
+def test_a_text_that_only_names_a_keys_header_loses_the_header_alone_and_a_second_key_starts_at_its_own():
+    head = "-----BEGIN RSA " + "PRIVATE KEY-----"
+    assert sources.scrub(f"a file that opens with {head} is one: never paste it") == "a file that opens with [private-key withheld] is one: never paste it"
+    assert sources.scrub(f"{head}\nComment: see the note below\nit is short") == "[private-key withheld]\nComment: see the note below\nit is short"
+    assert sources.scrub(f"it says {head} at the top, like this: {pem()} see?") == "it says [private-key withheld] at the top, like this: [private-key withheld] see?"
+    assert sources.scrub(f"{pem(end=False)}\n{pem()}") == "[private-key withheld]\n[private-key withheld]"
+    assert sources.scrub(f"{head} and {'far from it ' * 2000} {head.replace('BEGIN', 'END')}").count("far from it") == 2000     # an END past 20,000
+    assert sources.scrub(f"the password: {pem()} ok") == "the password: [private-key withheld] ok"       # its own kind, though a password is said
+
+
+def test_no_text_made_of_headers_holds_the_masker():
+    """A live message's line is read with it while the daemon's other rooms wait, so it never reads the same piece twice over."""
+    head = "-----BEGIN RSA " + "PRIVATE KEY-----"
+    for text in (f"{head}\n" * 2000, (head + "Version: " * 9) * 2000, (head + ("Version:" + " a" * 45) * 6) * 300, head + " ab" * 100_000,
+                 "Private-Lines: 1 " * 10_000):
+        t0 = time.perf_counter()
+        sources.scrub(text), sources.keys_out(text)
+        assert time.perf_counter() - t0 < 2, text[:60]
 
 
 def test_a_person_room_never_reads_an_imported_text_or_mail_line(layer, monkeypatch):

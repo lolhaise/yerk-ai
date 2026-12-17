@@ -26,6 +26,7 @@ from .config import REPO, ROOM_KEYS, budgets, filled, load_toml, room_defaults, 
 from .context import NONE, TOPICAL, attachments_dir, chars, layer_dir, session_start
 from .ledger import Ledger
 from .mentions import Builder
+from .sources import PRIVATE_KEY
 from .texting import people as tpeople, sender as tsender
 from .workers import systemctl
 
@@ -50,6 +51,7 @@ SECRETS = {"key": re.compile(r"sk-ant-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{32,}|gh[
 MARK, CODE, SAVED = "[scrubbed]", "one-time code", "saved password"
 CARD = "saved card number"                              # need 140: its own kind, since a card is replaced, never changed
 SHAPES = sorted(SECRETS.items(), key=lambda x: x[0] == CODE)     # a one-time code's shape last
+WHOLE_KEY = re.compile(PRIVATE_KEY)                     # a private key with its body: "key" above names one by its header alone
 TEXT = (".md", ".txt", ".json", ".jsonl", ".csv", ".eml")
 SPENT = 2 * DAY                                         # a one-time code is dead this long after its own line's date
 
@@ -185,10 +187,10 @@ def label(f: Path, private: Path, state: Path) -> str:
 
 
 def unshaped(line: bytes, values: tuple[str, ...] = ()) -> bytes:
-    """The line with each secret-shaped value, then each of `values` it holds (the longest first), swapped for MARK until
-    none is left in it, the rest of its bytes and its newline as they were: the file keeps its line count and a second
-    scrub finds nothing."""
-    text = line.decode(errors="surrogateescape")
+    """The line with each private key on it, its body too, then each secret-shaped value, then each of `values` it holds (the
+    longest first), swapped for MARK until none is left in it, the rest of its bytes and its newline as they were: the file
+    keeps its line count and a second scrub finds nothing."""
+    text = WHOLE_KEY.sub(MARK, line.decode(errors="surrogateescape"))
     for _ in range(64):                                     # a value a pass; MARK matches no shape, so this ends
         if mo := next((x for rx in SECRETS.values() if (x := rx.search(text))), None):
             a, b = mo.span("v") if "v" in mo.re.groupindex else mo.span()
@@ -566,7 +568,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
 
     def code() -> None:                                         # yerk-index on older code than yerkd (four hours, 2026-10-20)
         ran, ix = ((status.ask(state) or {}) if status.alive(state) else {}).get("commit"), deploy.indexed(state)
-        if ran and ix and ran != ix:
+        if ran and ix and ran != ix and not deploy.stays(state, private, REPO):    # on another commit, yet on the same code: a deploy left it up
             found.append(f"{ORANGE} memory index: runs {ix[:7]}, yerkd {str(ran)[:7]}; {INDEX}")
 
     def fits() -> None:                                         # a part past its line goes out cut (2026-10-22), a topic rule on demand
