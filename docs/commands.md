@@ -426,13 +426,25 @@ the settings Yerk AI describes, with their values here and plain words
 a commit onto the running yerkd: fast-forward only, fast tests, the restart at once, the proof card to the machine room, else the rollback
 
 - `[REF]`: the commit (default: the daemon's tree's HEAD)
-- `--no-tests`: skip the fast tests and the recall check (the card says so)
+- `--no-tests`: skip the fast tests, the recall check (the card says so) and the replay
 - `--unit`: also move a systemd-run daemon onto units/yerkd.service
 - `--timers`: only install and turn on each timer in units/ not installed yet
 - `--check`: only the fast tests, each add-on's and the recall controls, as a deploy runs them, on the checkout as it stands: nothing moved, restarted or ledgered; 0 when all held
 - `--ledger-back`: put back the ledger copy a deploy that changed its layout kept, with the commit before it, the newer ledger set aside: refused with rows written since unless --force
 - `--dry-run`: with --ledger-back: say what it would do, change nothing
 - `--force`: with --ledger-back: put the copy back over rows written since it
+- `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the running yerkd's own, from its unit)
+- `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
+
+### yerk replay [REF]
+
+would a commit's gate answer the last days' real tool calls as the running one's does: both are asked, nothing is run, and each call they answer differently is listed, in kinds, under a mark. Exit 0: all the same and the replay believed, or --read with its mark; 3: something differs, or the replay is not to be believed, and nobody read it; 1: it could not run; 2: usage
+
+- `[REF]`: the commit to ask beside the running one (default: the checkout's branch on its remote, as last fetched)
+- `--days DAYS`: how many days of calls (default 7)
+- `--settings SETTINGS`: a folder with the rooms.toml and yerkd.toml REF will read; one it does not hold is the install's own
+- `--text`: the list keeps the input of a call from a room with people too
+- `--read MARK`: the mark of the list you have read: exit 0 when this replay's is the same
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the running yerkd's own, from its unit)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 

@@ -666,6 +666,15 @@ def cmd_deploy(a: argparse.Namespace) -> int:
     return deploy.run(private_dir(a.private, quiet=True), state_dir(a.state), a.ref or "", tests=not a.no_tests, unit_file=a.unit)
 
 
+def cmd_replay(a: argparse.Namespace) -> int:
+    """`yerk replay [REF]` (replay.py): the running version and REF asked what each would answer on the last days' real tool
+    calls; what they answer differently in kinds, its mark, and why it is not to be believed, when it is not. Exit 0: all the
+    same and believed, or --read with this mark; 3: read the list first; 1: it could not run; 2: usage."""
+    from . import replay
+    from .config import state_dir
+    return replay.main(private_dir(a.private, quiet=True), state_dir(a.state), a.ref or "", a.days, a.settings or "", a.text, a.read or "")
+
+
 def cmd_recall_bench(a: argparse.Namespace) -> int:
     """The fixed question set against the memory index (L63). Prints ids, ranks and rates, never a
     question's text or a snippet (the questions are about the owner's life); one JSON line per run
@@ -1343,7 +1352,7 @@ def parser() -> argparse.ArgumentParser:
     dp = sub.add_parser("deploy", help="a commit onto the running yerkd: fast-forward only, fast tests, the restart at "
                         "once, the proof card to the machine room, else the rollback")
     dp.add_argument("ref", nargs="?", help="the commit (default: the daemon's tree's HEAD)")
-    dp.add_argument("--no-tests", action="store_true", help="skip the fast tests and the recall check (the card says so)")
+    dp.add_argument("--no-tests", action="store_true", help="skip the fast tests, the recall check (the card says so) and the replay")
     dp.add_argument("--unit", action="store_true", help="also move a systemd-run daemon onto units/yerkd.service")
     dp.add_argument("--timers", action="store_true", help="only install and turn on each timer in units/ not installed yet")
     dp.add_argument("--check", action="store_true", help="only the fast tests, each add-on's and the recall controls, as a deploy "
@@ -1352,11 +1361,27 @@ def parser() -> argparse.ArgumentParser:
                     "with the commit before it, the newer ledger set aside: refused with rows written since unless --force")
     dp.add_argument("--dry-run", action="store_true", help="with --ledger-back: say what it would do, change nothing")
     dp.add_argument("--force", action="store_true", help="with --ledger-back: put the copy back over rows written since it")
-    for x in (ac, st, mo, rb, du, bn, ev, ab, su, ex, jb, sc, lc, rt, bk, rs, dc, dk, cu, dp, pc, fl, nd, ad, rm, cl, tx):
+    rp = sub.add_parser("replay", help="would a commit's gate answer the last days' real tool calls as the running one's does: both are "
+                        "asked, nothing is run, and each call they answer differently is listed, in kinds, under a mark. Exit 0: all the same "
+                        "and the replay believed, or --read with its mark; 3: something differs, or the replay is not to be believed, and "
+                        "nobody read it; 1: it could not run; 2: usage")
+    rp.add_argument("ref", nargs="?", help="the commit to ask beside the running one (default: the checkout's branch on its remote, as last fetched)")
+    rp.add_argument("--days", type=days, default=7.0, help="how many days of calls (default 7)")
+    rp.add_argument("--settings", help="a folder with the rooms.toml and yerkd.toml REF will read; one it does not hold is the install's own")
+    rp.add_argument("--text", action="store_true", help="the list keeps the input of a call from a room with people too")
+    rp.add_argument("--read", metavar="MARK", help="the mark of the list you have read: exit 0 when this replay's is the same")
+    for x in (ac, st, mo, rb, du, bn, ev, ab, su, ex, jb, sc, lc, rt, bk, rs, dc, dk, cu, dp, pc, fl, nd, ad, rm, cl, tx, rp):
         x.add_argument("--private", help="private folder (default: $YERK_PRIVATE, else "
-                       + ("the running yerkd's own, from its unit)" if x is dp else "the fake example layer)"))
+                       + ("the running yerkd's own, from its unit)" if x in (dp, rp) else "the fake example layer)"))
         x.add_argument("--state", help="state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
     return p
+
+
+def days(text: str) -> float:
+    """--days: a number of days above 0."""
+    if not 0 < (n := float(text)) < 10_000:
+        raise argparse.ArgumentTypeError(f"{text} is no number of days")
+    return n
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1365,7 +1390,7 @@ def main(argv: list[str] | None = None) -> int:
                 "jobs": cmd_jobs, "schedule": cmd_schedule, "web-watch": cmd_web_watch, "mail-watch": cmd_mail_watch, "accounts": cmd_accounts, "status": cmd_status, "morning": cmd_morning,
                 "recall-bench": cmd_recall_bench, "due": cmd_due, "cards": cmd_cards, "bench": cmd_bench, "eval": cmd_eval, "abilities": cmd_abilities, "explain": cmd_explain, "config": cmd_config,
                 "add": cmd_add, "remove": cmd_add, "setup": cmd_setup,
-                "deploy": cmd_deploy, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
+                "deploy": cmd_deploy, "replay": cmd_replay, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
                 "doctor": cmd_doctor,
                 "docs": cmd_docs, "changelog": cmd_changelog,
                 "curate": cmd_curate, "needs": cmd_needs, "calls": cmd_calls, "texting": cmd_texting}[a.cmd](a))

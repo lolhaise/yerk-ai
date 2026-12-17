@@ -4172,7 +4172,7 @@ class Yerkd:
             bare = tool == "Bash" and not str(ti.get("description") or "").replace("`", "").split()
             return ({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words.STEP_UNSAID}} if bare else {}), "", "", 0, None
         gid = self.ledger.gate(room=name, session_id=sid, turn=room.turn_key, gate=v.gate, decision=v.decision,
-                               tool=tool, rule=v.rule, detail=v.detail)
+                               tool=tool, rule=v.rule, detail=v.detail, tool_use_id=str(payload.get("tool_use_id") or "") or None)
         hold, in_place, held = 0, "", None
         if v.decision == "hold":
             hold = self.ledger.hold_add(name, v.rule, v.detail.split(":")[0], gid, key, cwd,

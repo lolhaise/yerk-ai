@@ -23,6 +23,7 @@ uv run yerk status                           # the card: each account's live met
 uv run yerk morning                          # the morning diff to the role = "machine" room (units/yerk-morning.timer: 06:30)
 uv run yerk deploy [REF] --private DIR       # REF onto the running yerkd: fast-forward only, fast tests, recall controls, the restart at once, proof, else rollback
 uv run yerk deploy --unit                    # the same, moving a systemd-run yerkd onto units/yerkd.service (Install below)
+uv run yerk replay [REF]                    # would REF answer the last week's real tool calls as the running version does: what it answers differently, nothing run
 uv run yerk retention --dry-run              # what the nightly sweep (units/yerk-retention.timer) would move to the trash or delete, by kind
 uv run yerk doctor --dry-run                 # the daily check (units/yerk-doctor.timer): a line per finding, one green line when all is well
 uv run yerk curate --dry-run --since 2026-10-19   # the night's card curation (units/yerk-curate.timer): what it would sweep and propose
