@@ -296,6 +296,7 @@ class Room:
         self.idle_seconds, self.turn_timeout, self.log_dir, self.meters = idle_seconds, turn_timeout, log_dir, meters
         self.lock = threading.Lock()
         self.rp: RoomProcess | None = None
+        self.procs: list[RoomProcess] = []        # each process the room made, its copies too, until it is over (_made, _up)
         self.busy = False
         self.reading = False                      # a turn's stream is being read: a new message folds
         self.queue: deque[Inbound] = deque()      # waiting for a process
@@ -361,8 +362,6 @@ class Room:
         self.midturn_of = ""                      # the key of the turn the copy in flight was made in, mid-turn ("": none)
         self.exited = threading.Event()           # clear while reap_idle or respec closes the process: _start waits for it,
         self.exited.set()                         # since the closing process holds its session's lock until it is gone
-        self.replaced = threading.Event()         # clear while the process a taken copy took the place of still closes, off the
-        self.replaced.set()                       # room's path (_take, _took): a start never waits for it, a new wall does (gone)
         self.cite: Callable[[str, float], str] | None = None   # a message's day-log cite (the daemon's), for a long tail
         self.pack = pack                          # a first message's recall pack, built at its write (the daemon's first_pack)
         self.packed: RoomProcess | None = None    # the process the pack was last written to: a rerun to it goes bare
@@ -510,6 +509,19 @@ class Room:
         except Exception as e:
             log.warning("room %s: the %s compaction failed (%s); not tried again before the next turn", self.name, why, e)
 
+    def _made(self, spec: RoomSpec, account: Account, evidence: Evidence | None = None) -> RoomProcess:
+        """Under the lock, a process of the room's, on its list from here until it is over (_up). Not started yet."""
+        rp = RoomProcess(spec, account, self.state, ledger=self.ledger, failures=self.failures, evidence=evidence,
+                         log=self.log_dir / f"{self.name}.jsonl" if self.log_dir else None, meters=self.meters.seen if self.meters else None)
+        self.procs = [*self._up(), rp]
+        return rp
+
+    def _up(self) -> list[RoomProcess]:
+        """Under the lock, the room's processes that are up or can still come up, its copies among them. One that is over
+        (RoomProcess.over) leaves the list here: as the next one is made, as a respec asks for it, at the reaper's next minute."""
+        self.procs = [rp for rp in self.procs if not rp.over()]
+        return self.procs
+
     def _fork_off(self, why: str = "a turn ended", at: int | None = None) -> None:
         """Under the lock, a turn ended in the copy's band (_ended): the room's session copied (--fork-session) and compacted
         off to the side, on the live process's own spec and account, so the copy's requests read the prompt cache the live
@@ -520,10 +532,7 @@ class Room:
         if self.fork is not None or self.ready is not None or not (self.rp and self.rp.alive()) or self._seeding():
             return
         live, self.tail, self.overtook, self.dropped, self.shrunk, self.midturn_of = self.rp, [], 0, "", False, ""
-        self.fork = rp = RoomProcess(replace(live.spec, fast=False), live.account, self.state, ledger=self.ledger,   # never fast:
-                                     failures=self.failures,                                                       # credits
-                                     log=self.log_dir / f"{self.name}.jsonl" if self.log_dir else None,
-                                     meters=self.meters.seen if self.meters else None)
+        self.fork = rp = self._made(replace(live.spec, fast=False), live.account)     # never fast: credits
         self.forked = time.time()
         n = self.context if at is None else at
         log.info("room %s: %s at %d of its %d tokens, %d under Claude Code's line, compacting a copy", self.name, why,
@@ -594,8 +603,6 @@ class Room:
         rp.evidence = self.evidence
         rp.adopt()
         old, self.rp, self.ready = self.rp, rp, None
-        if old:
-            self.replaced.clear()
         before, self.context, self.grown, self.last_active = self.context, t.context or self.context, False, time.time()
         tail, turns = self._tail(), self.overtook
         self.tail, self.overtook, self.midturn_of = [], 0, ""
@@ -629,7 +636,7 @@ class Room:
                          self.name, took, moved_with, Path(origin).stem if origin.endswith(".jsonl") else origin, rp.session_id, turns, tail)
             finally:
                 if old and old is not rp:
-                    threading.Thread(target=self._old_gone, args=(old, self.exited), name=f"precompact-old-{self.name}", daemon=True).start()
+                    threading.Thread(target=self._old_gone, args=(old,), name=f"precompact-old-{self.name}", daemon=True).start()
                 threading.Thread(target=rp.retire, name=f"precompact-end-{self.name}", daemon=True).start()
             return
         try:
@@ -639,7 +646,7 @@ class Room:
                      "later; %d turn(s) overtook it, the tail %d chars", self.name, took, before, self.context, rp.session_id,
                      old.session_id if old else "closed", waited, turns, tail)
             if old and old is not rp:
-                threading.Thread(target=self._old_gone, args=(old, self.replaced), name=f"precompact-old-{self.name}", daemon=True).start()
+                threading.Thread(target=old.close, name=f"precompact-old-{self.name}", daemon=True).start()
         finally:                                  # a row or a thread that failed costs its turn, never the room: the copy
             if end:                               # still ends and its session's lock is freed
                 try:
@@ -648,18 +655,23 @@ class Room:
                     self.exited.set()
                 log.info("room %s: the copy runs without fast mode, so it is closed; the next message resumes it with fast mode", self.name)
 
-    def _old_gone(self, old: RoomProcess, gone: threading.Event) -> None:
-        """The process a copy took the place of closed off the room's path, then `gone` set: `replaced` for a copy taken, `exited` for a
-        room moved, whose session the table still names (a restart, `--back`), so a start waits for the lock it holds (_move, _start)."""
+    def _old_gone(self, old: RoomProcess) -> None:
+        """A moved room's old process closed off the room's path, then `exited` set: the session table still names its session
+        (a restart, `--back`), so a start waits for the lock it holds (_move, _start)."""
         try:
             old.close()
         finally:
-            gone.set()
+            self.exited.set()
 
-    def gone(self, wait: float = 60.0) -> bool:
-        """Whether each process of the room's that was closing already (the reaper's, a move's, the one a taken copy replaced) has
-        ended, waited for `wait` seconds at most: with respec before it, none on an older wall is left (Yerkd.rewall)."""
-        return self.exited.wait(wait) and self.replaced.wait(wait)
+    def gone(self, before: list[RoomProcess], wait: float = 60.0) -> bool:
+        """Whether every process of `before`, the list a respec was given, is over (RoomProcess.over): waited for `wait` seconds at
+        most, whoever ends it and for whatever reason. One the room made since is none of them and is not waited for."""
+        end = time.monotonic() + wait
+        while not all(rp.over() for rp in before):
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.02)
+        return True
 
     def _dropped(self, rp: RoomProcess, t: Turn | None, started: float, why: str) -> None:
         """A copy the room did not take: ended, its transcript copy removed, the line and (when its /compact ran, the daemon
@@ -1325,6 +1337,7 @@ class Room:
         mid-turn); the session stays bound."""
         now = time.time() if now is None else now
         with self.lock:
+            self._up()                            # what has ended since its last look leaves the room's list
             if self.busy or not self.rp or (not force and now - self.last_active < self.idle_seconds):
                 return False
             rp, self.rp = self.rp, None
@@ -1336,15 +1349,18 @@ class Room:
         log.info("room %s: idle process closed, session %s kept", self.name, rp.session_id)
         return True
 
-    def respec(self, why: str = "the room's model, effort or account changed") -> bool:
+    def respec(self, why: str = "the room's model, effort or account changed", before: list[RoomProcess] | None = None) -> bool:
         """The room's model, effort or account changed, or a file its add-ons read at their start alone did (a person's
         /login, its browser.env): never mid-turn. With no turn running the process closes now, else when the turn ends (True);
-        the next message resumes the same session on the new spec (another account: as a hop does)."""
+        the next message resumes the same session on the new spec (another account: as a hop does). `before`: filled with every
+        process of the room's that is up as this is asked (_up), for a caller that waits until each is over (gone)."""
         with self.lock:
             self.stale = self.busy
             rp, self.rp = (None, self.rp) if self.busy else (self.rp, None)
             self._drop_fork(why)                  # a copy runs on the old spec, its add-ons on the old files
             later = self.stale
+            if before is not None:
+                before += self._up()
             if rp:
                 self.exited.clear()
         if rp:
@@ -1668,14 +1684,13 @@ class Room:
 
     def _start(self, account: Account, fresh: bool = False) -> None:
         self.exited.wait(30)                      # a message that came in while the idle close still waited for the old process
-        log_path = self.log_dir / f"{self.name}.jsonl" if self.log_dir else None
         spec = self.spec()
         if self.stale and self.ran:              # a hop or retry inside the turn that changed the settings
             spec.model, spec.extra_args = self.ran.model, self.ran.extra_args       # stays on the turn's own
         spec.model = str(self.conf["model"]) if self.out_of else spec.model   # every account out of the pinned model: the room's own
         self.ran = spec
-        rp = RoomProcess(spec, account, self.state, ledger=self.ledger, failures=self.failures, log=log_path,
-                         meters=self.meters.seen if self.meters else None, evidence=self.evidence)
+        with self.lock:
+            rp = self._made(spec, account, self.evidence)
         try:
             rp.start(fresh=fresh)
         finally:                                 # owed from the step that keeps the start: a start that fails after it (its
@@ -1685,8 +1700,8 @@ class Room:
         if lost := rp.fast_lost:                 # its /fast on got no result: a late one would be read as the next line's reply,
             rp.close()                           # so the room runs on a process launched as on main, without fast mode
             spec.fast = False
-            rp = RoomProcess(spec, account, self.state, ledger=self.ledger, failures=self.failures, log=log_path,
-                             meters=self.meters.seen if self.meters else None, evidence=self.evidence)
+            with self.lock:
+                rp = self._made(spec, account, self.evidence)
             rp.start(fresh=fresh)
             took = rp.took_files or (took and not fresh)
         self.rp = rp

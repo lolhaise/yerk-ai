@@ -46,7 +46,7 @@ from .channels.page import Page
 from .config import (EFFORTS, REPO, SHELLS, STARTS, RoomTable, account_and_model, account_named, added, assistants, audience, budgets, clamped_window, discord_id, fast_on,
                      flag, joined, load_toml, models, override, owner_alone, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools,
                      rooms, state_dir, table, trusted, uncapped, write_private, writes_own)
-from .engine import FAST_MODELS, RoomSpec, SessionTable, answers, fast_probe, made_for
+from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, answers, fast_probe, made_for
 from .ledger import Ledger, problem_key
 from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
@@ -416,10 +416,12 @@ class Yerkd:
     async def rewall(self) -> str:
         """Every room with a wall given one that names each room there is now: its process, where one is up, closed, all of them at
         once and each on a thread of its own (a close takes 15 s while a shell still runs in it, and the shared threads answer every
-        room's hooks), its session going on at its next message. "" once every one from before is gone, a close the reaper had begun
-        too; else why a new room cannot be served (NEW_ROOM_NOT_YET): a room in the middle of a reply is never cut or waited for."""
+        room's hooks), its session going on at its next message. "" once every process each of them had before is over, by the operating
+        system's word: the one closed here, a copy being compacted, whatever another close had begun on (Room.respec, Room.gone). Else why
+        a new room cannot be served (NEW_ROOM_NOT_YET): a room in the middle of a reply is never cut or waited for."""
         def anew(r: Room) -> bool | None:
-            return None if r.respec("a room was added: its wall names it") else r.gone()
+            before: list[RoomProcess] = []
+            return None if r.respec("a room was added: its wall names it", before) else r.gone(before)
         walled = [r for n, r in self.rooms.items() if trusted(self.room_confs[n])]
         if not walled:
             return ""
@@ -437,8 +439,9 @@ class Yerkd:
         what came of it and its line. "refused": a start would refuse it too, in its words; nothing was written. "restart": every
         table is as it was, and only a restart serves it now, the line saying why ("" with no channel up to serve it on).
         "served": its walls, its settings and its tools are what a restart would give it, every other room's wall names it and no
-        process from before that wall is left (rewall), all before its channel answers; no reply was cut. Under rooms_lock, which
-        the caller holds, for a room this daemon does not run."""
+        process from before that wall is left (rewall), all before its channel answers; no reply was cut. What its person typed there
+        since the channel was made is read then, as a start reads it (DiscordChannel.catch_up); a read that fails leaves the room
+        served. Under rooms_lock, which the caller holds, for a room this daemon does not run."""
         dc, why = self.link, words.NEW_ROOM_NOT_YET
         if getattr(dc, "add_room", None) is None:
             return "restart", ""
@@ -482,10 +485,14 @@ class Yerkd:
             raise
         with contextlib.suppress(OSError, ValueError):     # yerkd.json's rooms, for `yerk status`; its start stays the start's
             write_private(f := self.state / "yerkd.json", json.dumps({**json.loads(f.read_text()), "rooms": sorted(self.rooms)}))
+        log.info("new room %s: served with no restart", name)
+        try:                                           # no await ahead of it: one typed since would be the place it reads from
+            await dc.catch_up(dc.names[name], self.rooms[name])
+        except Exception as e:
+            log.warning("new room %s: what was typed there before it was served could not be read: %s", name, e)
         if folded:                                     # its browser's file is a folder, said as a start says it
             with contextlib.suppress(Exception):
                 await self.jobs.alert(None, folded, 0)
-        log.info("new room %s: served with no restart", name)
         return "served", words.NEW_ROOM_SERVED
 
     def room_drop(self, name: str) -> None:
@@ -2725,20 +2732,21 @@ class Yerkd:
         """The `new_room` tool (need 170): a person's room made from an owner room, on the owner's own words of this turn
         (owner_said), by `yerk room add`'s own road with no chat moved in (move.add: a channel of its own with the person let
         in, the layer written from the person template with the voice, never copied from the room it is made like, the block
-        loaded and through the people guard before anything is written; no test webhook), then setup's restart, which
-        puts rooms.toml and the new layer back when yerkd gives no status on them. A name already a room or a layer, a person
-        not a Discord user id, a voice voice_of refuses, a `who` not one sentence of three words or more, or a `like` that is
-        no person room on Discord: refused, and nothing made. One call at a time, setup's switch waiting too (rooms_lock), so
-        a second reads the first one's block. With no words of the owner's this turn, made on their standing word for `like`
-        alone (need 195: each room made ahead of its person took their words, and its jobs' word a line after the restart),
-        for the owner alone, MAKES_A_DAY a day (on_word); `standing` on or off keeps or takes back that word (makes_word)."""
+        loaded and through the people guard before anything is written; no test webhook), then served at once with nothing
+        restarted, or left to setup's restart where only one serves it (serve_made). A name already a room or a layer, or one a
+        room had before, a person not a Discord user id, a voice voice_of refuses, a `who` not one sentence of three words or
+        more, or a `like` that is no person room on Discord: refused, and nothing made. One call at a time, setup's switch
+        waiting too (rooms_lock), so a second reads the first one's block. With no words of the owner's this turn, made on their
+        standing word for `like` alone (need 195: each room made ahead of its person took their words, and its jobs' word one
+        more line once it was served), for the owner alone, MAKES_A_DAY a day (on_word); `standing` on or off keeps or takes
+        back that word (makes_word)."""
         if not self.owner(room) or room not in self.rooms:
             return {"ok": False, "line": words.NEW_ROOM_OWNER_ONLY}
         if standing.strip():
             return self.makes_word(room, standing, like, said)
         if (word := self.owner_said(room, said) is None) and like.strip() not in self.makes(room):
             return {"ok": False, "line": words.PEOPLE_NOT_SAID}
-        async with self.rooms_lock:          # from the name check to the restart's hand-off, the day's count too
+        async with self.rooms_lock:          # from the name check until it is served or handed to a restart, the day's count too
             if word and (why := self.on_word(room, person)):
                 return {"ok": False, "line": why}
             return await self.new_room(room, name, person, voice, who, like, word)
@@ -2809,7 +2817,8 @@ class Yerkd:
         return got
 
     async def new_room(self, room: str, name: str, person: str, voice: str, who: str, like: str, word: bool = False) -> dict[str, Any]:
-        """tool_new_room's own steps, under rooms_lock; a name Yerk writes a folder of in the private folder is never taken.
+        """tool_new_room's own steps, under rooms_lock; a name Yerk writes a folder of in the private folder is never taken, nor one a
+        room had before: its folder, with that person's uploads, sign-ins and added people, or its session, would be the new person's.
         `word`: made on the owner's standing word (made_on). Made, the room is served at once, with nothing restarted (serve_made):
         setup's restart serves it only where a room with a wall is in a reply or its serving failed, its line saying which, and a
         block a start would refuse is put back with nothing restarted."""
@@ -2817,6 +2826,8 @@ class Yerkd:
         rs = rooms(self.private, own=True)
         if not logins.NAME.fullmatch(n) or f"{n}-on-yerk" in rs or n in move.OWN_NAMES or (self.private / n).exists():
             return {"ok": False, "line": words.NEW_ROOM_NAME.format(name=words.no_paths(name.strip())[:60])}
+        if (self.state / "rooms" / f"{n}-on-yerk").exists() or f"{n}-on-yerk" in SessionTable(self.state / "sessions.json").load():
+            return {"ok": False, "line": words.NEW_ROOM_BEFORE.format(name=f"{n}-on-yerk")}     # what it kept would be this person's
         if (most := walls.tmp_name_max(self.state)) >= len("a-on-yerk") and len(f"{n}-on-yerk") > most:   # its shell's sockets fit
             return {"ok": False, "line": words.NEW_ROOM_LONG.format(name=f"{n}-on-yerk", most=most - len("-on-yerk"))}
         if not pid:

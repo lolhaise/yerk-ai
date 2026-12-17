@@ -2024,6 +2024,7 @@ def in_room(line: str, room: str) -> str:
 NEW_ROOM_OWNER_ONLY = "not made: new_room answers in the owner's own rooms only"
 NEW_ROOM_NAME = ("not made: {name} is no new name; a room's name is lowercase letters, digits and hyphens, not a room or a folder "
                  "already, nor one Yerk writes a folder of itself")
+NEW_ROOM_BEFORE = "not made: a room named {name} was here before, and what it kept is still on this machine; pick another name"
 NEW_ROOM_LONG = ("not made: {name} is too long a name for this box, where a room's shell keeps its network sockets in a folder "
                  "named for the room; the part before -on-yerk may have {most} characters at most")   # walls.tmp_name_max
 NEW_ROOM_PERSON = "not made: person is the Discord user id of the one the room is for, the owner's own for a test the owner plays"
@@ -2039,7 +2040,7 @@ NEW_ROOM_MADE = ("made: #{room}, its person let in; it starts sealed, from a new
                  "and plug-ins; channel {channel}")
 NEW_ROOM_BY_HAND = "restart yerkd: the new room answers from its start"
 # what came of serving it while yerkd runs (Yerkd.serve_new): served, refused as a start would refuse it, or only a restart serves it, and why
-NEW_ROOM_SERVED = "served now: it answers from the next message there; nothing restarted and no reply was cut"
+NEW_ROOM_SERVED = "served now: it answers there; nothing restarted and no reply was cut"
 NEW_ROOM_JOBS = "; a job booked from here in it needs no {word}, as in {like}"
 NEW_ROOM_REFUSED = ("not made: Yerk would not start with it: {why}\nits block is out of rooms.toml and its folder in the trash, and nothing "
                     "restarted; its channel #{room}, the person let in, is there still: delete it on Discord to use the name again")

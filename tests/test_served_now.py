@@ -12,26 +12,30 @@ import asyncio
 import dataclasses
 import json
 import shutil
+import signal
 import sys
 import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace as NS
 
 import anyio
 import pytest
+from discord.utils import time_snowflake
 from test_discord import BOT, Chan, Msg
 from test_new_room import ASK, MADE, NEWCOMER, made, tool, tree  # noqa: F401  (new_room on a fake Discord, setup's restart kept)
 from test_standing_rooms import JOBS, ahead, word
 
 import yerk_ai.channels.discord as dmod
-from yerk_ai import logins, memory, move, setup, walls, words
+from yerk_ai import engine, logins, memory, move, setup, walls, words
 from yerk_ai.accounts import Account
 from yerk_ai.channels.discord import DiscordChannel
 from yerk_ai.config import EXAMPLE_PRIVATE, RoomTable, audience, load_toml, people, room_id, rooms
 from yerk_ai.daemon import Yerkd
+from yerk_ai.engine import RoomProcess, Turn
 from yerk_ai.room import Inbound, Room
 
 FAKE = Path(__file__).with_name("fake_claude.py")
@@ -316,6 +320,112 @@ def test_a_message_in_a_served_room_s_channel_runs_a_turn_there_filed_as_its_own
     assert len(lines) == 1 and NEW in lines[0] and audience(NEW, y.room_confs[NEW]) in lines[0], lines
 
 
+class Fresh(Chan):
+    """A room's channel, its history read from a place on, as discord.py reads it: `places`, each place it was read from."""
+
+    def __init__(self, cid):
+        super().__init__(cid)
+        self.places = []
+
+    async def history(self, after=None, **kw):
+        self.places.append(after.id)
+        for m in [m for m in self.past if m.id > after.id]:
+            yield m
+
+
+def typed_before(box, ago):
+    """A block for the new room on a channel made `ago` seconds ago, and what was typed there since: a stranger's line, then its person's."""
+    cid, at = (time_snowflake(datetime.now(timezone.utc) - timedelta(seconds=s)) for s in (ago, ago / 2))
+    box.chans[cid] = ch = Fresh(cid)
+    ch.past = [Msg(ch, at, "a stranger's line", author=HER), Msg(ch, at + 1, "how is the fern", author=NEW_PERSON)]
+    box.add(block().replace("discord:24", f"discord:{cid}"))
+    return ch, *ch.past
+
+
+def filed(y, text):
+    return [ln for p in y.memory.daily.glob("*.md") for ln in p.read_text().splitlines() if text in ln]
+
+
+@pytest.mark.parametrize("road", ["served", "a restart"])
+def test_what_its_person_typed_before_a_new_room_was_served_is_answered_once_as_the_room_s_and_a_stranger_s_never(box, road):
+    """The person is let into the channel some seconds before the room is served, and one who waits for it types at once. Read from the
+    channel's own making on, as the room is served and by a restart's recovery alike; the same message come in live, or a reconnect's
+    catch-up after it, is the one already answered."""
+    y = box.start() if road == "served" else None
+    ch, theirs, mine = typed_before(box, 40)
+    y = y or box.start()
+
+    async def go():
+        y.link.loop = asyncio.get_running_loop()
+        if road == "served":
+            assert await y.serve_new(NEW) == ("served", words.NEW_ROOM_SERVED)
+        else:
+            await y.link.recover(ch.id, y.rooms[NEW])
+        await y.link.on_message(mine)
+        await until(lambda: any("how is the fern" in m.content for m in ch.sent) and not y.rooms[NEW].busy, 30)
+        await y.link.catch_up(ch.id, y.rooms[NEW])
+        assert not y.rooms[NEW].busy
+    asyncio.run(go())
+    assert ch.places == [ch.id, mine.id] and [m.content for m in ch.sent if "how is the fern" in m.content] == ["echo: how is the fern"]
+    assert y.ledger.inbound_get(str(mine.id))["state"] == "answered" and y.ledger.inbound_get(str(theirs.id)) is None
+    assert len(lines := [ln for ln in filed(y, "how is the fern") if f"m:{mine.id}" in ln]) == 1
+    assert NEW in lines[0] and audience(NEW, y.room_confs[NEW]) in lines[0]
+
+
+def test_a_message_live_the_moment_a_new_room_is_served_never_hides_the_one_typed_before_it(box, monkeypatch):
+    """The read begins where the last message the room took stands: one that came in live ahead of it would leave the earlier one unread."""
+    y = box.start()
+    ch, _, mine = typed_before(box, 40)
+    later, real = Msg(ch, mine.id + 1, "and the moss", author=NEW_PERSON), y.room_serve
+
+    async def said(*a):                                                # a line of a start's, said as the room is served
+        await asyncio.sleep(0.01)
+        return "a made-up line"
+    monkeypatch.setattr(y, "browsers", said)
+    monkeypatch.setattr(y.jobs, "alert", said)
+    monkeypatch.setattr(y, "room_serve", lambda *a: real(*a) or asyncio.ensure_future(y.link.on_message(later)) and None)
+
+    async def go():
+        y.link.loop = asyncio.get_running_loop()
+        assert (await y.serve_new(NEW))[0] == "served"
+        await until(lambda: all((y.ledger.inbound_get(str(m.id)) or {}).get("state") == "answered" for m in (mine, later)) and not y.rooms[NEW].busy, 30)
+    asyncio.run(go())
+    assert ch.places == [ch.id]
+
+
+def test_a_channel_made_more_than_an_hour_ago_with_no_message_of_the_room_s_is_not_read(box):
+    """It has no place to read from, as ever: what stands there was typed to whoever was there before."""
+    y = box.start()
+    ch, _, mine = typed_before(box, 3700)
+
+    async def go():
+        y.link.loop = asyncio.get_running_loop()
+        assert (await y.serve_new(NEW))[0] == "served"
+        await y.link.recover(ch.id, y.rooms[NEW])
+    asyncio.run(go())
+    assert ch.places == [] and y.ledger.inbound_get(str(mine.id)) is None and not y.rooms[NEW].busy
+
+
+def test_a_read_of_what_was_typed_before_that_fails_is_a_log_line_and_the_room_stays_served(box, caplog):
+    y = box.start()
+    ch, _, mine = typed_before(box, 40)
+
+    async def broken(after=None, **kw):
+        ch.places.append(after.id)
+        raise OSError(104, "a made-up fault")
+        yield
+    ch.history = broken
+
+    async def go():
+        y.link.loop = asyncio.get_running_loop()
+        assert await y.serve_new(NEW) == ("served", words.NEW_ROOM_SERVED)
+        await y.link.on_message(mine)                                  # and answers from here
+        await until(lambda: any("how is the fern" in m.content for m in ch.sent) and not y.rooms[NEW].busy, 30)
+    asyncio.run(go())
+    assert ch.places == [ch.id] and NEW in y.link.names and NEW in y.room_confs and box.asked == []
+    assert sum("typed there before it was served could not be read" in m for m in caplog.messages) == 1
+
+
 # T4, what a start refuses
 def spoiled(text, add, at=NEW):
     """`text` with `add` as the first lines of `at`'s own table."""
@@ -451,16 +561,15 @@ def test_a_room_with_a_wall_in_the_middle_of_a_reply_leaves_the_new_one_to_the_r
     table is as it was, and where it ran already no other room's process is closed for nothing."""
     y = box.start()
     box.add(block())
-    before, r = asit(y), y.rooms[WALLED]
+    before, r, real = asit(y), y.rooms[WALLED], Room.respec
     r.rp = proc = Process()
-    if begins == "before":
-        r.busy = True
-    else:
-        real = r.respec
-        monkeypatch.setattr(r, "respec", lambda why: setattr(r, "busy", True) or real(why))
-    assert serve(y) == ("restart", words.NEW_ROOM_NOT_YET["reply"]) and not proc.closed and r.rp is proc and r.stale is (begins == "meanwhile")
+    r.busy = begins == "before"
+    with monkeypatch.context() as m:
+        if begins == "meanwhile":
+            m.setattr(Room, "respec", lambda self, *a: setattr(self, "busy", True) or real(self, *a))
+        assert serve(y) == ("restart", words.NEW_ROOM_NOT_YET["reply"])
+    assert not proc.closed and r.rp is proc and r.stale is (begins == "meanwhile")
     r.busy, r.stale, r.rp = False, False, None
-    vars(r).pop("respec", None)
     assert asit(y) == before
 
 
@@ -618,22 +727,10 @@ def test_a_room_with_a_wall_whose_table_would_turn_its_sandbox_off_is_refused_ru
     assert (what, line) == ("refused", words.no_paths(str(start.value))) and "needs the daemon's wall whole" in line
 
 
-@pytest.mark.parametrize("ending", ["its own", "the reaper's", "a copy's"])
-def test_a_process_that_ends_late_is_waited_for_before_the_new_room_is_answered(box, ending):
-    """The close this serving asked, one the minute's reaper had begun just before, and the one of the process a compacted copy took
-    the place of, which closes off the room's path: each runs on an older wall until it has ended."""
+def test_the_close_a_serving_asks_is_waited_for_before_the_new_room_is_answered(box):
     y, gate, began = box.start(), threading.Event(), threading.Event()
     r = y.rooms[WALLED]
-    slow = Process(lambda: began.set() or gate.wait(10))
-    if ending == "a copy's":
-        r.rp, took = Process(), threading.Thread(target=r._old_gone, args=(slow, r.replaced))
-        r.replaced.clear()
-        took.start()
-    else:
-        r.rp = slow
-        if ending == "the reaper's":
-            threading.Thread(target=r.reap_idle, args=(None, True)).start()
-            began.wait(10)
+    r.rp = slow = Process(lambda: began.set() or gate.wait(10))
     box.add(block())
 
     async def go():
@@ -647,22 +744,6 @@ def test_a_process_that_ends_late_is_waited_for_before_the_new_room_is_answered(
     assert asyncio.run(go())[0] == "served" and slow.closed and r.rp is None
 
 
-def test_a_copy_taken_clears_the_wait_for_the_process_it_replaced_until_that_one_has_ended(box):
-    """Room._take and _took themselves, whose old process closes in a thread of its own."""
-    y, gate = box.start(), threading.Event()
-    r, old, copy = y.rooms[WALLED], Process(lambda: gate.wait(10)), Process()
-    copy.adopt, copy.session_id, copy.fork_of, copy.record = (lambda: None), "a-copy", "a-session", lambda *a, **k: None
-    turn = NS(context=10, ended=time.time(), outcome="ok", compacted=1)
-    r.rp = old
-    with r.lock:
-        took = r._take(copy, turn, time.time())
-    assert r.rp is copy and not r.gone(0.01)
-    r._took(*took)
-    assert not r.gone(0.01)
-    gate.set()
-    assert r.gone(10) and old.closed
-
-
 def test_a_process_that_will_not_close_leaves_the_new_room_to_the_restart(box):
     y = box.start()
 
@@ -672,6 +753,374 @@ def test_a_process_that_will_not_close_leaves_the_new_room_to_the_restart(box):
     y.rooms[WALLED].rp = Process(broken)
     box.add(block())
     assert serve(y) == ("restart", words.NEW_ROOM_NOT_YET["close"]) and asit(y) == before
+
+
+# T9, no process of a room from before the new one is up, or can still come up, as the new one is answered
+MANY = 20                                             # seconds a test's own gate stands at most
+
+
+def late(monkeypatch, rp, how="close"):
+    """`rp`'s end (`how`) made to last until the gate opens, its process up meanwhile. A close is asked for real and finds the process
+    stopped by a signal, as a shell running in the background keeps a real one up to 15 s; an end_now, which kills after 5 s, is itself
+    held. Whether it was asked, and the gate."""
+    asked, gate, real = threading.Event(), threading.Event(), getattr(rp, how)
+    if how == "close":
+        rp.proc.send_signal(signal.SIGSTOP)
+
+    def end(*a, **k):
+        asked.set()
+        if how != "close":
+            gate.wait(MANY)
+        return real(*a, **k)
+    monkeypatch.setattr(rp, how, end)
+    return asked, NS(set=lambda: rp.proc.send_signal(signal.SIGCONT)) if how == "close" else gate
+
+
+def running(rp):
+    """Whether the operating system has a process of `rp`'s: never Yerk's own word for it."""
+    return rp.proc is not None and rp.proc.poll() is None
+
+
+def started(y, name=WALLED):
+    """Room `name` with its process up, a real one (the fake Claude Code), as a turn's start leaves it."""
+    r = y.rooms[name]
+    r._start(r._account())
+    assert running(r.rp)
+    return r, r.rp
+
+
+def beside(r, monkeypatch):
+    """One more process of `r`'s up, the room's own now, while an older one still closes: a start waits for that close 30 s at most
+    (Room._start), here not at all."""
+    with monkeypatch.context() as m:
+        m.setattr(r.exited, "wait", lambda most: False)
+        r._start(r._account(), fresh=True)
+    return r.rp
+
+
+def forked(r):
+    """A copy of the room's session made as a turn's end in its band makes one (Room._ended): its thread starts it."""
+    with r.lock:
+        r._fork_off()
+    assert r.fork is not None
+    return r.fork
+
+
+def ended(r, thread="precompact"):
+    """The copy's own thread is over: nothing of it starts after this."""
+    end = time.monotonic() + MANY
+    while any(t.name == f"{thread}-{r.name}" for t in threading.enumerate()):
+        assert time.monotonic() < end, "never over"
+        time.sleep(0.005)
+
+
+def answered(y, monkeypatch, *procs):
+    """Which of `procs` were up at the moment the new room's channel was answered: a row of them for each room put in the adapter."""
+    rows, real = [], y.link.add_room
+    monkeypatch.setattr(y.link, "add_room", lambda *a, **k: rows.append([running(p) for p in procs]) or real(*a, **k))
+    return rows
+
+
+async def waits(task, most=0.5):
+    """Whether a serving is still not over after a time the whole of one fits in many times."""
+    return not (await asyncio.wait({task}, timeout=most))[0]
+
+
+def walled_from(box, settings):
+    """Whether a process launched with `settings` keeps its shell from the new room's layer and its folder."""
+    fs = settings["sandbox"]["filesystem"]
+    return all(any(p.resolve().is_relative_to(Path(e)) for e in fs[k]) for p in (box.priv / "layers" / NEW, box.state / "rooms" / NEW)
+               for k in ("denyRead", "denyWrite"))
+
+
+def on_disk(box):
+    """What the walled room's next process is launched with, and every other settings file in its folder."""
+    folder = box.state / "rooms" / WALLED
+    return json.loads((folder / "settings.json").read_text()), sorted(p.name for p in folder.glob("settings-*"))
+
+
+def held_start(monkeypatch, at):
+    """The next copy's start held until the gate opens: "before" its launch, or "inside" it, its settings not written yet."""
+    began, gate, settings, write = threading.Event(), threading.Event(), RoomProcess.launch_settings, engine.write_private
+
+    def hold(mine):
+        if mine and not began.is_set():
+            began.set()
+            gate.wait(MANY)
+    if at == "before":
+        monkeypatch.setattr(RoomProcess, "launch_settings", lambda self: hold(self.fork_of) or settings(self))
+    else:
+        monkeypatch.setattr(engine, "write_private", lambda path, *a: hold(path.name.startswith("settings")) or write(path, *a))
+    return began, gate
+
+
+@pytest.mark.parametrize("at", ["before", "inside"])
+def test_a_copy_still_starting_when_a_room_is_made_never_comes_up_on_the_wall_from_before_it(box, monkeypatch, at):
+    """A turn's end, a quiet room's compaction or `yerk room freshen` makes a copy on the live process's own wall, and a new room can be
+    made in the moment it takes to start. Not launched yet, it never is, and its settings are written nowhere; caught in the middle
+    of its launch, it is up for a moment, and the new room is answered only once it has ended."""
+    y = box.start()
+    r, live = started(y)
+    was = on_disk(box)
+    began, gate = held_start(monkeypatch, at)
+    copy = forked(r)
+    assert began.wait(MANY) and copy.proc is None and not walled_from(box, copy.spec.settings)
+    box.add(block())
+    rows = answered(y, monkeypatch, live, copy)
+
+    async def go():
+        task = asyncio.create_task(y.serve_new(NEW))
+        if at == "inside":
+            assert await waits(task) and NEW not in y.link.names and not running(live)
+            gate.set()
+        return await asyncio.wait_for(task, MANY)
+    try:
+        assert asyncio.run(go())[0] == "served" and rows == [[False, False]]
+    finally:
+        gate.set()
+    ended(r)
+    assert (copy.proc is None) is (at == "before") and not running(copy), "a process came up on the older wall once the room was answered"
+    assert on_disk(box) == was == (live.spec.settings, [])             # the older file, untouched by the copy, and nothing of the copy's left
+    engine.SessionLock(box.state / "locks" / f"{copy.session_id}.lock").acquire().release()     # what it took is free
+
+
+def test_a_copy_already_up_has_ended_before_a_new_room_is_answered_however_long_that_takes(box, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_COMPACT_SLOW", "60")
+    y = box.start()
+    r, live = started(y)
+    copy = forked(r)
+    began, gate = late(monkeypatch, copy, "end_now")
+    box.add(block())
+    rows = answered(y, monkeypatch, live, copy)
+
+    async def go():
+        await until(lambda: running(copy))
+        task = asyncio.create_task(y.serve_new(NEW))
+        await until(began.is_set)
+        assert await waits(task) and NEW not in y.link.names and running(copy) and not running(live)
+        gate.set()
+        return await asyncio.wait_for(task, MANY)
+    try:
+        assert asyncio.run(go())[0] == "served" and rows == [[False, False]]
+    finally:
+        gate.set()
+    ended(r)
+
+
+def compacted():
+    """A copy's compaction, over."""
+    t = Turn(started=time.time())
+    t.ended, t.outcome, t.compacted, t.context = time.time(), "ok", {}, 10
+    return t
+
+
+def way_back(r, a):
+    """A room moved to a new session goes back (`yerk room freshen ROOM --back`)."""
+    (r.state / "rooms" / r.name / "moved.json").write_text(json.dumps({
+        "from": "an-older-session", "from_transcript": "", "from_account": "one", "copy": "a-copy", "copy_transcript": "", "to": a.session_id,
+        "at": time.time(), "from_audience": a.spec.audience}))
+    assert r.back()[0]
+
+
+def in_fast_mode(r, a):
+    """A copy taken by a room that runs in fast mode: launched without it, it closes at once (_take, _took)."""
+    r.ran = NS(fast=True, model=sorted(engine.FAST_MODELS)[0])
+    with r.lock:
+        took = r._take(a, compacted(), time.time())
+    r._took(*took)
+
+
+def moved_on(r, a, copy=False):
+    """A copy the room moved from (_move, _took): the old process closes in a thread of its own, and so does the copy, its transcript kept."""
+    other = NS(fork_of="a-session", session_id="a-copy", record=lambda *a, **k: None, retire=lambda: None)
+    r.rp = None
+    if not copy:
+        r.exited.clear()
+    r._took(a if copy else other, compacted(), time.time(), None if copy else a, 0, 0, 0, False, 5)
+
+
+def replaced(r, a):
+    """A copy taken: the process it was made from closes in a thread of its own (_take, _took)."""
+    copy = Process()
+    copy.adopt, copy.session_id, copy.fork_of, copy.record = (lambda: None), "a-copy", "a-session", lambda *a, **k: None
+    with r.lock:
+        took = r._take(copy, compacted(), time.time())
+    r._took(*took)
+
+
+CLOSERS = {                                           # who ends it: how it is asked, and which of its ends that comes down to
+    "the reaper": (lambda r, a: r.reap_idle(None, True), "close"),
+    "a change of its settings": (lambda r, a: r.respec("a made-up change"), "close"),
+    "a copy taken in fast mode": (in_fast_mode, "close"),
+    "a move": (moved_on, "close"),
+    "the way back": (way_back, "close"),
+    "who it answers changed": (lambda r, a: r._new_audience(), "close"),
+    "a copy taken": (replaced, "close"),
+    "a copy dropped": (lambda r, a: setattr(r, "rp", None) or r._dropped(a, None, time.time(), "a made-up reason"), "end_now"),
+    "a copy moved from": (lambda r, a: moved_on(r, a, copy=True), "end_now"),
+}
+
+
+@pytest.mark.parametrize("who", CLOSERS)
+def test_whoever_ends_a_process_from_before_a_new_room_it_has_ended_before_that_one_is_answered(box, monkeypatch, who):
+    """Each of them ends one late, as a shell in the background holds it, while the close this serving asks, of a process the room
+    started since, ends first: the new room waits for the last of the two."""
+    y = box.start()
+    r, older = started(y)
+    if who == "the reaper":                                            # of a copy the room took: its process as any other from then on
+        older = forked(r)
+        ended(r)
+        assert r.rp is older
+    ask, how = CLOSERS[who]
+    began, gate = late(monkeypatch, older, how)
+    threading.Thread(target=ask, args=(r, older), daemon=True).start()
+    assert began.wait(MANY) and r.rp is not older
+    newer = beside(r, monkeypatch)
+    if who == "a copy taken":                                          # a second one, the process it took the place of closed first
+        replaced(r, newer)
+    box.add(block())
+    rows = answered(y, monkeypatch, older, newer)
+
+    async def go():
+        if who == "the way back":                                      # the room is held meanwhile, as in a reply
+            assert await y.serve_new(NEW) == ("restart", words.NEW_ROOM_NOT_YET["reply"]) and running(older) and NEW not in y.link.names
+            gate.set()
+            await until(lambda: not r.busy)
+            return await y.serve_new(NEW)
+        task = asyncio.create_task(y.serve_new(NEW))
+        await until(lambda: not running(newer))
+        assert await waits(task) and NEW not in y.link.names and running(older)
+        gate.set()
+        return await asyncio.wait_for(task, MANY)
+    try:
+        assert asyncio.run(go())[0] == "served" and rows == [[False, False]]
+    finally:
+        gate.set()
+
+
+@pytest.mark.parametrize("fast", [False, True], ids=["taken", "taken in fast mode"])
+def test_a_copy_taken_while_the_reaper_closes_the_process_it_was_made_from_leaves_the_new_room_waiting_for_that_one(box, monkeypatch, fast):
+    """The reaper's minute copies a quiet room and then closes its process: the copy, compacted meanwhile, is the room's next process,
+    or with fast mode on closes at once. Its own close, or this serving's of it, ends first, and said so for both."""
+    y = box.start()
+    r, older = started(y)
+    read, compacts = RoomProcess.read_turn, threading.Event()
+    monkeypatch.setattr(RoomProcess, "read_turn", lambda self, *a, **k: (self.fork_of and compacts.wait(MANY)) and None or read(self, *a, **k))
+    copy = forked(r)
+    began, gate = late(monkeypatch, older)
+    threading.Thread(target=r.reap_idle, args=(None, True), daemon=True).start()
+    assert began.wait(MANY) and r.rp is None and not r.exited.is_set()
+    r.ran = NS(fast=fast, model=sorted(engine.FAST_MODELS)[0])
+    compacts.set()
+    ended(r)                                                            # taken
+    assert (r.rp is None and not running(copy)) if fast else (r.rp is copy and running(copy))
+    box.add(block())
+    rows = answered(y, monkeypatch, older, copy)
+
+    async def go():
+        task = asyncio.create_task(y.serve_new(NEW))
+        await until(lambda: not running(copy))
+        assert await waits(task) and NEW not in y.link.names and running(older)
+        gate.set()
+        return await asyncio.wait_for(task, MANY)
+    try:
+        assert asyncio.run(go())[0] == "served" and rows == [[False, False]]
+    finally:
+        gate.set()
+
+
+@pytest.mark.parametrize("copy_is", ["up, its end slow", "in the middle of its launch"])
+def test_a_message_right_after_the_new_wall_is_asked_for_runs_on_it_and_neither_holds_the_new_room_up_nor_is_ended(box, monkeypatch, copy_is):
+    """Its process started after the ask, so its wall names the new room: only those from before are waited for. And what a copy of before
+    writes as it is launched is never what that process is launched with."""
+    monkeypatch.setenv("FAKE_CLAUDE_COMPACT_SLOW", "60")
+    y, ch = box.start(), box.chans[CHANNEL[WALLED]]
+    r, first = started(y)
+    if copy_is.startswith("up"):
+        copy = forked(r)
+        began, gate = late(monkeypatch, copy, "end_now")
+    else:
+        began, gate = held_start(monkeypatch, "inside")
+        copy = forked(r)
+    box.add(block())
+
+    async def go():
+        y.link.loop = asyncio.get_running_loop()
+        await until(lambda: running(copy) if copy_is.startswith("up") else began.is_set())
+        task = asyncio.create_task(y.serve_new(NEW))
+        await until(lambda: r.fork is None and not running(first) and began.is_set())
+        await y.link.on_message(Msg(ch, 950, "how is the fern", author=HIS))
+        await until(lambda: any("how is the fern" in m.content for m in ch.sent) and not r.busy, 30)
+        assert not task.done() and NEW not in y.link.names
+        rows = answered(y, monkeypatch, first, copy, r.rp)
+        gate.set()
+        return await asyncio.wait_for(task, MANY), rows
+    try:
+        got, rows = asyncio.run(go())
+    finally:
+        gate.set()
+    ended(r)
+    assert got[0] == "served" and rows == [[False, False, True]] and running(r.rp) and not running(copy)
+    assert walled_from(box, r.rp.spec.settings) and on_disk(box) == (r.rp.spec.settings, [])
+
+
+def test_a_process_that_has_not_ended_when_the_wait_is_over_leaves_the_new_room_to_the_restart(box, monkeypatch):
+    """Its close came back and the operating system still has it: the line says a room's process did not close, and every table is as it was."""
+    y, gone = box.start(), Room.gone
+    r, stuck = started(y)
+    monkeypatch.setattr(stuck, "close", lambda *a: None)
+    monkeypatch.setattr(Room, "gone", lambda self, *a: gone(self, *a, 0.3))        # the wait, its 60 s cut short
+    assert r.reap_idle(None, True) and r.rp is None
+    before = asit(y)
+    box.add(block())
+    try:
+        assert serve(y) == ("restart", words.NEW_ROOM_NOT_YET["close"]) and asit(y) == before and running(stuck)
+    finally:
+        RoomProcess.close(stuck)
+    assert serve(y)[0] == "served"
+
+
+def test_the_room_s_list_of_its_processes_holds_none_that_has_ended_after_twenty_turns_copies_and_closes(box, monkeypatch):
+    y = box.start()
+    r, starts, real = y.rooms[WALLED], [], RoomProcess.start
+    monkeypatch.setattr(RoomProcess, "start", lambda self, **k: starts.append(self) or real(self, **k))
+
+    async def go():
+        y.link.loop = asyncio.get_running_loop()
+        for n in range(20):
+            assert r.submit(Inbound(f"9{n:02}", "person", f"turn {n}")) == "started"
+            await until(lambda: not r.busy, 30)
+            assert running(r.rp) and r.rp in r.procs and len(r.procs) <= 2, n
+            if n % 5 == 2:
+                assert forked(r) in r.procs                            # taken as it ends, the process before it closing
+                await until(lambda: r.fork is None and r.rp is starts[-1], 30)
+            elif n % 5 == 4:
+                (r.respec if n % 2 else lambda: r.reap_idle(None, True))()
+    asyncio.run(go())
+    assert len(starts) == 8 and r.rp is None
+    ended(r, "precompact-old")
+    assert not r.reap_idle() and r.procs == [] and not any(running(p) for p in starts)
+    monkeypatch.setattr(RoomProcess, "launch_settings", lambda self: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        r._start(r._account())                                          # a start that failed can start nothing later
+    assert len(starts) == 9 and not r.reap_idle() and r.procs == []
+
+
+def test_the_second_process_one_start_makes_is_on_the_list_as_the_first_was(box, monkeypatch):
+    """A start whose own /fast on had no answer closes that process and runs on another (Room._start)."""
+    y = box.start()
+    r, starts, real = y.rooms[WALLED], [], RoomProcess.start
+
+    def start(self, **k):
+        starts.append(self)
+        assert self in r.procs
+        got = real(self, **k)
+        self.fast_lost = len(starts) == 1
+        return got
+    monkeypatch.setattr(RoomProcess, "start", start)
+    r.fast_told = True                                                  # its line about fast mode is said already
+    r._start(r._account())
+    assert len(starts) == 2 and not running(starts[0]) and r.rp is starts[1] and r.procs == [r.rp]
 
 
 # what else a start does for a room, and what may stand in its way
@@ -688,8 +1137,9 @@ def test_a_loop_over_the_rooms_that_waits_half_way_goes_on_when_one_is_served_me
 
     async def catch_up(cid, room):
         caught.append(room.name)
-        half.set()
-        await served.wait()
+        if room.name != NEW:                                           # the new one's own, as it is served
+            half.set()
+            await served.wait()
     y.link.catch_up, y.link.recovered, served = catch_up, True, asyncio.Event()
 
     async def go():
@@ -703,7 +1153,7 @@ def test_a_loop_over_the_rooms_that_waits_half_way_goes_on_when_one_is_served_me
         assert not reaper.done(), reaper
         reaper.cancel()
     asyncio.run(go())
-    assert caught == [HOME, HERS, WALLED] and seen == []
+    assert caught == [HOME, NEW, HERS, WALLED] and seen == []
 
 
 def test_the_rooms_tables_are_read_by_other_threads_while_one_is_added():

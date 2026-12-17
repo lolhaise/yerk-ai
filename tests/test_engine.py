@@ -11,7 +11,7 @@ import pytest
 from yerk_ai import mcp_server
 from yerk_ai.accounts import Account
 from yerk_ai.config import table
-from yerk_ai.engine import STREAM_FLAGS, RoomProcess, RoomSpec, SessionBusy, Turn, project_dir
+from yerk_ai.engine import STREAM_FLAGS, RoomProcess, RoomSpec, SessionBusy, SessionLock, Turn, project_dir
 from yerk_ai.ledger import Ledger
 from yerk_ai.lifted.classify import FailureTable
 
@@ -133,6 +133,43 @@ def test_one_live_process_per_session(make):
         rp.start()
         with pytest.raises(SessionBusy):
             make().start()
+
+
+@pytest.mark.parametrize("fork", [False, True], ids=["its own", "a copy"])
+@pytest.mark.parametrize("ask", ["end_now", "close", "discard", "retire"])
+def test_a_process_whose_end_was_asked_before_its_launch_is_never_launched(make, tmp_path, ask, fork):
+    """The ask used to be lost on one with nothing to end yet, which came up after it. Its start raises: no settings written, no log
+    line, nothing launched, and its session's lock free again once it is closed."""
+    with make() as rp:
+        rp.start()
+    made, rp = len(records(tmp_path)), make()
+    rp.spec.settings = {"sandbox": {"enabled": True}}
+    getattr(rp, ask)()
+    with pytest.raises(RuntimeError, match="its end was asked before it was launched"):
+        rp.start(fork=fork)
+    assert rp.proc is None and rp.over() and len(records(tmp_path)) == made and not list(rp.room_dir.glob("settings*.json"))
+    with pytest.raises(SessionBusy):
+        SessionLock(rp.lock.path).acquire()
+    rp.close()
+    SessionLock(rp.lock.path).acquire().release()
+
+
+def test_a_process_is_over_once_it_has_ended_or_its_start_failed_and_a_copy_s_settings_file_goes_with_it(make, tmp_path):
+    with make() as rp:
+        assert not rp.over()                              # made, and it can still come up
+        rp.start()
+        assert not rp.over()
+        with pytest.raises(SessionBusy):
+            (other := make()).start()
+        assert other.proc is None and other.over()
+        rp.spec.settings = {"sandbox": {"enabled": True}}
+        with make() as copy:
+            copy.spec.settings = {"sandbox": {"enabled": False}}
+            copy.start(fork=True)
+            own = [p.name for p in rp.room_dir.glob("settings*.json")]
+            assert own == [f"settings-{copy.session_id}.json"] and str(rp.room_dir / own[0]) in copy.argv()
+        assert copy.over() and not rp.over() and not list(rp.room_dir.glob("settings*.json"))
+    assert rp.over()
 
 
 def test_failure_is_classified_and_ledgered(make):

@@ -27,6 +27,7 @@ import yerk_ai.move as move
 from yerk_ai import context, mcp_server, memory, nolink, setup, words
 from yerk_ai.config import REPO, load_toml, rooms
 from yerk_ai.daemon import WHO_MOST
+from yerk_ai.engine import SessionTable
 from yerk_ai.room import Inbound
 
 GUILD, NEWCOMER, MADE = 100, 41, "77"
@@ -314,6 +315,28 @@ def test_a_name_yerk_writes_a_folder_of_is_refused_while_that_folder_is_not_ther
         assert tool(y, name=name, voice=str(voice)) == {"ok": False, "line": words.NEW_ROOM_NAME.format(name=name)}, name
     assert "backups" in move.OWN_NAMES and not (y.private / "backups").exists()
     assert fake.calls == [] and changes == [] and tree(y.private) == kept
+
+
+@pytest.mark.parametrize("left", ["its folder", "its session", "nothing"])
+def test_a_name_a_room_had_before_is_refused_with_nothing_made_since_what_that_one_kept_would_be_the_new_person_s(made, left):
+    """A room taken out of rooms.toml leaves its folder in the state folder (its uploads, its browser's sign-ins, the people added to it)
+    and its row in sessions.json: a new person's room of that name would open on them. Each alone is enough; with neither, it is made."""
+    y, home, fake, changes, voice = made
+    y.link, calls = y.channels["example-room"], len(fake.calls)
+    if left == "its folder":
+        (inbox := y.state / "rooms" / "tryout-on-yerk" / "work" / "inbox").mkdir(parents=True)
+        (inbox / "letter.txt").write_text("an older person's\n")
+    elif left == "its session":
+        SessionTable(y.state / "sessions.json").bind("tryout-on-yerk", "an-older-session", "one")
+    before, state = tree(y.private), tree(y.state / "rooms")
+    got = tool(y, voice=str(voice))
+    if left == "nothing":
+        assert got["ok"] and got["line"].endswith(words.NEW_ROOM_SERVED) and "tryout-on-yerk" in y.link.names
+        return
+    assert got == {"ok": False, "line": "not made: a room named tryout-on-yerk was here before, and what it kept is still on this machine; "
+                                        "pick another name"}
+    assert tree(y.private) == before and tree(y.state / "rooms") == state and len(fake.calls) == calls and changes == []
+    assert "tryout-on-yerk" not in y.room_confs and "tryout-on-yerk" not in y.link.names and not y.made
 
 
 def test_room_add_refuses_a_name_yerk_writes_a_folder_of(layer, capsys):  # noqa: F811
