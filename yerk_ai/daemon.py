@@ -2000,7 +2000,7 @@ class Yerkd:
             log.error("texting is off: no way to the Mac's bridge ([imessage] host and socket, or a mac.json)")
             return []
         link = tlink.Link(who, self.state, took.take, self.to_machine, argv=argv, mode=str(conf["mode"]))
-        self.texting_link = (link, took)
+        self.texting_link, link.unheard, link.heard = (link, took), took.unheard, took.heard
         if (report := str(conf.get("report") or "")) not in self.room_confs:
             return [link.start(), took.run()]
         named = [a for n in self.room_confs[report].get("accounts") or [] for a in self.accounts if a.name == n]    # its order

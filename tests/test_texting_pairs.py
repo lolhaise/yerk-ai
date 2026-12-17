@@ -362,6 +362,38 @@ def test_after_a_restart_a_cards_quotes_stand_in_for_their_words_and_a_none_keep
     assert [(x["chose"], x["theirs"]) for x in w.pairs("delta")] == [("none", [])]
 
 
+def test_only_the_texts_a_restart_lost_are_kept_again_ahead_of_any_since_with_his_open_pair_left_open(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """What the link reads again before it watches a chat (Link.unheard, heard), at the intake: only texts of the last two hours
+    cost a read, the bridge's other rows are left alone, and a row that is no row costs one log line with no word of a text."""
+    w = World(tmp_path)
+    w.them("from this morning", w.now - 3 * HOUR)
+    w.fresh()
+    p = w.p()
+    assert w.it.unheard(p) == 0                                     # nothing of the last two hours: no read
+    lost = [w.them("is the van free friday", w.now - 900), w.them("for the move", w.now - 890)]
+    assert w.it.unheard(p) == 0                                     # in memory still
+    w.row("lol ok", w.now - 800, "none")
+    w.owner("friday works", w.now - 700)
+    assert [x["his"] for x in w.pairs()] == [["friday works"]]
+    heard = w.it.pairs.heard["gamma"]
+    for g in lost:
+        del heard[g]
+    assert w.it.unheard(p) == 2 * pairs.HEARD
+    rows = [{"id": 9, "guid": "gamma-new", "text": "one the watch has not handed on"}, {"id": 8, "guid": lost[1], "text": "for the move"},
+            {"id": 7, "guid": lost[0], "text": "is the van free friday"}, {"id": 6, "guid": "his", "is_from_me": True, "text": "his own"}]
+    w.it.heard(p, rows)
+    assert list(w.it.pairs.heard["gamma"].values()) == ["is the van free friday", "for the move", "lol ok"] and w.it.unheard(p) == 0
+    w.owner("bring straps", w.now - 650)                            # still the pair his last text opened
+    assert [x["his"] for x in w.pairs()] == [["friday works", "bring straps"]]
+    w.fresh()
+    w.it.heard(p, [{"id": "no number", "guid": lost[0], "text": "wumplebrack"}])
+    assert w.it.pairs.heard == {} and [r.getMessage() for r in caplog.records if "read again" in r.getMessage()] == [
+        "texting: the last texts of gamma were not read again: ValueError"]
+    for n in range(pairs.HEARD + 5):                                # more in two hours than are ever kept: nothing is lost
+        w.them(f"text {n}", w.now - 600 + n)
+    assert w.it.unheard(p) == 0
+
+
 def test_a_pairs_folder_that_cannot_be_made_costs_one_log_line_and_nothing_else(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """T8 (R4), at the intake: a plain file stands where the folder goes."""
     caplog.set_level(logging.DEBUG)
