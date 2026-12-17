@@ -76,6 +76,7 @@ The program itself: the Python package behind the `yerk`, `yerkd` and `yerk-inde
 - `github.py`: Talks to GitHub: finds, reads and merges the self-upgrade loop's pull requests, and looks one up for you.
 - `needs.py`: Missing abilities: a room files what it could not do, and one worker builds that ability for every room.
 - `pipeline.py`: Takes a filed need through build, checks, a fresh review, merge and deploy, one at a time; sensitive ones wait.
+- `replay.py`: `yerk replay`: asks the running version and a new one what each would answer on last week's real tool calls, and lists what differs.
 - `shape.py`: The rule-shape check: scores each rule file a room loads against Anthropic's prompting guide, by exact counts.
 - `taste-rubric.md`: The instructions given to the taste judge: decide whether you would complain about one reply, and why.
 - `taste_eval.py`: `yerk eval taste`: measures how well the taste judge agrees with the replies you complained about or accepted.

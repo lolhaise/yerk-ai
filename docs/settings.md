@@ -269,6 +269,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `tree`: the daemon's checkout (default: the unit's working folder)
 - `tests`: the fast tests run before a restart (default test_scrub, test_budget, test_card and test_style)
 - `wall`: the fast tests, each add-on's (at `yerk add` too) and the recall controls run behind a hidden worker's wall, the tree, the layer and the state read-only, the network open, the network slice's to close (not built; default true); a check whose folder or test path the wall would hide never starts, and one ended at its time limit says so; false runs them as plain children of the deploy (or of `yerk add`), with its rights and environment, and the card says so
+- `replay`: a deploy that changes Yerk AI's own code asks the version that runs and the new one what each would answer on the last week's real tool calls, and its card says how many are answered differently; it never stops a deploy (default true; `yerk replay` runs it by hand and lists them)
 - `cap_minutes`: the longest a deploy, or setup's restart, waits for a full memory index rebuild to end, the one thing it waits for (default 60)
 - `proof_seconds`: how long the proof may take (default 60)
 
