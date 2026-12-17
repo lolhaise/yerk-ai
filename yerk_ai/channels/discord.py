@@ -72,7 +72,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 import discord
 from discord.http import handle_message_parameters
-from discord.utils import time_snowflake
+from discord.utils import snowflake_time, time_snowflake
 
 from .. import addons, cuts, files as extracted, nolink, pictures, status, transcribe, watch, words
 from ..config import EFFORTS, audience, room_id, uncapped, write_private
@@ -104,6 +104,7 @@ QUICK = 1.0           # seconds a slash command may take before its answer is de
 TOKEN_LIFE = 900.0    # seconds an interaction's token lives: its answer can be edited or deleted till then
 OFFER_LIFE = 300.0    # seconds a saved secret's offer (its button in the room) answers the owner's tap; then it ends
 RETRY = 60.0          # seconds before a channel is read again after a message the ledger could not take (disk-full drill b)
+JUST_MADE = 3600.0    # seconds a channel with no ledgered message is read from its making on (catch_up)
 SETTLE = 30.0         # seconds another assistant's message sits with no edit or delete before it is filed (its card never is)
 ANSWER_SETTLE = 6.0   # seconds its message sits with no edit before it is the answer a held message waits for
 WATCH_WAIT = 150.0    # rooms.toml `watch_wait` unset: the most seconds a held message waits for that answer
@@ -388,6 +389,15 @@ class DiscordChannel:
         for cid in (channel_id, watch) if watch else (channel_id,):
             self.rooms[cid], self.people[cid] = room, people
         self.sites[channel_id] = sites
+
+    def drop_room(self, name: str) -> None:
+        """add_room undone (Yerkd.room_drop): no message of its channels is room `name`'s from now on. Each map is made new, never
+        cut in place, so a loop over one that waits half way (on_ready's) ends on the map it began with."""
+        mine = {c for c, r in self.rooms.items() if r.name == name}
+        self.rooms = {c: r for c, r in self.rooms.items() if c not in mine}
+        self.people = {c: ids for c, ids in self.people.items() if c not in mine}
+        self.sites = {c: ids for c, ids in self.sites.items() if c not in mine}
+        self.names = {n: c for n, c in self.names.items() if n != name}
 
     def answer(self, room: str, people: frozenset[int]) -> None:
         """The people `room` answers besides the owner from its next message on, in both channels add_room gave it (the
@@ -1016,9 +1026,12 @@ class DiscordChannel:
         """The owner's messages the channel got since the last one ledgered: 50 at most, however many others wrote
         between them, which never count; each filed and taken as on_message does. After every ready, since a gateway
         session Discord let go replays nothing (network drill 3), and again RETRY s after a message the ledger could
-        not take (disk-full drill b); a channel with no ledgered message yet has no place to read from."""
+        not take (disk-full drill b). A channel with no ledgered message yet is read from its own making when that was less than
+        JUST_MADE s ago, by its id: a room made for someone who types at once, before it is served. An older one has no place to read from."""
         self.retry.discard(cid)
         last, left = self.ledger.last_inbound(str(cid)), 50
+        if not last and time.time() - snowflake_time(cid).timestamp() < JUST_MADE:
+            last = str(cid)
         if not last:
             return
         ch = self.client.get_channel(cid) or await self.client.fetch_channel(cid)

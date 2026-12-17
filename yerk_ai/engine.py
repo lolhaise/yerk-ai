@@ -465,12 +465,15 @@ class RoomProcess:
         self.events: queue.Queue[tuple[float, dict[str, Any] | None]] = queue.Queue()
         self.answers: queue.Queue[dict[str, Any] | None] = queue.Queue()   # control responses (size), never a turn's
         self.proc: subprocess.Popen[bytes] | None = None
+        self.no_launch = False                 # its end was asked, or its start failed: what is not launched yet never is (never_launch)
+        self._launching = threading.Lock()     # held from start's last look at that to `proc`: an end is asked before it or after it
         self.session_id = ""
         self.resume_arg: str | None = None
         self.fork_of: str | None = None        # a copy's (start(fork=True)): the session it was copied from, until adopt()
         self.took_files = False                # its session took the current start files (kept_start): fresh, or its kept text gone
         self.lock: SessionLock | None = None
         self.room_dir = state / "rooms" / spec.room
+        self.settings_path = self.room_dir / "settings.json"   # what it is launched with; a copy's is a file of its own (_open)
         self.stderr_path = self.room_dir / "stderr.log"
         self.stderr_from = 0                   # stderr.log's size when this process started: its own lines come after
         self._log: IO[str] | None = None
@@ -499,7 +502,7 @@ class RoomProcess:
         if s.allow:
             a += ["--allowedTools", ",".join(s.allow)]
         if self.launch_settings():
-            a += ["--settings", str(self.room_dir / "settings.json")]
+            a += ["--settings", str(self.settings_path)]
         if s.context_file:
             a += ["--append-system-prompt-file", str(s.context_file)]
         return a + s.extra_args
@@ -510,7 +513,16 @@ class RoomProcess:
         session under a new id (--fork-session), for a compaction off to the side (Room._precompact); it is never bound
         in the session table, so the room's row and its hooks' token stay the live process's until adopt(). The one place a
         session is chosen: one made for another audience than the spec's (answers) is never resumed (a new one is minted,
-        as with no row) nor copied, and a `resume` of one is refused."""
+        as with no row) nor copied, and a `resume` of one is refused. Its end asked before it launched (never_launch): it raises,
+        no settings written and nothing launched, and what it took is freed by close, as after any start that fails; one that
+        failed launches nothing later either."""
+        try:
+            return self._open(fresh, resume, fork, audience)
+        except BaseException:
+            self.never_launch()
+            raise
+
+    def _open(self, fresh: bool, resume: str | None, fork: bool, audience: str) -> str:
         row = None if fresh else self.sessions.get(self.spec.room)
         if resume and not answers(audience, self.spec.audience):
             raise RuntimeError(f"room {self.spec.room}: the session to resume was made for another audience: never resumed here")
@@ -535,6 +547,8 @@ class RoomProcess:
             if not self.resume_arg:
                 raise RuntimeError(f"room {self.spec.room}: no bound session to copy")
             self.fork_of, self.session_id = self.resume_arg, str(uuid.uuid4())
+            self.settings_path = self.room_dir / f"settings-{self.session_id}.json"   # a copy dropped as it launches never writes its
+            # older wall over what the room's next process is launched with
         # a resumed session's totals come back with it, so its first turn is measured from its newest row's; a copy's, unknown
         self.spent = 0.0 if not self.resume_arg else None if fork or not self.ledger else self.ledger.last_spent(self.session_id)
         (self.state / "locks").mkdir(parents=True, exist_ok=True)
@@ -546,18 +560,22 @@ class RoomProcess:
         self.lock = SessionLock(self.state / "locks" / f"{self.session_id}.lock").acquire()
         if not fork:
             self.sessions.bind(self.spec.room, self.session_id, self.account.name, self.spec.token, audience=self.spec.audience)
-        if settings := self.launch_settings():
-            write_private(self.room_dir / "settings.json", json.dumps(settings, indent=1))
-        if self.log_path:
-            try:
-                self._log = open(self.log_path, "a")
-            except OSError as e:                  # the stream log is a record of the turn, never the turn (disk-full drill c)
-                log.warning("room %s: no stream log this process: %s", self.spec.room, e)
-            self._note({"argv": self.argv(), "account": self.account.name, "session_id": self.session_id})
-        err = open(self.stderr_path, "ab")
-        self.stderr_from = err.seek(0, os.SEEK_END)   # the file keeps every process's lines; a turn is read by its own
-        self.proc = subprocess.Popen(self.argv(), cwd=self.spec.cwd, env={**account_env(self.account), **self.spec.env, "CLAUDE_CODE_MCP_ALLOWLIST_ENV": "1"},
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)   # a stdio server: a baseline env, not ours
+        settings = self.launch_settings()
+        with self._launching:
+            if self.no_launch:
+                raise RuntimeError(f"room {self.spec.room}: its end was asked before it was launched, so it is not")
+            if settings:
+                write_private(self.settings_path, json.dumps(settings, indent=1))
+            if self.log_path:
+                try:
+                    self._log = open(self.log_path, "a")
+                except OSError as e:              # the stream log is a record of the turn, never the turn (disk-full drill c)
+                    log.warning("room %s: no stream log this process: %s", self.spec.room, e)
+                self._note({"argv": self.argv(), "account": self.account.name, "session_id": self.session_id})
+            err = open(self.stderr_path, "ab")
+            self.stderr_from = err.seek(0, os.SEEK_END)   # the file keeps every process's lines; a turn is read by its own
+            self.proc = subprocess.Popen(self.argv(), cwd=self.spec.cwd, env={**account_env(self.account), **self.spec.env, "CLAUDE_CODE_MCP_ALLOWLIST_ENV": "1"},
+                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)   # a stdio server: a baseline env, not ours
         err.close()
         threading.Thread(target=self._read, name=f"read-{self.spec.room}", daemon=True).start()
         if fast_reaches(self.spec):
@@ -807,9 +825,21 @@ class RoomProcess:
         self.end_now()
         self.close()
 
+    def never_launch(self) -> None:
+        """Its end is asked: a start that has not launched it yet never does (start). One in the middle of its launch is waited for,
+        from its settings' write to its process and no further, so from here it is up, or over for good."""
+        with self._launching:
+            self.no_launch = True
+
+    def over(self) -> bool:
+        """Whether no process of it is up, by the operating system's own word, and none can still come up. Waits for nothing."""
+        never = self.no_launch                    # read first: once it is set, `proc` has the process there is or stays None
+        return self.proc.poll() is not None if self.proc else never
+
     def end_now(self, grace: float = 5.0) -> None:
         """/stop: TERM the process mid-turn, KILL it if it lingers; its reader then sees the end, and
-        close() still frees the session."""
+        close() still frees the session. Not launched yet, it never is (never_launch)."""
+        self.never_launch()
         if self.proc is None or self.proc.poll() is not None:
             return
         self.proc.terminate()
@@ -819,7 +849,8 @@ class RoomProcess:
             self.proc.kill()
 
     def close(self, grace: float = 15.0) -> int | None:
-        """End the process (EOF on stdin, then terminate, then kill) and free the session."""
+        """End the process (EOF on stdin, then terminate, then kill) and free the session. Not launched yet, it never is (never_launch)."""
+        self.never_launch()
         rc = None
         if self.proc:
             if self.proc.stdin:
@@ -837,6 +868,9 @@ class RoomProcess:
             self._note({"exit": rc})
         if self.lock:
             self.lock.release()
+        if self.settings_path.name != "settings.json":
+            with contextlib.suppress(OSError):
+                self.settings_path.unlink()
         with self._log_lock:                      # never under a line the reader thread is writing
             if self._log:
                 self._log.close()

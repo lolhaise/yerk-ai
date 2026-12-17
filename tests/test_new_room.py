@@ -27,6 +27,7 @@ import yerk_ai.move as move
 from yerk_ai import context, mcp_server, memory, nolink, setup, words
 from yerk_ai.config import REPO, load_toml, rooms
 from yerk_ai.daemon import WHO_MOST
+from yerk_ai.engine import SessionTable
 from yerk_ai.room import Inbound
 
 GUILD, NEWCOMER, MADE = 100, 41, "77"
@@ -121,15 +122,16 @@ def tree(root):
     return {p: p.read_bytes() for p in root.rglob("*") if p.is_file() and ".lock" not in p.name}
 
 
-def test_the_owner_s_ask_makes_a_person_s_room_with_its_channel_its_layer_and_its_block_then_the_quiet_restart(made):
+def test_the_owner_s_ask_makes_a_person_s_room_with_its_channel_its_layer_and_its_block_then_serves_it_with_no_restart(made):
     """The wall: no room wrote rooms.toml nor made a channel. The owner's ask makes both, the person let in and the person of
     the room it is made like not, the voice the room wrote copied in, the persona's section on its person filled from `who`
-    and [import] me; no history read and no test webhook; the change handed to the quiet restart, whose put-back undoes it."""
+    and [import] me; no history read and no test webhook; the room served at once on the running adapter, no restart asked. With
+    no adapter up the change goes to setup's restart as it always has, whose put-back undoes it."""
     y, home, fake, changes, voice = made
-    before = setup.texts(y.private)
+    before, y.link = setup.texts(y.private), y.channels["example-room"]
     got = tool(y, voice=str(voice))
     assert got == {"ok": True, "line": words.NEW_ROOM_MADE.format(room="tryout-on-yerk", like="her-room", channel=MADE)
-                   + f"\n{words.DONE} restart waits"}
+                   + "\n" + words.NEW_ROOM_SERVED}
     b, lay = rooms(y.private)["tryout-on-yerk"], (y.private / "tryout").resolve()
     assert b["channel"] == f"discord:{MADE}" and b["people"] == [NEWCOMER] and b["privacy"] == "family" and b["layer"] == str(lay)
     assert b["tools"] == ["Read", "Grep", "Glob"] and (lay / "rooms" / "tryout.md").read_text() == voice.read_text()
@@ -139,10 +141,15 @@ def test_the_owner_s_ask_makes_a_person_s_room_with_its_channel_its_layer_and_it
     assert [c for c in fake.calls if c[0] == "create_channel"] == [
         ("create_channel", GUILD, 0, {"name": "tryout-on-yerk", "permission_overwrites": OWS[:2] + [BOTS, LET_IN]})]
     assert not [c for c in fake.calls if c[0] in ("logs", "webhooks", "create_webhook")]
-    assert changes == [{"name": "tryout-on-yerk", "op": "added", "texts": before, "journal": None, "written": ["tryout"], "moved": []}]
+    assert changes == [] and y.link.people[int(MADE)] == {NEWCOMER} and y.link.rooms[int(MADE)] is y.rooms["tryout-on-yerk"]
     assert tool(y, voice=str(voice))["line"] == words.NEW_ROOM_NAME.format(name="tryout")      # made once
+    lay, y.link, then = (y.private / "second").resolve(), None, setup.texts(y.private)      # nothing up to serve it on: the restart's road
+    got = tool(y, name="second", person=str(NEWCOMER + 1), voice=str(voice), like="her-room")
+    assert got == {"ok": True, "line": words.NEW_ROOM_MADE.format(room="second-on-yerk", like="her-room", channel=MADE)
+                   + f"\n{words.DONE} restart waits"}
+    assert changes == [{"name": "second-on-yerk", "op": "added", "texts": then, "journal": None, "written": ["second"], "moved": []}]
     setup.put_back(y.private, y.state, changes)                     # what a restart yerkd gave no status on does
-    assert setup.texts(y.private) == before and not lay.exists()
+    assert setup.texts(y.private) == then != before and not lay.exists() and (y.private / "tryout").is_dir()
 
 
 def test_each_wall_refuses_with_its_line_and_nothing_is_made_or_sent(made, tmp_path):
@@ -308,6 +315,28 @@ def test_a_name_yerk_writes_a_folder_of_is_refused_while_that_folder_is_not_ther
         assert tool(y, name=name, voice=str(voice)) == {"ok": False, "line": words.NEW_ROOM_NAME.format(name=name)}, name
     assert "backups" in move.OWN_NAMES and not (y.private / "backups").exists()
     assert fake.calls == [] and changes == [] and tree(y.private) == kept
+
+
+@pytest.mark.parametrize("left", ["its folder", "its session", "nothing"])
+def test_a_name_a_room_had_before_is_refused_with_nothing_made_since_what_that_one_kept_would_be_the_new_person_s(made, left):
+    """A room taken out of rooms.toml leaves its folder in the state folder (its uploads, its browser's sign-ins, the people added to it)
+    and its row in sessions.json: a new person's room of that name would open on them. Each alone is enough; with neither, it is made."""
+    y, home, fake, changes, voice = made
+    y.link, calls = y.channels["example-room"], len(fake.calls)
+    if left == "its folder":
+        (inbox := y.state / "rooms" / "tryout-on-yerk" / "work" / "inbox").mkdir(parents=True)
+        (inbox / "letter.txt").write_text("an older person's\n")
+    elif left == "its session":
+        SessionTable(y.state / "sessions.json").bind("tryout-on-yerk", "an-older-session", "one")
+    before, state = tree(y.private), tree(y.state / "rooms")
+    got = tool(y, voice=str(voice))
+    if left == "nothing":
+        assert got["ok"] and got["line"].endswith(words.NEW_ROOM_SERVED) and "tryout-on-yerk" in y.link.names
+        return
+    assert got == {"ok": False, "line": "not made: a room named tryout-on-yerk was here before, and what it kept is still on this machine; "
+                                        "pick another name"}
+    assert tree(y.private) == before and tree(y.state / "rooms") == state and len(fake.calls) == calls and changes == []
+    assert "tryout-on-yerk" not in y.room_confs and "tryout-on-yerk" not in y.link.names and not y.made
 
 
 def test_room_add_refuses_a_name_yerk_writes_a_folder_of(layer, capsys):  # noqa: F811
