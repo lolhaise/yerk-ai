@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, context, lessons, memory, taste
-from .config import EXAMPLE_PRIVATE, budgets, private_dir, rooms, state_dir, uncapped
+from .config import EXAMPLE_PRIVATE, budgets, flag, private_dir, rooms, state_dir, uncapped
 
 
 def cmd_map(a: argparse.Namespace) -> int:
@@ -47,7 +47,8 @@ def cmd_map(a: argparse.Namespace) -> int:
     mine, (seen, jobs) = [x for x in tier if (sc := memory.scope(x)) is None or a.room in sc], context.rode(state_dir(a.state), a.room)
     print(f"\nTopic rules ({lessons.DIR + '/, each lesson body' if lessons.converted(root) else memory.TOPIC_RULES}): {len(tier)}, {sum(context.chars(x) + 1 for x in tier):,} characters, {len(mine)} of them "
           f"this room's; " + ("each rides whole in the session start's `rules` part, a message only one filed since the session started"
-                              if whole else "each rides in a message's `rules` part when the message names its topic, never at session start"))
+                              if whole and not flag(rs[a.room].get("lessons_index")) else
+                              "each rides in a message's `rules` part when the message names its topic, never at session start"))
     print(f"  on its last {seen} messages: " + (", ".join(f"{j} ({k})" for j, k in sorted(jobs.items(), key=lambda kv: -kv[1])) or "none rode"))
     if rs[a.room].get("watch"):       # an owner room's own `ask` posts there (need 179); a room with anyone else in it never does
         wrote = "written to only by its own `ask`" if str(rs[a.room].get("privacy", "owner")) == "owner" else "never written to"

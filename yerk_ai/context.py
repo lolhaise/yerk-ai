@@ -47,6 +47,8 @@ NEWS = "Rules changed since you last looked:"
 CHANGED = "rules-changed.md"       # in a room's work folder: a NEWS note's lines past its budget, whole, where every room's Read reaches
 TOPICAL = "Rules on this message's topic, from rules-topics.md, as binding as the rules file's:"
 LESSONS_TOPICAL = "Lessons on this message's topic, whole, from rules/, as binding as the index's lines:"
+LESSONS_ROAD = ("Each line is a lesson's summary and its file. Before a job one of them names, open it with read_memory, by the path "
+                "in its parentheses.")      # above the index lines a room's own lessons_index asked for (session_start), nowhere else
 TOLD = "topics-told.json"          # in a room's state folder: the topic rules its session was handed, each once until a compaction
 NONE = sys.maxsize                 # an uncapped install's limit for what is sent ([limits] uncapped); the budget's number stays its line
 APPROVAL = 300                     # what an uncapped message's pack leaves under the hook ceiling: the daemon's [approval] line after it
@@ -205,16 +207,17 @@ def packs(private: Path, state: Path, room: str, *, conf: dict[str, Any] | None 
     return pack, owing
 
 
-def rules_text(room: dict[str, Any], rules: Path | None, topical: str | None = None, name: str | None = None) -> tuple[str, str]:
+def rules_text(room: dict[str, Any], rules: Path | None, topical: str | None = None, name: str | None = None,
+               road: str = "") -> tuple[str, str]:
     """The install's rules file's live lines (memory.rule), a part of its own: no front matter or superseded line; with
     `topical`, an uncapped install's room name, after them under TOPICAL every live topic rule that room may have, whole.
     A converted store (lessons.py): a line for each lesson room `name` may have, its summary and its file, built from the lesson
-    files (rules.md on disk is one line a job), or with `topical` each of those lessons whole, summary then body, so an uncapped
-    room starts knowing every rule it knew before."""
+    files (rules.md on disk is one line a job), under `road` when given (LESSONS_ROAD), or with `topical` each of those lessons whole,
+    summary then body, so an uncapped room starts knowing every rule it knew before."""
     if rules and lessons.converted(rules.parent) and not flag(room.get("sealed")):
         have = lessons.shown(lessons.store(rules.parent), topical if topical is not None else name)
         rows = [x.whole if topical is not None else x.index_line for x in have]
-        return (f"[from {rules.resolve()}]\n" + "\n".join(rows), str(rules.resolve())) if rows else ("", "")
+        return (f"[from {rules.resolve()}]\n" + "\n".join([road, *rows] if road else rows), str(rules.resolve())) if rows else ("", "")
     if not rules or not rules.is_file() or flag(room.get("sealed")):      # sealed: its own rulebook, no other room's rule
         return "", ""
     mine = [] if topical is None else [x for x in memory.live_rules(rules.with_name(memory.TOPIC_RULES))
@@ -224,9 +227,11 @@ def rules_text(room: dict[str, Any], rules: Path | None, topical: str | None = N
 
 def session_start(private: Path, room: dict[str, Any], budgets: dict[str, Any], rules: Path | None = None,
                   room_name: str = "") -> list[Part]:
-    """The appended parts, each fitted to its line; an uncapped install's each whole, the rules part with `room_name`'s topic rules.
+    """The appended parts, each fitted to its line; an uncapped install's each whole, the rules part with `room_name`'s topic rules,
+    or with the room's `lessons_index` each lesson's index line, as a capped install's, under LESSONS_ROAD.
     No recall pack: it rides the session's first message (first_pack)."""
     limits, whole = budgets["session_start"]["appended"], uncapped(budgets)
+    index = whole and flag(room.get("lessons_index"))
     base = layer_dir(private, room)
     voice = str(room.get("voice") or "")
     vpath = (base / voice).resolve() if voice else None
@@ -236,7 +241,7 @@ def session_start(private: Path, room: dict[str, Any], budgets: dict[str, Any], 
         "rulebook": _read(base, room.get("rulebook")),
         "room_voice": (cited(vpath, room_voice(vpath) or ""), str(vpath)) if vpath else ("", ""),
         "pinned_memory": _read(base, room.get("pinned_memory")),
-        "rules": rules_text(room, rules, room_name if whole else None, room_name),
+        "rules": rules_text(room, rules, room_name if whole and not index else None, room_name, LESSONS_ROAD if index else ""),
     }
     parts = []
     for name in APPENDED:
