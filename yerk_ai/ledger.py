@@ -11,7 +11,8 @@ skipped and why), health (the daily call per account: pass or fail and the login
 the tamper rows of a changed setting; stalls (beat.py: each time the event loop was held more than 2 s, with its
 dump); deploys (deploy.py: each deploy and rollback, the commit before and after, and whether a person's turn was
 cut); spend (each paid call); calls (each call a room made in a reply, with the cites its turn read, and its fix:
-claim 19); naming_cards (each Discord naming card asked, open until the owner's answer or its days pass, never deleted).
+claim 19); naming_cards (each Discord naming card asked, open until the owner's answer or its days pass, never deleted);
+problems (each line a worker filed of a broken brief or machine, its words masked, and where its post is: workers.py).
 
 Inbound states, after Hermes' delivery ledger (gateway/delivery_ledger.py, MIT): `received`
 (ledgered, nothing ran: run it plainly after a crash), `running` (sent to Claude Code: after a
@@ -128,7 +129,9 @@ CREATE TABLE IF NOT EXISTS message_links (
   tbl TEXT, row_key TEXT, col TEXT, message_id TEXT, pos INTEGER,
   PRIMARY KEY (tbl, row_key, col, message_id));
 CREATE TABLE IF NOT EXISTS naming_cards (
-  card TEXT PRIMARY KEY, key TEXT, first TEXT, conv TEXT, name TEXT, asked REAL, ended REAL, how TEXT)"""
+  card TEXT PRIMARY KEY, key TEXT, first TEXT, conv TEXT, name TEXT, asked REAL, ended REAL, how TEXT);
+CREATE TABLE IF NOT EXISTS problems (
+  id INTEGER PRIMARY KEY, at REAL, worker TEXT, room TEXT, kind TEXT, what TEXT, line INTEGER, first INTEGER, post TEXT)"""
 # the comma-joined id columns and the key column of their table: every write of one also writes its rows
 LINKED = {("turns", "inbound"): "id", ("inbound", "reply_ids"): "message_id", ("outbound", "inbound"): "id",
           ("deliveries", "inbound"): "key", ("job_runs", "message_ids"): "id", ("texting", "inbound"): "id"}
@@ -775,6 +778,33 @@ class Ledger:
         if running:
             return self._select("SELECT * FROM workers WHERE finished IS NULL ORDER BY started", ())
         return self._select("SELECT * FROM workers ORDER BY started DESC LIMIT ?", (limit,))
+
+    # the problems workers file (workers.Workers._problems)
+    def problem_add(self, worker: str, room: str, kind: str, what: str, line: int, at: float) -> int:
+        """A problem a worker filed: `line` its place in the worker's file, `first` the row it counts on, the one its kind and
+        words opened less than a day before `at` (with no words, a worker's of a room with people: its room and kind), else
+        itself; `post` NULL until it is told (problem_told)."""
+        same = self._first("SELECT id FROM problems WHERE first = id AND kind = ? AND what = ? AND (what != '' OR room = ?) AND at > ? "
+                           "ORDER BY id DESC LIMIT 1", (kind, what, room, at - 86400))
+        rid = self._insert("problems", {"at": at, "worker": worker, "room": room, "kind": kind, "what": what, "line": line})
+        self._update("problems", "id", rid, {"first": same["id"] if same else rid})
+        return rid
+
+    def problem_told(self, rid: int, post: str) -> None:
+        """Where the post that shows problem `rid` is, the room and its message ids ("": none was made)."""
+        self._update("problems", "id", rid, {"post": post})
+
+    def problems(self, since: float = 0.0, worker: str = "") -> list[dict[str, Any]]:
+        """The problems filed from `since` on, one worker's alone when it is named, oldest first."""
+        return self._select("SELECT * FROM problems WHERE at >= ? AND (? = '' OR worker = ?) ORDER BY id", (since, worker, worker))
+
+    def problem_last(self, worker: str) -> int:
+        """The last line of a worker's file the ledger holds (0: none)."""
+        return int((self._first("SELECT max(line) AS n FROM problems WHERE worker = ?", (worker,)) or {}).get("n") or 0)
+
+    def problem_same(self, rid: int) -> list[dict[str, Any]]:
+        """Problem `rid` and those it counts with before it, the first of them first and itself last."""
+        return self._select("SELECT * FROM problems WHERE id <= ? AND first = (SELECT first FROM problems WHERE id = ?) ORDER BY id", (rid, rid))
 
     # job runs (jobs.py): one row per fire of a scheduled job
     def job_run_add(self, **row: Any) -> int:

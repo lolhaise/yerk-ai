@@ -1440,6 +1440,15 @@ def started_for(row: dict[str, Any]) -> str:
     return str(spec.get("audience") or "") if isinstance(spec, dict) else ""
 
 
+def kind_of(row: dict[str, Any]) -> str:
+    """What a worker is, in a word for a log line: a need's builder, cold read, fix or fold, a job's run, a room with people's
+    worker, the pictures backfill's, or a room's."""
+    spec = Systemd._spec(Path(str(row["staging"])))
+    if isinstance(need := spec.get("need"), dict):
+        return {"read": "cold read", "": "builder"}.get(role := str(need.get("role") or ""), role)
+    return "job" if row.get("job") else "people room" if spec.get("people") else "pictures" if spec.get("pictures") else "room"
+
+
 def ending(row: dict[str, Any], x: dict[str, Any], state: str, detail: str, finished: float | None = None,
            result: str | None = None) -> dict[str, Any]:
     """`end`, a worker's end as its card, its hooks and its relay read it: how it settled and its exit record `x`. Built at
@@ -1479,6 +1488,13 @@ class Workers:
         self.say: Callable[[str], Awaitable[Any]] | None = None
         self.most: Callable[[], int] | None = None      # a need's workers at once on one account, the pipeline's (Pipeline.most); unset: per_account
         self.told: set[str] = set()
+        # a problem a worker filed, told (the daemon's, as `say` is): the ledger's rows it counts with, itself last, to where its
+        # post is (_problems); `reading`, a worker's id to the lock its file is read under; `telling`, one post or edit at a
+        # time whoever's it is, so the same problem from two workers at once is one post, counted
+        self.problem: Callable[[list[dict[str, Any]]], Awaitable[str]] | None = None
+        self.reading: dict[str, asyncio.Lock] = {}
+        self.telling = asyncio.Lock()
+        self.settling: set[str] = set()                 # the ids complete() is settling: it waits on a post before the row says finished
         self.rooms, self.channels, self.room_confs, self.models = rooms, channels, room_confs, models or {}
         self.window = window       # a room's compaction window by its name (the daemon's Yerkd.window): its workers' unless [workers] says
         # a unit sees the state folder read-only, its own folder writable and `hidden` not at all
@@ -1571,8 +1587,42 @@ class Workers:
             return
         if name == TASKS:
             self._spawn(self._show(row))
+        elif name == PROBLEMS:
+            self._spawn(self._problems(row))
         elif name == EXIT:
             self._spawn(self.complete(d.name))
+
+    async def _problems(self, row: dict[str, Any]) -> None:
+        """The problems this worker filed since the last look, each a ledger row and then a line in the machine room (`problem`).
+        Its server appends them to PROBLEMS in its folder and its shell can write there too, so the file is the worker's: read
+        through own_file, each line alone, every new one (two written before the loop reads are one event), PROBLEM_LINES of a
+        worker at most, its words masked here again (problem_of) and their paths taken out. A worker of a room with people, or one
+        started for others than the owner or for nobody on file (started_for), keeps its words in its folder: its row has none,
+        and so no line, log or count of it. A row is written before its line is told, and one not told (a restart, a post
+        that took past PROBLEM_WAIT) is told at the next look; an error is the log's, never the worker's end."""
+        wid, d, now = str(row["id"]), Path(row["staging"]), time.time()
+        async with self.reading.setdefault(wid, asyncio.Lock()):
+            try:
+                have, last = len(self.ledger.problems(worker=wid)), self.ledger.problem_last(wid)
+                kept = bool(self.launcher._spec(d).get("people")) or started_for(row) != OWNER_AUDIENCE
+                for n, x in enumerate((own_file(d, PROBLEMS, most=PROBLEM_BYTES) or b"").decode(errors="replace").split("\n"), 1):
+                    if n <= last or (got := filed(x, float(row["started"] or 0), now)) is None:
+                        continue
+                    if have >= PROBLEM_LINES:
+                        if f"problems {wid}" not in self.told:      # said once a daemon run
+                            self.told.add(f"problems {wid}")
+                            log.warning("worker %s: more than %d problems filed; the rest stay in its folder", wid, PROBLEM_LINES)
+                        break
+                    have += 1
+                    self.ledger.problem_add(wid, str(row["room"]), got[0], "" if kept else got[1], n, got[2])
+                    log.info("worker %s: a problem filed (%s)", wid, got[0])
+                if not have or (tell := self.problem) is None:
+                    return
+                for r in (r for r in self.ledger.problems(worker=wid) if r["post"] is None):
+                    async with self.telling:
+                        self.ledger.problem_told(r["id"], await asyncio.wait_for(tell(self.ledger.problem_same(r["id"])), PROBLEM_WAIT))
+            except Exception as e:
+                log.warning("worker %s: its problems could not all be read or told (%s)", wid, type(e).__name__)
 
     async def _show(self, row: dict[str, Any], end: dict[str, Any] | None = None) -> None:
         if (ch := self.channels.get(row["room"])) is None:
@@ -1986,18 +2036,30 @@ class Workers:
 
     # completion
     async def complete(self, wid: str, lost: bool = False, failed: str = "") -> None:
-        """Settle the worker once: the ledger row, the card, then the telling half (tell: the hooks, then the relay or the
-        skip), the next in line and its use (keep_use). A relay a restart cuts is told again by retell, which never runs this."""
+        """Settle the worker once: the last problems it filed (_problems, before its row says finished, since a finished row is never
+        read again), the ledger row, the card, then the telling half (tell: the hooks, then the relay or the skip), the next in
+        line and its use (keep_use). A relay a restart cuts is told again by retell, which never runs this."""
         row = self.live.pop(wid, None) or self.ledger.worker_get(wid)
-        if row is None or (self.ledger.worker_get(wid) or {}).get("finished"):
+        if row is None or wid in self.settling or (self.ledger.worker_get(wid) or {}).get("finished"):
             return
-        if self.watch:
-            self.watch.drop(Path(row["staging"]))
-        self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing more
-        self.heard_by.pop(wid, None)
-        if (unit := self.launcher._spec(Path(row["staging"])).get("addons_unit")):
-            with contextlib.suppress(OSError, subprocess.SubprocessError):
-                await asyncio.to_thread(self.launcher.stop, str(unit))
+        self.settling.add(wid)                               # the waits below come before the row says finished: settled once still
+        try:
+            if self.watch:
+                self.watch.drop(Path(row["staging"]))
+            self.tokens.pop(wid, None)                       # a people room's worker's memory token opens nothing more
+            self.heard_by.pop(wid, None)
+            if (unit := self.launcher._spec(Path(row["staging"])).get("addons_unit")):
+                with contextlib.suppress(OSError, subprocess.SubprocessError):
+                    await asyncio.to_thread(self.launcher.stop, str(unit))
+            await self._problems(row)                        # a line filed just before the end, or while the daemon was down
+            await self._settle(wid, row, lost, failed)
+        finally:
+            self.settling.discard(wid)
+            self.reading.pop(wid, None)
+
+    async def _settle(self, wid: str, row: dict[str, Any], lost: bool, failed: str) -> None:
+        """complete's own work, once the worker's last problems are read. An end that is not clean and filed none is one log line,
+        naming the kind of worker and how it ended and no word of its: how often `problem` is called for and not used."""
         fresh = self.ledger.worker_get(wid) or row
         x = exit_of(Path(row["staging"]))
         if failed:
@@ -2023,6 +2085,8 @@ class Workers:
         row["job"] = row.get("job") or fresh.get("job")
         await self._show(row, end)
         log.info("worker %s: %s (%s)", wid, state, detail)
+        if state in ("timed out", "died", "lost") and not self.ledger.problems(worker=wid):    # the tool's misses, counted off the log
+            log.info("worker %s (%s): ended %s, no problem filed", wid, kind_of(row), "stopped for memory" if for_memory(end) else state)
         try:
             await self.tell(row, end)
         finally:
@@ -2176,6 +2240,7 @@ class Workers:
                     self.watch.add(d)
                 await self._show(row)
                 log.info("worker %s: re-attached (unit %s still running)", row["id"], row["unit"])
+                self._spawn(self._problems(row))         # one it filed while the daemon was away
                 if exited(d):                            # it ended between the look and the watch
                     await self.settle_at_start(row["id"])
             else:

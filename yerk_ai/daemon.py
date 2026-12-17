@@ -242,6 +242,7 @@ class Yerkd:
         self.jobs = jobs.Jobs(private, state, self.ledger, dict(self.conf.get("jobs", {})), self.rooms, self.channels,
                               self.room_confs, self.conf, self.workers, people=self.people)   # a room with people: its walls
         self.workers.say = lambda line: self.jobs.alert(None, line, 0)  # a refused worker hold, to the machine room once
+        self.workers.problem = self.worker_problem               # a problem a worker filed: one post there, a repeat counted on it
         self.workers.hooks.append(self.pictures_done)            # a pictures backfill batch: its line, then the next batch
         self.workers.hooks.append(self.need_built)               # a need's builder, cold read or fix: its state and its line
         self.pipeline = pipeline.Pipeline(self)                  # a need from filed to live with no person (pipeline.py)
@@ -365,6 +366,22 @@ class Yerkd:
         for p in new:
             self.to_machine(f"{words.WORKING} " + words.PART_CUT.format(n=len(p.cut), s="s" * (len(p.cut) != 1), part=p.name, room=name,
                                                                        cap=p.budget))
+
+    async def worker_problem(self, same: list[dict[str, Any]]) -> str:
+        """A problem a worker filed (Workers._problems), told in the machine room as a need's line is: Jobs.alert, the owner's alone
+        (`owners`); with no machine room and no ops room the worker's own room, while that answers the owner alone; else the log
+        and `yerk doctor` have it. `same`: the ledger's rows of its kind and words this day, itself last. The first of them is one
+        post; one after it is no post but the count on that one (Jobs.edit), or a post of its own where that one cannot be
+        edited, as a failing job's is (Jobs.failed). Where the post that shows it is, its room and its ids; "" when none is."""
+        new, shown = same[-1], next((str(r["post"]) for r in reversed(same[:-1]) if r["post"]), "")
+        if shown:
+            room, _, ids = shown.rpartition(" ")
+            line = words.problem(next(r for r in same if r["post"] == shown), jobs.ALERT_MAX)      # the one that post was made for
+            again = words.JOB_AGAIN.format(n=len(same), since=self.jobs.hhmm(same[0]["at"], room), last=self.jobs.hhmm(new["at"], room))
+            if await self.jobs.edit(0, [{"job": "", "message_ids": ids}], f"{line}\n{again}", "problem edit", room):
+                return shown
+        posted = await self.jobs.alert(None, words.problem(new, jobs.ALERT_MAX), 0, str(new["room"]), owners=True)
+        return f"{self.jobs.alert_room(str(new['room']))} {','.join(posted)}" if posted else ""
 
     def to_machine(self, text: str) -> None:
         """One line to the machine room (rooms.toml role = "machine") from a room's thread, where a process start runs: on the

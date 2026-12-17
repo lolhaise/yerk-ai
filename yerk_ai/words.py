@@ -382,11 +382,29 @@ STANDING_HINT = (" The owner's standing word for that room, `schedule` action \"
 WORKER_THERE_ADDON = "{room} gives its workers only these add-ons: {addons}; {name} is not one of them"     # its worker's or agent job's
 WORKER_THERE_ONE = "{room} has worker {id} running or waiting already: one at a time, so wait for it or stop it first"
 WORKER_THERE_BROWSER = "no worker for {room}: its form browser folder is not a plain folder, so the owner has to put that right first"
+# a problem a worker filed (its `problem` tool) as the machine room reads it (problem), and one of a worker whose words stay with
+# its room, a room with people; then the doctor's line for each of the last week, its first part by the same rule
+WORKER_PROBLEM = "A worker of {room} reported a problem ({kind}): {what}. Worker {id}; its report will say more."
+WORKER_PROBLEM_KEPT = "A worker of {room} reported a problem ({kind}); its words stay with that room's worker. Worker {id}."
+PROBLEM_FOUND = "a worker's problem ({kind}): {what}; {n} in the last 7 days, the last at {at}; `yerk worker report {id}` says more"
+PROBLEM_FOUND_KEPT = ("a problem of {room}'s worker ({kind}), its words with that worker; {n} in the last 7 days, the last at {at}; "
+                      "`yerk worker report {id}` says more")
+PROBLEMS_MORE = "and {n} more problems from workers in the last 7 days"
 # a start whose brief names a path the worker's unit hides (Systemd.unseen): said to the caller, never on a card (2026-11-18:
 # a brief named another room's work folder as a source, the start said nothing, and the worker ran one source short)
 WORKER_UNSEEN = ("this worker cannot see {paths}, and it runs without them: of the rooms' folders a worker sees only its own "
                  "room's work folder, {work}")
 GONE, STRAY, NONE_RUNNING = "gone, no result", "unknown worker {id} running", "workers: none running"
+
+
+def problem(r: dict[str, Any], most: int) -> str:
+    """A worker's problem (its ledger row) as the machine room reads it, in `most` characters at most: its words cut to what the
+    rest of the line leaves, so the worker's id is always whole; with no words (a room with people's worker), that they stay there."""
+    say = {"room": r["room"], "kind": r["kind"], "id": r["worker"]}
+    left = most - len(f"{WORKING} " + WORKER_PROBLEM.format(what="", **say))
+    what = r["what"].removesuffix(".")                  # the line has the full stop
+    what = what if len(what) <= left else what[:max(0, left - 3)].rstrip() + "..."
+    return f"{WORKING} " + (WORKER_PROBLEM if r["what"] else WORKER_PROBLEM_KEPT).format(what=what, **say)
 
 
 def outcome(state: str, **say: Any) -> tuple[str, str]:

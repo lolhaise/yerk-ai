@@ -1884,12 +1884,13 @@ class Jobs:
             out.append(r)
         return out
 
-    async def edit(self, run_id: int, rows: list[dict[str, Any]], text: str, what: str = "streak edit") -> bool:
-        """The alert post of `rows` edited where run `run_id`'s alert goes (its own room's, from its record), only where the gate
-        lets both the run whose post it edits (rows[0], which carries its ids) and run `run_id` there, each by the stamp it was
-        made with; False when it cannot be (held, no edit_post, deleted, refused): the post is left as it is."""
+    async def edit(self, run_id: int, rows: list[dict[str, Any]], text: str, what: str = "streak edit", room: str = "") -> bool:
+        """The alert post of `rows` edited where run `run_id`'s alert goes (its own room's, from its record; `room`'s for a line
+        of no run, as alert takes it), only where the gate lets both the run whose post it edits (rows[0], which carries its ids)
+        and run `run_id` there, each by the stamp it was made with; False when it cannot be (held, no edit_post, deleted,
+        refused): the post is left as it is."""
         run, name = self.ledger.job_run_get(run_id) or {}, str(rows[0]["job"])
-        target = self.alert_room(str(run.get("room") or ""))
+        target = self.alert_room(str(run.get("room") or room))
         if self._channel(made_of(rows[0]), target, what, name)[0]:
             return False
         if (edit := getattr(ch := self._channel(made_of(run), target, what, name)[1], "edit_post", None)) is None:

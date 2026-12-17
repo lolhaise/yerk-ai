@@ -33,6 +33,7 @@ DAY, LAST, GROWTH_MB = 86400.0, "doctor.json", 500      # [doctor] growth_mb in 
 RED, ORANGE, SUNDAY = words.NOT_DONE, words.WORKING, 6  # a finding's severity, its first character; the weekly run's day
 INDEX = "`systemctl --user restart yerk-index`"         # what a stale, re-scoped, failed or behind index wants
 CGROUP, STUCK = Path("/sys/fs/cgroup"), 3               # where a process's memory cap is read; backfill pauses in a row that are a finding
+PROBLEMS = 5                                            # workers' problems listed, each a line; the rest a count (worker_problems)
 # Secret-shaped text in memory (claim 4): the key shapes tests/test_scrub.py knows, then one-time codes and password or
 # token lines. Said by file:line and kind, never the value; `yerk doctor --scrub` swaps each value (group v, else the whole
 # match) for MARK, which no shape matches, and the owner rotates (a key in a log is already out). A one-time code is its own
@@ -335,6 +336,23 @@ def failing_line(name: str, n: int, since: float, last: float, newest: dict[str,
                                                      folders="the runs' folders" if n > 1 else "the run's folder")
 
 
+def worker_problems(state: Path, now: float) -> list[str]:
+    """What workers reported broken in the last 7 days (the ledger's `problems`, read by a SELECT alone): one line for each kind
+    and words, how many times and the last, the newest first, PROBLEMS at most and then how many more; a worker's of a room with
+    people, whose words are not in the ledger, by its room and kind. A ledger with no such table, which this code's daemon
+    has not opened yet, is no problem and no error; one that cannot be read at all is job_review's line."""
+    try:
+        with closing(sqlite3.connect((state / "ledger.sqlite").resolve().as_uri() + "?mode=rw", uri=True)) as db:   # never made
+            rows = db.execute("SELECT kind, what, CASE what WHEN '' THEN room ELSE '' END, count(*), max(at), worker FROM problems "
+                              "WHERE at >= ? GROUP BY 1, 2, 3 ORDER BY 5 DESC", (now - 7 * DAY,)).fetchall()   # worker: max(at)'s row's
+    except sqlite3.Error:
+        return []
+    out = [f"{ORANGE} " + (words.PROBLEM_FOUND if what else words.PROBLEM_FOUND_KEPT).format(
+        kind=kind, what=what.removesuffix("."), room=room, n=f"{n} time{'s' * (n != 1)}", at=words.clock(at, now), id=worker)
+        for kind, what, room, n, at, worker in rows[:PROBLEMS]]
+    return out + [f"{ORANGE} " + words.PROBLEMS_MORE.format(n=len(rows) - PROBLEMS)] * (len(rows) > PROBLEMS)
+
+
 def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings, now: float, last: dict[str, Any],
            found: list[str], dry: bool = False) -> dict[str, Any]:
     """Every check but the crash repair, each finding a line in `found`; returns the sizes and rule shape totals to keep."""
@@ -595,7 +613,8 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
     def from_line() -> None:        # each email under the bare address, no name on its From line (need 102, 2026-11-16)
         found.extend([f"{ORANGE} {words.EMAIL_NAME_MISSING}"] if emails.nameless(dict(conf.get("gmail") or {})) else [])
 
-    for what, check in (("layout", layout), ("jobs", lambda: found.extend(job_review(private, state, now))), ("classes", classes), ("tokens", tokens), ("index", index), ("hooks", hooked),
+    for what, check in (("layout", layout), ("jobs", lambda: found.extend(job_review(private, state, now))),
+                        ("workers' problems", lambda: found.extend(worker_problems(state, now))), ("classes", classes), ("tokens", tokens), ("index", index), ("hooks", hooked),
                         ("modes", modes), ("secrets", leaks), ("browser files", browsers), ("disk", growth), ("memory cap", high), ("backfill", backfill),
                         ("cites", cites), ("code", code), ("rule shape", ruleshape), ("lesson shape", lesson_shape), ("fit", fits),
                         ("moved in", moved), ("backup", backed), ("email name", from_line),
