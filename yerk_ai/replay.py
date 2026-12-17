@@ -1,0 +1,622 @@
+"""`yerk replay`: would the version about to ship answer last week's real tool calls as the one that runs does? Both are asked
+about every call the rooms and their workers made, and each one they answer differently is listed. No model is used, nothing is
+run, sent or asked of a live daemon, and nothing is written but this module's own files under <state>/replay/.
+
+Three parts. The record (record): every tool call since a time, whole, as the gate is handed it, read off Claude Code's own
+transcripts, a worker's stream file where it left none. The asker (Asker): this same file run as a program over one version's
+tree, behind the wall a deploy's checks run behind. That tree's own Yerkd.pre_tool and gates.worker_check answer each call, on a
+bare daemon whose constructor never ran: a field a rule reads is filled when it is read, by the constructor's own line for it, so
+no list of fields, rules or keys is kept here. The comparison (compare, trusted): the calls answered differently, in kinds, the
+mark of those kinds, and every reason the replay is not to be believed. The running version runs it and the new one's own file
+asks both, so what passes between the two (ask's four arguments, the facts, the lines) may gain keys and never lose one.
+
+A replay that could not see says so and never says "the same": a field nothing sets (Blind), a call that raised, a file looked
+for and not there, too few of a room's calls on record, answers that are not the ones the live gate wrote (known). What it never
+sees is its last line (NOT_SEEN). A call's text is printed nowhere: a line names a room, a tool, two answers and a count. The
+list of the calls that differ is a file of the owner's own, 0600, and a call of a room with people stands there without its input."""
+from __future__ import annotations
+
+import sys
+
+if __name__ == "__main__" and not sys.flags.safe_path:     # run by its path: this package's own folder is first on the path, and
+    del sys.path[0]                                        # a module of ours must not stand in for one of Python's
+
+import argparse
+import ast
+import builtins
+import contextlib
+import errno
+import importlib
+import inspect
+import io
+import json
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import stat
+import time
+import tomllib
+import traceback
+from collections import Counter, defaultdict
+from collections.abc import Callable, Generator, Iterator
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, NamedTuple, NoReturn
+
+SETTINGS = ("rooms.toml", "yerkd.toml")                    # what a version reads of the private folder for its gates, given to it whole
+FOLDER, KEPT_DAYS = "replay", 7                            # under the state folder; a list there is kept so many days
+LIMIT, CAP = 300.0, 900.0                                  # seconds: a deploy's whole replay; one version's asking, by the command
+FEWEST, ON_RECORD, AGREE = 20, 0.9, 0.99                   # calls below which a share says nothing; the share of a room's calls, of the known answers
+GOES = ("go", "rewrite", "release", "standing")            # the decisions that let a call run; any other stops it
+PASS = {"gate": "", "decision": "go", "rule": "", "say": "", "line": "", "runs": ""}
+NO_ANSWER = ("BLIND", "ERROR")                             # an answer's `gate` where the version gave none
+NOW_GOES, NOW_STOPS = "asked or refused before, goes now", "went before, asked or refused now"
+OTHER_STOP, OTHER_GO = "stopped both times, another way", "goes both times, another way"
+MADE_UP = "a made-up call"
+NOT_SEEN = ("not asked, since no replay of the gate sees them: what a tool refuses inside itself after the gate (a worker's start, a job's "
+            "booking), Claude Code's own permission lists and the sandbox")
+TABLES = ("gates.py", "unwrap.py", "deletes.py", "lifted/shellguard.py", "lifted/hardline.py")    # the files whose tables are rules
+Answer = dict[str, Any]
+
+
+class Late(Exception):
+    """The replay's time is up."""
+
+
+class CannotRun(Exception):
+    """No replay: its message says why, in words that hold nothing of a call."""
+
+
+# -- the record
+class Session(NamedTuple):
+    """Whose a session is, by the ledger's word: its room, and a worker's id, folder and start."""
+    room: str
+    worker: str = ""
+    folder: str = ""
+    began: str = ""
+
+
+def iso(at: float) -> str:
+    return datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def when(text: Any) -> float:
+    """A transcript line's time; 0 for one that is none."""
+    try:
+        at = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def sessions(state: Path, since: float) -> tuple[dict[str, Session], dict[str, int]]:
+    """Each session with a call since `since` and whose it is, and how many calls each room's gate was asked about. No ledger: none."""
+    if not (state / "ledger.sqlite").is_file():
+        return {}, {}
+    with contextlib.closing(sqlite3.connect(f"file:{state / 'ledger.sqlite'}?mode=ro", uri=True)) as db:
+        want = {s: Session(r) for r, s in db.execute("SELECT DISTINCT room, session_id FROM hook_calls WHERE t >= ? AND event = 'PreToolUse'", (since,)) if r and s}
+        for i, r, s, folder, began in db.execute("SELECT id, room, session_id, staging, started FROM workers WHERE COALESCE(finished, 9e12) >= ?", (since,)):
+            if s:
+                want[s] = Session(r, i, folder or str(state / "workers" / i), iso(began or since))
+        return want, {r: n for r, n in db.execute("SELECT room, COUNT(*) FROM hook_calls WHERE t >= ? AND event = 'PreToolUse' GROUP BY room", (since,)) if r}
+
+
+def files(private: Path, want: dict[str, Session]) -> Iterator[tuple[str, Path]]:
+    """Each wanted session's transcripts, its own and those of the agents it started (in the folder of its name), each projects
+    folder read once by its real path, whatever accounts share it; then the stream file of each worker that has none."""
+    from .accounts import load_accounts
+    read, have = set[str](), set[str]()
+
+    def fresh(folder: Path) -> bool:
+        if new := (real := os.path.realpath(folder)) not in read and os.path.isdir(real):
+            read.add(real)
+        return new
+    for base in (a.config_dir / "projects" for a in load_accounts(private / "accounts.toml")):
+        for d in sorted(base.iterdir()) if fresh(base) else ():
+            for e in sorted(d.iterdir()) if fresh(d) else ():
+                if (sid := e.name.removesuffix(".jsonl")) in want and e.is_file():
+                    have.add(sid)
+                    yield sid, e
+                elif sid in want:
+                    yield from ((sid, p) for p in sorted(e.rglob("*.jsonl")))
+    for sid, s in want.items():
+        if s.worker and sid not in have and (p := Path(s.folder) / "stdout.jsonl").is_file():
+            yield sid, p
+
+
+def handed_back(fd: int) -> None:
+    """What the system kept of a file just read let go, where it can be told: a week is gigabytes, and on a virtual machine on its
+    owner's own PC what the file cache holds is memory that PC is missing."""
+    if hasattr(os, "posix_fadvise"):
+        with contextlib.suppress(OSError):
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+
+
+def calls_in(path: Path, since: str, began: str) -> Generator[tuple[dict[str, Any], str, str, bool]]:
+    """(the tool_use block, its time, its folder, whether that is only where its session began) of each call in one file since
+    `since`. A stream's lines name no folder: the one on its `init` line; a line with no time has `began`, its worker's start."""
+    first = ""
+    with open(path, "rb") as f:
+        try:
+            for line in f:
+                if b'"tool_use"' not in line and (first or b'"init"' not in line):
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:                         # a line still being written
+                    continue
+                if not isinstance(d, dict):
+                    continue
+                if d.get("subtype") == "init":
+                    first = first or str(d.get("cwd") or "")
+                at, said = str(d.get("timestamp") or began), d.get("message")
+                if d.get("type") != "assistant" or not isinstance(said, dict) or at < since and d.get("timestamp"):
+                    continue
+                for b in said["content"] if isinstance(said.get("content"), list) else []:
+                    if isinstance(b, dict) and b.get("type") == "tool_use":
+                        yield b, at, str(d.get("cwd") or first), not d.get("cwd")
+        finally:
+            handed_back(f.fileno())
+
+
+def record(private: Path, state: Path, since: float, out: Path, left: Callable[[], float] = lambda: CAP) -> dict[str, Any]:
+    """Every tool call of every room's and worker's session since `since` into `out` (made 0600), one JSON line a call: `room`,
+    `who` ("room" or "worker"), `worker`, `t`, `start_only` where its folder is only the one its session began in, and `payload`
+    as the hook gets it, the input whole: no list of fields, so a rule that reads a new one finds it. A block's id counts once, since
+    a session compacted aside is a copy under another id. Returns the counts: `rooms`, each room's calls on record, its workers'
+    and those its gate was asked about. `left`: asked before each file, it raises when the time is up."""
+    want, asked = sessions(state, since)
+    seen, mine, theirs, found, size, t0 = set[str](), Counter[str](), Counter[str](), set[str](), 0, time.monotonic()
+    with os.fdopen(os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8", errors="surrogatepass") as f:
+        for sid, path in files(private, want):
+            left()
+            s = want[sid]
+            with contextlib.suppress(FileNotFoundError), contextlib.closing(calls_in(path, iso(since), s.began)) as got:    # swept meanwhile
+                size += path.stat().st_size
+                found.add(sid)
+                for b, at, cwd, only in got:
+                    if (bid := str(b.get("id") or "")) in seen:
+                        continue
+                    seen.update([bid] if bid else [])
+                    (theirs if s.worker else mine)[s.room] += 1
+                    ti = b.get("input")
+                    f.write(json.dumps({"room": s.room, "who": "worker" if s.worker else "room", "worker": s.worker, "t": at, **({"start_only": True} if only else {}),
+                                        "payload": {"session_id": sid, "cwd": cwd, "tool_name": b.get("name"), "tool_input": ti if isinstance(ti, dict) else {},
+                                                    "tool_use_id": bid}}, ensure_ascii=False) + "\n")
+    return {"calls": mine.total() + theirs.total(), "workers": {s.worker: s.folder for s in (want[x] for x in found) if s.worker}, "sessions": [len(found), len(want)], "bytes": size, "seconds": time.monotonic() - t0,
+            "rooms": {r: {"room": mine[r], "workers": theirs[r], "asked": asked.get(r, 0)} for r in sorted({*mine, *theirs, *asked})}}
+
+
+# -- the asker: this file as a program, over one version's tree
+class Blind(Exception):
+    """The gate read something this replay cannot give it: its name."""
+
+
+class Seen(dict[str, Any]):
+    """A call, or its input: each key read of it noted in `on`, with whether the call carried it."""
+    __slots__ = ("on",)
+    on: Counter[tuple[str, bool]]
+
+    def note(self, k: object) -> None:
+        self.on[str(k), dict.__contains__(self, k)] += 1
+
+    def get(self, k: Any, d: Any = None) -> Any:
+        self.note(k)
+        return dict.get(self, k, d)
+
+    def __getitem__(self, k: Any) -> Any:
+        self.note(k)
+        return dict.__getitem__(self, k)
+
+    def __contains__(self, k: object) -> bool:
+        self.note(k)
+        return dict.__contains__(self, k)
+
+
+def seen(d: dict[str, Any], on: Counter[tuple[str, bool]]) -> Seen:
+    s = Seen(d)
+    s.on = on
+    return s
+
+
+class Kind(type):
+    def __instancecheck__(cls, x: object) -> bool:
+        return isinstance(x, dict)
+
+    def __subclasscheck__(cls, c: type) -> bool:
+        return issubclass(c, dict)
+
+
+class Copied(dict[str, Any], metaclass=Kind):
+    """`dict` as the tree's modules call it: a copy of a call's table goes on noting what is read, any other is a plain one."""
+    def __new__(cls, *a: Any, **k: Any) -> Any:
+        return seen(a[0], a[0].on) if len(a) == 1 and not k and type(a[0]) is Seen else dict(*a, **k)
+
+
+class Names(dict[str, Any]):
+    """A line's names, one that is not there made when it is read."""
+    def __init__(self, base: dict[str, Any], make: Callable[[str], Any]) -> None:
+        super().__init__(base)
+        self.make = make
+
+    def __missing__(self, k: str) -> Any:
+        self[k] = v = self.make(k)
+        return v
+
+
+def value(expr: ast.expr, names: dict[str, Any]) -> Any:
+    return eval(compile(ast.fix_missing_locations(ast.Expression(expr)), "<a line read by a replay>", "eval"), names)
+
+
+def lines_of(module: Path, cls: str) -> dict[str, ast.expr]:
+    """What `cls`'s own constructor sets, by name ("keep", "workers.gate", "local:me"), each with the expression that sets it."""
+    made = next(f for c in ast.parse(module.read_text()).body if isinstance(c, ast.ClassDef) and c.name == cls
+                for f in c.body if isinstance(f, ast.FunctionDef) and f.name == "__init__")
+    sets: dict[str, ast.expr] = {}
+
+    def put(t: ast.expr, v: ast.expr) -> None:
+        parts: list[str] = []
+        if isinstance(t, ast.Tuple):
+            for i, x in enumerate(t.elts):
+                put(x, v.elts[i] if isinstance(v, ast.Tuple) and len(v.elts) == len(t.elts) else ast.Subscript(v, ast.Constant(i), ast.Load()))
+        elif isinstance(t, ast.Name):
+            sets[f"local:{t.id}"] = v
+        while isinstance(t, ast.Attribute):
+            parts, t = [t.attr, *parts], t.value
+        if parts and isinstance(t, ast.Name) and t.id == "self":
+            sets[".".join(parts)] = v
+    for node in made.body:
+        for t in node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []:
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+                put(t, node.value)
+    return sets
+
+
+def samples(text: str) -> dict[str, tuple[str, dict[str, Any]]]:
+    """SAMPLE of the gates' own table test, one made-up call for each approval rule, its expression read out of the test's text."""
+    sets = {t.id: n.value for n in ast.parse(text).body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
+
+    def make(k: str) -> Any:
+        return value(sets[k], Names({"__builtins__": {}}, make))
+    return dict(make("SAMPLE"))
+
+
+class Asker:
+    """One version of Yerk asked what its gate answers. `tree`: its files, the package imported is the one in them. `settings`: the
+    folder of the rooms.toml and yerkd.toml it reads, whatever the private folder holds. `facts`: the world, read outside and one
+    for both versions: the folders, the mount points, the workers' specs, whether a mail password and a Mac for texts are set
+    up here, which programs are there. Given, not filled: a ledger with no approval that keeps the gate's row, rooms with a person
+    mid-turn in each, no index rebuild. A path a call names is there, so a file deleted since is asked about as it was; nothing is
+    written, run or reached (shut), and a read of what this replay does not have is said by name."""
+
+    def __init__(self, tree: Path, settings: Path, facts: dict[str, Any]) -> None:
+        self.tree, self.facts, self.private, self.state = tree, facts, Path(facts["private"]), Path(facts["state"])
+        self.texts: dict[str, str] = {}
+        self.own: dict[str, Path] = {}                     # a settings file of the private folder -> the one given in its place
+        for f in SETTINGS:                                 # one that is missing or does not parse stops here, never an empty table
+            try:
+                tomllib.loads(text := (settings / f).read_text())
+            except (OSError, ValueError) as e:
+                raise CannotRun(f"{f} of the settings given " + ("is not there" if isinstance(e, OSError) else f"does not parse: {e}")) from e
+            for at in {str(self.private / f), str(self.private.resolve() / f)}:
+                self.texts[at], self.own[at] = text, settings / f
+        self.texts["/proc/self/mounts"] = facts["mounts"]
+        self.asking, self.call = False, ""
+        self.row: dict[str, Any] = {}
+        self.verdict: Any = None
+        self.rule, self.unseen = "", list[str]()
+        self.keys: dict[str, Counter[tuple[str, bool]]] = defaultdict(Counter)
+        self.missing, self.blind, self.errors, self.unserved = Counter[str](), Counter[str](), Counter[str](), Counter[str]()
+        self.ran: set[str] = set()
+        self.specs: dict[str, dict[str, Any]] = {}
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, str(tree))
+        self.daemon, self.gates, self.workers = (importlib.import_module(f"yerk_ai.{m}") for m in ("daemon", "gates", "workers"))
+        for m in (self.daemon, self.gates, self.workers):
+            if not Path(str(m.__file__)).resolve().is_relative_to(tree.resolve()):
+                raise CannotRun(f"imported another {m.__name__}, not the one to ask")
+        self.y, self.w = self.bare()
+        self.world()
+        self.shut()
+        _ = self.y.conf, self.y.room_confs                 # settings this version would not start on stop here, in its own words
+
+    # what it is given in place of the box
+    def shut(self) -> None:
+        """Nothing written, run or reached from here on, behind the wall or not: a write fails as on a read-only disk; a process, a
+        socket or a database is something this replay cannot see past, so it is Blind on it."""
+        writes = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+        acts = re.compile(r"os\.(?:mkdir|rename|remove|rmdir|link|symlink|truncate|chmod|chown|utime|setxattr|removexattr)")
+        reaches = re.compile(r"subprocess\.Popen|os\.(?:system|exec|fork|forkpty|posix_spawn|spawn|kill|killpg)|sqlite3\.connect"
+                             r"|socket\.(?:connect|bind|sendto|sendmsg|getaddrinfo|gethostbyname|gethostbyaddr)")
+
+        def hook(event: str, args: tuple[Any, ...]) -> None:
+            if event == "open" and isinstance(args[2], int) and args[2] & writes or acts.fullmatch(event):
+                raise OSError(errno.EROFS, "a replay writes nothing")
+            if reaches.fullmatch(event):
+                self.unseen += [event] if self.asking else []
+                raise OSError(errno.EPERM, "a replay runs nothing and reaches nothing")
+        sys.addaudithook(hook)
+
+    def named(self, at: str) -> bool:
+        """`at` is a path the call being asked names, by its last part, its quotes and backslashes off."""
+        bare = str.maketrans("", "", "\\\"'")
+        return os.path.basename(at).translate(bare) in self.call.translate(bare)
+
+    def tried(self, fn: Callable[..., Any], *a: Any, **k: Any) -> Any:
+        """One look at the disk by the code itself; a file it looks for and does not find, never one the call names, is noted."""
+        try:
+            return fn(*a, **k)
+        except OSError:
+            at = os.fspath(a[0]) if isinstance(a[0], (str, os.PathLike)) else ""
+            if self.asking and at.startswith("/") and not self.named(at):
+                self.missing[at] += 1
+            raise
+
+    def world(self) -> None:
+        facts = self.facts
+        real: dict[str, Callable[..., Any]] = {"open": io.open, "stat": os.stat, "lexists": os.path.lexists, "strftime": time.strftime, "which": shutil.which}
+        put: Any = setattr                                 # the box's own calls, each put in place for this process alone
+
+        def at(path: Any) -> str:
+            return str(os.fspath(path)) if isinstance(path, (str, os.PathLike)) else ""
+
+        def opened(path: Any, mode: str = "r", *a: Any, **k: Any) -> Any:
+            if (text := self.texts.get(at(path))) is not None:
+                return io.BytesIO(text.encode()) if "b" in mode else io.StringIO(text)
+            return self.tried(real["open"], path, mode, *a, **k)
+
+        def lexists(path: Any) -> bool:
+            if real["lexists"](path) or at(path) and self.named(at(path)):
+                return True
+            self.missing.update([at(path)] if self.asking else [])
+            return False
+
+        def stand(module: str, name: str, fn: Callable[[Any], Any]) -> None:
+            """`name` of one of the tree's modules made `fn` of what it was; a tree without it is left as it is."""
+            with contextlib.suppress(ImportError):
+                if (was := getattr(m := importlib.import_module(f"yerk_ai.{module}"), name, None)) is not None:
+                    setattr(m, name, fn(was))
+        for m in (builtins, io):
+            put(m, "open", opened)
+        put(os, "stat", lambda path, *a, **k: real["stat"](self.own[at(path)]) if at(path) in self.own else self.tried(real["stat"], path, *a, **k))
+        for name in ("listdir", "scandir"):
+            put(os, name, lambda path=".", fn=getattr(os, name): self.tried(fn, path))
+        put(os.path, "lexists", lexists)
+        # the trash's time and id, one for both versions, and the programs as the box has them
+        put(time, "strftime", lambda f, t=None: real["strftime"](f, t or time.gmtime(facts["at"])))
+        put(secrets, "token_hex", lambda n=None: "0" * 2 * (n or 32))
+        put(shutil, "which", lambda cmd, *a, **k: facts["programs"][cmd] if cmd in facts["programs"] else real["which"](cmd, *a, **k))
+        # a path gone since: of a kind a plain rm and an rm -r both take
+        stand("lifted.shellguard", "modes", lambda was: lambda base, paths, *a, **k: [
+            stat.S_IFLNK if m is None else m for m in was(base, paths, *a, **k) or [None] * len(paths)])
+        # asked outside as yes or no, never read here
+        stand("emails", "password", lambda was: lambda g, *a, **k: "set" if facts["mail"] and g.get("user") and g.get("password_file") else "")
+        stand("texts", "way", lambda was: lambda conf, *a, **k: {"command": ["set"]} if facts["texts"] else {})
+        stand("paycards", "said", lambda was: lambda *a, **k: "a card")
+        stand("gates", "SHOW", lambda was: 1 << 60)        # no held call's text is ever written to a file
+
+        def hit(was: Callable[..., Any]) -> Callable[..., Any]:
+            def external_hit(*a: Any, **k: Any) -> Any:
+                self.rule = str(got[0]) if (got := was(*a, **k)) else ""     # the rule a worker's refusal names only in its words
+                return got
+            return external_hit
+
+        def output(was: Callable[..., Any]) -> Callable[..., Any]:
+            def said(verdict: Any) -> Any:
+                self.verdict = verdict
+                return was(verdict)
+            return said
+        stand("gates", "external_hit", hit)
+        put(self.gates.Verdict, "output", output(self.gates.Verdict.output))
+        for name, m in list(sys.modules.items()):
+            if name.startswith("yerk_ai."):
+                put(m, "dict", Copied)
+
+    # the version's own daemon, no constructor run
+    def lost(self, name: str) -> NoReturn:
+        self.unseen += [name] if self.asking else []
+        raise Blind(name)
+
+    def fill(self, obj: Any, field: str, name: str) -> Any:
+        """A field read for the first time: the constructor's own line for it, run now; one with no line, or whose line fails, is Blind."""
+        if field.startswith("__"):
+            raise AttributeError(field)
+        if name not in self.sets:
+            self.lost(name)
+        try:
+            v = value(self.sets[name], self.names)
+        except Blind:
+            raise
+        except (Exception, SystemExit) as e:
+            if not self.asking:                            # a settings file this version refuses: it would not start
+                raise
+            self.lost(f"{name} ({type(e).__name__})")
+        object.__setattr__(obj, field, v)
+        return v
+
+    def bare(self) -> tuple[Any, Any]:
+        me, daemon, workers = self, self.daemon, self.workers
+        self.sets = lines_of(Path(str(daemon.__file__)), "Yerkd")
+
+        class Bare(daemon.Yerkd):  # type: ignore[name-defined]
+            def __init__(self) -> None:
+                pass
+
+            def __getattr__(self, n: str) -> Any:
+                return me.fill(self, n, n)
+
+        class Hands(workers.Workers):  # type: ignore[name-defined]
+            def __init__(self) -> None:
+                pass
+
+            def __getattr__(self, n: str) -> Any:
+                return me.y.room_confs if n == "room_confs" else me.fill(self, n, f"workers.{n}")
+
+        class Book:
+            """The ledger: no approval on file, and the gate's row kept here alone."""
+            def gate(self, **row: Any) -> int:
+                me.row = row
+                return 0
+
+            def release(self, *a: Any, **k: Any) -> None:
+                return None
+
+            released_cut = release
+
+            def hold_add(self, *a: Any, **k: Any) -> int:
+                return 0
+
+            def __getattr__(self, n: str) -> Any:
+                me.lost(f"ledger.{n}")
+
+        class Busy:
+            """A room with a person mid-turn in it."""
+            turn_key = "replay"
+
+            def human_turn(self) -> bool:
+                return True
+
+            def __getattr__(self, n: str) -> Any:
+                me.lost(f"a room's {n}")
+
+        y, w = Bare(), Hands()
+        y.private = w.private = self.private
+        y.state = w.state = self.state
+        y.ledger, y.workers, y.rebuild_running = Book(), w, lambda *a, **k: False
+
+        def make(k: str) -> Any:
+            if f"local:{k}" not in self.sets:
+                raise KeyError(k)
+            return value(self.sets[f"local:{k}"], self.names)
+        args = {n: p.default for n, p in inspect.signature(daemon.Yerkd.__init__).parameters.items() if p.default is not p.empty}
+        self.names = Names({**vars(daemon), **args, "self": y, "private": self.private, "state": self.state, "__builtins__": builtins}, make)
+        self.busy = Busy
+        return y, w
+
+    # a call asked
+    def theirs(self, code: Any) -> bool:
+        """Code of the version asked, never this file's own, which lies in the new one's tree."""
+        return str(code.co_filename).startswith(f"{self.tree}/yerk_ai/") and not code.co_filename.endswith("/yerk_ai/replay.py")
+
+    def one(self, c: dict[str, Any], noting: bool = True) -> Answer:
+        """This version's answer to one call; BLIND with the name when its gate read what a replay has not, whatever it went on to
+        say, and ERROR when it raised, never a pass."""
+        on: Any = self.keys if noting else defaultdict(Counter)
+        ti = c["payload"].get("tool_input")
+        p = seen({**c["payload"], "tool_input": seen(ti if isinstance(ti, dict) else {}, on["input"])}, on["call"])
+        self.row, self.verdict, self.rule, self.unseen, self.asking = {}, None, "", [], True
+        got, failed = dict(PASS), ""
+        try:
+            got = self.worker(c, p) if c["who"] == "worker" else self.room(c, p)
+        except Blind:
+            pass
+        except Exception as e:  # noqa: BLE001  any fault of the version's own code is its answer to this call
+            at = [f.f_code.co_name for f, _ in traceback.walk_tb(e.__traceback__) if self.theirs(f.f_code)]
+            failed = f"{type(e).__name__} in {at[-1] if at else '?'}"
+        finally:
+            self.asking = False
+        if self.unseen:
+            self.blind[self.unseen[0]] += noting           # a made-up call's is named and counts none
+            return {**PASS, "gate": "BLIND", "decision": "", "rule": self.unseen[0]}
+        if failed:
+            self.errors[failed] += noting
+            return {**PASS, "gate": "ERROR", "decision": "", "rule": failed}
+        return got
+
+    def room(self, c: dict[str, Any], p: Seen) -> Answer:
+        out, line, *_ = self.y.pre_tool(c["room"], self.y.rooms[c["room"]], str(c["payload"].get("session_id") or ""), p)
+        return self.said(out, self.row.get("gate"), self.row.get("decision"), self.row.get("rule"), line)
+
+    def worker(self, c: dict[str, Any], p: Seen) -> Answer:
+        """A worker's call on the spec on file, its gate made again by this version's Workers.room_gate; its trash command stays the
+        spec's, since a hidden worker's names its own folder, and a hidden one or a people room's is told of no room's files."""
+        if (spec := self.specs.get(c["worker"])) is None:
+            if not (kept := self.facts["workers"].get(c["worker"])):
+                self.lost("a worker's spec on file")
+            was, gate = dict(kept["spec"].get("gate") or {}), dict(self.w.room_gate(c["room"]))
+            gate.update({k: was[k] for k in ("trash",) if k in was})
+            gate.update({"people_paths": {}} if "people_paths" in gate and (kept["spec"].get("hidden") or kept["spec"].get("people")) else {})
+            spec = self.specs[c["worker"]] = {**kept["spec"], "gate": gate}
+        out, v = self.gates.worker_check(p, Path(self.facts["workers"][c["worker"]]["folder"]), spec), self.verdict
+        if not out:
+            return dict(PASS)
+        return self.said(out, v.gate if v else "worker", v.decision if v else None, (v.rule or self.rule if v.gate == "approval" else v.rule) if v else "", "")
+
+    def said(self, out: dict[str, Any], gate: Any, decision: Any, rule: Any, line: Any) -> Answer:
+        h = out.get("hookSpecificOutput") or {}
+        return {"gate": str(gate or ""), "decision": str(decision or h.get("permissionDecision") or ("rewrite" if "updatedInput" in h else "go")), "rule": str(rule or ""),
+                "say": str(h.get("permissionDecisionReason") or h.get("additionalContext") or ""), "line": str(line or ""),
+                "runs": str((h.get("updatedInput") or {}).get("command") or "")}
+
+    def made_up(self) -> Iterator[tuple[str, dict[str, Any]]]:
+        """(the rule, a call) of each made-up one, from each room of facts' `first`: the test's rooms with people by the install's."""
+        people = self.facts["people"]
+        try:
+            table = samples(self.facts["samples"])
+        except Exception:  # noqa: BLE001  a table of another shape: said, and the calls asked stand
+            self.blind["the rules' own sample calls"] += 0
+            return
+        for rule, (tool, ti) in table.items():
+            text = json.dumps(ti)
+            for name, there in zip(("fam", "shop"), people):
+                text = text.replace(f"rooms/{name}/", f"rooms/{there}/")
+            for room in self.facts["first"]:
+                yield rule, {"room": room, "who": "room", "payload": {"session_id": "", "cwd": str(self.state), "tool_name": tool, "tool_input": json.loads(text)}}
+
+    def all(self, record: Path, say: Callable[[str], Any]) -> dict[str, Any]:
+        """Each call of the record and each made-up one asked, a line for each answer that is not a plain pass, then what the last
+        line says: how many, what could not be answered, what was read and what was looked for and not found."""
+        t0, asked, made, mon = time.monotonic(), 0, 0, sys.monitoring
+
+        def began(code: Any, _: int) -> Any:
+            if self.theirs(code):
+                self.ran.add(f"{code.co_filename.removeprefix(f'{self.tree}/yerk_ai/')}:{code.co_qualname.split('.<locals>')[0]}")
+            return mon.DISABLE
+        mon.use_tool_id(mon.PROFILER_ID, "yerk replay")
+        mon.register_callback(mon.PROFILER_ID, mon.events.PY_START, began)
+        mon.set_events(mon.PROFILER_ID, mon.events.PY_START)
+        self.y.rooms = {n: self.busy() for n in self.y.room_confs}
+        with io.open(record, encoding="utf-8", errors="surrogatepass") as f:
+            for n, self.call in enumerate(f):
+                c = json.loads(self.call)
+                if c["room"] not in self.y.rooms:
+                    self.unserved[c["room"]] += 1
+                    continue
+                asked += 1
+                if (got := self.one(c)) != PASS:
+                    say(json.dumps({"n": n, **got}))
+        for rule, c in self.made_up():
+            made, self.call = made + 1, json.dumps(c)
+            if (got := self.one(c, noting=False)) != PASS:
+                say(json.dumps({"made": rule, "room": c["room"], "tool": c["payload"]["tool_name"], **got}))
+        mon.set_events(mon.PROFILER_ID, 0)
+        mon.free_tool_id(mon.PROFILER_ID)
+        keys = [k for of in self.keys.values() for k in of]
+        return {"asked": asked, "made": made, "seconds": round(time.monotonic() - t0, 1), "blind": self.blind, "errors": self.errors, "unserved": self.unserved,
+                "reads": {of: sorted({k for k, _ in got}) for of, got in self.keys.items()},
+                "unmet": sorted({k for k, there in keys if not there} - {k for k, there in keys if there}), "missing": self.missing,
+                "rules": sorted(self.y.gates.external), "kept": len(self.y.keep) if "keep" in self.sets else None, "ran": sorted(self.ran)}
+
+
+def ask(argv: list[str]) -> int:
+    """`python <a tree>/yerk_ai/replay.py ask`: one version asked; its answers and the last line on stdout, one JSON object a line."""
+    ap = argparse.ArgumentParser(prog="replay.py ask")
+    for k in ("--tree", "--settings", "--record", "--facts"):
+        ap.add_argument(k, required=True, type=Path)
+    a = ap.parse_args(argv)
+    try:
+        print(json.dumps(Asker(a.tree.resolve(), a.settings, json.loads(a.facts.read_text())).all(a.record, print)))
+    except (Exception, SystemExit) as e:  # noqa: BLE001  a stop, said with no path and nothing of a call: an answer it did not give is none
+        why = str(e) if isinstance(e, (CannotRun, SystemExit, Blind)) else str(e.name or "") if isinstance(e, ImportError) else ""
+        print(f"{type(e).__name__}{f': {why}' if why else ''}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] != ["ask"]:
+        print("usage: python replay.py ask --tree TREE --settings DIR --record FILE --facts FILE (`yerk replay` runs it)", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(ask(sys.argv[2:]))
