@@ -30,9 +30,10 @@ import threading
 import time
 import tomllib
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Coroutine
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
@@ -147,6 +148,21 @@ async def written(fn: Callable[..., Any], *args: Any) -> Any:
                 raise
 
 
+async def to_end(step: Coroutine[Any, Any, Any]) -> Any:
+    """`step` on a task of its own, awaited to its end even when its call is cancelled meanwhile (its turn stopped, its client gone),
+    as `written` is, so the lock the call holds is held until then. Only the loop's own end cancels it. The scope is for a step of
+    seconds: the MCP server cancels a call again at every turn of the loop, but never into a shielded scope."""
+    from anyio import CancelScope                        # the MCP server's own library
+    task = asyncio.get_running_loop().create_task(step)
+    with CancelScope(shield=True):
+        while True:
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                if task.cancelled():
+                    raise
+
+
 def refusal(why: str) -> bool | str:
     """senders_write's why not, as a config call's decision: "left" when its put back failed (yerkd.toml holds the call's text
     and its backup stays) or its backup could not be taken out again, each said; else refused (nothing of the call anywhere)."""
@@ -258,7 +274,7 @@ class Yerkd:
         self.uses: set[str] = set()                              # tool_use ids of released calls not back yet (_hook writes each one's end)
         self.later: set[asyncio.Task[Any]] = set()               # a gate's notice, posted beside the hook's answer
         self.configs: set[asyncio.Task[Any]] = set()             # config calls in flight, each on its own task (config_run)
-        self.made: set[str] = set()                              # rooms new_room made since the start, served from the restart
+        self.made: set[str] = set()                              # rooms new_room made since the start that wait for a restart to serve them
         self.transcribing: dict[str, tuple[str, int, str]] = {}  # a room's transcripts run now: its profile's name, its videos, who started it
         self.handing: set[str] = set()                            # a room whose ask the box's hand command has now (handoff)
         self.hands, self.since = handoff.Units(), time.time()     # the hands' units; this start (an ask row older is rehand's)
@@ -378,6 +394,99 @@ class Yerkd:
         if kind == "discord" and cid.isdigit():
             dc.add_room(int(cid), self.add_room(name, dc), int(wid) if wk == "discord" and wid.isdigit() else None, people(name, conf),
                         self.sites_on(name))
+
+    def judged(self, name: str) -> tuple[dict[str, Any], str]:
+        """Room `name`'s block as rooms.toml has it now, and why a start would refuse it there, "" for nothing: every check a start
+        makes, of every room this daemon runs with the new one among them, in a start's order and words (checked, bots), since a new
+        room's layer can be what another room's wall or its people refuse. A room served already is judged by the block it runs on:
+        what rooms.toml says of it now waits for a restart, as ever. Nothing is written."""
+        try:
+            if (conf := rooms(self.private).get(name)) is None:
+                return {}, words.NEW_ROOM_NOT_THERE
+            confs = {**self.room_confs, name: conf}
+            self.checked(confs, self.memory_of(confs, keep=False), *CHECKS)
+            self.bots(confs)
+            return conf, ""
+        except SystemExit as e:
+            return {}, words.no_paths(str(e))
+        except Exception:                        # a start ends on it too; its own words go to the log (STYLE.md rule 4)
+            log.exception("new room %s: its block could not be read", name)
+            return {}, words.NEW_ROOM_UNREAD
+
+    async def rewall(self) -> str:
+        """Every room with a wall given one that names each room there is now: its process, where one is up, closed, all of them at
+        once and each on a thread of its own (a close takes 15 s while a shell still runs in it, and the shared threads answer every
+        room's hooks), its session going on at its next message. "" once every one from before is gone, a close the reaper had begun
+        too; else why a new room cannot be served (NEW_ROOM_NOT_YET): a room in the middle of a reply is never cut or waited for."""
+        def anew(r: Room) -> bool | None:
+            return None if r.respec("a room was added: its wall names it") else r.gone()
+        walled = [r for n, r in self.rooms.items() if trusted(self.room_confs[n])]
+        if not walled:
+            return ""
+        pool, loop = ThreadPoolExecutor(len(walled), "rewall"), asyncio.get_running_loop()
+        try:
+            got = await asyncio.gather(*(loop.run_in_executor(pool, anew, r) for r in walled), return_exceptions=True)
+        finally:
+            pool.shutdown(wait=False)
+        for e in (e for e in got if isinstance(e, BaseException)):
+            log.error("new room: a room's process could not be closed for its new wall", exc_info=e)
+        return "" if all(x is True for x in got) else "reply" if None in got else "close"
+
+    async def serve_new(self, name: str) -> tuple[str, str]:
+        """Room `name`, just written into rooms.toml, served while yerkd runs by the very steps a start takes for it, or not served:
+        what came of it and its line. "refused": a start would refuse it too, in its words; nothing was written. "restart": every
+        table is as it was, and only a restart serves it now, the line saying why ("" with no channel up to serve it on).
+        "served": its walls, its settings and its tools are what a restart would give it, every other room's wall names it and no
+        process from before that wall is left (rewall), all before its channel answers; no reply was cut. Under rooms_lock, which
+        the caller holds, for a room this daemon does not run."""
+        dc, why = self.link, words.NEW_ROOM_NOT_YET
+        if getattr(dc, "add_room", None) is None:
+            return "restart", ""
+        if self.stopping.is_set():
+            return "restart", why["stopping"]
+        if name in self.room_confs or name in self.rooms:
+            return "restart", why["there"]
+        if setup.waits(self.state).get("changes"):     # that restart takes this room's block back too if yerkd will not start on it
+            return "restart", why["waits"]
+        conf, no = await asyncio.to_thread(self.judged, name)
+        if no:
+            return "refused", no
+        at = [r.partition(":")[2] for r in (str(conf.get("channel", "")), str(conf.get("watch", ""))) if r.startswith("discord:")]
+        if not str(conf.get("channel", "")).startswith("discord:") or not all(c.isdigit() and int(c) not in dc.rooms for c in at):
+            return "restart", why["channel"]
+        if any(r.busy for n, r in self.rooms.items() if trusted(self.room_confs[n])):
+            return "restart", why["reply"]             # looked at first: no other room's process is closed for nothing
+        folded = ""
+        try:
+            self.room_take(name, conf)                 # from here every process that starts has it in its wall
+            no = await self.rewall()
+            if not no:                                 # what a start does ahead of its first process: an older room of its name may
+                await asyncio.to_thread(walls.tmp_emptied, self.state, name)     # have left a temp folder (main) or a person's
+                if not self.owner(name) and logins.apart(name):                  # login, and its browser reads a file (browsers)
+                    folded = await self.browsers([name])
+                    await asyncio.to_thread(self.relogin, name)
+            if no or self.stopping.is_set():
+                self.room_drop(name)
+                return "restart", why[no or "stopping"]
+            # no await from here on: no message reaches it half served. The adapter's maps are made new first, so a loop over one
+            # that waits half way (a reconnect's catch-up) ends on the map it began with
+            dc.rooms, dc.names, dc.people, dc.sites = dict(dc.rooms), dict(dc.names), dict(dc.people), dict(dc.sites)
+            self.room_serve(name, conf, dc)
+            dc.assistants = self.bots(self.room_confs)
+        except (SystemExit, Exception) as e:
+            log.exception("new room %s: not served, so a restart serves it", name)
+            self.room_drop(name)
+            return "restart", words.no_paths(str(e)) if isinstance(e, SystemExit) else why["fault"]
+        except BaseException:                          # the daemon's loop ends: the next start serves it
+            self.room_drop(name)
+            raise
+        with contextlib.suppress(OSError, ValueError):     # yerkd.json's rooms, for `yerk status`; its start stays the start's
+            write_private(f := self.state / "yerkd.json", json.dumps({**json.loads(f.read_text()), "rooms": sorted(self.rooms)}))
+        if folded:                                     # its browser's file is a folder, said as a start says it
+            with contextlib.suppress(Exception):
+                await self.jobs.alert(None, folded, 0)
+        log.info("new room %s: served with no restart", name)
+        return "served", words.NEW_ROOM_SERVED
 
     def room_drop(self, name: str) -> None:
         """room_take and room_serve of room `name` undone, whatever they reached (serve_new alone): no message reaches it, its process
@@ -2701,7 +2810,9 @@ class Yerkd:
 
     async def new_room(self, room: str, name: str, person: str, voice: str, who: str, like: str, word: bool = False) -> dict[str, Any]:
         """tool_new_room's own steps, under rooms_lock; a name Yerk writes a folder of in the private folder is never taken.
-        `word`: made on the owner's standing word (made_on)."""
+        `word`: made on the owner's standing word (made_on). Made, the room is served at once, with nothing restarted (serve_made):
+        setup's restart serves it only where a room with a wall is in a reply or its serving failed, its line saying which, and a
+        block a start would refuse is put back with nothing restarted."""
         n, pid, who = name.strip().lower().removesuffix("-on-yerk"), discord_id(person.strip().strip("<@!>")), " ".join(who.split())
         rs = rooms(self.private, own=True)
         if not logins.NAME.fullmatch(n) or f"{n}-on-yerk" in rs or n in move.OWN_NAMES or (self.private / n).exists():
@@ -2737,12 +2848,35 @@ class Yerkd:
             return {"ok": False, "line": words.NEW_ROOM_STAYS.format(why=why, channel=gone, room=f"{n}-on-yerk") if undone and not getattr(
                 a, "cut", True) else words.NEW_ROOM_UNDONE.format(why=why) if undone == "deleted" else words.NEW_ROOM_STRANDED.format(
                 why=why, room=f"{n}-on-yerk") if undone else no or words.NEW_ROOM_NOT_MADE.format(why=why)}
-        self.made.add(f"{n}-on-yerk")
-        jobs = self.made_on(room, like, f"{n}-on-yerk") if word else ""
         change = {"name": f"{n}-on-yerk", "op": "added", "texts": before, "journal": None, "written": [n], "moved": []}
+        return await to_end(self.serve_made(room, like, change, str(made["channel"]).partition(":")[2], word))
+
+    async def serve_made(self, room: str, like: str, change: dict[str, Any], channel: str, word: bool) -> dict[str, Any]:
+        """new_room's last step, on a task of its own that no cancel of the call reaches (to_end): the room `change` added served at
+        once (serve_new), or, where only a restart serves it, setup's restart as any change takes, its reason said first. One a
+        start would refuse is put back with nothing restarted: its own block and folder, never a reminder or a setting another call
+        wrote meanwhile; its channel stays, to delete by hand, and the line says so."""
+        name = str(change["name"])
+        self.made.add(name)
+        what, why = await self.serve_new(name)
+        if what == "refused":
+            self.made.discard(name)
+            back, line = {**change, "texts": {"rooms.toml": change["texts"]["rooms.toml"]}}, words.NEW_ROOM_REFUSED
+            log.warning("new room %s: put back, a start would refuse it: %s", name, why)
+            try:
+                await asyncio.to_thread(setup.put_back, self.private, self.state, [back])
+            except OSError:                              # what is left of it keeps yerkd from its next start: said, never a fault alone
+                log.exception("new room %s: what it wrote could not be put back", name)
+                line = words.NEW_ROOM_LEFT
+            return {"ok": False, "line": line.format(why=why, room=name)}
+        jobs = self.made_on(room, like, name) if word else ""
+        line = words.NEW_ROOM_MADE.format(room=name, like=like, channel=channel)
+        if what == "served":
+            self.made.discard(name)                      # served: no restart is waited for
+            said = {"word": self.gates.word, "like": like}
+            return {"ok": True, "line": line + jobs.replace(words.MAKES_JOBS.format(**said), words.NEW_ROOM_JOBS.format(**said)) + "\n" + why}
         later = await asyncio.to_thread(setup.restarting, self.private, self.state, change, words.NEW_ROOM_BY_HAND)
-        return {"ok": True, "line": words.NEW_ROOM_MADE.format(room=f"{n}-on-yerk", like=like, channel=str(made["channel"]).partition(":")[2])
-                + jobs + "\n" + later}
+        return {"ok": True, "line": "\n".join(x for x in (line + jobs, why, later) if x)}
 
     async def tool_config(self, room: str, kind: str, to: str = "", name: str = "", file: str = "", hook: str = "", said: str = "") -> dict[str, Any]:
         """The `config` tool: an owner room changes Yerk's own settings on the owner's own words of this turn (owner_said), one

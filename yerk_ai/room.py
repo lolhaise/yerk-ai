@@ -361,6 +361,8 @@ class Room:
         self.midturn_of = ""                      # the key of the turn the copy in flight was made in, mid-turn ("": none)
         self.exited = threading.Event()           # clear while reap_idle or respec closes the process: _start waits for it,
         self.exited.set()                         # since the closing process holds its session's lock until it is gone
+        self.replaced = threading.Event()         # clear while the process a taken copy took the place of still closes, off the
+        self.replaced.set()                       # room's path (_take, _took): a start never waits for it, a new wall does (gone)
         self.cite: Callable[[str, float], str] | None = None   # a message's day-log cite (the daemon's), for a long tail
         self.pack = pack                          # a first message's recall pack, built at its write (the daemon's first_pack)
         self.packed: RoomProcess | None = None    # the process the pack was last written to: a rerun to it goes bare
@@ -592,6 +594,8 @@ class Room:
         rp.evidence = self.evidence
         rp.adopt()
         old, self.rp, self.ready = self.rp, rp, None
+        if old:
+            self.replaced.clear()
         before, self.context, self.grown, self.last_active = self.context, t.context or self.context, False, time.time()
         tail, turns = self._tail(), self.overtook
         self.tail, self.overtook, self.midturn_of = [], 0, ""
@@ -625,7 +629,7 @@ class Room:
                          self.name, took, moved_with, Path(origin).stem if origin.endswith(".jsonl") else origin, rp.session_id, turns, tail)
             finally:
                 if old and old is not rp:
-                    threading.Thread(target=self._old_gone, args=(old,), name=f"precompact-old-{self.name}", daemon=True).start()
+                    threading.Thread(target=self._old_gone, args=(old, self.exited), name=f"precompact-old-{self.name}", daemon=True).start()
                 threading.Thread(target=rp.retire, name=f"precompact-end-{self.name}", daemon=True).start()
             return
         try:
@@ -635,7 +639,7 @@ class Room:
                      "later; %d turn(s) overtook it, the tail %d chars", self.name, took, before, self.context, rp.session_id,
                      old.session_id if old else "closed", waited, turns, tail)
             if old and old is not rp:
-                threading.Thread(target=old.close, name=f"precompact-old-{self.name}", daemon=True).start()
+                threading.Thread(target=self._old_gone, args=(old, self.replaced), name=f"precompact-old-{self.name}", daemon=True).start()
         finally:                                  # a row or a thread that failed costs its turn, never the room: the copy
             if end:                               # still ends and its session's lock is freed
                 try:
@@ -644,13 +648,18 @@ class Room:
                     self.exited.set()
                 log.info("room %s: the copy runs without fast mode, so it is closed; the next message resumes it with fast mode", self.name)
 
-    def _old_gone(self, old: RoomProcess) -> None:
-        """A moved room's old process closed off the room's path, then `exited` set: the session table still names its session
-        (a restart, `--back`), so a start waits for the lock it holds (_move, _start)."""
+    def _old_gone(self, old: RoomProcess, gone: threading.Event) -> None:
+        """The process a copy took the place of closed off the room's path, then `gone` set: `replaced` for a copy taken, `exited` for a
+        room moved, whose session the table still names (a restart, `--back`), so a start waits for the lock it holds (_move, _start)."""
         try:
             old.close()
         finally:
-            self.exited.set()
+            gone.set()
+
+    def gone(self, wait: float = 60.0) -> bool:
+        """Whether each process of the room's that was closing already (the reaper's, a move's, the one a taken copy replaced) has
+        ended, waited for `wait` seconds at most: with respec before it, none on an older wall is left (Yerkd.rewall)."""
+        return self.exited.wait(wait) and self.replaced.wait(wait)
 
     def _dropped(self, rp: RoomProcess, t: Turn | None, started: float, why: str) -> None:
         """A copy the room did not take: ended, its transcript copy removed, the line and (when its /compact ran, the daemon
