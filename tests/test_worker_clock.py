@@ -147,6 +147,20 @@ def test_whatever_is_wrong_with_the_clock_the_hook_answers_what_it_answers_with_
 
 
 # T12: the settings
+@pytest.mark.parametrize("name", [".clock", ".started"])
+def test_the_clocks_own_files_are_opened_only_where_each_is_the_one_name_of_its_file(tmp_path, name):
+    """A worker's shell can give another file of its folder the clock's name (a hard link): nothing is written in it or read from it."""
+    w, now = worker(tmp_path / "w"), time.time()
+    other = w / "settings.json"
+    other.write_text("180")                                                        # what a start would read as, and no JSON any more if written
+    (w / name).unlink(missing_ok=True)
+    os.link(other, w / name)
+    assert clock.worker_clock(w, now) == "" and other.read_text() == "180"
+    (w / name).unlink()
+    (w / ".started").write_text(f"{now - 180:.0f}")
+    assert clock.worker_clock(w, now) == LINE
+
+
 def test_a_workers_settings_hold_one_hook_after_a_tool_its_folder_the_one_argument_and_one_before_it_as_it_was(tmp_path):
     w = tmp_path / "a folder's name"
     w.mkdir()

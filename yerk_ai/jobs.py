@@ -1945,11 +1945,13 @@ class Jobs:
             await self.edit(run_id, rows, f"{DONE} " + words.JOB_OK_AGAIN.format(name=job.name, at=t[0], failed=failed), what="ok-again edit")
         return False
 
-    async def alert(self, job: Job | None, line: str, run_id: int, room: str = "", owners: bool = False) -> list[str]:
+    async def alert(self, job: Job | None, line: str, run_id: int, room: str = "", owners: bool = False, key: str = "") -> list[str]:
         """One line to the machine room (rooms.toml role = "machine"), else [jobs] ops_room, else run `run_id`'s own room (`room`
         for a line of no run), only where the gate lets the run there by the stamp it was made with (`_channel`, made_of; a
         line of no run has none); `owners`: the owner's alone, said only where it lands in an owner room, never in a room with
-        people (the log has it then). Where a run's alert goes is read from the run, never from `job` or its name."""
+        people (the log has it then). Where a run's alert goes is read from the run, never from `job` or its name. `key`: the one
+        a line asked for again goes out under each time (a worker's problem's, Yerkd.worker_problem), so it is one post; what the
+        room refuses of it is raised, for its caller to try again, and [] says there is no room to say it in."""
         run = self.ledger.job_run_get(run_id) if run_id else None
         target = self.alert_room(str(run["room"]) if run else room)
         if owners and str(self.room_confs.get(target, {}).get("privacy", "owner")) != "owner":
@@ -1962,12 +1964,14 @@ class Jobs:
             return []
         try:
             if (check := getattr(ch, "post_check", None)) is not None:   # compared right before its send: NOT_DONE POST_OTHERS
-                made, k = made_of(run), f"a{uuid.uuid4().hex[:12]}"           # in its place, which names no job
+                made, k = made_of(run), key or f"a{uuid.uuid4().hex[:12]}"    # in its place, which names no job
                 check(target, k, Fits(made, lambda: self.reaches(made, target)))
                 ids = list(await ch.notify(target, line[:ALERT_MAX], key=k))
             else:
                 ids = list(await ch.notify(target, line[:ALERT_MAX]))
         except Exception:
+            if key:
+                raise
             log.exception("jobs: the alert to %s failed", target)
             return []
         self.ledger.job_run_set(run_id, message_ids=",".join(ids))

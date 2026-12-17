@@ -821,9 +821,9 @@ def room_servers(url: str, token: str = "", servers: dict[str, Any] | None = Non
 
 def worker_server(state: Path, room: str, tools: list[str], token: str = "") -> FastMCP:
     """A worker's own MCP server (stdio, started by its claude from workers.mcp_config): `problem`, which every
-    worker has, one line appended to problems.jsonl in the folder YERK_WORK_DIR names (workers.mcp_config sets it; a start
-    by hand without it serves no such tool), with no call to the daemon and no secret, the daemon reading the line off its
-    watch on that folder (Workers._problems); and the read-only tools named in `tools` and in workers.WORKER_TOOLS, each
+    worker has, one line appended to problems.jsonl in the folder YERK_WORK_DIR names (workers.mcp_config sets it for a
+    worker's own alone; the texting writer's, and a start by hand without it, serve no such tool), with no call to the daemon
+    and no secret, the daemon reading the line off its watch on that folder (Workers.file_problems); and the read-only tools named in `tools` and in workers.WORKER_TOOLS, each
     one /control call to the running daemon for the worker's room, under the worker secret (reads only). It has no send,
     hold, worker or schedule tool to give, and no secret that would open them. A people room's worker's sends its own
     token (`token`, its file) instead, which reads its room's memory alone whatever room a call names."""

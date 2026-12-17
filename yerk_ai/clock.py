@@ -17,12 +17,14 @@ EVERY = 60.0          # seconds from one line to the next
 
 def plain(folder: str | os.PathLike[str], name: str, flags: int = os.O_RDONLY) -> int:
     """A file of the worker's folder opened: its descriptor, never one a link names, and at once whatever is there. The worker's
-    shell can leave a link or a FIFO at a name read here; either is an error, and so is all but a regular file."""
+    shell can leave a link or a FIFO at a name read here; either is an error, and so is all but a regular file. The clock's own
+    two, `.started` and `.clock`, have one name each, so one that is a second name of another file (a hard link) is an error too."""
     fd = os.open(os.path.join(folder, name), flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    if stat.S_ISREG(os.fstat(fd).st_mode):
+    st = os.fstat(fd)
+    if stat.S_ISREG(st.st_mode) and (st.st_nlink == 1 or name not in (".started", ".clock")):
         return fd
     os.close(fd)
-    raise OSError(f"{name} is not a regular file")
+    raise OSError(f"{name} is not a regular file of its own")
 
 
 def worker_clock(folder: str | os.PathLike[str], now: float | None = None) -> str:

@@ -56,6 +56,7 @@ ADDED = {"turns": {"inbound": "TEXT", "source": "TEXT", "hop": "TEXT", "recap": 
          # who the session whose words a part holds was made for (config.audience; room.OWN: no session's words), compared
          # again before a redelivery after a restart; NULL, a row from before the column, read as the owner's alone
          "deliveries": {"audience": "TEXT"}}
+PROBLEM_KEY = re.compile(r"problem-(\d+)-(\w+)(?::\d+)?")     # problem_key's, and a part's of it
 COMPACTED_IN_TURN = "compacted in the turn"   # the note on an ordinary turn's row inside which Claude Code compacted the session
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS turns (
@@ -219,6 +220,13 @@ MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], Any]]] = [
     (1, "the run-1 tables and every column added since", add_columns),
     (3, "the indexes the hot queries need", lambda db: [db.execute(x) for x in INDEXES.split(";") if x.strip()]),
 ]
+
+
+def problem_key(r: dict[str, Any]) -> str:
+    """The key the post of a worker's problem (its ledger row) goes out under, down to its `deliveries` row and the post's nonce,
+    so asked again, by a later round or after a restart, it is the same post. The worker's id beside the row's: a row's number
+    may come again once rows are gone, a worker's id does not."""
+    return f"problem-{r['id']}-{r['worker']}"
 
 
 class Ledger:
@@ -779,7 +787,7 @@ class Ledger:
             return self._select("SELECT * FROM workers WHERE finished IS NULL ORDER BY started", ())
         return self._select("SELECT * FROM workers ORDER BY started DESC LIMIT ?", (limit,))
 
-    # the problems workers file (workers.Workers._problems)
+    # the problems workers file (workers.Workers.file_problems)
     def problem_add(self, worker: str, room: str, kind: str, what: str, line: int, at: float) -> int:
         """A problem a worker filed: `line` its place in the worker's file, `first` the row it counts on, the one its kind and
         words opened less than a day before `at` (with no words, a worker's of a room with people: its room and kind), else
@@ -791,16 +799,25 @@ class Ledger:
         return rid
 
     def problem_told(self, rid: int, post: str) -> None:
-        """Where the post that shows problem `rid` is, the room and its message ids ("": none was made)."""
+        """Where the post that shows problem `rid` is, the room and its message ids ("": there is no room to say it in)."""
         self._update("problems", "id", rid, {"post": post})
+
+    def problem_by_key(self, key: str) -> dict[str, Any] | None:
+        """The problem whose post goes out under `key` (problem_key), or under a part's key of it; None for any other's."""
+        m = PROBLEM_KEY.fullmatch(key)
+        return self._first("SELECT * FROM problems WHERE id = ? AND worker = ?", (int(m[1]), m[2])) if m else None
 
     def problems(self, since: float = 0.0, worker: str = "") -> list[dict[str, Any]]:
         """The problems filed from `since` on, one worker's alone when it is named, oldest first."""
         return self._select("SELECT * FROM problems WHERE at >= ? AND (? = '' OR worker = ?) ORDER BY id", (since, worker, worker))
 
+    def problems_untold(self, since: float) -> list[dict[str, Any]]:
+        """The problems filed from `since` on with no post yet, oldest first."""
+        return self._select("SELECT * FROM problems WHERE post IS NULL AND at >= ? ORDER BY id", (since,))
+
     def problem_last(self, worker: str) -> int:
-        """The last line of a worker's file the ledger holds (0: none)."""
-        return int((self._first("SELECT max(line) AS n FROM problems WHERE worker = ?", (worker,)) or {}).get("n") or 0)
+        """The line of a worker's file its newest problem stands on (0: none)."""
+        return int((self._first("SELECT line AS n FROM problems WHERE worker = ? ORDER BY id DESC LIMIT 1", (worker,)) or {}).get("n") or 0)
 
     def problem_same(self, rid: int) -> list[dict[str, Any]]:
         """Problem `rid` and those it counts with before it, the first of them first and itself last."""
@@ -949,6 +966,13 @@ class Ledger:
 
     def delivery_set(self, key: str, **fields: Any) -> None:
         self._update("deliveries", "key", key, fields)
+
+    def delivery_again(self, key: str, room: str) -> None:
+        """What `room` refused of `key` to be posted again, in `room`, under the same key: a problem's post, the one that is (any
+        other's refused part is never posted again: DiscordChannel._deliver)."""
+        with self.lock:
+            self.db.execute("UPDATE deliveries SET state = 'pending', error = NULL, room = ? WHERE key >= ? AND key < ? AND state = 'failed'",
+                            (room, f"{key}:", f"{key};"))
 
     def deliveries(self, room: str | None = None, state: str | None = None) -> list[dict[str, Any]]:
         sql, args = "SELECT * FROM deliveries WHERE 1", tuple[Any, ...]()

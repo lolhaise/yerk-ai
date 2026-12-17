@@ -46,7 +46,7 @@ from .config import (EFFORTS, REPO, SHELLS, STARTS, account_and_model, account_n
                      flag, joined, load_toml, models, override, owner_alone, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools,
                      rooms, state_dir, table, trusted, uncapped, write_private, writes_own)
 from .engine import FAST_MODELS, RoomSpec, SessionTable, answers, fast_probe, made_for
-from .ledger import Ledger
+from .ledger import Ledger, problem_key
 from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
 from .lifted.systemd_notify import notify
@@ -372,16 +372,23 @@ class Yerkd:
         (`owners`); with no machine room and no ops room the worker's own room, while that answers the owner alone; else the log
         and `yerk doctor` have it. `same`: the ledger's rows of its kind and words this day, itself last. The first of them is one
         post; one after it is no post but the count on that one (Jobs.edit), or a post of its own where that one cannot be
-        edited, as a failing job's is (Jobs.failed). Where the post that shows it is, its room and its ids; "" when none is."""
+        edited, as a failing job's is (Jobs.failed). A post goes out under its row's own key (ledger.problem_key): asked again,
+        the post there is, or the one its room refused tried again. Where the post that shows it is, its room and its ids; ""
+        when there is no room to say it in; an error is the room's refusal."""
         new, shown = same[-1], next((str(r["post"]) for r in reversed(same[:-1]) if r["post"]), "")
-        if shown:
+        key, there = problem_key(new), self.jobs.alert_room(str(new["room"]))
+        tried = self.ledger.deliveries_of(there, key)
+        if shown and all(r["state"] == "failed" for r in tried):                 # no post of its own under way
             room, _, ids = shown.rpartition(" ")
             line = words.problem(next(r for r in same if r["post"] == shown), jobs.ALERT_MAX)      # the one that post was made for
             again = words.JOB_AGAIN.format(n=len(same), since=self.jobs.hhmm(same[0]["at"], room), last=self.jobs.hhmm(new["at"], room))
             if await self.jobs.edit(0, [{"job": "", "message_ids": ids}], f"{line}\n{again}", "problem edit", room):
                 return shown
-        posted = await self.jobs.alert(None, words.problem(new, jobs.ALERT_MAX), 0, str(new["room"]), owners=True)
-        return f"{self.jobs.alert_room(str(new['room']))} {','.join(posted)}" if posted else ""
+        if tried and (confirm := getattr(self.channels.get(there), "confirm", None)) is not None:
+            await confirm(there, key)                          # an earlier try of it: it may stand in the room, its answer lost
+        self.ledger.delivery_again(key, there)
+        posted = await self.jobs.alert(None, words.problem(new, jobs.ALERT_MAX), 0, str(new["room"]), owners=True, key=key)
+        return f"{there} {','.join(posted)}" if posted else ""
 
     def to_machine(self, text: str) -> None:
         """One line to the machine room (rooms.toml role = "machine") from a room's thread, where a process start runs: on the

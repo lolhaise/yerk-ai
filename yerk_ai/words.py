@@ -386,6 +386,8 @@ WORKER_THERE_BROWSER = "no worker for {room}: its form browser folder is not a p
 # its room, a room with people; then the doctor's line for each of the last week, its first part by the same rule
 WORKER_PROBLEM = "A worker of {room} reported a problem ({kind}): {what}. Worker {id}; its report will say more."
 WORKER_PROBLEM_KEPT = "A worker of {room} reported a problem ({kind}); its words stay with that room's worker. Worker {id}."
+# what the day's log keeps of that post, a worker's words never (problem_logged)
+WORKER_PROBLEM_LOGGED = "A worker of {room} reported a problem ({kind}); its words are in this post alone. Worker {id}."
 PROBLEM_FOUND = "a worker's problem ({kind}): {what}; {n} in the last 7 days, the last at {at}; `yerk worker report {id}` says more"
 PROBLEM_FOUND_KEPT = ("a problem of {room}'s worker ({kind}), its words with that worker; {n} in the last 7 days, the last at {at}; "
                       "`yerk worker report {id}` says more")
@@ -405,6 +407,12 @@ def problem(r: dict[str, Any], most: int) -> str:
     what = r["what"].removesuffix(".")                  # the line has the full stop
     what = what if len(what) <= left else what[:max(0, left - 3)].rstrip() + "..."
     return f"{WORKING} " + (WORKER_PROBLEM if r["what"] else WORKER_PROBLEM_KEPT).format(what=what, **say)
+
+
+def problem_logged(r: dict[str, Any] | None) -> str:
+    """The same post as the day's log keeps it: the room, the kind and the worker's id, and no word of the worker's."""
+    say = {"room": r["room"], "kind": r["kind"], "id": r["worker"]} if r else {"room": "a room", "kind": "other", "id": "unknown"}
+    return f"{WORKING} " + (WORKER_PROBLEM_KEPT if r and not r["what"] else WORKER_PROBLEM_LOGGED).format(**say)
 
 
 def outcome(state: str, **say: Any) -> tuple[str, str]:

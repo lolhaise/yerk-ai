@@ -2143,9 +2143,31 @@ class DiscordChannel:
             self.ledger.delivery_set(r["key"], state="sent", message_id=str(m.id), sent=time.time(),
                                      attempts=int(r["attempts"] or 0) + tries, note=REDELIVERED if label else None)
             self.ledger.outbound(room=room, channel=str(ch.id), kind=r["kind"], message_id=str(m.id), chars=len(body), inbound=r["inbound"])
-            self._file(room, str(m.id), "yerk", body)
+            self._file(room, str(m.id), "yerk", self._logged(str(r["key"]), body))
             ids.append(str(m.id))
         return ids
+
+    async def confirm(self, room: str, key: str) -> None:
+        """Before `key` is tried again (a worker's problem's, Yerkd.worker_problem): a part of it Discord took though its answer never
+        came, found in the room by its words since it was planned, as redeliver finds one after a restart, is recorded as sent, so
+        the next try posts nothing. Its nonce alone would not do: Discord knows one for a few minutes only."""
+        if not (rows := [r for r in self.ledger.deliveries_of(room, key) if r["state"] != "sent"]):
+            return
+        after = discord.Object(int((min(r["created"] for r in rows) - 5) * 1000 - 1420070400000) << 22)
+        async for m in (await self._channel(room)).history(after=after, limit=100, oldest_first=True):
+            for r in rows:
+                if m.author.id == self._me() and (m.content or "").strip().endswith(str(r["body"]).strip()):
+                    self.ledger.delivery_set(r["key"], state="sent", message_id=str(m.id), sent=time.time(), note="found in the room")
+
+    def _logged(self, key: str, body: str) -> str:
+        """What the day's log keeps of a post: its words; of a worker's problem (its key, ledger.problem_key), sent again after a
+        restart too, its room, its kind and the worker's id alone, since every owner room would recall a worker's words as Yerk's."""
+        if not key.startswith("problem-"):
+            return body
+        try:
+            return words.problem_logged(self.ledger.problem_by_key(key))
+        except Exception:                         # a record, never a reason to lose the post it files
+            return words.problem_logged(None)
 
     async def _post(self, room: str, text: str, kind: str, inbound: list[str], key: str | None = None) -> list[str]:
         fits = self.checks.pop((room, key), None) if key else None    # a room's send to its own channel: its comparison
