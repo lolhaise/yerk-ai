@@ -151,6 +151,8 @@ ROOM_WORDS = {
     "compact_window": "tokens the session keeps before Claude Code compacts (unset: budgets.toml [session]; 0: the model's own)",
     "daily_notes": "the room's day-log folder (default memory/daily)",
     "effort": "passed as --effort: low, medium, high, xhigh or max (unset: the model's own default)",
+    "gates_off": "the approval rules this owner room does without, by name (gates.py EXTERNAL); an owner room carries [defaults] "
+    "gates_off unless it sets its own; a room with people refuses the key and keeps every rule",
     "id": "the room's id in the day logs and the ledgers (default: its channel, else its name)",
     "idle_compact_after": "minutes with no turn before a session at idle_compact_at or more is compacted (unset: budgets.toml [session])",
     "idle_compact_at": "the share of compact_window past which an idle session is compacted between turns (unset: budgets.toml [session]; 0: never)",
@@ -286,7 +288,9 @@ YERKD_WORDS = {
     "gates": {"approvers": "the senders whose word releases a held action (default owner)", "word": "the word that does (default approve)",
               "approve_minutes": "a word older than this releases nothing (default 30)",
               "trash": "the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash",
-              "off": "the built-in outward-action rules turned off, by name",
+              "off": "the built-in approval rules turned off, by name, now for the owner's rooms alone, and only a room with no "
+                     "gates_off; a room with people keeps every rule. Move its names to rooms.toml [defaults] gates_off: a later "
+                     "release stops reading it",
               "go_ahead": "the rules whose one held action an owner room's plain go-ahead (\"send it\", \"yes send\", \"go\") releases as "
                           "the word does, from a new message sent next after it was shown (default [\"email-out\"]; [] turns it off)",
               "external": "[gates.external.NAME] tables, outward-action rules of your own: tool, command, action and what",
@@ -449,27 +453,40 @@ YERKD_WORDS = {
 
 
 # [defaults] in rooms.toml: the one tool set every owner room carries (one best way for every
-# room, with no hand edit per room), allow, the mcp servers and the add-ons a worker gets (worker_addons); each room keeps its own sandbox. An inherited key sits in a
+# room, with no hand edit per room), allow, the mcp servers, the add-ons a worker gets (worker_addons) and the approval rules the
+# owner's rooms do without (gates_off; a room with people refuses it); each room keeps its own sandbox. An inherited key sits in a
 # room's table before the first of the room's own keys named here for it, where rooms.toml.example writes it, else last.
-DEFAULT_KEYS = ("allow", "mcp", "worker_addons")
-BEFORE = {"allow": ("also", "sealed", "thinking_panel", "mcp", "sandbox"), "mcp": ("sandbox",), "worker_addons": ("mcp", "sandbox")}
+DEFAULT_KEYS = ("allow", "mcp", "worker_addons", "gates_off")
+BEFORE = {"allow": ("also", "sealed", "thinking_panel", "mcp", "sandbox"), "mcp": ("sandbox",), "worker_addons": ("mcp", "sandbox"),
+          "gates_off": ("sealed", "mcp", "sandbox")}
 ADDON_NAME = re.compile(r"^(?:mcp__)?[A-Za-z0-9_-]+$")     # a worker add-on's shape: a server's name, or one of its tools
 
 
 def room_defaults(doc: dict[str, Any]) -> dict[str, Any]:
-    """rooms.toml's [defaults], {} for none: allow, worker_addons and mcp.<name> tables only; any other key, or one of another
-    shape, stops the start with one line naming it."""
+    """rooms.toml's [defaults], {} for none: allow, worker_addons, gates_off and mcp.<name> tables only; any other key, or one
+    of another shape, stops the start with one line naming it."""
     base = doc.get("defaults", {})
     if not isinstance(base, dict):
         raise SystemExit("rooms.toml: defaults must be a table, [defaults], holding allow and mcp tables")
     for k in (k for k in base if k not in DEFAULT_KEYS):
-        raise SystemExit(f"rooms.toml: [defaults] {k}: a default carries allow, worker_addons and mcp tables only; set {k} in each room")
+        raise SystemExit(f"rooms.toml: [defaults] {k}: a default carries allow, worker_addons, gates_off and mcp tables only; set {k} in each room")
     if not isinstance(base.get("allow", []), list) or not all(isinstance(x, str) for x in base.get("allow", [])):
         raise SystemExit(f'rooms.toml: [defaults] allow must be a list of tool names, like allow = ["mcp__web__web_fetch"], not {base["allow"]!r}')
     if not isinstance(m := base.get("mcp", {}), dict) or not all(isinstance(v, dict) for v in m.values()):
         raise SystemExit("rooms.toml: [defaults] mcp must be a table of servers, like [defaults.mcp.web], each one a table")
     worker_addons("[defaults]", base)
+    gates_off("[defaults]", base)
     return base
+
+
+def gates_off(where: str, conf: dict[str, Any]) -> list[str]:
+    """An owner room's gates_off (or [defaults]', `where` naming it), [] unset: the built-in approval rules it does without, by
+    name; one that is not a list of strings stops the start with one line. A name that is no rule is not checked here (this
+    module reads nothing of the package's): it drops nothing, so a typo keeps a hold, and the doctor names it."""
+    names = conf.get("gates_off", [])
+    if not isinstance(names, list) or not all(isinstance(x, str) for x in names):
+        raise SystemExit(f'rooms.toml: {where} gates_off must be a list of rule names, like gates_off = ["public-post"], not {names!r}')
+    return names
 
 
 def worker_addons(where: str, conf: dict[str, Any]) -> list[str]:
@@ -494,7 +511,8 @@ def filled(server: dict[str, Any], name: str) -> dict[str, Any]:
 
 def inherit(name: str, conf: dict[str, Any], base: dict[str, Any]) -> None:
     """An owner room under [defaults] (`base`), in place: the default allow less the room's allow_remove, unless the room
-    has its own allow, the default worker_addons unless the room has its own ([] for none), and each default mcp server,
+    has its own allow, the default worker_addons and gates_off unless the room has its own ([] for none: a room's own
+    gates_off replaces the default whole, never merged with it), and each default mcp server,
     filled, unless the room has its own mcp.<name> table of that name; a key of the room's own replaces the default whole,
     its other servers kept after the defaults'."""
     drop = conf.get("allow_remove", [])
@@ -503,6 +521,8 @@ def inherit(name: str, conf: dict[str, Any], base: dict[str, Any]) -> None:
     add: dict[str, Any] = {} if "allow" in conf or "allow" not in base else {"allow": [t for t in base["allow"] if t not in drop]}
     if "worker_addons" in base and "worker_addons" not in conf:
         add["worker_addons"] = list(base["worker_addons"])
+    if "gates_off" in base and "gates_off" not in conf:
+        add["gates_off"] = list(base["gates_off"])
     if base.get("mcp") and isinstance(own := conf.get("mcp", {}), dict):        # an mcp of another shape: the daemon names it
         add["mcp"] = {s: own[s] if s in own else filled(v, name) for s, v in base["mcp"].items()}
         add["mcp"] |= {s: v for s, v in own.items() if s not in base["mcp"]}
@@ -534,6 +554,9 @@ def rooms(private: Path, text: str | None = None, own: bool = False) -> dict[str
         if not isinstance(c.get("watch_audit", False), bool):   # so does a `watch_audit` that is not true or false
             raise SystemExit(f"rooms.toml: {n}: watch_audit must be true or false, like watch_audit = true, not {c['watch_audit']!r}")
         worker_addons(f"{n}:", c)                       # and a `worker_addons` that is not a list of add-on names
+        if "gates_off" in c and str(c.get("privacy", "owner")) != "owner":   # and a `gates_off` on a room with people, whatever it holds
+            raise SystemExit(f"rooms.toml: {n}: gates_off is for the owner's rooms; a room with people keeps every gate: delete the line")
+        gates_off(f"{n}:", c)                           # and an owner room's that is not a list of rule names
     return rs
 
 

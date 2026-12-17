@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -242,10 +243,17 @@ class Rec(ConsoleChannel):
         return ["n"]
 
 
+def gated(y, conf):
+    """The daemon's gates as yerkd.toml [gates] `conf` gives them at its start, each room's own list cut from them again as the
+    start cuts it (Yerkd.room_gates): a test that sets them after the start."""
+    y.gates = gates.settings(conf)
+    y.room_gates = {n: replace(y.gates, external=gates.room_external(y.gates.external, c, y.gates.old_off)) for n, c in y.room_confs.items()}
+
+
 def setup(tmp_path, conf=None):
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     if conf is not None:
-        y.gates = gates.settings(conf)
+        gated(y, conf)
     y.gates.trash = ("trash",)
     ch = Rec()
     room = y.add_room("example-room", ch)
@@ -456,8 +464,9 @@ def test_approvers_and_external_rules_come_from_yerkd_toml(tmp_path):
                         "external": {"deploy": {"tool": "^Bash$", "command": r"^fly\s+deploy\b", "what": "a deploy"}}})
     assert gates.is_word("go!", "test-webhook", s) and gates.is_word("go now", "owner", s)     # the word leads
     assert not gates.is_word("now go", "owner", s) and not gates.is_word("go", "stranger", s)
-    assert gates.external_hit("Bash", {"command": "git push"}, "r", s) is None
-    assert gates.external_hit("Bash", {"command": "fly deploy --now"}, "r", s)[:2] == ("deploy", "a deploy")
+    own = replace(s, external=gates.room_external(s.external, {"privacy": "owner"}, s.old_off))   # an owner room with no gates_off
+    assert gates.external_hit("Bash", {"command": "git push"}, "r", own) is None
+    assert gates.external_hit("Bash", {"command": "fly deploy --now"}, "r", own)[:2] == ("deploy", "a deploy")
     d = gates.Settings()
     for c in ("git -C repo push origin main", "cd repo && git --git-dir=.git push", "gh -R me/x pr create -t y"):
         assert gates.external_hit("Bash", {"command": c}, "r", d)[0] == "public-post", c
@@ -1063,10 +1072,13 @@ def test_a_remove_a_list_a_stop_or_a_report_naming_another_room_never_waits():
 
 
 def test_gates_off_turns_the_job_or_the_worker_rule_off_by_its_own_name_alone():
+    """In an owner room (main) with no gates_off, the old [gates] off names reach room_external; "other" is an owner room."""
+    def off(*names):
+        return gates.Settings(external=gates.room_external(gates.EXTERNAL, ADMIN_ROOMS["main"], names))
     for tool, ask in BOOKINGS:
         rule = f"{tool}-elsewhere"
-        assert reach(tool, "main", gates.settings({"off": [rule]}), **ask, room="other") is None, rule
-        assert reach(tool, "main", gates.settings({"off": ["send-elsewhere"]}), **ask, room="other")[0] == rule
+        assert reach(tool, "main", off(rule), **ask, room="other") is None, rule
+        assert reach(tool, "main", off("send-elsewhere"), **ask, room="other")[0] == rule
 
 
 def test_a_job_or_a_worker_for_another_room_held_through_the_hook_runs_once_after_the_word(tmp_path):

@@ -106,7 +106,7 @@ from .card import ROWS_SHOWN, short
 from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, TOLD_COST, audience, clamped_window, owner_alone, room_settings, uncapped, write_private
 from .context import layer_dir
 from .engine import CRASHED, claude_bin, count_of, total_of
-from .gates import GATE_FILES
+from .gates import EXTERNAL, GATE_FILES, room_external
 from .ledger import Ledger
 from .room import CardText, Inbound
 
@@ -1446,7 +1446,7 @@ class Workers:
         # and every unit gets [workers] memory_max as its memory ceiling; with [workers] home hidden, the home is not there
         # but what `reach` names (the daemon's: its repositories, the toolchains, the gate)
         self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold)
-        self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external
+        self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external, old_off (room_gate)
         self.watch: Watch | None = None
         self.live: dict[str, dict[str, Any]] = {}      # id -> its ledger row, while its unit runs
         self.starting: dict[str, str] = {}   # room -> the id of its own walled worker starting, its row not yet written (start)
@@ -1610,6 +1610,13 @@ class Workers:
             return False
         return hold.held(self.conf.hold, self.conf.hold_minutes, self.clock())
 
+    def room_gate(self, room: str) -> dict[str, Any]:
+        """A worker's gate (its spec's): the daemon's, with the approval rules of the room it starts for, cut from the whole
+        list as that room's own are (gates.room_external), so a worker started from a room with people keeps every rule, a job's
+        worker its job's room's; the old [gates] off names are read for the cut alone and never written in a spec."""
+        cut = room_external(self.gate.get("external") or dict(EXTERNAL), self.room_confs.get(room, {}), self.gate.get("old_off") or ())
+        return {**{k: v for k, v in self.gate.items() if k != "old_off"}, "external": cut}
+
     def _account(self, name: str, model: str = "") -> Account | None:
         if (want := name or self.conf.account):
             return next((a for a in self.accounts if a.name == want), None)
@@ -1656,6 +1663,7 @@ class Workers:
             return {"ok": False, "error": f"no account {account or self.conf.account!r}; accounts: "
                                           f"{', '.join(a.name for a in self.accounts)}"}
         conf, private, state = self.room_confs.get(room, {}), Path(self.private).resolve(), self.state.resolve()
+        gate = self.room_gate(room)                         # its room's own approval rules, wherever the start came from
         layer = layer_dir(private, conf)                    # a people room's worker reads it: it holds nothing else of the owner's
         if people and (not self.private or any(h.is_relative_to(layer) for h in (private, state))
                        or any(layer.is_relative_to(h) for h in (private / "secrets", state))):
@@ -1668,7 +1676,7 @@ class Workers:
             if not os.path.isdir(browser) or os.path.islink(browser):     # no real folder there: no worker, in words
                 return {"ok": False, "line": words.WORKER_HERE_BROWSER}
         if people:                                          # its spec's from the start: its unit, its gate and its fence read them
-            more = {**(more or {}), "people": True, "layer": str(layer), "token_file": own_token(acct), "gate": self.gate}
+            more = {**(more or {}), "people": True, "layer": str(layer), "token_file": own_token(acct), "gate": gate}
         wid = uuid.uuid4().hex[:6]
         while self.ledger.worker_get(wid):
             wid = uuid.uuid4().hex[:6]
@@ -1719,7 +1727,7 @@ class Workers:
                 "claude": shutil.which(claude_bin()) or claude_bin(),
                 "tools": [t for t in conf.get("tools") or [] if t in TOOLS] if people else self.conf.tools,
                 "permission_mode": self.conf.permission_mode, "prompt": str(prompt), "report": str(report),
-                "tasks": str(tasks_md), "cap": cap, "gate": walled_trash(self.gate, d) if hide else self.gate, "audience": self.briefed(room),
+                "tasks": str(tasks_md), "cap": cap, "gate": walled_trash(gate, d) if hide else gate, "audience": self.briefed(room),
                 "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
                                               else self.window(room) if self.window else 0, walled_shell(conf, own_token(acct), work) if people else None))}
         spec.update({k: v for k, v in (more or {}).items() if k not in spec})

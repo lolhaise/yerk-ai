@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from test_gates import Rec, call
+from test_gates import Rec, call, gated
 from yerk_ai import deletes, gates, mcp_server, words
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO
 from yerk_ai.daemon import YERK_TOOLS, Yerkd
@@ -37,7 +37,7 @@ def setup(tmp_path: Path, people: bool = False, gate: dict | None = None) -> tup
     (tmp_path / "state").mkdir()
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path / "state")
     if gate is not None:
-        y.gates = gates.settings(gate)
+        gated(y, gate)
     y.gates.trash = ("trash",)
     if people:
         y.room_confs["example-room"] = {**y.room_confs["example-room"], "privacy": "family", "people": [31]}

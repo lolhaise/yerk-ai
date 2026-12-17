@@ -42,7 +42,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from . import unwrap, words
 from .lifted import shellguard
@@ -110,23 +110,46 @@ class Settings:
     external: dict[str, dict[str, str]] = field(default_factory=lambda: dict(EXTERNAL))
     retired: tuple[str, ...] = ()               # marks a final in a room without people may not hold (Room.retired_check)
     go_ahead: tuple[str, ...] = ("email-out",)  # the rules whose one held call a plain go-ahead releases (is_go)
+    old_off: tuple[str, ...] = ()               # yerkd.toml [gates] off: read by room_external alone (an owner room with no gates_off)
 
 
 def settings(conf: dict[str, Any] | None) -> Settings:
-    """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), off (default
-    rule names to drop), [gates.external.NAME] tool, command, action and what, retired_marks (none by default; each
+    """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), off (old_off, kept apart: `external`
+    holds every rule, and room_external drops those names in the owner's rooms alone, and only a room with no gates_off; a
+    room with people keeps every rule; its names move to rooms.toml [defaults] gates_off, and a later release stops reading
+    it), [gates.external.NAME] tool, command, action and what, retired_marks (none by default; each
     without its emoji variation selector, so either way of writing a mark matches) and go_ahead (rule names)."""
     c = dict(conf or {})
     if not isinstance(marks := c.get("retired_marks", []), list) or not all(isinstance(m, str) for m in marks):
         raise SystemExit('yerkd.toml: [gates] retired_marks must be a list of marks, like retired_marks = ["☐", "🟦"]')
-    ext = {k: v for k, v in EXTERNAL.items() if k not in set(c.get("off", []))}
+    ext = dict(EXTERNAL)                                  # every rule: what a room does without is its own (room_external)
     for name, rule in dict(c.get("external", {})).items():
         ext[str(name)] = {k: str(v) for k, v in dict(rule).items()}
     trash = tuple(shlex.split(str(c["trash"]))) if c.get("trash") else find_trash()
     return Settings(approvers=tuple(c.get("approvers", ["owner"])), word=str(c.get("word", "approve")).lower(),
                     window_s=float(c.get("approve_minutes", 30)) * 60, trash=trash, external=ext,
                     retired=tuple(x for x in (m.replace("\ufe0f", "").strip() for m in marks) if x),
-                    go_ahead=tuple(str(x) for x in c.get("go_ahead", ["email-out"])))
+                    go_ahead=tuple(str(x) for x in c.get("go_ahead", ["email-out"])),
+                    old_off=tuple(str(x) for x in c.get("off", [])))
+
+
+def room_external(external: dict[str, dict[str, str]], conf: dict[str, Any], old_off: Iterable[str] = ()) -> dict[str, dict[str, str]]:
+    """One room's approval rules, cut from the install's whole list (`external`: EXTERNAL and yerkd.toml's own
+    [gates.external.NAME] rules) by its rooms.toml table (`conf`, [defaults] inherited). A room with people (privacy not owner)
+    keeps every rule, `external` itself, whatever `conf` and `old_off` hold. An owner room does without the built-in rules its
+    gates_off names when it has the key (its own or [defaults]', [] too), else the `old_off` ones (yerkd.toml [gates] off,
+    until the install moves it): a named rule for another room ("other": a send, a job, a worker) is kept as "people", still
+    held toward a room with people or one it cannot name (external_hit); an install's own rule is never dropped."""
+    if str(conf.get("privacy", "owner")) != "owner":
+        return external
+    off = set(conf["gates_off"] if "gates_off" in conf else old_off)
+    out: dict[str, dict[str, str]] = {}
+    for name, rule in external.items():
+        if name not in off or rule != EXTERNAL.get(name):
+            out[name] = rule                                # not named, or the install's own: kept as it is
+        elif rule.get("room") == "other":
+            out[name] = {**rule, "room": "people"}          # dropped toward the owner's own rooms alone
+    return out
 
 
 def find_trash() -> tuple[str, ...]:
@@ -417,23 +440,28 @@ def machine_room(frm: str, to: str, rooms: dict[str, dict[str, Any]]) -> bool:
     agents and the daemon's own cards read it, and the `need` tool already reaches it with no word; so does its job booked
     or worker started there. A family room's send there, and any send, job or worker for any other room, still hold for the word."""
     return (str(rooms.get(to, {}).get("role") or "") == "machine"
-            and str(rooms.get(frm, {}).get("privacy") or "owner") == "owner")
+            and str(rooms.get(frm, {}).get("privacy", "owner")) == "owner")
 
 
 def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
                  rooms: dict[str, dict[str, Any]] | None = None) -> tuple[str, str, str] | None:
     """(rule, what in plain words, the call in one line) for an action named external, else None. With `rooms`
-    (rooms.toml's) a send names a room by its channel too (room_named); without, by its name only."""
+    (rooms.toml's) a send names a room by its channel too (room_named); without, by its name only. A rule for another
+    room ("other") holds a call that names any room but its own; one an owner room dropped ("people", room_external) holds
+    it toward a room with people or a room it cannot name, and passes another owner room."""
     parts = shell(str(ti.get("command") or "")) if tool == "Bash" else []
     read = [norm for _, _, norm in parts] + (runs(str(ti.get("command") or "")) if tool == "Bash" else [])   # as written, then as it would run
     for name, rule in s.external.items():
         if not re.search(rule.get("tool", r"^$"), tool):
             continue
-        to = room_named(str(ti.get("room") or room), rooms or {room: {}}) if rule.get("room") == "other" else None
-        if rule.get("room") == "other" and to == room:      # its own name or channel: never another room
+        other = rule.get("room") in ("other", "people")
+        to = room_named(str(ti.get("room") or room), rooms or {room: {}}) if other else None
+        if other and to == room:                            # its own name or channel: never another room
             continue
-        if rule.get("room") == "other" and to and machine_room(room, to, rooms or {}):   # the owner's own line to the machine room
+        if other and to and machine_room(room, to, rooms or {}):   # the owner's own line to the machine room
             continue
+        if rule.get("room") == "people" and to and str((rooms or {}).get(to, {}).get("privacy", "owner")) == "owner":
+            continue                                       # another owner room: a room with people, or none named, still holds
         if rule.get("action") and not re.search(rule["action"], str(ti.get("action") or "")):
             continue                                       # an action rule holds only the action it names
         what = rule.get("what", name)

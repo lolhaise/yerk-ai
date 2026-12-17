@@ -4,9 +4,9 @@
 # Paths are relative to the private folder.
 
 # [defaults]: the one tool set every owner room carries, declared once, so the rooms share one way of doing things. It holds
-# allow, worker_addons and mcp.<name> tables only (each room keeps its own sandbox); any other key stops the start. A room's
-# own allow, worker_addons or mcp.<name> table replaces that default whole, and allow_remove = [...] in a room drops named tools from the allow
-# it inherits. A room whose privacy is not owner inherits nothing. {room} in a server's args and env is the room's name.
+# allow, worker_addons, gates_off and mcp.<name> tables only (each room keeps its own sandbox); any other key stops the start. A room's
+# own allow, worker_addons, gates_off or mcp.<name> table replaces that default whole, and allow_remove = [...] in a room drops named tools from the allow
+# it inherits. A room whose privacy is not owner inherits nothing, keeps every approval rule and refuses gates_off. {room} in a server's args and env is the room's name.
 # `yerk doctor` names an owner room that misses a default tool or carries its own copy of one. The set below is one
 # install's: the web plug-in and hands, a second assistant's reach on the machine over MCP (owner rooms only).
 # Web reach (docs/GUIDE.md "Web reach"): the plug-in in plugins/web. `yerk setup on browser` installs its packages and its
@@ -15,6 +15,7 @@
 # pages from this machine and searches keyless engines.
 # [defaults]
 # allow = ["mcp__web-ladder__web_fetch", "mcp__web-ladder__web_search", "mcp__web-ladder__web_research", "mcp__web-ladder__web_research_result", "mcp__hands__browser", "mcp__hands__desktop", "mcp__hands__mac", "mcp__hands__mail", "mcp__hands__discord", "mcp__web-ladder__web_image"]
+# gates_off = ["public-post", "login"]   # the approval rules (gates.py EXTERNAL, by name) the owner's rooms and their workers do without
 # worker_addons = ["mcp__example-addon__read"]   # the add-on tools every worker started from an owner room gets too (a tool, or a server's name for its tools allow names); skipped when allow has it not or its table passes a credential
 # [defaults.mcp.web-ladder]
 # type = "stdio"
@@ -62,6 +63,7 @@ thinking_panel = false        # owner-only rooms: a "thinking" line on the card 
 # pictures = false            # no pictures made with the box's image tool here; unset: on in an owner room, off with people
 # allow_remove = ["mcp__hands__mail"]   # tools this room does without, out of the allow it inherits from [defaults]
 # worker_addons = []         # the room's own add-on tools every worker started from it gets; replaces [defaults]' whole, [] for none
+# gates_off = []             # the approval rules this owner room does without; its own list replaces [defaults]' whole, [] keeps every rule
 
 [rooms.example-quiet]
 channel = "discord:CHANNEL_ID"

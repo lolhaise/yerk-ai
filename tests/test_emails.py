@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from test_gates import Rec, call
+from test_gates import Rec, call, gated
 from yerk_ai import emails, gates, mcp_server, sources, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import YERK_TOOLS, Yerkd
@@ -65,7 +65,7 @@ def gmail(monkeypatch):
 def setup(tmp_path: Path, people: bool = False, gate: dict | None = None) -> tuple[Yerkd, object, Rec, dict]:
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     if gate is not None:
-        y.gates = gates.settings(gate)
+        gated(y, gate)
     if people:
         y.room_confs["example-room"] = {**y.room_confs["example-room"], "privacy": "family", "people": [31]}
     (pw := tmp_path / "gmail.password").write_text(f"User: {OWNER}\nApp password (no spaces): {PASSWORD}\n")
