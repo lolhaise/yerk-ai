@@ -137,10 +137,10 @@ KEYS: dict[str, str] = {        # every key of a [jobs.NAME] table, in plain wor
     "wakes": f"script jobs with deliver = \"tell\": the most turns the watch wakes its room in any hour, 1 to {WAKES_MOST} "
              f"(default {WAKES}); past it each finding waits in its run's folder, and once the hour allows the newest is told "
              "as one turn naming how many were held back, so none is lost and none is told twice",
-    "card": 'notes and script jobs with deliver = "tell": false, and a turn the room is told in that ends with nothing to say (exactly '
-            'NO_REPLY) leaves no card in the room; true (default), its card stays, reading "read it, nothing to add". A turn that says '
-            "something, fails, or took in a message of the owner's as it ran ends as any turn does, and so does one told only that its "
-            "job's words are held from the room; the run reads delivered either way",
+    "card": 'notes and script jobs with deliver = "tell": true, and the card of a turn the room is told in stays when it ends with '
+            'nothing to say (exactly NO_REPLY), reading "read it, nothing to add"; false (default), that turn leaves nothing in the room, '
+            "since nobody typed for it. A turn that says something, fails, or took in a message somebody typed as it ran ends as any "
+            "turn does, and so does one told only that its job's words are held from the room; the run reads delivered either way",
     "command": "script jobs: the shell line to run (/bin/sh -c), with an account-free environment, TZ set to the "
                "job's zone, YERK_JOB and YERK_JOB_DIR set (a watch's YERK_WATCH_STATE too: a folder of the job's own, "
                "0700, the same every run, where its script keeps what it has seen; Yerk never reads it), YERK_PRIVATE and "
@@ -235,7 +235,7 @@ class Job:
     addons: tuple[str, ...] = ()  # agent jobs: the room's own add-on tools its worker gets too
     wakes: int = WAKES            # a watch (deliver = "tell"): the most turns it wakes its room in any hour
     week_under: int = 0           # agent jobs: a run starts only while its account's week reads under this percent; 0: unset
-    card: bool = True             # a note or a watch: False, its told turn leaves no card when it ends with nothing to say
+    card: bool = False            # a note or a watch: True, its told turn keeps its card when it ends with nothing to say
 
     @property
     def unit(self) -> str:
@@ -308,8 +308,8 @@ def make_job(name: str, raw: dict[str, Any], now: float | None = None) -> Job:
     if "card" in raw and kind != "note" and deliver != "tell":
         raise JobError('`card` is for a job its room is told of in a turn of its own, a note or a script job with deliver = "tell": '
                        "whether that turn leaves its card when it ends with nothing to say")
-    if not isinstance(card := raw.get("card", True), bool):
-        raise JobError("`card` must be true or false: false, and a told turn that ends with nothing to say leaves no card")
+    if not isinstance(card := raw.get("card", False), bool):
+        raise JobError("`card` must be true or false: true, and a told turn that ends with nothing to say keeps its card")
     account, model = str(raw.get("account", "") or ""), str(raw.get("model", "") or "").strip()
     if not isinstance(addons := raw.get("addons", []), list) or not all(isinstance(a, str) and ADDON_NAME.match(a) for a in addons):
         raise JobError('`addons` must be a list of the room\'s add-on tools or servers, like addons = ["mcp__web__web_fetch"]')
@@ -474,7 +474,7 @@ def remove(path: Path, name: str, mine: Callable[[], bool] | None = None, after:
 
 def fields_for(kind: str, when: str, what: str, room: str, tz: str, deliver: str = "announce", cap: float = 0.0,
                account: str = "", model: str = "", effort: str = "", addons: Collection[str] = (), wakes: int = 0,
-               week_under: int | None = None, card: bool = True) -> dict[str, Any]:
+               week_under: int | None = None, card: bool = False) -> dict[str, Any]:
     """The table a `schedule add` writes: `when` is a time (a one-shot) or a systemd calendar line
     (recurring); `what` is the message (agent, note) or the command (script)."""
     w = when.strip()
@@ -491,8 +491,8 @@ def fields_for(kind: str, when: str, what: str, room: str, tz: str, deliver: str
         out["deliver"] = deliver
     if wakes:
         out["wakes"] = wakes
-    if not card:
-        out["card"] = False
+    if card:
+        out["card"] = True
     if account:
         out["account"] = account
     if week_under is not None:                  # 0 too: refused in the job's own words (make_job)
@@ -789,8 +789,8 @@ def read_lines(back: dict[str, dict[str, Any]], jobs: dict[str, Job], now: float
 
 
 def kind_text(job: Job) -> str:
-    """The job's kind as its list line says it: a watch is a script that tells, with its bound; a job that asks for no card says so."""
-    return (words.WATCH_KIND.format(wakes=job.wakes) if job.deliver == "tell" else job.kind) + ("" if job.card else f", {words.JOB_NO_CARD}")
+    """The job's kind as its list line says it: a watch is a script that tells, with its bound; a job that asks for its card says so."""
+    return (words.WATCH_KIND.format(wakes=job.wakes) if job.deliver == "tell" else job.kind) + (f", {words.JOB_CARD}" if job.card else "")
 
 
 def phone(text: str) -> str:
@@ -910,7 +910,7 @@ def take(state: Path, name: str, job: Job, gen: str = "") -> str:
 def fingerprint(job: Job) -> str:
     """What a taking holds of the job it was taken for: the first 16 hex of SHA-256 over the job's CONTENT in one fixed form, its
     kind, room and what it runs or says (the brief, message or command, where its words go, its cap, account, model, thinking
-    level, add-ons, a watch's wakes, a line on its account's week and no card), never its name or its time (schedule, one time,
+    level, add-ons, a watch's wakes, a line on its account's week and a card it keeps), never its name or its time (schedule, one time,
     zone): a job only re-timed is the same. A key of LATER counts only when it is not its default (Job's own), so a job without it
     holds what it held before the key."""
     counted = [k for k in CONTENT if k not in LATER or getattr(job, k) != getattr(Job, k)]
@@ -976,9 +976,9 @@ def deliver_of(run: dict[str, Any]) -> str:
 
 
 def card_of(run: dict[str, Any]) -> bool:
-    """Whether a run's told turn leaves its card when it ends with nothing to say, as its job said at the run's making (`card`); a
-    run that never kept one, from before the key: it does."""
-    return run.get("card") is None or bool(run["card"])
+    """Whether a run's told turn keeps its card when it ends with nothing to say, as its job said at the run's making (`card`); a
+    run that never kept one, from before the key: it does not."""
+    return bool(run.get("card"))
 
 
 def post_control(state: Path, payload: dict[str, Any], timeout: float = 120, worker: bool = False, path: str = "control",
@@ -1020,7 +1020,7 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
         why = errors.get(name, "not in the jobs file")
         ledger.job_run_add(job=name, kind="", room="", unit=f"{UNIT}{name}", planned=fired, fired=fired, ended=fired,
                            exit="not run", result=f"no such job: {why}", delivery="none", made="", deliver="", generation="",
-                           cap=0.0, tz="", week_under=0.0, card=1)
+                           cap=0.0, tz="", week_under=0.0, card=0)
         print(f"job {name}: {why}; `yerk jobs sync` removes its timer", file=sys.stderr)
         return 2
     folder = state / "jobs" / name / time.strftime("%Y%m%d-%H%M%S", time.localtime(fired))
@@ -1040,7 +1040,7 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
     run_id = ledger.job_run_add(job=name, kind=job.kind, room=job.room, unit=job.unit, planned=planned, fired=fired, folder=str(folder),
                                 made=made, deliver=job.deliver, generation=gen, cap=job.cap, tz=job.tz,   # kept, never read again
                                 week_under=float(job.week_under),   # its line: its launch reads it, and the file's job's then (launch_line)
-                                card=int(job.card))                 # and whether its told turn leaves a card when it ends silent (tell)
+                                card=int(job.card))                 # and whether its told turn keeps its card when it ends silent (tell)
     log.info("job %s: run %d fired %.1f s after its time", name, run_id, fired - planned)
     rc = 0
     if job.kind == "script":
@@ -1120,7 +1120,7 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
                  deliver: str = "announce", cap: float = 0.0, account: str = "", note_chars: int = NOTE_CHARS,
                  model: str = "", effort: str = "", models: dict[str, str] | None = None, addons: Collection[str] = (),
                  room_conf: dict[str, Any] | None = None, wakes: int = 0, made: str = "", week_under: int | None = None,
-                 card: bool = True) -> dict[str, Any]:
+                 card: bool = False) -> dict[str, Any]:
     """Write the job to the file, sync, and answer with the next fire time read back from systemd;
     a job systemd will not schedule is taken out of the file again. A note longer than `note_chars` is refused, and so is
     a `model` off the install's list (`models`, alias = full id), an alias kept as its lowercase name so the job follows the list,
@@ -1178,7 +1178,7 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
         return {"ok": False, "error": f"not scheduled: {why}; the job was taken out of the file again"}
     now = time.time()
     return {"ok": True, "name": name, "unit": r["unit"], "schedule": job.describe(), "room": room, "tz": job.tz,
-            "kind": kind, "deliver": job.deliver, **({"wakes": job.wakes} if job.deliver == "tell" else {}), **({} if job.card else {"card": False}),
+            "kind": kind, "deliver": job.deliver, **({"wakes": job.wakes} if job.deliver == "tell" else {}), **({"card": True} if job.card else {}),
             **job.runs_on(), "next": r["next"],
             "next_text": f"{when_text(r['next'], job.tz)} ({in_text(r['next'], now)})", "diff": diff_lines(p)}
 
@@ -1320,7 +1320,7 @@ def schedule_list(path: Path, units: Systemd, only: set[str] | None = None) -> d
     rows = [{"name": n, **r, "next_text": when_text(r["next"], r["tz"]) + (f" ({in_text(r['next'], now)})"
                                                                              if r["next"] else ""),
              **({"schedule": jobs[n].describe(), "room": jobs[n].room, "kind": jobs[n].kind, "deliver": jobs[n].deliver,
-                 **({"wakes": jobs[n].wakes} if jobs[n].deliver == "tell" else {}), **({} if jobs[n].card else {"card": False}),
+                 **({"wakes": jobs[n].wakes} if jobs[n].deliver == "tell" else {}), **({"card": True} if jobs[n].card else {}),
                  **jobs[n].runs_on()} if n in jobs else {})}
             for n, r in back.items()]
     lines = read_lines(back, jobs, now, kept) + [f"! {n}: cannot be scheduled: {w}" for n, w in sorted(errors.items())]
@@ -1679,7 +1679,7 @@ class Jobs:
         set for others than the room answers now (its stamp; none kept, in a room not the owner's alone): the room is told the
         note's or the watch's own held line alone and the run reads held, its text left in the run's folder for the owner.
         Told, the turn carries that stamp (`made`), so the room's write holds it from a session made for others, the same line.
-        The stamp, the room, the delivery and no card (`card`: the turn, ended silent, leaves none) are the run's own (made_of,
+        The stamp, the room, the delivery and the card (`card`: the turn, ended silent, keeps it) are the run's own (made_of,
         deliver_of, card_of), never read by its job's name; a held line is owed to the room, so its turn keeps its card."""
         rid, room, note, mid, deliver = int(run["id"]), str(run["room"]), run["kind"] == "note", told_id(run), deliver_of(run)
         done = {"ended": time.time(), "exit": "done", "result": "note"} if note else {}     # a script's own end stays
