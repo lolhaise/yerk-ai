@@ -44,8 +44,12 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   saying it waits for room on the PC, and the loop starts the first on each account with room within a round of the
   hold's end (look). One given `now` starts past it, one in line [workers] hold_most minutes starts anyway, and a running
   worker is never touched.
-- Tools: a shell, files and the web (TOOLS); none from Yerk AI by default. [workers] yerk_tools may give it the read-only
-  ones (recall, read_memory, nothing else) through its own stdio MCP server, which has no send, hold, worker or
+- Tools: a shell, files and the web (TOOLS), and one from Yerk AI, `problem` (gates.ALWAYS), on its own stdio MCP server, with
+  no secret and no port: a brief or a machine that looks broken, said in a line. It is appended to problems.jsonl in the
+  worker's folder, the answer the same every time; the same watch wakes the daemon, which masks it again, keeps it in the
+  ledger and says it once in the machine room, the same one within a day counted on that post (_problems, Yerkd.worker_problem);
+  a room with people's worker's words stay in its folder. [workers] yerk_tools may give it the read-only
+  ones (recall, read_memory, nothing else) too, on that server, which has no send, hold, worker or
   schedule tool to give. Of the room's own add-on tools it gets the ones the room gives every worker started from it
   (rooms.toml worker_addons, an owner room's carried from [defaults]; a job's worker too, with no one to remember them) and
   the ones a start's `addons` names (need 83 of 2026-11-10: a room could not hand a worker the browser), one list with no
@@ -106,14 +110,14 @@ from .card import ROWS_SHOWN, short
 from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, TOLD_COST, audience, clamped_window, owner_alone, room_settings, uncapped, write_private
 from .context import layer_dir
 from .engine import CRASHED, claude_bin, count_of, total_of
-from .gates import EXTERNAL, GATE_FILES, room_external
+from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
 from .ledger import Ledger
 from .room import CardText, Inbound
 
 log = logging.getLogger("yerk.workers")
 UNIT = "yerk-worker-"
 UNSTARTED = "the unit never started; the card says so"   # a worker that did not start: why no relay
-EXIT, TASKS, REPORT = "exit.json", "TASKS.md", "REPORT.md"
+EXIT, TASKS, REPORT, PROBLEMS = "exit.json", "TASKS.md", "REPORT.md", "problems.jsonl"
 # a worker's git worktrees in its folder, by the names every need brief gives them (needs.py): `wt`, Yerk's, and
 # `<plug-in>-wt`, a plug-in's; an owner room's Read, Grep and Glob reach them, and the worker's own files too except in a sealed room (Yerkd.worker_reads)
 WORKTREES = ("wt", "*-wt")
@@ -122,7 +126,13 @@ TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch
 ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "TMPDIR",
             "XDG_RUNTIME_DIR", "UV_CACHE_DIR")  # what claude gets from the unit's environment; the rest stays out
 TICK = re.compile(r"^\s*[-*+]\s*\[([ xX])\]\s*(.+?)\s*$")
-WORKER_TOOLS = ("recall", "read_memory")       # the only Yerk AI tools a worker may get: read-only
+WORKER_TOOLS = ("recall", "read_memory")       # the Yerk AI tools [workers] yerk_tools may give a worker beside ALWAYS: read-only
+# a problem a worker files (its server's `problem`, a JSON line each in PROBLEMS): its kinds, anything else "other"; the characters
+# kept of its words, after the mask, and the most the mask reads; and, as the daemon reads the file (_problems), the bytes and the
+# lines of one worker it takes at most and the seconds one line's post may take
+PROBLEM_KINDS, PROBLEM_MOST, PROBLEM_READ = ("task", "file", "credential", "tool", "network", "other"), 300, 8000
+PROBLEM_BYTES, PROBLEM_LINES, PROBLEM_WAIT = 64 << 10, 10, 20.0
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")       # a line break and what else moves a terminal: a space in a problem's words
 ADDON = re.compile(r"^mcp__([A-Za-z0-9_-]+?)(?:__([A-Za-z0-9_-]+))?$")   # a room's add-on tool, or all of its server's
 # a path a brief names: absolute or ~/, at a word's start or after an opening bracket, a quote, a backtick or "="; a closing
 # bracket, a quote or a backtick ends it, and the sentence's punctuation after it is not part of it (NAMED_END)
@@ -332,13 +342,13 @@ def walled_shell(conf: dict[str, Any], token: str, work: Path) -> dict[str, Any]
 
 
 def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: dict[str, Any] | None = None, token: str = "") -> Path:
-    """A worker's --mcp-config: its own stdio server (mcp_server.py `worker`) with only `tools`, when there are any, and the
-    room's add-on servers it was given (`servers`, from room_addons; a people room's worker's, a bridge to each). `token`: the
-    file of a people room's worker's own memory token, which its server sends in place of the worker secret."""
-    cfg: dict[str, Any] = dict(servers or {})
-    if tools:
-        args = ["-P", "-m", "yerk_ai.mcp_server", "worker", str(state), room, ",".join(tools), *([token] if token else [])]
-        cfg["yerk"] = {"type": "stdio", "command": sys.executable, "args": args, "env": {"PYTHONPATH": str(PACKAGE.parent)}}
+    """A worker's --mcp-config: its own stdio server (mcp_server.py `worker`) with `problem`, which every worker has and which
+    writes in its own folder (YERK_WORK_DIR: where this file goes), and `tools`, none by default; and the room's add-on servers
+    it was given (`servers`, from room_addons; a people room's worker's, a bridge to each). `token`: the file of a people
+    room's worker's own memory token, which its server sends in place of the worker secret."""
+    args = ["-P", "-m", "yerk_ai.mcp_server", "worker", str(state), room, ",".join(tools), *([token] if token else [])]
+    cfg: dict[str, Any] = {**(servers or {}), "yerk": {"type": "stdio", "command": sys.executable, "args": args,
+                                                      "env": {"PYTHONPATH": str(PACKAGE.parent), "YERK_WORK_DIR": str(path.parent)}}}
     path.write_text(json.dumps({"mcpServers": cfg}, indent=1))
     return path
 
@@ -973,8 +983,8 @@ def run(spec_path: Path) -> int:
             "--session-id", str(spec["session_id"]), "--setting-sources", "", "--strict-mcp-config",
             "--tools", ",".join(spec["tools"]), "--disallowedTools", "Agent", "--permission-mode",
             str(spec["permission_mode"]), *(["--effort", str(spec["effort"])] if spec.get("effort") else [])]
-    granted = [*(f"mcp__yerk__{t}" for t in spec.get("yerk_tools") or [] if t in WORKER_TOOLS), *spec.get("addon_tools", [])]
-    if spec.get("mcp_config") and granted:     # the read-only tools from its own server, the room's add-on tools it was given
+    granted = [f"mcp__yerk__{t}" for t in (*ALWAYS, *(x for x in spec.get("yerk_tools") or [] if x in WORKER_TOOLS))] + list(spec.get("addon_tools", []))
+    if spec.get("mcp_config"):     # its own server: `problem`, the read-only tools it was given; and the room's add-on tools
         argv += ["--mcp-config", str(spec["mcp_config"]), "--allowedTools", ",".join(granted)]
     if spec.get("settings"):                                   # the gates' hook (gate_settings)
         argv += ["--settings", str(spec["settings"])]
@@ -1160,6 +1170,36 @@ def own_file(folder: Path, *parts: str, most: int, tail: bool = False) -> bytes 
         return None
     finally:
         os.close(fd)
+
+
+def problem_of(kind: Any, what: str) -> tuple[str, str]:
+    """A problem as both who take it do, the worker's server before its write (mcp_server.worker_server) and the daemon after its
+    read (Workers._problems: the worker's shell can write that file too): its kind, one of PROBLEM_KINDS, anything else "other";
+    its words on one line, the characters a screen does not show taken out first (hidden.out: one inside a key breaks the
+    shape the masker looks for), then every secret's shape masked (sources.scrub). The cut to PROBLEM_MOST is the caller's,
+    after it, since half a key has no shape; a text past PROBLEM_READ is cut before it, between two words, and every run of
+    spaces is one, because the masker's time on a line made to slow it grows by the square (16,000 spaces after a password's
+    word: 2.3 s, with the daemon's loop held for it)."""
+    from . import hidden, sources                    # late: sources reads the mail and memory modules, and only a problem needs it
+    text = " ".join(CONTROL.sub(" ", hidden.out(what)).split())
+    if len(text) > PROBLEM_READ:
+        text = text[:PROBLEM_READ].rpartition(" ")[0] or f"{len(text):,} characters with no space"
+    return str(kind) if kind in PROBLEM_KINDS else "other", sources.scrub(text)
+
+
+def filed(line: str, started: float, now: float) -> tuple[str, str, float] | None:
+    """One line of a worker's PROBLEMS as the daemon takes it: (its kind, its words, when), the words as problem_of gives them,
+    no path in them, then cut; its own time where that lies in the worker's run so far, else `now`. None for a line that is no
+    JSON object with words in `what`."""
+    try:
+        x = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(x, dict) or not isinstance(x.get("what"), str):
+        return None
+    (kind, what), at = problem_of(x.get("kind"), x["what"]), x.get("at")
+    what = words.no_paths(what)[:PROBLEM_MOST].strip()
+    return (kind, what, float(at) if type(at) is int and started <= at <= now else now) if what else None
 
 
 def tasks_of(path: Path) -> list[tuple[bool, str]]:
@@ -1710,10 +1750,11 @@ class Workers:
             "it is done. The room's card shows these lines as you tick them.\n"
             f"- Write your report to {report}. Its first line is the one-line result; the card shows it.\n"
             "- Your last message is the deliverable: end with it, no tool call after it.\n"
-            + (f"- You have no room session and no subagents. Of Yerk AI's tools you have {' and '.join(f'mcp__yerk__{t}' for t in yerk)} and no other: "
-               f"{'they read' if yerk[1:] else 'it reads'} the memory of the room that started you, as the room does. Where the brief depends on what "
-               "the owner or the room said, decided or keeps on file, look there first. " if yerk else
-               "- You have no room session, no Yerk AI tools and no subagents. ") + f"Your cap is {cap / 60:g} minutes; past it the run is stopped.\n"
+            "- You have no room session and no subagents. Of Yerk AI's tools you have mcp__yerk__problem, for a brief or a machine that looks broken, "
+            + (f"and {' and '.join(f'mcp__yerk__{t}' for t in yerk)} and no other: {'they read' if yerk[1:] else 'it reads'} the memory of the "
+               "room that started you, as the room does. Where the brief depends on what the owner or the room said, decided or keeps on "
+               "file, look there first. " if yerk else "and no other. ")
+            + f"Your cap is {cap / 60:g} minutes; past it the run is stopped, and a `[clock]` line beside a tool's result says how many have gone.\n"
             + (f"- You have the room's own {', '.join(given[1])} too. A step that needs the owner's word (`confirmed`) is "
                "refused, since nobody is here to give it: leave that step ready, and say in your report what waits for "
                "the word, for the room to do once the owner says it.\n" if given[1] else "")
@@ -1745,9 +1786,8 @@ class Workers:
             write_private(d / ADDONS, json.dumps({"servers": given[0]}, indent=1))
             aside.mkdir(mode=0o700, exist_ok=True)
             spec["addons_unit"] = f"{UNIT}{wid}{ADDONS_UNIT}"
-        if yerk or given[1]:
-            spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", {n: bridge(d, n) for n in given[0]} if people else given[0],
-                                                str(d / MEMORY_TOKEN) if wid in self.tokens else ""))
+        spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", {n: bridge(d, n) for n in given[0]} if people else given[0],
+                                            str(d / MEMORY_TOKEN) if wid in self.tokens else ""))
         (d / "worker.json").write_text(json.dumps(spec, indent=1))
         if people:                                          # one at a time: its room's own worker starting from here, read
             self.starting[room] = wid                       # with the ledger (handle, Jobs.fire) before any await; its row

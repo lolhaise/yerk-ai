@@ -343,7 +343,8 @@ def test_a_people_workers_add_ons_are_its_rooms_own_served_from_outside_its_unit
                                      "worker_addons": ["mcp__hands__mail"]}
     bare, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x"}))         # a default it cannot give: skipped
     spec = json.loads((Path(bare["staging"]) / "worker.json").read_text())
-    assert bare["ok"] and "addons" not in bare and "addon_tools" not in spec and "mcp_config" not in spec and p.units.served == []
+    assert bare["ok"] and "addons" not in bare and "addon_tools" not in spec and p.units.served == []
+    assert list(json.loads(Path(spec["mcp_config"]).read_text())["mcpServers"]) == ["yerk"]                   # its own `problem` alone
     go(p.y.workers.complete(bare["id"]))
     named, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x", "addons": ["mcp__hands__mail"]}))
     assert named == {"ok": False, "line": W.WORKER_HERE_ADDON.format(addons="none", name="mcp__hands__mail")}
@@ -354,6 +355,7 @@ def test_a_people_workers_add_ons_are_its_rooms_own_served_from_outside_its_unit
     folder = Path(out["staging"])
     sock = folder / workers.SOCKETS / "browser.sock"
     cfg = json.loads((folder / "mcp.json").read_text())["mcpServers"]
+    assert cfg.pop("yerk")["args"][-4:] == ["worker", str(p.state), "family-room", ""]                        # `problem` alone, no token
     assert cfg == {"browser": {"type": "stdio", "command": sys.executable, "args": ["-I", "-S", "-c", workers.BRIDGE, str(sock)]}}
     text = (folder / "mcp.json").read_text()
     assert not any(x in text for x in (BROWSER["command"], *BROWSER["args"], "BROWSER_MODE"))
