@@ -633,8 +633,8 @@ def cmd_changelog(a: argparse.Namespace) -> int:
 
 
 def cmd_curate(a: argparse.Namespace) -> int:
-    """The night's card curation (curate.py): the sweep, then yesterday's facts, or each day from --since, proposed,
-    knocked down, checked and landed past the bench, then the rule files' proposals; --dry-run changes nothing. --rules:
+    """The night's card curation (curate.py): the sweep, then the facts of yesterday and of a missed night, or of each day from
+    --since, proposed, knocked down, checked and landed past the bench, then the rule files' proposals; --dry-run changes nothing. --rules:
     the proposals alone; --apply DAY N[,N...]: the owner's word, those proposals written (or `undo`, the last apply back)."""
     from . import conversion, curate
     if a.lessons or a.lessons_apply or a.lessons_undo or a.lessons_from or a.redo:
@@ -668,7 +668,8 @@ def cmd_deploy(a: argparse.Namespace) -> int:
 def cmd_recall_bench(a: argparse.Namespace) -> int:
     """The fixed question set against the memory index (L63). Prints ids, ranks and rates, never a
     question's text or a snippet (the questions are about the owner's life); one JSON line per run
-    goes to <state>/memory/recall-bench.jsonl, the weekly series, and the run is held to it (memory.ratchet)."""
+    goes to <state>/memory/recall-bench.jsonl, the weekly series, and the run is held to it (memory.ratchet). A run with
+    questions left on keywords alone (`away`) is blind: it says so, goes to no series and is held to none."""
     from pathlib import Path
 
     from . import memory
@@ -690,14 +691,16 @@ def cmd_recall_bench(a: argparse.Namespace) -> int:
     keep = ("questions", "controls", "k", "top_k", "top_1", "top_k_rate", "top_1_rate", "blind", "kept", "lost", "kinds")
     row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **{x: r[x] for x in keep},
            "misses": [x["id"] for x in r["rows"] if not x["rank"]], "dated": r["dated"], "k12": r["k12"]}      # last: the plain row as it was
-    (state / "memory").mkdir(parents=True, exist_ok=True)
-    with open(state / "memory" / "recall-bench.jsonl", "a") as f:
-        f.write(json.dumps(row) + "\n")
-    rec = budgets().get("recall") or {}
-    series = [json.loads(x) for x in (state / "memory" / "recall-bench.jsonl").read_text().splitlines() if x.strip()]
-    drops = [d for x in r["kinds"] if (d := memory.ratchet(series, list(rec.get("drops", [])), int(rec.get("slack", 1)), x))]
+    drops: list[str] = []
+    if not r["away"]:                                   # half a search's number in the series would be what later runs are held to
+        (state / "memory").mkdir(parents=True, exist_ok=True)
+        with open(state / "memory" / "recall-bench.jsonl", "a") as f:
+            f.write(json.dumps(row) + "\n")
+        rec = budgets().get("recall") or {}
+        series = [json.loads(x) for x in (state / "memory" / "recall-bench.jsonl").read_text().splitlines() if x.strip()]
+        drops = [d for x in r["kinds"] if (d := memory.ratchet(series, list(rec.get("drops", [])), int(rec.get("slack", 1)), x))]
     if a.json:
-        print(json.dumps({**row, "rows": r["rows"]}, indent=1))
+        print(json.dumps({**row, "away": r["away"], "rows": r["rows"]}, indent=1))
     else:
         print(f"top {r['k']}: {r['top_k']}/{r['questions']} ({r['top_k_rate']:.1%})   "
               f"top one: {r['top_1']}/{r['questions']} ({r['top_1_rate']:.1%})   controls: {r['controls']}   "
@@ -712,7 +715,9 @@ def cmd_recall_bench(a: argparse.Namespace) -> int:
             print(f"BLIND: control question(s) missed: {', '.join(r['blind'])}", file=sys.stderr)
     for d in drops:
         print(f"RATCHET: {d}", file=sys.stderr)
-    return 5 if r["blind"] else 4 if drops else 0      # 5: blind, its own code, so the weekly unit fails it (2 is no question set)
+    if r["away"]:
+        print(f"BLIND: {len(r['away'])} question(s) ran on keywords alone, the meaning search was away: {', '.join(r['away'])}", file=sys.stderr)
+    return 5 if r["blind"] or r["away"] else 4 if drops else 0      # 5: blind, its own code, so the weekly unit fails it (2 is no question set)
 
 
 def cmd_bench(a: argparse.Namespace) -> int:
@@ -1191,7 +1196,8 @@ def parser() -> argparse.ArgumentParser:
                     "long a sent email waits for its answer), --room NAME (default $YERK_ROOM) and --show (the last two days, by hand, "
                     "nothing kept)")
     rb = sub.add_parser("recall-bench", help="the fixed question set against the memory index: top six and top one "
-                        "hit rates (exit 5 when a control misses, 2 no question set, 1 failure, 3 timeout, 4 a drop budgets.toml [recall] does not name)")
+                        "hit rates (exit 5 when a control misses or the meaning search stayed away, 2 no question set, 1 failure, 3 timeout, 4 a "
+                        "drop budgets.toml [recall] does not name)")
     rb.add_argument("--questions", help="the recall kind's question file (default: [memory] bench, else <private>/evals/recall-questions"
                     ".json); the episodic and self kinds are episodic-questions.json and self-questions.json beside it")
     rb.add_argument("-k", type=int, default=6, help="results per question (default 6, the recall tool's default)")
@@ -1310,7 +1316,8 @@ def parser() -> argparse.ArgumentParser:
     ch.add_argument("--dry-run", action="store_true", help="say what --gather would move, write nothing")
     cu = sub.add_parser("curate", help="the night's card curation: the sweep (repeats, superseded and past-date lines, cite "
                         "drift), then the day's facts proposed, knocked down, checked and landed only if the bench holds")
-    cu.add_argument("--since", default="", help="each day from this date (YYYY-MM-DD) to yesterday, for a backfill")
+    cu.add_argument("--since", default="", help="each day from this date (YYYY-MM-DD) to yesterday, for a backfill (default: from the day "
+                    "after the last one a finished run read, the newest seven at most)")
     cu.add_argument("--dry-run", action="store_true", help="say what it would change and propose, change nothing")
     cu.add_argument("--rules", action="store_true", help="the rule files alone: merges, cuts, condensations, moves to the topic rules, promotions "
                     "and gates (a code check named, never built) proposed into <memory>/rules-proposals/<day>.md, never applied; on a "

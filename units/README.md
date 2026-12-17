@@ -11,7 +11,7 @@ The files that tell systemd, the part of Linux that starts services and runs the
 
 - `yerk-backup.service`: `yerk backup`, one dated archive of the private folder, the important state and the units.
 - `yerk-backup.timer`: starts the backup every day at 04:10.
-- `yerk-curate.service`: `yerk curate`, the cleanup of the memory's fact files and the filing of yesterday's facts.
+- `yerk-curate.service`: `yerk curate`, the cleanup of the memory's fact files and the filing of yesterday's facts, with those of a night it missed.
 - `yerk-curate.timer`: starts the curation every day at 05:00.
 - `yerk-doctor.service`: `yerk doctor`, the daily check of the install's folders, settings, memory, tokens and index.
 - `yerk-doctor.timer`: starts the check every day at 04:40.

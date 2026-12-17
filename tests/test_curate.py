@@ -191,7 +191,7 @@ def test_a_night_lands_at_most_its_cap_a_card_and_a_pinned_account_binds(layer, 
     assert r["landed"] == [lines[0]] and r["checked"] == [f"{lines[1]} | held: over the night's cap, 1 a card and 25 in all"]
     monkeypatch.setattr(curate, "busy", lambda state: {"two"})
     with pytest.raises(RuntimeError, match="account two has a worker running"):
-        curate.ask(priv, state, {"account": "two"}, "p", "")              # never the next account behind the owner's back
+        curate.ask(priv, state, {"account": "two", "wait_minutes": 0}, "p", "")      # never the next account behind the owner's back
     with pytest.raises(RuntimeError, match="not in accounts.toml"):
         curate.ask(priv, state, {"account": "five"}, "p", "")
 

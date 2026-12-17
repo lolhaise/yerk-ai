@@ -641,7 +641,7 @@ FILE_MARK = "[text of a file sent to the room, as extracted]"    # every line of
 # (DATED: `.d`, where an undated note's is `.n`), since nothing else stands between a note's own words and its class
 DUE = r" \[due ([0-9]{4}-[0-9]{2}-[0-9]{2})(?:T([0-9]{2}:[0-9]{2}))?( event)?(?: owes ([^\[\]]+))?\]"
 DATED = re.compile(r"\.d[0-9a-f]{8}$")
-FACT = re.compile(r"^- (.+) \([^()]*, (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d)\)" + DUE + r" \[m:[^\]\s]+\]$")     # a fact file's dated line
+FACT_LINE = re.compile(r"^- (.+) \([^()]*, (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d)\)" + DUE + r" \[m:[^\]\s]+\]$")     # a fact file's dated line
 TAGGED = re.compile(r"\)( \[due [^\[\]]+\]) \[m:[^\]\s]+\]$")           # its mark as filed
 FILED = re.compile(r"^- .+ \([\w.-]+(?:#\S+)?, \d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d\)(?: \[due [^\[\]]+\])? \[m:[^\]\s]+\]$")   # a fact file's filed note
 GONE = re.compile(r" \[superseded[^\]]*\](?=(?: \[m:[^\]\s]+\])?$)")      # a superseded mark at its place, after a dated line's own
@@ -939,7 +939,7 @@ def due_of(raw: str, day: str = "") -> dict[str, str] | None:
             return None
         said, when, at, event, owes = m.groups()
         role, filed = ln.role, f"{day}T{ln.time}{ln.offset}"
-    elif m := FACT.match(GONE.sub("", raw)):
+    elif m := FACT_LINE.match(GONE.sub("", raw)):
         said, filed, when, at, event, owes = m.groups()
         role, filed = NOTE, filed.replace(" ", "T", 1)
     else:
@@ -1449,6 +1449,14 @@ SHARE = 0.4          # the keyword rank's part of the fused score, the meaning r
                      # set, Oct 24: top six 103 to 107, top one 59 to 62; 0.3 more, but a control fell; score fusion lost at every share)
 RECORD = 0.5         # a stored message's share of the fused score beside a note's: an import's line, a day of the install's own log past
                      # the window (measured on the 164-question set after the Oct 21 import: top six 99 to 105, top one 56 to 60)
+FACT = 1.5           # a fact card's line beside a note's: the card says how a thing is, the days only mention it
+COPY = 0.6           # a chunk that shares this part of the shorter one's words with a hit above it says the same thing again (`uncopied`; with
+                     # FACT, on the 209-question set, Dec 16, one half of it kept shut while they were tried: top six 125 to 132; of 24
+                     # real searches whose six changed, read without knowing which was which, 12 better, 5 worse)
+COPY_WORDS = 8       # and each of the two is of this many words or more: two short lines share words by chance
+# what a day-log line has beside what was said (format_line: its time, room and who, its marks), shared by every line of a room: out of
+# the words two chunks are compared by, since with it nearly half the copies among such lines were two different things said
+FRAME = re.compile(r"^- \d\d:\d\d:\d\d(?:[+-]\d\d:\d\d)? \S+ [\w-]+(?:@\S+)?: | \[[acm]:[^\]\s]*\]", re.M)
 MEANING_WAIT = 5.0   # seconds a recall waits for yerk-index's meaning search (its own provider wait is shorter)
 INDEX_SEEN = "YERK_INDEX_SEEN"   # the pid a deploy saw yerk-index alive under, for its walled checks (deploy.index_held)
 READ_ON = 2000       # a room that may not read everything reads on at most this many keyword rows past the pool (memindex.search), past the
@@ -1459,6 +1467,7 @@ MEANING_MOST = 400   # and asks yerk-index for this many meaning rows, the most 
                      # 440,000 made-up vectors 0.90 s against 0.89 s for the pool, the scan being the cost, and 401 kB of answer against 81
 DAYLOG = re.compile(r"(^|/)\d{4}-\d{2}-\d{2}\.md$")    # a day log is named by its day
 log = logging.getLogger("yerk.memory")
+_GONE: set[Path] = set()      # the status files whose yerk-index went away and has not answered since: said in the log once a restart
 
 
 def is_daylog(path: str) -> bool:
@@ -1547,6 +1556,23 @@ def meaning(s: Settings, query: str, pool: int = POOL, deadline_s: float = MEANI
     return "ok", list(out.get("hits", []))
 
 
+def uncopied(order: list[dict[str, Any]], held: list[int], k: int) -> set[int]:
+    """The ids of the k hits of `order`, best first, that are shown: each but a copy, which shares COPY of the shorter one's words (a day-log
+    line's FRAME aside) with a hit kept above it, both of COPY_WORDS or more, and makes room for the next. A `held` one always stays, and so does a copy when no
+    next one is left to take its place."""
+    kept, out, copies = list[frozenset[str]](), set(held), list[int]()
+    for h in order:
+        if len(out) >= k:
+            break
+        bag = frozenset(memindex.WORD.findall(memindex.norm(FRAME.sub(" ", h["text"]))))
+        if h["id"] in out or not any((n := min(len(bag), len(b))) >= COPY_WORDS and len(bag & b) >= COPY * n for b in kept):
+            out.add(h["id"])
+            kept.append(bag)
+        else:
+            copies.append(h["id"])
+    return out | set(copies[:k - len(out)])
+
+
 def fuse(keywords: list[dict[str, Any]], vectors: list[dict[str, Any]], k: int, keep: int = KEEP,
          weight: Callable[[dict[str, Any]], float] | None = None, share: float = SHARE) -> list[dict[str, Any]]:
     """Reciprocal rank fusion of the two ranked lists: each chunk scores the sum over the lists it is in
@@ -1556,7 +1582,8 @@ def fuse(keywords: list[dict[str, Any]], vectors: list[dict[str, Any]], k: int, 
     Vector hits under half the best cosine are noise and leave the fusion first. `keep` holds each
     search's own first `keep` hits in the top k (in fused order), so a lone keyword hit at rank two is
     not pushed out by chunks both searches place low. With no vectors (the meaning half off, down or late) the
-    keywords go by their cover times `weight`, so a note still comes before a record on the same words."""
+    keywords go by their cover times `weight`, so a note still comes before a record on the same words. In an ask of RECALL_HITS or
+    fewer a copy gives up its place (`uncopied`); by the keywords alone none does, since the rule was measured on the fused order."""
     top = float(vectors[0]["score"]) if vectors else 0.0
     vectors = [h for h in vectors if float(h["score"]) >= top / 2] if top > 0 else []
     if not vectors:
@@ -1571,7 +1598,8 @@ def fuse(keywords: list[dict[str, Any]], vectors: list[dict[str, Any]], k: int, 
     near = {h["id"]: h["near"] for h in vectors if h.get("near")}       # the line the meaning matched
     order = sorted(score, key=lambda i: (-score[i], -cos.get(i, 0.0)))
     held = list(dict.fromkeys([h["id"] for h in keywords[:keep]] + [h["id"] for h in vectors[:keep]]))[:k]
-    chosen = set(held) | set([cid for cid in order if cid not in held][:k - len(held)])
+    chosen = uncopied([rows[i] for i in order], held, k) if k <= RECALL_HITS else (
+        set(held) | set([cid for cid in order if cid not in held][:k - len(held)]))
     out = []
     for cid in [cid for cid in order if cid in chosen]:
         h = dict(rows[cid])
@@ -1593,13 +1621,16 @@ def tail(keywords: list[dict[str, Any]], vectors: list[dict[str, Any]], shown: l
 
 def record(s: Settings, now: datetime | None = None) -> Callable[[dict[str, Any]], float]:
     """A hit's weight in the fusion: RECORD for a stored message, a line under <private>/imports or a day of the install's
-    own log older than the room window (an import puts every day of the old chats there), else 1, a note: on the same
-    ranks the note comes first and the message is still found."""
-    oldest = window(s, now)[-1]
+    own log older than the room window (an import puts every day of the old chats there); FACT for a fact card's line, a card being
+    a file the curation sweeps, `*.md` in this tree's own facts/ and never in another folder of that name; else 1, a note: on the same
+    ranks the card comes before the note, the note before the message, and each is still found."""
+    oldest, cards = window(s, now)[-1], s.root / "facts"
 
     def weight(h: dict[str, Any]) -> float:
         p = Path(h["path"])
-        return RECORD if (s.imports and p.is_relative_to(s.imports)) or (p.parent == s.daily and p.stem < oldest) else 1.0
+        if (s.imports and p.is_relative_to(s.imports)) or (p.parent == s.daily and p.stem < oldest):
+            return RECORD
+        return FACT if p.parent == cards and p.suffix == ".md" else 1.0
     return weight
 
 
@@ -1616,8 +1647,9 @@ def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
     """Ranked chunks, whole, with path and line, the keyword rank fused with the meaning rank when
     yerk-index serves one and `wide`, waiting `wait` for it at most (the bench's rank reads these; the recall tool cuts them). A timeout and a
     failure of the index read differently (L54); a provider timeout or error reads differently from
-    both: keywords only for this query, logged. `weights` gets the query words' weights. The docs root's hits come after every
-    other hit, and with `docs` False there are none: what a room is handed per message, it reads the docs only when it asks.
+    both: keywords only for this query, logged, as a yerk-index that went away is, once until it answers again and not for each query.
+    The answer's `meaning` says the meaning half's state (`meaning`'s, "off" where it was not asked). `weights` gets the query words'
+    weights. The docs root's hits come after every other hit, and with `docs` False there are none: what a room is handed per message, it reads the docs only when it asks.
     `weigh` False: no record weight, so the exact half alone comes as the index ranks it (deep recall's order, as before #114).
     With `k` past RECALL_HITS the first six are the call of six's own, in its order, and the rest is `tail`'s, the docs last in each.
     With `since` or `until` only a file whose own name holds a day in the range is a candidate, in both halves, never a doc, the reader's
@@ -1648,6 +1680,11 @@ def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
     state, vectors = meaning(s, query, pool=MEANING_MOST if keep or only else POOL, deadline_s=wait) if wide else ("off", [])
     if state in ("provider-timeout", "provider-error", "index-timeout", "failure"):
         log.warning("recall: meaning search skipped (%s); keywords only for this query", state)
+    elif state == "no-index" and s.index_status not in _GONE and s.index_status.is_file():
+        _GONE.add(s.index_status)       # gone, where no status file is none ever here: one line for the many queries a restart meets
+        log.warning("recall: meaning search skipped (%s); keywords only until yerk-index answers", state)
+    if state not in ("no-index", "off"):
+        _GONE.discard(s.index_status)
     if not docs and s.docs:  # the meaning half has no such filter in yerk-index: the same cut, before fusion keeps k
         vectors = [h for h in vectors if not Path(h["path"]).is_relative_to(s.docs)]
     if only:                 # nor the range's
@@ -1662,7 +1699,7 @@ def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
     for h in hits:
         h.pop("id", None)
         h["cite"] = f"{cite(s, Path(h['path']))}:{h['line']}"
-    return {"ok": True, "status": "ok", "hits": hits}
+    return {"ok": True, "status": "ok", "hits": hits, "meaning": state}
 
 
 def recall(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader: Reader | None = None, chars: int = 0,
@@ -1680,6 +1717,7 @@ def recall(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
         if r["ok"]:                 # the line before the hits it is about
             days = since if since == until else " ".join(x for x in (since and f"from {since}", until and f"until {until}") if x)
             r = {"ok": True, "status": r["status"], "widened": True, "line": words.RECALL_WIDENED.format(days=days), "hits": r["hits"]}
+    r.pop("meaning", None)          # the half's state is for who measures the search (bench), never a room's to read
     return {**r, "hits": [{**h, "text": unheard(h["text"])} for h in snippets(r["hits"], weights, chars or s.recall_chars)]} if r["ok"] else r
 
 
@@ -2109,6 +2147,8 @@ def rank_of(hits: list[dict[str, Any]], q: dict[str, Any], stale: re.Pattern[str
 
 
 KINDS = ("recall", "episodic", "self")     # the bench's question sets: [memory] bench, then <kind>-questions.json beside it
+AWAY = frozenset({"no-index", "index-timeout", "provider-timeout", "provider-error", "failure"})     # a meaning half that should have answered
+BENCH_WAIT, BENCH_LOOK = 90.0, 2.0         # the seconds a bench run waits for one in all (a deploy's restart of yerk-index: 22), and between asks
 
 
 def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -2118,15 +2158,15 @@ def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"questions": len(scored), "top_k": top_k, "top_1": top_1, "top_k_rate": round(top_k / n, 3), "top_1_rate": round(top_1 / n, 3)}
 
 
-def dated(s: Settings, asked: list[tuple[dict[str, Any], int | None, re.Pattern[str]]], k: int = 6) -> dict[str, Any]:
+def dated(asked: list[tuple[dict[str, Any], int | None, re.Pattern[str]]], k: int, ask: Callable[..., dict[str, Any]]) -> dict[str, Any]:
     """The range measured: the scored questions whose answer sits in a date-named file (`gold`, the answer's cites; the first one's
     day), how many are in the top k plainly (`asked` holds each one's rank) and how many with that day as `since` and `until`, with
-    no widening. A search that did not finish is no miss (L54): the object then says only that."""
+    no widening, each by the run's own `ask`. A search that did not finish is no miss (L54): the object then says only that."""
     out = {"questions": 0, "top_k": 0, "top_k_day": 0}
     for q, rank, stale in asked:
         if not (day := next((d for x in q.get("gold") or [] for d in named_days(str(x))), "")):
             continue
-        r = ranked(s, str(q["q"]), k, deadline_s=30.0, since=day, until=day)
+        r = ask(q, k, since=day, until=day)
         if not r["ok"]:
             return {"status": r["status"]}
         for key, n in (("questions", 1), ("top_k", rank), ("top_k_day", rank_of(r["hits"], q, stale))):
@@ -2141,10 +2181,29 @@ def bench(s: Settings, questions: Path | None = None, k: int = 6, days: bool = F
     kind is <kind>-questions.json beside it, read when it is there; the numbers are the kinds together, `kinds` each apart. With
     `days` (the weekly run) the dated questions are then run with their day too (`dated`) and the twelve beside the six (`k12`: the
     scored questions' hits in the first RECALL_K and those kept in the snippet), neither of which any number here is made from. The
-    weekly run is of six, so its one search is of twelve, whose first six are the call of six's own; any other k asks twice."""
+    weekly run is of six, so its one search is of twelve, whose first six are the call of six's own; any other k asks twice.
+    Every number is a whole search's, or the run says it is not: a search whose meaning half is AWAY is asked again (`ask`), and `away`
+    names each question still left on keywords alone, which makes the run blind as a missed control does. An install with no yerk-index
+    (no status file) has no such half: keywords are its whole search."""
     qfile, rows = questions or s.bench, []
     asked: list[tuple[dict[str, Any], int | None, re.Pattern[str]]] = []
     both, k12 = days and k == RECALL_HITS, {"top_k": 0, "kept": 0} if days else {}
+    served, left, away = s.index_status.is_file(), BENCH_WAIT, dict[str, None]()
+
+    def ask(q: dict[str, Any], k: int, **kw: Any) -> dict[str, Any]:
+        """One search of `q`, again every BENCH_LOOK seconds while its meaning half is away, the waits and the asks in them BENCH_WAIT at
+        most for the whole run; past that `q` is named and the run goes on."""
+        nonlocal left
+        search = functools.partial(ranked, s, str(q["q"]), k, deadline_s=30.0, **kw)
+        r, t = search(), time.monotonic()
+        while served and r.get("meaning") in AWAY:
+            if left <= 0:
+                away[q["id"]] = None
+                break
+            time.sleep(min(BENCH_LOOK, left))
+            r = search()
+            left, t = left - (time.monotonic() - t), time.monotonic()
+        return r
     for kind, f in ((x, qfile if x == "recall" else qfile.with_name(f"{x}-questions.json")) for x in KINDS):
         if kind != "recall" and not f.is_file():
             continue
@@ -2152,7 +2211,7 @@ def bench(s: Settings, questions: Path | None = None, k: int = 6, days: bool = F
         stale = re.compile(str(data.get("stale") or r"(^|/)overwrite-backups/"))
         for q in data["questions"]:
             weights: dict[str, float] = {}
-            r = ranked(s, str(q["q"]), RECALL_K if both else k, deadline_s=30.0, weights=weights)
+            r = ask(q, RECALL_K if both else k, weights=weights)
             if not r["ok"]:
                 return {"ok": False, "status": r["status"], "error": r["error"]}
             hits = r["hits"][:k]
@@ -2165,18 +2224,18 @@ def bench(s: Settings, questions: Path | None = None, k: int = 6, days: bool = F
             if days and not q.get("control") and "status" not in k12:
                 if not both:                           # any other k: its own search, beside the plain one
                     weights.clear()
-                    r = ranked(s, str(q["q"]), RECALL_K, deadline_s=30.0, weights=weights)
+                    r = ask(q, RECALL_K, weights=weights)
                 if not r["ok"]:                        # a search that did not finish is no miss (L54): `k12` then says only that
                     k12 = {"status": r["status"]}
                 elif at := rank_of(r["hits"][:RECALL_K], q, stale):
                     k12["top_k"] += 1
                     k12["kept"] += has_all(snippets(r["hits"][:RECALL_K], weights, s.recall_chars)[at - 1]["text"], list(q["answer_tokens"]))
-    scored = [r for r in rows if not r["control"]]
+    scored, more = [r for r in rows if not r["control"]], {"dated": dated(asked, k, ask), "k12": k12} if days else {}
     return {"ok": True, **score(rows), "controls": len(rows) - len(scored), "k": k,
-            "blind": [r["id"] for r in rows if r["control"] and not r["rank"]],
+            "blind": [r["id"] for r in rows if r["control"] and not r["rank"]], "away": list(away),
             "kept": sum(1 for r in scored if r["kept"]), "lost": [r["id"] for r in scored if r["rank"] and not r["kept"]],
             "kinds": {x: score(xs) for x in KINDS if (xs := [r for r in rows if r["kind"] == x])}, "rows": rows, "file": str(qfile),
-            **({"dated": dated(s, asked, k), "k12": k12} if days else {})}
+            **more}
 
 
 def controls(s: Settings, questions: Path | None = None, k: int = 6, find: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:

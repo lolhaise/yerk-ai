@@ -417,6 +417,8 @@ YERKD_WORDS = {
     "curate": {"account": "the one account the night's curation runs on", "logs": "more files in the private folder read as the owner's own stream",
                "model": "the model its worker calls run on, the conversion's too (default opus)",
                "cap_minutes": "the minutes one worker call may run (default 45)",
+               "wait_minutes": "the minutes a run waits, in all, for an account a worker is running on, a look a minute, before it gives up "
+                               "(default 60; 0: it gives up at once); the next night makes up the day of a run that gave up",
                "owner_words": "the pronouns the owner's rules use for them, a list: with the owner, owner_names and \"in reply to\", the "
                               "words that give a quote of a rule as theirs to the conversion's picker (default [\"he\", \"him\", \"his\"]; rules that say she or they set theirs)",
                "owner_names": "the names the owner goes by in their rules, a list, read beside owner_words (default none)"},
