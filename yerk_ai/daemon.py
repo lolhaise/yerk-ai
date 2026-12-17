@@ -3671,7 +3671,9 @@ class Yerkd:
 
     def compact_pack(self, room: str, sid: str = "") -> str:
         """The re-add after a compaction: the recall pack as a first message's (context.first_pack), an uncapped install's whole,
-        then the topic rules its session start did not carry (context.topics), under Claude Code's hook ceiling (context.ceiling).
+        then the topic rules its session start did not carry (context.topics), under Claude Code's hook ceiling (context.ceiling);
+        a room whose start is the lessons' index (`lessons_index`) gets the pack alone, as a capped install's: each lesson rides again
+        on a message that names its words, where all of them here would fill the ceiling and mark every one told.
         A copy off to the side of a session on a start without a pack (context.packless) gets no pack: its first message after
         its adoption carries it whole (Room). The bound session's, and an old session's copy's, as before."""
         conf, copy = self.room_confs[room], bool(sid) and self.sessions.by_session(sid) != room and \
@@ -3679,7 +3681,8 @@ class Yerkd:
         text = "" if copy else context.first_pack(self.private, conf, self.budgets, lambda left: self.room_pack(room, left),
                                                     lambda left: self.due_pack(room, left)).text
         if uncapped(self.budgets):
-            text = "\n\n".join(x for x in (text, self.rules_topic(room, sid, None, context.NONE)[0]) if x)
+            rest = "" if flag(conf.get("lessons_index")) else self.rules_topic(room, sid, None, context.NONE)[0]
+            text = "\n\n".join(x for x in (text, rest) if x)
             return context.ceiling(text, int(self.budgets["hook"]["output_cap"]), self.state / "rooms" / room / "work" / "compact-whole.md")
         return text
 

@@ -9,7 +9,7 @@ import shutil
 import pytest
 from test_lesson_store import HALL, WEB
 
-from yerk_ai import cli, context, lessons, memory
+from yerk_ai import cli, context, hooks, lessons, memory
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, load_toml, rooms
 from yerk_ai.daemon import Yerkd
 
@@ -101,6 +101,23 @@ def test_a_message_naming_a_lessons_words_brings_a_room_with_the_key_the_lesson_
     (told := state / "rooms" / ROOM / context.TOLD).parent.mkdir(parents=True)
     text, jobs = context.topics(told, "s1", ROOM, m.root / memory.RULES, "can you book the hall", 4000, start)
     assert text.splitlines() == [context.LESSONS_TOPICAL, WHOLE[1]] and jobs == ["book the hall"]
+
+
+def test_a_compaction_leaves_a_room_with_the_key_its_lessons_to_ride_again_and_re_adds_none(tmp_path):
+    private, state, _ = install(tmp_path, "lessons_index = true")
+    y = Yerkd(private, state)
+    y.spec_for(ROOM)
+    y.sessions.bind(ROOM, "s1", "one")                                    # as RoomProcess.start binds it: the compaction is the room's own
+
+    def say() -> str:
+        out = hooks.user_prompt_submit({"session_id": "s1", "prompt": "can you book the hall"}, state, y.room_confs, lambda r, p: ("owner", None),
+                                       y.budgets, None, None, ROOM, y.rules_news, None, None, y.rules_topic)
+        return out["hookSpecificOutput"]["additionalContext"]
+    assert WHOLE[1] in say() and WHOLE[1] not in say()                    # once a session
+    back = asyncio.run(y._hook("SessionStart", ROOM, {"hook_event_name": "SessionStart", "source": "compact", "session_id": "s1"}))
+    text = (back.get("hookSpecificOutput") or {}).get("additionalContext", "")
+    assert context.LESSONS_TOPICAL not in text and not any(x in text for x in WHOLE)
+    assert WHOLE[1] in say()                                              # and again after a compaction, as on a capped install
 
 
 def test_the_map_shows_a_room_with_the_key_its_index_parts_size(tmp_path, capsys):
