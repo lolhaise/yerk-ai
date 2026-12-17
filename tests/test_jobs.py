@@ -1761,7 +1761,7 @@ def test_a_booked_agent_job_names_add_ons_its_room_has_and_its_fired_worker_gets
     row = fired(j, w, s, sd, priv, state, "inbox")
     spec = json.loads((Path(row["staging"]) / "worker.json").read_text())
     assert spec["addon_tools"] == ["mcp__mailbox__search"] and row["job"] == "inbox"
-    assert list(json.loads(Path(spec["mcp_config"]).read_text())["mcpServers"]) == ["mailbox"]
+    assert list(json.loads(Path(spec["mcp_config"]).read_text())["mcpServers"]) == ["mailbox", "yerk"]
     capsys.readouterr()
     monkey = pytest.MonkeyPatch()
     monkey.setattr(jobs, "Systemd", lambda: sd)
@@ -1834,7 +1834,7 @@ def test_a_job_naming_no_add_on_in_a_room_giving_every_worker_one_starts_a_worke
     folder = Path(row["staging"])
     spec = json.loads((folder / "worker.json").read_text())
     assert spec["addon_tools"] == ["mcp__mailbox__search"] and row["job"] == "inbox"
-    assert list(json.loads(Path(spec["mcp_config"]).read_text())["mcpServers"]) == ["mailbox"]
+    assert list(json.loads(Path(spec["mcp_config"]).read_text())["mcpServers"]) == ["mailbox", "yerk"]
     assert "- You have the room's own mcp__mailbox__search too." in (folder / "PROMPT.md").read_text()
 
 

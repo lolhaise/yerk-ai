@@ -64,6 +64,7 @@ KEPT = (f"Refused: that reaches the work folder's trash ({BIN}), which only the 
         "outside it, or run the command from a folder below the work folder.")   # a room's: rm, git clean, rsync --delete...
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 GATE_FILES = ("worker.json", "settings.json", "mcp.json")       # a worker's own gate, in its folder (workers.py): its spec, hook and tools
+ALWAYS = ("problem",)          # the one Yerk AI tool every worker has: it writes to its own folder and needs no secret
 WRITERS = frozenset({"mv", "tee", "truncate", "dd", "rm", "unlink", "touch", "chmod", "chown", "shred"})   # change what they name
 COPIERS = frozenset({"cp", "install", "rsync", "ln"})               # write their last word, read the ones before it
 INTERPRETERS = ("python", "node", "perl", "ruby")                   # run the code among their words (-c, -e)
@@ -722,10 +723,11 @@ def walled_hit(tool: str, ti: dict[str, Any], spec: dict[str, Any], cwd: str) ->
 
 
 def given(tool: str, spec: dict[str, Any]) -> bool:
-    """Is this MCP tool one the daemon gave the worker (workers.py): a read-only Yerk AI tool from [workers] yerk_tools, or
-    an add-on tool of its room's from the start's `addons` (a server's whole name gives each of its tools)?"""
+    """Is this MCP tool one the daemon gave the worker (workers.py): the Yerk AI tool every worker has (ALWAYS), a read-only
+    one from [workers] yerk_tools, or an add-on tool of its room's from the start's `addons` (a server's whole name gives
+    each of its tools)?"""
     if tool.startswith("mcp__yerk__"):
-        return tool.removeprefix("mcp__yerk__") in (spec.get("yerk_tools") or [])
+        return tool.removeprefix("mcp__yerk__") in (*ALWAYS, *(spec.get("yerk_tools") or []))
     return any(tool == g or tool.startswith(f"{g}__") for g in (spec.get("addon_tools") or []))
 
 

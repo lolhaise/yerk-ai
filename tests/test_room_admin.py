@@ -104,7 +104,7 @@ def test_a_worker_for_a_room_with_people_takes_that_rooms_own_add_ons_and_one_no
     assert p.units.calls == [] and p.units.served == []
     out, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "Sort the recipes.", "room": "family-room", "addons": ["browser"]}))
     assert out["ok"] and out["room"] == "family-room", out
-    assert set(json.loads((Path(out["staging"]) / "mcp.json").read_text())["mcpServers"]) == {"browser"} and len(p.units.served) == 1
+    assert set(json.loads((Path(out["staging"]) / "mcp.json").read_text())["mcpServers"]) == {"browser", "yerk"} and len(p.units.served) == 1
 
 
 def test_an_agent_job_for_a_room_with_people_takes_what_that_rooms_own_start_takes_and_the_rest_is_refused_at_booking(tmp_path):

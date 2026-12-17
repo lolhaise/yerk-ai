@@ -205,7 +205,7 @@ def test_a_worker_still_reads_its_gate_files_and_writes_its_own_work(tmp_path):
 def test_the_units_sandbox_binds_the_gate_files_read_only(tmp_path):
     from yerk_ai import workers
     folder, _ = _worker(tmp_path)
-    (folder / "mcp.json").unlink()                     # a worker with no Yerk tools has none: a missing path is not named
+    (folder / "mcp.json").unlink()                     # one started before every worker had its own server: a missing path is not named
     props = workers.Systemd(tmp_path / "state", ()).sandbox(folder, {"CLAUDE_CONFIG_DIR": str(tmp_path / "acct")})[1::2]
     assert f"ReadWritePaths={folder}" in props
     assert f"ReadOnlyPaths={folder / 'worker.json'}" in props and f"ReadOnlyPaths={folder / 'settings.json'}" in props

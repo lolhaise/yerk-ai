@@ -1,8 +1,8 @@
 # Tools
 
-The 38 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker gets none of them unless [workers] yerk_tools in yerkd.toml names some, and then only recall, read_memory, on its own server.
+The 38 tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each one's description is the text the model reads, indentation dropped. A worker has a server of its own in place of them: problem, which every worker has and which records a broken brief or machine for the owner, and of the tools below only recall, read_memory, where [workers] yerk_tools in yerkd.toml names them.
 
-Written by `yerk docs own` from yerk_ai/mcp_server.py (build) and workers.WORKER_TOOLS; change those and run it again, never this page.
+Written by `yerk docs own` from yerk_ai/mcp_server.py (build), gates.ALWAYS and workers.WORKER_TOOLS; change those and run it again, never this page.
 
 ## send
 

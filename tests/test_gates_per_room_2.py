@@ -449,8 +449,10 @@ def test_t9_a_key_file_is_no_workers_brief_by_any_name_it_has(tmp_path, monkeypa
     monkeypatch.setattr(workers, "twins", lambda: [twin])
     token = p.state / "rooms" / "family-room" / "hook-header"
     for f in (key, tmp_path / "way.md", Path(f"{twin}{key.resolve()}"), p.state / "secrets" / "x", token):
-        out, = pw.go(p.y.tool_worker("work-room", {"action": "start", "brief_file": str(f)}))
-        assert out == {"ok": False, "line": words.WORKER_BRIEF_KEY}, f
+        start = {"action": "start", "brief_file": str(f)}
+        for road in (p.y.tool_worker("work-room", start), p.y.control({"worker": {**start, "room": "work-room"}})):      # the room's tool, and the command line
+            out, = pw.go(road)
+            assert out == {"ok": False, "error": words.WORKER_BRIEF_KEY}, f
     out, = pw.go(p.y.tool_worker("work-room", {"action": "start", "brief_file": str(brief)}))
     assert out.get("ok"), out
 

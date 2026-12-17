@@ -15,6 +15,13 @@ def test_the_docs_are_what_the_code_writes():
     assert old == [], f"docs/{', docs/'.join(old)} stale against the code: run `yerk docs own` in this change"
 
 
+def test_the_tools_page_says_which_one_every_worker_has_and_which_two_an_install_may_give_it():
+    said = ("A worker has a server of its own in place of them: problem, which every worker has and which records a broken brief or machine for "
+            "the owner, and of the tools below only recall, read_memory, where [workers] yerk_tools in yerkd.toml names them.\n")
+    page = owndocs.pages()["tools.md"]
+    assert page.splitlines(keepends=True)[2].endswith(said) and (owndocs.DOCS / "tools.md").read_text() == page
+
+
 def test_the_pages_are_the_same_bytes_every_time_and_carry_nothing_of_the_install(tmp_path, monkeypatch):
     """Twice the same bytes, and the same again under another install's private layer, state folder, working folder and
     terminal width: no value of the owner's rides into a page (decision 22)."""
