@@ -20,7 +20,7 @@ The session start: what a room's Claude Code process is handed before its first 
 
 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 151,814): 151,814 to 152,816, the 1,002 of Yerk AI's `picture` tool's entry on yerk_tools below; no other line lowered.
 
-- `total = 157575`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
+- `total = 157972`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
 
 ## [session_start.claude_code]
 
@@ -282,12 +282,14 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-16, gates-per-room-2: the `delete` tool's words say it runs at once unless the room keeps the hold, and where its shell's own `rm` goes: 605 to 693 as Claude Code counts it, the tools together 46,724 to 46,812. The line stays.
 
+2026-12-17, unhobble-tools-2026-12-17: the web plug-in's two tools carry the how-to the start no longer does, 115 and 266 characters more as built: web_image 913 to 1,028 as a room sends it, so its line 1,040; web_fetch 1,228 to 1,494 among the other tool entries, 6,180 to 6,446, so that line 6,450 (tests/test_budget.py's room sends both). Each rose by what moved out of the start (mechanics, 9,300 to 7,800 below).
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 52000`
-- `deferred_tool_names = 6180`
+- `deferred_tool_names = 6450`
 - `mcp__hands__ = 16284`
-- `mcp__web-ladder__web_image = 913`
+- `mcp__web-ladder__web_image = 1040`
 - `skills = 0`
 
 ## [session_start.appended]

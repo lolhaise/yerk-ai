@@ -707,13 +707,17 @@
 # 545 to 540, picture 672 to 665, watch 1,597 to 1,564, transcripts 747 to 741, voice_note 533 to 522. The line stays.
 # 2026-12-16, gates-per-room-2: the `delete` tool's words say it runs at once unless the room keeps the hold, and where its
 # shell's own `rm` goes: 605 to 693 as Claude Code counts it, the tools together 46,724 to 46,812. The line stays.
+# 2026-12-17, unhobble-tools-2026-12-17: the web plug-in's two tools carry the how-to the start no longer does, 115 and 266
+# characters more as built: web_image 913 to 1,028 as a room sends it, so its line 1,040; web_fetch 1,228 to 1,494 among the
+# other tool entries, 6,180 to 6,446, so that line 6,450 (tests/test_budget.py's room sends both). Each rose by what moved out
+# of the start (mechanics, 9,300 to 7,800 below).
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
 yerk_tools = 52000
-deferred_tool_names = 6180
+deferred_tool_names = 6450
 mcp__hands__ = 16284
-mcp__web-ladder__web_image = 913
+mcp__web-ladder__web_image = 1040
 skills = 0
 
 # Yerk AI's own parts, joined into the one file passed by --append-system-prompt-file. `rules` is the
