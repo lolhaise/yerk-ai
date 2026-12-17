@@ -23,11 +23,12 @@ from fake_discord import (A, A_OTHER, A_ROOM, A_THREAD, APP, B, B_ROOM, BOT, DM,
 from yerk_ai.config import PACKAGE, REPO
 from yerk_ai.relay import words
 from yerk_ai.relay.__main__ import Relay, main, read_token
-from yerk_ai.relay.limits import Clock
+from yerk_ai.relay.limits import Clock, Limits
 from yerk_ai.relay.table import Refused, Table
 
 KEY_A, KEY_B, STRANGER = "canary-key-of-install-a", "canary-key-of-install-b", "canary-key-of-no-install"
 MISSING = {"message": "Missing Access", "code": 50001}
+WIDE = Limits(rate=1000, burst=1000, wide=1000)            # so the walls are what a test here meets; test_relay_limits.py has the real figures
 
 
 def sha(key):
@@ -123,7 +124,7 @@ class World:
 @asynccontextmanager
 async def world(tmp_path, paired=True, fake=None, clock=None, **kw):
     fake = await (fake or FakeDiscord()).start()
-    relay = Relay(tmp_path / "state", TOKEN, "http://127.0.0.1", fake.api, fake.gateway, clock, **{"retry": 0.01, "wait": 5.0, **kw})
+    relay = Relay(tmp_path / "state", TOKEN, "http://127.0.0.1", fake.api, fake.gateway, clock, **{"retry": 0.01, "wait": 5.0, "limits": WIDE, **kw})
     if paired:
         relay.table.pair(A, sha(KEY_A))
         relay.table.pair(B, sha(KEY_B))

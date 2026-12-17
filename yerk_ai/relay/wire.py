@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 import secrets
+from collections import deque
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from aiohttp import WSMsgType, web
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("yerk-relay")
 
 REFUSED = 4004                                            # the code after which a Discord library does not come back
-AGAIN, UNREADABLE, QUIET = 4000, 4002, 4009               # and three after which it does
+AGAIN, UNREADABLE, TOO_FAST, QUIET = 4000, 4002, 4008, 4009       # and four after which it does
 FRAME = 8192                                              # a frame an install may send; Discord's own limit is 4,096 bytes
 HAND = 1000                                               # frames on their way down one wire; an install this far behind starts again
 TOKEN_LIFE = 15 * 60                                      # seconds an interaction's token lives, by Discord's own word
@@ -72,6 +73,7 @@ class Wire:
         come back: a Discord library waits five seconds of its own before any IDENTIFY but its first, and connects again when its network is poor."""
         loop, beat = asyncio.get_running_loop(), self.wires.beat
         work, due = [asyncio.create_task(self._pump())], loop.time() + self.wires.patience
+        frames: deque[float] = deque(maxlen=self.relay.limits.frames)     # when the last of them came
         self.say(HELLO, {"heartbeat_interval": int(beat * 1000)})
         try:
             while not self.over:
@@ -79,6 +81,10 @@ class Wire:
                     m = await self.ws.receive(timeout=max(0.001, due - loop.time()))
                 except asyncio.TimeoutError:
                     return await self.close(QUIET)
+                now = self.relay.clock.now()
+                if len(frames) == frames.maxlen and now - frames[0] < 60:
+                    return await self.close(TOO_FAST)
+                frames.append(now)
                 try:
                     frame = json.loads(m.data if m.type is WSMsgType.TEXT else "")
                     op, d = frame["op"], frame.get("d")
@@ -120,7 +126,7 @@ class Wire:
     async def _server(self, server: str) -> dict[str, Any] | None:
         """The server as Discord's GUILD_CREATE has it, put together now from three reads and kept nowhere."""
         reads = (f"/guilds/{server}", f"/guilds/{server}/channels", f"/guilds/{server}/threads/active")
-        answers = await asyncio.gather(*(self.relay.read(p) for p in reads))
+        answers = await asyncio.gather(*(self.relay.read(self.install, p, counted=True) for p in reads))
         guild, channels, active = (json.loads(a.body) if a.status == 200 else None for a in answers)
         if guild is None or channels is None or active is None:
             return None
@@ -187,6 +193,7 @@ class Wires:
                 return
         elif kind == "INTERACTION_CREATE":
             if wire is None:
+                spawn(self.relay.pairing.offline(d))
                 return
             now = self.relay.clock.now()
             while self.handed and self.handed[first := next(iter(self.handed))].until <= now:

@@ -126,9 +126,14 @@ class Pairing:
         log.info("%s: %s", "🟢 paired" if line == words.PAIRED else "🔴 not paired", f"install {asked.install[:8]}" if asked else "no live code")
         return line
 
+    async def offline(self, d: dict[str, Any]) -> None:
+        """Anything else typed or tapped in a server whose install is not connected, answered inside the three seconds Discord gives."""
+        await self.tell(d, words.OFFLINE)
+
     async def tell(self, d: dict[str, Any], line: str) -> None:
-        """The one answer to an interaction the relay takes itself, seen by the person alone."""
+        """The one answer to an interaction the relay takes itself, seen by the person alone; a list of suggestions has no line, only none."""
         body = {"type": 4, "data": {"content": line, "flags": EPHEMERAL, "allowed_mentions": {"parse": []}}}
+        body = {"type": 8, "data": {"choices": []}} if d["type"] == 4 else body
         path = f"/interactions/{quote(str(d['id']), safe='')}/{quote(str(d['token']), safe='')}/callback"
         answer = await self.relay.up.call("POST", path, body=json.dumps(body).encode(), kind="application/json", bot=False)
         if answer.status >= 300:

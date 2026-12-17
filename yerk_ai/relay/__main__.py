@@ -17,7 +17,7 @@ from typing import Any
 from aiohttp import web
 
 from . import upstream
-from .limits import Clock
+from .limits import Clock, Limits, Meter, Second
 from .pairing import Pairing
 from .rest import BODY, Rest, key_of, said
 from .table import Refused, Table, digest
@@ -45,8 +45,9 @@ class Relay:
     """The parts tied together. Everything here but `table` is memory, gone with the program."""
 
     def __init__(self, state: Path, token: str, public: str, api: str = upstream.API, gateway: str = upstream.GATEWAY, clock: Clock | None = None,
-                 beat: float = 41.25, patience: float = 10.0, wait: float = 60.0, retry: float = 1.0) -> None:
-        self.clock, self.port = clock or Clock(), 0
+                 limits: Limits = Limits(), beat: float = 41.25, patience: float = 10.0, wait: float = 60.0, retry: float = 1.0) -> None:
+        self.clock, self.limits, self.port = clock or Clock(), limits, 0
+        self.second, self.meters = Second(limits.wide), dict[str, Meter]()
         self.table = Table(state, self.clock)
         self.wss = f"ws{public.rstrip('/').removeprefix('http')}/gateway"        # https is wss, http ws
         self.wires, self.rest, self.pairing = Wires(self, beat, patience), Rest(self), Pairing(self, wait)
@@ -81,13 +82,32 @@ class Relay:
             raise web.HTTPUnauthorized
         return install
 
+    def meter(self, install: str) -> Meter:
+        return self.meters.setdefault(install, Meter(self.limits))
+
+    def count(self, install: str, answer: Answer) -> None:
+        """Discord's answer to a call for this install: past so many refusals it is paused, before Discord shuts the relay's address out, and
+        everyone with it. A `shared` 429 is no one's doing and Discord does not count it."""
+        shared = any(k.lower() == "x-ratelimit-scope" and v == "shared" for k, v in answer.headers.items())
+        if (answer.status in (401, 403) or answer.status == 429 and not shared) and self.meter(install).refusal(self.clock.now()):
+            log.warning("🟠 paused: install %s, after %d refusals of Discord's", install[:8], self.limits.refused)
+
     async def own(self, method: str, path: str, body: bytes = b"") -> Answer:
-        """A call of the relay's own with the bot's token."""
+        """A call of the relay's own with the bot's token, made when the bot's second has room for it."""
+        await asyncio.sleep(self.second.take(self.clock.now()))
         return await self.up.call(method, path, body=body, kind="application/json" if body else "")
 
-    async def read(self, path: str) -> Answer:
-        """One the relay makes for an install: a channel the map does not hold, or its server at a connect."""
-        return await self.own("GET", path)
+    async def read(self, install: str, path: str, counted: bool = False) -> Answer:
+        """One the relay makes for an install: a channel the map does not hold, or its server at a connect, `counted` as its own calls are, so
+        that one connecting over and over slows itself alone."""
+        meter = self.meter(install)
+        if meter.paused(self.clock.now()):
+            return Answer(502, b"", {})
+        if counted:
+            await asyncio.sleep(meter.bucket.take(self.clock.now()))
+        answer = await self.own("GET", path)
+        self.count(install, answer)
+        return answer
 
     async def forget(self, server: str) -> bool:
         """A server's row out and its install's connection closed for good; False when the table could not be written."""
@@ -100,10 +120,11 @@ class Relay:
         return done
 
     def sweep(self) -> None:
-        """Once at start and once a day: the rows of installs not seen for 90 days."""
+        """Once at start and once a day: the rows of installs not seen for 90 days, and the meters of installs with no server."""
         with self.saving():
             for install in self.table.sweep(self.wires.live):
                 log.info("⚪ forgotten: install %s, not seen for 90 days", install[:8])
+        self.meters = {i: m for i, m in self.meters.items() if self.table.server(i)}
 
     async def _days(self) -> None:
         while day := self.clock.today():
@@ -130,7 +151,7 @@ class Relay:
         app.add_routes([
             web.get("/gateway", self.wires.accept), web.route("*", "/api/v10/{call:.*}", self.rest.handle), web.post("/relay/v1/pair", self.pairing.ask),
             web.get("/relay/v1/pair", self.pairing.wait_for), web.delete("/relay/v1/pair", self.pairing.undo), web.put("/relay/v1/rooms", self.rest.rooms),
-            web.get("/relay/v1/health", self.rest.health)])
+            web.get("/relay/v1/mode", self.rest.mode), web.get("/relay/v1/health", self.rest.health)])
         self.ended = asyncio.get_running_loop().create_future()
         await self.up.open()
         # no access log: it would be a list of channel ids; and the sender of a body refused unread has a second to see why

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import quote, unquote
@@ -13,7 +14,7 @@ from urllib.parse import quote, unquote
 from aiohttp import web
 
 from .table import digest
-from .upstream import Answer
+from .upstream import CONTENT, Answer
 from .wire import Handed
 
 if TYPE_CHECKING:
@@ -66,6 +67,14 @@ class Call(NamedTuple):
 def said(body: Any, status: int = 200, headers: dict[str, str] | None = None) -> web.Response:
     """An answer of the relay's own. Its type reads exactly `application/json`: with the charset aiohttp adds, the Discord library reads text."""
     return web.Response(body=json.dumps(body).encode(), status=status, headers={"Content-Type": "application/json", **(headers or {})})
+
+
+def slow(wait: float, again: bool = True) -> web.Response:
+    """Discord's own 429. `Via` makes a Discord library wait `retry_after` seconds and ask again; without it the call fails at once, as it
+    should for a long pause, where every call of the install would hang."""
+    wait = math.ceil(wait * 1000) / 1000
+    return said({"message": "You are being rate limited.", "retry_after": wait, "global": False}, 429,
+                {"Retry-After": str(math.ceil(wait)), **({"Via": "1.1 yerk-relay"} if again else {})})
 
 
 def key_of(request: web.Request) -> str:
@@ -132,7 +141,7 @@ class Rest:
         return said({"message": WORDS[status], "code": CODES.get(status, 0)}, status)
 
     async def handle(self, request: web.Request) -> web.Response:
-        """Any call under /api/v10: whose it is, then what it is, then whether it is on that install's own server."""
+        """Any call under /api/v10: whose it is, then its turn, then what it is, then whether it is on that install's own server."""
         path = request.rel_url.raw_path.removeprefix(BASE)
         call, key, now = read(request.method, path), key_of(request), self.relay.clock.now()
         held = self.relay.wires.handed.get(call.parts["t"]) if call and call.wall == ANSWER else None
@@ -140,7 +149,13 @@ class Rest:
         install = digest(key) if key else held.install if held else ""   # a library puts no key on an interaction's answer
         if (server := self.relay.table.server(install)) is None:
             return self.refuse(401, call, install)
-        up = self.relay.up
+        up, meter = self.relay.up, self.relay.meter(install)
+        if left := meter.paused(now):
+            return slow(left, again=False)
+        mark = f"{request.method} {request.rel_url.raw_path_qs} {request.content_length}"
+        due, through = meter.claim(mark, now)
+        if not due and (wait := meter.turn(mark, now)):
+            return slow(wait)
         if not up.ready.is_set():
             return self.refuse(502, call, install)
         if request.method == "GET" and (own := self._own(path)):
@@ -158,7 +173,11 @@ class Rest:
             return self.refuse(413 if body is None else 403, call, install)
         if (call.method, call.route) == ("POST", "/channels/{c}/messages") and (no := await self._pointed(call, install, server, kind, body)):
             return no
-        answer = await up.call(call.method, call.path, request.rel_url.raw_query_string, body, kind, bot=call.wall != ANSWER)
+        bot = call.wall != ANSWER                                 # Discord counts no answer to an interaction toward the bot's second
+        if bot and not through and (wait := meter.turn(mark, self.relay.clock.now(), self.relay.second)):
+            return slow(wait)
+        answer = await up.call(call.method, call.path, request.rel_url.raw_query_string, body, kind, bot)
+        self.relay.count(install, answer)
         return web.Response(**answer._asdict())                   # Discord's as it came
 
     def _own(self, path: str) -> dict[str, Any] | None:
@@ -185,15 +204,15 @@ class Rest:
         up = self.relay.up
         if channel not in up.channels and channel not in up.unseen:
             if channel not in self.asking:                        # one look, however many calls wait for it
-                self.asking[channel] = task = asyncio.create_task(self._look(channel))
+                self.asking[channel] = task = asyncio.create_task(self._look(channel, install))
                 task.add_done_callback(lambda _: self.asking.pop(channel, None))
             answer = await asyncio.shield(self.asking[channel])
             if answer.status == 429 or answer.status >= 500:      # it says nothing of whose the channel is: tried again by the install
                 return web.Response(**answer._asdict())
         return None if up.channels.get(channel) == server else self.refuse(403, call, install)
 
-    async def _look(self, channel: str) -> Answer:
-        answer = await self.relay.read(f"/channels/{channel}")
+    async def _look(self, channel: str, install: str) -> Answer:
+        answer = await self.relay.read(install, f"/channels/{channel}")
         found = json.loads(answer.body) if answer.status == 200 else {}
         if found.get("guild_id"):
             self.relay.up.note(str(found["guild_id"]), [found])
@@ -223,6 +242,11 @@ class Rest:
             return said({"message": "channels: a list of channel ids", "code": 0}, 400)
         self.relay.wires.rooms[install] = channels
         return said({"channels": sorted(channels)})
+
+    async def mode(self, request: web.Request) -> web.Response:
+        """GET /relay/v1/mode: whether a room reads every message, or only what mentions the bot since Discord refused the rest."""
+        self.relay.install(request)
+        return said({"messages": "all" if self.relay.up.intents & CONTENT else "mentions"})
 
     async def health(self, request: web.Request) -> web.Response:
         """GET /relay/v1/health, the one call that needs no key."""

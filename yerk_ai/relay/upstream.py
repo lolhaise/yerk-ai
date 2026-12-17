@@ -24,9 +24,10 @@ API, GATEWAY = "https://discord.com/api/v10", "wss://gateway.discord.gg/"
 DISPATCH, HEARTBEAT, IDENTIFY, RESUME, RECONNECT, INVALID, HELLO, ACK = 0, 1, 2, 6, 7, 9, 10, 11
 GUILDS, MESSAGES, CONTENT = 1, 1 << 9, 1 << 15
 INTENTS = GUILDS | MESSAGES | CONTENT                     # no direct messages: Discord never sends the bot one
-AGAIN = 4000                                              # the code a connection is closed with to begin again
-NO_TOKEN = 4004
-FINAL = (NO_TOKEN, 4010, 4011, 4012, 4013, 4014)         # the codes after which Discord says not to come back
+AGAIN = 4000                                              # closed by the relay with this, a session can be taken up again
+NO_TOKEN, NO_INTENT = 4004, 4014
+FINAL = (NO_TOKEN, 4010, 4011, 4012, 4013, NO_INTENT)     # the codes after which Discord says not to come back
+IDENTIFIES = 900                                          # a day; at 1,000 Discord ends every session and resets the token
 UNSEEN = 10_000                                           # channels remembered as not the bot's, the oldest forgotten first
 # What an install is handed of an answer's headers. Without `Via` a Discord library does not wait a 429 out but fails the call at once.
 PASSED = re.compile("content-type|retry-after|via|x-ratelimit-.*", re.I)
@@ -50,7 +51,8 @@ class Upstream:
         self.app: dict[str, Any] = {}                     # its application's id and flags
         self.channels: dict[str, str] = {}                # channel -> its server
         self.unseen: dict[str, None] = {}                 # channels Discord did not show the bot
-        self.seq = None
+        self.session, self.resume_at, self.seq = "", "", None
+        self.identified, self.day = 0, clock.today()
         self.acked = self.alive = False
         self.http: aiohttp.ClientSession
 
@@ -70,20 +72,37 @@ class Upstream:
             return Answer(502, b'{"message": "Discord did not answer", "code": 0}', {"Content-Type": "application/json"})
 
     async def run(self) -> str:
-        """Connected until Discord says the bot may not be: returns why. A connection that drops is begun again, after a wait that grows while
-        Discord does not answer."""
+        """Connected until Discord says the bot may not be: returns why. A connection that drops is taken up again where it stopped, or begun
+        again when Discord no longer has it, after a wait that grows while Discord does not answer."""
         tries = 0
         while True:
+            if not self.session and not self._may_identify():
+                await asyncio.sleep(60 * self.retry)
+                continue
             code = await self._connection()
+            if code == NO_INTENT and self.intents & CONTENT:
+                self.intents = INTENTS & ~CONTENT
+                log.warning("🟠 Discord refused the message content: rooms now read only what mentions the bot")
+                continue
             if code in FINAL:
                 return "Discord refused the bot's token" if code == NO_TOKEN else f"Discord refused the bot's connection, code {code}"
             tries = 0 if self.alive else tries + 1
+            if code in (4007, 4009) or tries > 8:         # a session Discord no longer has, or an address gone for minutes
+                self.session, self.seq = "", None
             await asyncio.sleep(min(60.0, 2.0 ** tries) * random.random() * self.retry)
+
+    def _may_identify(self) -> bool:
+        if self.day != self.clock.today():
+            self.identified, self.day = 0, self.clock.today()
+        if self.identified == IDENTIFIES:                 # said once: the count goes one past, and this one is not made either
+            self.identified += 1
+            log.error("🔴 not connecting again today: %d new sessions, and Discord resets the token at 1,000", IDENTIFIES)
+        return self.identified < IDENTIFIES
 
     async def _connection(self) -> int:
         """One connection, from its HELLO to its end: the code it closed with, 0 when the network ended it."""
         self.alive, self.acked, beat = False, True, None
-        url = URL(self.gateway).with_query(v="10", encoding="json")
+        url = URL(self.resume_at if self.session else self.gateway).with_query(v="10", encoding="json")
         try:                                              # no size limit: a large server's GUILD_CREATE is past aiohttp's 4 MiB
             async with self.http.ws_connect(url, max_msg_size=0, timeout=aiohttp.ClientWSTimeout(ws_close=2.0)) as ws:
                 async for m in ws:
@@ -106,14 +125,17 @@ class Upstream:
                 self.acked = False
                 await ws.send_json({"op": HEARTBEAT, "d": self.seq})
                 await asyncio.sleep(every)
-            await ws.close(code=AGAIN)                    # Discord has gone quiet
+            await ws.close(code=AGAIN)                    # Discord has gone quiet: the session is taken up on a new connection
 
     async def _hear(self, ws: aiohttp.ClientWebSocketResponse, frame: dict[str, Any]) -> None:
         op, d = frame["op"], frame.get("d")
         if op == DISPATCH:
             self.seq = frame["s"]
             self._dispatch(frame["t"], d)
+        elif op == HELLO and self.session:
+            await ws.send_json({"op": RESUME, "d": {"token": self.token, "session_id": self.session, "seq": self.seq}})
         elif op == HELLO:
+            self.identified += 1
             about = {"os": sys.platform, "browser": "yerk-relay", "device": "yerk-relay"}
             await ws.send_json({"op": IDENTIFY, "d": {"token": self.token, "intents": self.intents, "properties": about, "compress": False}})
         elif op == HEARTBEAT:
@@ -121,12 +143,16 @@ class Upstream:
         elif op == ACK:
             self.acked = True
         elif op in (RECONNECT, INVALID):
+            if op == INVALID:
+                self.session, self.seq = (self.session, self.seq) if d is True else ("", None)
+                await asyncio.sleep(random.uniform(1, 5) * self.retry)       # the wait Discord asks for before the next try
             await ws.close(code=AGAIN)
 
     def _dispatch(self, kind: str, d: Any) -> None:
         self.alive = self.alive or kind in ("READY", "RESUMED")
         if kind == "READY":
             again, self.user, self.app = self.ready.is_set(), d["user"], {"id": str(d["application"]["id"]), "flags": d["application"].get("flags", 0)}
+            self.session, self.resume_at = d["session_id"], d.get("resume_gateway_url") or self.gateway
             self.ready.set()
             self.greeted(again)
         elif kind != "RESUMED":

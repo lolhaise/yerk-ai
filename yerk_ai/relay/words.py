@@ -13,3 +13,4 @@ SERVER_TAKEN = "🔴 not paired: this server already has a Yerk\n`/unpair` here 
 INSTALL_TAKEN = "🔴 not paired: your Yerk has another server\nOne Yerk, one server: `/unpair` there first."
 NOT_PAIRED = "⚪ nothing to undo: this server has no Yerk"
 NOT_SAVED = "🔴 not done: the relay could not save it\nNothing changed. Try again in a minute."
+OFFLINE = "🔴 not done: this server's Yerk is offline\nMessages wait in the channel and are read when it is back."
