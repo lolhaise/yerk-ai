@@ -374,7 +374,7 @@ def cmd_schedule(a: argparse.Namespace) -> int:
                                 a.tz or jobs.default_tz(rs, room, conf), a.deliver, a.cap, a.account or "",
                                 int(conf.get("jobs", {}).get("note_chars", jobs.NOTE_CHARS)), a.model or "", a.effort or "", models(conf),
                                 a.addon, rs[room], a.wakes, context.answering(priv, state, rs, room, conf), a.week_under,   # as the daemon answers it
-                                not a.no_card)
+                                a.card)
     if a.json:
         print(json.dumps(out, default=str))
     elif not out["ok"]:
@@ -386,7 +386,7 @@ def cmd_schedule(a: argparse.Namespace) -> int:
     else:
         print(f"{out['name']}: {out['schedule']}, {out['kind']} job, room {out['room']}, deliver {out['deliver']}"
               + "".join(f", {k} {out[k]}" for k in ("wakes", "model", "effort", "addons") if k in out)
-              + f", {words.JOB_NO_CARD}" * ("card" in out) + f"; next {out['next_text']}; unit {out['unit']}")
+              + f", {words.JOB_CARD}" * ("card" in out) + f"; next {out['next_text']}; unit {out['unit']}")
     return 0 if out["ok"] else 1
 
 
@@ -1180,8 +1180,8 @@ def parser() -> argparse.ArgumentParser:
     sc.add_argument("--deliver", choices=["announce", "silent", "tell"], default="announce",
                     help='add: "tell", a script job only (a watch): its output, when there is any, is told to the room\'s own session')
     sc.add_argument("--wakes", type=int, default=0, help="add: a watch, the most turns it wakes its room in any hour, 1 to 60 (default 6)")
-    sc.add_argument("--no-card", action="store_true", help="add: a note or a watch, the turn the room is told in leaves no card when it "
-                    "ends with nothing to say (by default its card stays, saying so)")
+    sc.add_argument("--card", action=argparse.BooleanOptionalAction, default=False, help="add: a note or a watch, the turn the room is told in "
+                    "keeps its card when it ends with nothing to say (by default it leaves nothing: nobody typed for it)")
     sc.add_argument("--cap", type=float, default=0.0, help="add: minutes before the run is stopped")
     sc.add_argument("--account", help="add: agent jobs, the account to run on")
     sc.add_argument("--week-under", type=int, metavar="PERCENT", help="add: agent jobs, a run starts only while the week of "

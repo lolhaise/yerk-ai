@@ -2613,7 +2613,7 @@ def test_the_transcripts_turn_goes_only_to_a_session_made_for_who_its_calling_se
                 "check": "", "usd": 0.0, "engine": "groq", "left": 0, "wall": ""}
     monkeypatch.setattr(transcripts, "run", run)
     asked = []
-    monkeypatch.setattr(y.workers, "ask", lambda room, msg: asked.append((room, msg.text, msg.made, msg.held)))
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: asked.append((room, msg.text, msg.made, msg.held, msg.card)))
 
     async def go():
         assert (await y.tool_transcripts("example-room", "https://www.example.com/profile", [], False, 1))["ok"]
@@ -2624,9 +2624,9 @@ def test_the_transcripts_turn_goes_only_to_a_session_made_for_who_its_calling_se
             await asyncio.wait(list(y.later), timeout=max(0.01, until - time.monotonic()))
     asyncio.run(go())
     if changed:
-        assert asked == [("example-room", words.TRANSCRIPTS_HELD, "", words.TRANSCRIPTS_HELD)]
+        assert asked == [("example-room", words.TRANSCRIPTS_HELD, "", words.TRANSCRIPTS_HELD, True)]      # a line owed: its card too
     else:
-        assert len(asked) == 1 and TRANSCRIPT_WORD in asked[0][1] and asked[0][2:] == (OWNER_AUDIENCE, words.TRANSCRIPTS_HELD)
+        assert len(asked) == 1 and TRANSCRIPT_WORD in asked[0][1] and asked[0][2:] == (OWNER_AUDIENCE, words.TRANSCRIPTS_HELD, False)
 
 
 def test_a_note_from_before_the_stamp_is_stamped_once_at_the_first_start_told_after_and_held_after_a_later_change(

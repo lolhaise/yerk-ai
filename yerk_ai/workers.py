@@ -2405,7 +2405,7 @@ class Workers:
                                relay_note=f"inbound {mid}" + (f", waiting: {busy}" if busy else "") if n is None else
                                f"inbound {mid}, asked again after a restart" + ", a second telling" * bool(n))
         msg = Inbound(mid, "yerk", text, attempt=n or 0, cap=self.conf.relay_reply, must="" if held else relay_line(row),
-                      then=then, alone=True, made="" if held else started_for(row) or OWNER_AUDIENCE)
+                      then=then, alone=True, made="" if held else started_for(row) or OWNER_AUDIENCE, card=bool(held))
         self.ask(row["room"], msg)
         return held
 
