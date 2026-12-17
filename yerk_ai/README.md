@@ -1,6 +1,6 @@
 # yerk_ai
 
-The program itself: the Python package behind the `yerk`, `yerkd` and `yerk-index` commands. Each file opens with what it is for; this page groups them by job. [docs/HOW-IT-WORKS.md](../docs/HOW-IT-WORKS.md) says how the parts work together.
+The program itself: the Python package behind the `yerk`, `yerkd`, `yerk-index` and `yerk-relay` commands. Each file opens with what it is for; this page groups them by job. [docs/HOW-IT-WORKS.md](../docs/HOW-IT-WORKS.md) says how the parts work together.
 
 ## Starting and running the rooms
 
@@ -100,4 +100,5 @@ The program itself: the Python package behind the `yerk`, `yerkd` and `yerk-inde
 
 - `channels/`: the ways messages reach a room and its answers come back: Discord, and the live page, a room you open as a browser tab.
 - `lifted/`: small pieces of code taken from other projects, each file saying where it came from; the NOTICE file at the root lists them.
+- `relay/`: the shared Yerk bot's relay, `yerk-relay`, a program of its own that whoever runs that bot runs: it hands each server's messages to the one Yerk paired with it and keeps none. It imports nothing else of this package, and no Yerk uses it yet.
 - `texting/`: texting as you: reading your Messages threads through your Mac, deciding and checking a reply, and sending it once it is released.
