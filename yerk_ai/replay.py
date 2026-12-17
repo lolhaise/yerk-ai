@@ -38,6 +38,9 @@ import secrets
 import shutil
 import sqlite3
 import stat
+import subprocess
+import tempfile
+import threading
 import time
 import tomllib
 import traceback
@@ -781,6 +784,304 @@ def changed(old: Path, new: Path, ran: Iterable[str]) -> list[str]:
         rules = {q for q in a.keys() | b.keys() if f in TABLES and q.split("[")[0].isupper()}
         out += [f"{f.removesuffix('.py').replace('/', '.')}.{q}" for q in sorted(mine | rules) if a.get(q) != b.get(q)]
     return out
+
+
+# -- the run
+def swept(top: Path) -> None:
+    """Under <state>/replay/: each list older than KEPT_DAYS, and the folder of a run whose process is gone (one killed outright left it)."""
+    from .deploy import live
+    for p in top.iterdir():
+        with contextlib.suppress(OSError, ValueError):     # a name that is none of ours stays
+            if p.name.startswith("run-") and not live(int(p.name.split("-")[1])):
+                shutil.rmtree(p, ignore_errors=True)
+            elif p.suffix == ".jsonl" and time.time() - p.stat().st_mtime > KEPT_DAYS * 86400:
+                p.unlink()
+
+
+def world_of(private: Path, state: Path, docs: list[dict[str, Any]], mine: dict[str, Any], rec: dict[str, Any], new: Path, at: float) -> dict[str, Any]:
+    """What a version's rules look up beside a call, read outside (Asker's `facts`), no key file opened: `docs`, both sides'
+    rooms.toml, for the rooms the made-up calls come from; `mine`, this side's yerkd.toml and rooms; `at`, the one time both sides' clocks say."""
+    from . import texts
+    from .config import REPO
+    owners, people = ([n for n in docs[0] if n in docs[1] and all((str(d[n].get("privacy", "owner")) == "owner") is own for d in docs)] for own in (True, False))
+    specs = {}
+    for wid, folder in rec["workers"].items():
+        with contextlib.suppress(OSError, ValueError):
+            specs[wid] = {"folder": folder, "spec": dict(json.loads((Path(folder) / "worker.json").read_text()))}
+    g, mounts, table = dict(mine["conf"].get("gmail") or {}), Path("/proc/self/mounts"), Path("tests", "test_gates_per_room.py")
+    return {"private": str(private), "state": str(state), "at": at, "workers": specs, "first": [*owners[:1], *people[:1]], "people": people,
+            "samples": next((p.read_text() for p in (new / table, REPO / table) if p.is_file()), ""), "mounts": mounts.read_text() if mounts.exists() else "",
+            "programs": {p: shutil.which(p) for p in ("trash", "gio")},
+            "mail": bool(g.get("password_file")) and (private / Path(str(g["password_file"])).expanduser()).is_file(),
+            "texts": bool(texts.transport(texts.way(mine["conf"], mine["rooms"], state)))}
+
+
+def run(private: Path, state: Path, old: Path, new: Path, *, commit: str = "", same: bool = False, settings: Path | None = None, days: float = 7.0,
+        text: bool = False, go: Callable[..., Any] | None = None, limit: float = CAP, clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
+    """The replay: the last `days`' calls asked of the running version (`old`, its files; `commit`, what it is) on the settings the
+    install has and of the new one (`new`; `same`: the same commit) on those of `settings`, each file the install's where it has
+    none; side by side, through `go` (the wall: workers.checked), ended at `limit` (Late). Everything it writes but the list is
+    removed at its end, whatever the end."""
+    from . import deploy, workers
+    from .config import rooms, write_private
+    private, state = Path(os.path.abspath(private)), Path(os.path.abspath(state))
+    began, go, top = clock(), go or workers.checked, state / FOLDER
+
+    def left() -> float:
+        if (n := limit - (clock() - began)) <= 0:
+            raise Late
+        return n
+    top.mkdir(mode=0o700, parents=True, exist_ok=True)
+    swept(top)
+    with deploy.interruptible():
+        at = Path(tempfile.mkdtemp(prefix=f"run-{os.getpid()}-", dir=top))
+        try:
+            sides: dict[str, dict[str, Any]] = {}
+            for side, given in (("old", None), ("new", settings)):
+                (at / side).mkdir(mode=0o700)
+                said = {f: next((p.read_text() for p in ([given / f] if given else []) + [private / f] if p.is_file()), None) for f in SETTINGS}
+                if said["rooms.toml"] is None:
+                    raise CannotRun("no rooms.toml in the private folder")
+                said["yerkd.toml"] = said["yerkd.toml"] or ""      # an install may have none: seen here and said, so never the asker's to guess
+                for f, t in said.items():
+                    try:
+                        sides.setdefault(side, {"said": said})[f] = tomllib.loads(str(t))
+                    except tomllib.TOMLDecodeError as e:
+                        raise CannotRun(f"{f} of the {side} side does not parse: {e}") from e
+                    write_private(at / side / f, str(t))
+            now = time.time()
+            rec, calls = record(private, state, now - days * 86400, at / "calls.jsonl", left), at / "calls.jsonl"
+            r: dict[str, Any] = {"record": rec, "days": days, "kinds": [], "why": [], "rows": [], "bare": not (private / "yerkd.toml").is_file(), "list": None}
+            if not rec["calls"]:
+                r["why"] = [f"no call of the last {days:g} days is on record"]
+                return {**r, "mark": marked([], r["why"])}
+            tables = [dict(sides[s]["rooms.toml"].get("rooms") or {}) for s in ("old", "new")]
+            for (side, s), mine in zip(sides.items(), tables):
+                with contextlib.suppress(SystemExit):      # one only a newer version takes is that version's to judge, in the asker
+                    mine = rooms(private, str(s["said"]["rooms.toml"]))
+                write_private(at / side / "facts.json", json.dumps(world_of(private, state, tables, {"conf": s["yerkd.toml"], "rooms": mine}, rec, new, now)))
+            asker = new / "yerk_ai" / "replay.py"
+            if not asker.is_file():                        # a version from before this: this one's own file asks
+                shutil.copyfile(__file__, asker := at / "replay.py")
+
+            def asked(tree: Path, side: str) -> Asked:
+                argv = [sys.executable, "-B", str(asker), "ask", "--tree", str(tree), "--settings", str(at / side), "--record", str(calls),
+                        "--facts", str(at / side / "facts.json")]
+                try:
+                    p = go(argv, cwd=at, tree=tree, private=private, state=state, timeout=left())
+                except subprocess.TimeoutExpired as e:
+                    raise Late from e
+                if getattr(p, "limit", 0):
+                    raise Late
+                if p.returncode:
+                    raise CannotRun(f"the {side} side did not answer: {(p.stderr.strip().splitlines() or [f'exit {p.returncode}'])[-1][:200]}")
+                return answered(p.stdout)
+            got = side_by_side({"the running version": lambda: asked(old, "old"), "the new version": lambda: asked(new, "new")})
+            moved, by = any(sides["old"]["said"][f] != sides["new"]["said"][f] for f in SETTINGS), "the settings" if same else "the code"
+            if moved and not same:
+                try:
+                    got["the new code on today's settings"] = asked(new, "old")
+                except CannotRun:                          # the new code does not start on today's settings: the two cannot be told apart
+                    by = "the code or the settings"
+            mid, (was, will) = got.get("the new code on today's settings"), list(got.values())[:2]
+            apart = {room: n["room"] + n["workers"] for room, n in rec["rooms"].items() if any(room in v.says["unserved"] for v in got.values())}
+            r |= compare(calls, was, will, mid, by, apart)
+            since = live_since(private, state, commit)
+            r["known"] = known(state, calls, was, since, now - 60, apart) if since is not None else None
+            r["why"] = trusted(got, rec, r["known"], apart, name=lambda p: shown(p, private, state))
+            r["changed"] = changed(old, new, {*was.says["ran"], *will.says["ran"]})
+            r |= {"apart": apart, "says": {k: v.says for k, v in got.items()}, "moved": moved, "mark": marked(r["kinds"], r["why"]), "seconds": clock() - began}
+            closed = {n for d in tables for n, c in d.items() if str(c.get("privacy", "owner")) != "owner"}
+            if r["rows"]:
+                r["list"] = write_private(top / f"{r['mark']}.jsonl", "".join(json.dumps(x if text or x["room"] not in closed else without(x)) + "\n" for x in r["rows"]))
+            return r
+        finally:
+            shutil.rmtree(at, ignore_errors=True)
+
+
+def without(row: dict[str, Any]) -> dict[str, Any]:
+    """A call of a room with people as the list keeps it: its input left out, and the answers' own words, which quote it."""
+    out = {**row, **{v: {k: row[v][k] for k in ("gate", "decision", "rule")} for v in ("old", "new")}}
+    return {**out, **({"call": {k: v for k, v in row["call"].items() if k != "tool_input"}} if "call" in row else {})}
+
+
+def side_by_side(jobs: dict[str, Callable[[], Asked]]) -> dict[str, Asked]:
+    """Each job in a thread of its own; the first one's fault is raised. A Ctrl-C or SIGTERM while they run stops their units."""
+    from . import workers
+    got: dict[str, Asked] = {}
+    bad: list[BaseException] = []
+
+    def one(name: str, job: Callable[[], Asked]) -> None:
+        try:
+            got[name] = job()
+        except BaseException as e:  # noqa: BLE001  raised again below, in the thread that waits
+            bad.append(e)
+    threads = [threading.Thread(target=one, args=x, daemon=True) for x in jobs.items()]
+    for t in threads:
+        t.start()
+    try:
+        for t in threads:
+            t.join()
+    except BaseException:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            workers.systemctl("stop", f"{workers.CHECK_UNIT}{os.getpid()}-*", timeout=30)
+        raise
+    if bad:
+        raise next((e for e in bad if isinstance(e, Late)), bad[0])
+    return {n: got[n] for n in jobs}
+
+
+def live_since(private: Path, state: Path, commit: str) -> float | None:
+    """When the running version and the settings it reads were both in place: a minute past its deploy's row, which is written before
+    the restart, or a settings file's own time when later. None when the newest proven deploy is not `commit`: not known."""
+    row = newest(state)
+    return max([row[0] + 60, *((private / f).stat().st_mtime for f in SETTINGS if (private / f).is_file())]) if row and row[1] == commit else None
+
+
+def newest(state: Path) -> tuple[float, str] | None:
+    """(when, the commit) of the newest proven deploy or rollback, what runs; None with none on the ledger."""
+    with contextlib.suppress(sqlite3.Error), contextlib.closing(sqlite3.connect(f"file:{state / 'ledger.sqlite'}?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT at, after FROM deploys WHERE outcome = 'proven' ORDER BY id DESC LIMIT 1").fetchone()
+        return (float(row[0]), str(row[1])) if row else None
+    return None
+
+
+def shown(path: str, private: Path, state: Path) -> str:
+    """A file as a line names it: by its place in the private or the state folder or the home."""
+    for at, said in ((private, "<private>"), (state, "<state>"), (Path.home(), "~")):
+        if Path(path).is_relative_to(at):
+            return f"{said}/{Path(path).relative_to(at)}"
+    return path
+
+
+# -- what is said of it
+def report(r: dict[str, Any], old: str, new: str) -> list[str]:
+    """The command's lines: the counts, the kinds, what the new version reads, the known answers, the reasons not to believe it, the
+    mark. Rooms, tools, answers and counts; never a call's text."""
+    rec, kinds, why = r["record"], r["kinds"], r["why"]
+    out = [f"{old} runs; {new} is asked beside it, over {r['days']:g} days",
+           *(["the new version reads settings that are not the install's own"] if r.get("moved") else []),
+           f"{rec['calls']:,} calls on record, of {rec['sessions'][0]:,} of {rec['sessions'][1]:,} sessions, {rec['bytes'] / 1e6:,.0f} MB read in {rec['seconds']:.0f} s"]
+    out += [f"  {room}: {n['room']:,} of the {n['asked']:,} its gate was asked about, {n['workers']:,} of its workers'" for room, n in rec["rooms"].items()]
+    out += ["no yerkd.toml in the private folder: the settings are Yerk AI's defaults"] if r["bare"] else []
+    if "says" in r:
+        out += [f"  not asked: {n:,} of {room}, a room not in both rooms.toml" for room, n in r["apart"].items()]
+        out += [f"{who} answered in {v['seconds']:.0f} s on {len(v['rules'])} approval rules and {'no list of' if v['kept'] is None else v['kept']} kept paths"
+                for who, v in r["says"].items()]
+        n = sum(sum(k["rooms"].values()) for k in kinds if k["who"] != MADE_UP)
+        made = r["says"]["the new version"]["made"]
+        out.append(f"the same: each of the {r['alike']:,} calls and the {made:,} made-up ones, {r['words']:,} of the calls in other words" if not kinds and not why else
+                   f"{r['alike']:,} calls answered alike ({r['words']:,} in other words), {n:,} differently, {r['unanswered']:,} with no answer; {made:,} made-up calls asked")
+        out += [f"  {sum(k['rooms'].values()):4,}  {k['way']} | {k['who']} | {k['tool']} | {k['old']} -> {k['new']} | {k['by']} | "
+                + ", ".join(f"{room} {m:,}" for room, m in k["rooms"].items()) for k in kinds]
+        a, b = (r["says"][who] for who in ("the running version", "the new version"))
+        was = {k for of in a["reads"].values() for k in of}
+        out += [f"keys the new version reads that no call carried: {', '.join(k + ('' if k in was else ' (not read before)') for k in b['unmet'])}"] if b["unmet"] else []
+        if r["changed"]:
+            out.append(f"rules that changed: {', '.join(r['changed'])}" + ("" if kinds else "; no call of these days met the change, so this replay says nothing about them"))
+        k = r["known"]
+        out.append("known answers: none, since the newest proven deploy is not what runs" if k is None else
+                   f"known answers: {k['same']:,} of the {k['calls']:,} calls since {time.strftime('%Y-%m-%d %H:%M', time.localtime(k['since']))} answered as the live gate did"
+                   + (f", fewer than {FEWEST}: they say little" if k["calls"] < FEWEST else ""))
+    out += [f"not to be believed: {x}" for x in why]
+    out.append(f"mark {r['mark']}" + (f", the list in {r['list']}" if r["list"] else ""))
+    out += [f"once you have read it: this command again with --read {r['mark']}"] if kinds or why else []
+    return [*out, NOT_SEEN]
+
+
+def card(r: dict[str, Any]) -> list[str]:
+    """The same on a deploy's card: all the same, how many go now and how many stop now, nothing to compare, or not to be
+    believed with the first reason."""
+    from . import words as W
+    if not r["record"]["calls"]:
+        return [W.line(f"{W.NOTHING} {W.REPLAYED_NONE}")]
+    n = Counter[str]()
+    for k in r["kinds"]:
+        n["made" if k["who"] == MADE_UP else k["way"]] += sum(k["rooms"].values())
+    said = [(W.REPLAYED_GO, n[NOW_GOES]), (W.REPLAYED_STOP, n[NOW_STOPS]), (W.REPLAYED_OTHER, n[OTHER_STOP] + n[OTHER_GO]), (W.REPLAYED_MADE, n["made"])]
+    out = [W.line(f"{W.WORKING} {W.REPLAYED_DIFFERS.format(said=', '.join(t.format(n=f'{m:,}') for t, m in said if m))}")] if r["kinds"] else []
+    if r["why"]:
+        return [*out, W.line(f"{W.WORKING} {W.REPLAYED_DOUBT}"), W.line(f"{W.PLAIN} {W.no_paths(r['why'][0])}")]
+    return out or [W.line(f"{W.DONE} {W.REPLAYED_SAME.format(n=f'{r['alike']:,}')}")]
+
+
+def said(private: Path, state: Path, conf: dict[str, Any], tree: Path, before: str, target: str, copy: Path, go: Callable[..., Any] | None = None,
+         clock: Callable[[], float] = time.monotonic) -> list[str]:
+    """A deploy's replay, before anything moves: its line on the card, and it never stops one. Whatever it ends in, a fault of its own
+    or its limit (LIMIT) among them, is a line too. None with [deploy] replay = false, or a diff that touches nothing under
+    yerk_ai/. `copy`: the target's files, as its checks ran on them."""
+    from . import deploy
+    from . import words as W
+    if conf.get("replay", True) is False:
+        return []
+    try:
+        if not deploy.git(tree, "diff", "--name-only", before, target, "--", "yerk_ai"):
+            return []
+        with deploy.copied(tree, before, state, "-old") as old:
+            r = run(private, state, old, copy, commit=before, go=go or (deploy.plain if conf.get("wall", True) is False else None), limit=LIMIT, clock=clock)
+        if r["rows"]:
+            deploy.warn(f"replay: the calls answered differently are in {r['list']}")
+        return card(r)
+    except Late:
+        return [W.line(f"{W.WORKING} {W.REPLAYED_LATE.format(span=W.span(LIMIT))}")]
+    except (Exception, SystemExit) as e:  # noqa: BLE001  it says and never stops: the deploy goes on as without it
+        deploy.warn(f"replay: {e if isinstance(e, CannotRun) else deploy.fault(e)}")
+        return [W.line(f"{W.WORKING} {W.REPLAYED_BROKE}"), W.line(f"{W.PLAIN} {W.no_paths(str(e)) if isinstance(e, CannotRun) else deploy.fault(e)}")]
+
+
+def main(private: Path, state: Path, ref: str = "", days: float = 7.0, settings: str = "", text: bool = False, read: str = "",
+         go: Callable[..., Any] | None = None) -> int:
+    """`yerk replay [REF]`: 0, every call answered the same and the replay believed, or `read` is this very mark; 3, something differs
+    or it is not to be believed, and nobody read it; 1, it could not run; 2, a settings folder that holds neither file."""
+    from . import deploy, workers
+    from . import words as W
+    from .config import EXAMPLE_PRIVATE, REPO, load_toml
+    given = Path(settings).expanduser().resolve() if settings else None
+    if given and not any((given / f).is_file() for f in SETTINGS):
+        print(f"{given} holds neither {' nor '.join(SETTINGS)}", file=sys.stderr)
+        return 2
+    try:
+        if private.resolve() == EXAMPLE_PRIVATE.resolve():
+            private, state = deploy.daemon_layer(state, None, Path("/proc"), deploy.Systemd) or (private, state)
+            if private.resolve() == EXAMPLE_PRIVATE.resolve():
+                raise CannotRun(W.NO_LAYER)
+        conf = dict(load_toml(private / "yerkd.toml").get("deploy", {})) if (private / "yerkd.toml").is_file() else {}
+        if not (at := str(conf.get("tree") or "")):
+            unit = str(conf.get("unit") or "") or deploy.unit_of(state, Path("/proc"), lambda u: deploy.Systemd(u).show("MainPID"))
+            at = deploy.Systemd(unit).show("WorkingDirectory") if unit else ""
+        tree = Path(at or REPO)
+        row = newest(state)
+        old, new = commits(tree, row[1] if row else "", ref)
+        with deploy.copied(tree, old, state, "-old") as a, deploy.copied(tree, new, state, "-new") as b:
+            r = run(private, state, a, b, commit=old, same=old == new, settings=given, days=days, text=text,
+                    go=go or (deploy.plain if conf.get("wall", True) is False else None))
+    except Late:
+        print(f"could not run: a version had not answered in {W.span(CAP)}")
+        return 1
+    except (CannotRun, deploy.NoCopy, OSError, ValueError, SystemExit, sqlite3.Error, subprocess.SubprocessError) as e:
+        print(f"could not run: {e if isinstance(e, (CannotRun, deploy.NoCopy, workers.NoWall, SystemExit)) else deploy.fault(e)}")
+        return 1
+    except KeyboardInterrupt:                              # Ctrl-C, SIGTERM or SIGHUP: its files and its units are gone by now
+        print("could not run: stopped")
+        return 1
+    print("\n".join(report(r, old[:8], f"{new[:8]}{f' ({ref})' if ref and not new.startswith(ref) else ''}")))
+    return 0 if not r["kinds"] and not r["why"] or read and read == r["mark"] else 3
+
+
+def commits(tree: Path, runs: str, ref: str) -> tuple[str, str]:
+    """(the commit that runs, else the checkout's own; the one to ask beside it: `ref`, else the checkout's branch on its remote)."""
+    from . import deploy
+
+    def commit(name: str) -> str:
+        with contextlib.suppress(subprocess.CalledProcessError):
+            return deploy.git(tree, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}")
+        return ""
+    if not (old := commit(runs) if runs else "") and not (old := commit("HEAD")):
+        raise CannotRun("the checkout holds no commit")
+    ref = ref or "@{upstream}"
+    if not (new := commit(ref) or (commit(f"origin/{deploy.branch(tree)}") if ref == "@{upstream}" else "")):
+        raise CannotRun(f"no commit {ref if ref != '@{upstream}' else 'on the remote of the branch checked out'}")
+    return old, new
 
 
 if __name__ == "__main__":

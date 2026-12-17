@@ -1921,6 +1921,12 @@ TESTS_SIGNAL, OF_ADDON_SIGNAL = "a signal ended the fast tests", "a signal ended
 SIGNAL_NAMED = "signal {n}, {name}"
 RECALL, RECALL_BY, MISSED = "recall: {n} of {of} hit", " ({m} by meaning)", "missed: {name}"     # the live controls
 RECALL_NONE, RECALL_BROKE = "recall: not checked, {why}", "the recall check did not run"
+# the last days' real tool calls asked of the version that runs and of the target (replay.card, replay.said)
+REPLAYED_SAME, REPLAYED_DIFFERS = "replay: {n} calls, all the same", "replay: {said}"
+REPLAYED_GO, REPLAYED_STOP = "{n} go now", "{n} stop now"      # asked or refused before; went before
+REPLAYED_OTHER, REPLAYED_MADE = "{n} another way", "{n} samples differ"     # stopped (or let go) both times; the rules' own sample calls
+REPLAYED_NONE, REPLAYED_DOUBT = "replay: no call on record to compare", "replay: not to be believed"
+REPLAYED_LATE, REPLAYED_BROKE = "replay: did not finish in {span}", "replay: could not run"
 WAITED = "waited {span} and gave up"      # for a memory index rebuild, or a yerkd that gives no status: the next line says which
 COPY_DROPPED = "{name}'s copy dropped, {ago} in"     # a room's copy compacting off to the side when the restart came
 PROOF_UP, PROOF_CONNECTED, PROOF_STATUS = "yerkd up", "channel connected", "status answers"

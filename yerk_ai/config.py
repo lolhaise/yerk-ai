@@ -437,6 +437,9 @@ YERKD_WORDS = {
                        "true); a check whose folder or test path the wall would hide never starts, and one ended at its time limit "
                        "says so; false runs them as plain children of the deploy (or of `yerk add`), with its rights and environment, "
                        "and the card says so",
+               "replay": "a deploy that changes Yerk AI's own code asks the version that runs and the new one what each would answer on "
+                         "the last week's real tool calls, and its card says how many are answered differently; it never stops a "
+                         "deploy (default true; `yerk replay` runs it by hand and lists them)",
                "cap_minutes": "the longest a deploy, or setup's restart, waits for a full memory index rebuild to end, the one thing it waits "
                               "for (default 60)", "proof_seconds": "how long the proof may take (default 60)"},
     "retention": {"logs": "days the daemon's logs keep", "assembled": "days the rooms' assembled.jsonl keep",
