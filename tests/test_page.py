@@ -16,7 +16,7 @@ from starlette.testclient import TestClient
 
 from yerk_ai import cli, mcp_server, words
 from yerk_ai.channels import page as pagemod
-from yerk_ai.channels.page import Mirror, Page, address, board, cell, change, comments, plain, rich, run_line, run_tests
+from yerk_ai.channels.page import Mirror, Page, address, board, cell, change, comments, plain, rich, run_line, run_tests, said_file
 from yerk_ai.channels.page import tailnet as real_tailnet     # before conftest's no_tailnet puts its stand-in there
 from yerk_ai.config import EXAMPLE_PRIVATE, audience
 from yerk_ai.daemon import Yerkd
@@ -38,6 +38,8 @@ boxed = pytest.mark.skipif(not pagemod.sandbox_starts(), reason="bubblewrap is m
 
 class Taken:
     """A room that only takes messages: what the page submits, in order."""
+    conf: dict = {}                              # an owner's room: privacy owner, no people
+
     def __init__(self, name="r"):
         self.name, self.got = name, []
 
@@ -565,16 +567,21 @@ def test_the_page_s_script_parses(tmp_path):
     assert done.returncode == 0, done.stderr
 
 
-def test_a_page_message_a_restart_cut_is_closed_and_what_the_page_showed_comes_back(tmp_path):
+def test_a_page_message_a_restart_cut_is_left_to_its_channel_and_what_the_page_showed_comes_back(tmp_path):
+    """Its words are on the disk as they were typed, so it stays open for the recovery of the room's channel
+    (test_restart_leftovers.py); one with none there, from before they were kept, is closed."""
     p, room = hub(tmp_path, quiet=60)
     p.draw("r", {"code": BROKEN, "tests": TESTS})
     asyncio.run(p.event("r", {"kind": "say", "text": "cut short"}))
     mid = room.got[0].id
     again = Page(tmp_path, p.ledger)
     again.add_room(Taken())
-    assert p.ledger.inbound_get(mid)["state"] == "abandoned"
+    assert p.ledger.inbound_get(mid)["state"] == "received" and said_file(tmp_path, mid).read_text() == room.got[0].text
     assert (again.sheets["r"].code, again.sheets["r"].tests) == (BROKEN, TESTS)
     assert again.sheets["r"].key == p.sheets["r"].key                 # the same key: the tab's address still opens it
+    said_file(tmp_path, mid).unlink()
+    Page(tmp_path, p.ledger).add_room(Taken())
+    assert p.ledger.inbound_get(mid)["state"] == "abandoned"
 
 
 def test_the_mirror_carries_every_call_to_the_channel_and_the_room_s_words_to_the_page(tmp_path, capsys):

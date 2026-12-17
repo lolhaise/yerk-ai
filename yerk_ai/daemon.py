@@ -1684,16 +1684,21 @@ class Yerkd:
     async def handed(self, room: str, mid: str, argv: list[str] | None = None) -> None:
         """A hand in flight, watched on the loop with no thread, so a stop never waits on it: its unit started when `argv` is
         given (yerk-hand-<mid>, which a restart of yerkd never ends), then its answer file looked for every handoff.EVERY s
-        until it is there or handoff.WAIT from the ask has passed (a unit that ended unread: as one past its wait); then its one
-        turn in the room (hand_tell). A stop leaves it as it stands, for the next start (rehand)."""
+        until it is there or handoff.WAIT from the ask has passed, and its unit every handoff.LOOK s: one that no longer runs wrote
+        its answer before it ended, so the file is read once more and, with none, the hand is gone ("gone"); a list that cannot be
+        read says nothing. Then its one turn in the room (hand_tell). A stop leaves it as it stands, for the next start (rehand)."""
         folder, r = self.state / "asks", None
         try:
             if argv is not None and (err := await self.hands.start(f"{handoff.UNIT}{mid}", argv, handoff.WAIT + 60)):
                 r = {"ok": False, "error": words.line(words.no_paths(err), 160)}
-            since = float(handoff.kept(folder, mid).get("started") or time.time())
+            since, looked = float(handoff.kept(folder, mid).get("started") or time.time()), time.monotonic()
             while r is None and (r := handoff.read(folder, mid)) is None:
                 if time.time() > since + handoff.WAIT + 30:
                     r = {"ok": False, "late": True, "error": ""}
+                elif time.monotonic() - looked >= handoff.LOOK:
+                    units, looked = await self.hands.running(), time.monotonic()
+                    if units is not None and f"{handoff.UNIT}{mid}" not in units:
+                        r = handoff.read(folder, mid) or {"ok": False, "gone": True, "error": ""}
                 else:
                     await asyncio.sleep(handoff.EVERY)
         except Exception as e:                           # the room hears of it, never an ask that ends unsaid
@@ -1705,16 +1710,17 @@ class Yerkd:
 
     def hand_tell(self, room: str, mid: str, r: dict[str, Any] | None) -> None:
         """The hand's one turn in its room, alone: the ask's own line (HANDED) and the answer, or that none came within
-        handoff.WAIT, or why it did not reach that assistant (`r`); with `r` None, that a restart cut it before its answer came
-        back (HAND_CUT), its row ended as it is asked, so it is told once. A line told already (kept, a restart before its turn
-        answered) is told as it was. The line is kept with the ask until that turn ends, its files removed then; the answer
-        filed in the day log as another assistant's is. Only to a session made for who the calling session was made for
-        (HAND_HELD else)."""
+        handoff.WAIT, that it ended with none (HAND_GONE), or why it did not reach that assistant (`r`); with `r` None, that a
+        restart cut it before its answer came back (HAND_CUT), its row ended as it is asked, so it is told once. A line told
+        already (kept, a restart before its turn answered) is told as it was. The line is kept with the ask until that turn
+        ends, its files removed then; the answer filed in the day log as another assistant's is. Only to a session made for who
+        the calling session was made for: else HAND_CUT_HELD for one a restart cut, HAND_HELD for any other."""
         folder, row = self.state / "asks", self.ledger.inbound_get(f"{mid}.t") or {}
         kept = handoff.kept(folder, mid)
         who, made = str(kept.get("who") or words.OTHER_ASSISTANT), str(kept.get("made") or row.get("audience") or "")
         tz = ZoneInfo(str(self.room_confs.get(room, {}).get("timezone") or "UTC"))
         at = datetime.fromisoformat(kept["at"]) if kept.get("at") else datetime.fromtimestamp(float(row.get("received") or 0), tz)
+        cut = r is None and not kept.get("told")
         if kept.get("told"):
             line = str(kept["told"])
         elif r is None:
@@ -1726,6 +1732,8 @@ class Yerkd:
                     self.daily.capture(room, f"{mid}.a", memory.ASSISTANT, r["answer"])
             elif r.get("late"):
                 said = words.HAND_UNANSWERED.format(who=who, wait=words.span(handoff.WAIT))
+            elif r.get("gone"):
+                said = words.HAND_GONE.format(who=who)
             else:
                 said = words.HAND_FAILED.format(who=who, why=r["error"])
             line = f"{words.HANDED.format(who=who, at=at.strftime('%H:%M'), text=kept.get('text') or '')}\n{said}"
@@ -1734,10 +1742,10 @@ class Yerkd:
         with contextlib.suppress(OSError):
             handoff.files(folder, mid)[0].unlink()       # its note: the command has it no more
         self.ledger.inbound_set(f"{mid}.t", **({"state": "abandoned", "note": "cut by a restart before its answer came back; told so"}
-                                               if r is None and not kept.get("told") else {"note": f"told in its room ({who})"}))
-        held = made != self.workers.answering(room)
-        self.workers.ask(room, Inbound(f"{mid}.t", HARNESS, words.HAND_HELD if held else line, cap=self.workers.conf.relay_reply,
-                                       alone=True, made="" if held else made, held=words.HAND_HELD, card=held,
+                                               if cut else {"note": f"told in its room ({who})"}))
+        held, instead = made != self.workers.answering(room), words.HAND_CUT_HELD if cut else words.HAND_HELD
+        self.workers.ask(room, Inbound(f"{mid}.t", HARNESS, instead if held else line, cap=self.workers.conf.relay_reply,
+                                       alone=True, made="" if held else made, held=instead, card=held,
                                        then=lambda *_: handoff.end(folder, mid)))
 
     async def rehand(self, room: str) -> None:

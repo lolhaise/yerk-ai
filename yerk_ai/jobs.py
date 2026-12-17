@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Iterator
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import usage, words
+from . import cuts, usage, words
 from .accounts import Account
 from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, toml_value, write_private
 from .config import rooms as read_rooms
@@ -1679,6 +1679,7 @@ class Jobs:
         set for others than the room answers now (its stamp; none kept, in a room not the owner's alone): the room is told the
         note's or the watch's own held line alone and the run reads held, its text left in the run's folder for the owner.
         Told, the turn carries that stamp (`made`), so the room's write holds it from a session made for others, the same line.
+        One whose telling a restart cut (its row's cut_turn) ends with what was cut, for the session that was cut alone (cuts.of).
         The stamp, the room, the delivery and the card (`card`: the turn, ended silent, keeps it) are the run's own (made_of,
         deliver_of, card_of), never read by its job's name; a held line is owed to the room, so its turn keeps its card."""
         rid, room, note, mid, deliver = int(run["id"]), str(run["room"]), run["kind"] == "note", told_id(run), deliver_of(run)
@@ -1696,6 +1697,9 @@ class Jobs:
             except OSError as e:
                 return {"ok": False, "error": f"the {'note' if note else 'watch'}'s text could not be read: {e}"}
         self.ledger.inbound_add(mid, room, "note" if note else "watch", HARNESS, len(text))
+        turn = "" if held else str((self.ledger.inbound_get(mid) or {}).get("cut_turn") or "")       # told before, and cut
+        if cut := cuts.of(self.ledger, room, turn, "", self.ledger.files_sent_for([mid])) if turn else ():
+            text += cut[0][1]                                    # any other session gets the text alone (Room._write)
         self.ledger.job_run_set(rid, **(done if held else {}), delivery=(words.JOB_HELD if had else words.JOB_HELD_UNKNOWN)
                                 if held else WAITING, told=time.time())
         self.told.add(rid)
@@ -1706,8 +1710,8 @@ class Jobs:
                 return
             self.ledger.job_run_set(rid, **({**done, "ended": time.time()} if note else {}), message_ids=",".join(ids),
                                     delivery=words.JOB_HELD if not msg.made else "delivered" if state == "answered" else "failed")
-        msg = Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, then=then, alone=True,
-                      made="" if held else had or OWNER_AUDIENCE, held=line, card=held or card_of(run))   # made cleared: the room's write held it
+        msg = Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, then=then, alone=True, held=line, cut=cut,
+                      made="" if held else had or OWNER_AUDIENCE, card=held or card_of(run))     # made cleared: the room's write held it
         self.workers.ask(room, msg)
         log.info("%s %s: run %d %s in %s", "note" if note else "watch", run["job"], rid, "held" if held else "asked a turn", room)
         return {"ok": True, "run": rid, "inbound": mid, **({"held": True} if held else {})}

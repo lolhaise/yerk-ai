@@ -9,7 +9,8 @@
   message is (Room.submit): each keystroke lands at once in the room's work/page/events.jsonl (the span it changed, a
   line each) and the program and its tests in work/page/, for the room to Read mid-turn; a stroke drawn on the page, a
   line said, the timer's end or a stall goes at once as a message, and typing goes as one message once QUIET seconds pass
-  with none (the change since the last message as a diff, and the tests' newest result).
+  with none (the change since the last message as a diff, and the tests' newest result). Each message's words are kept
+  beside the key (said_file) until its turn ends, so one a restart cuts is answered after it, as a Discord message is.
 - The tests run with no model call: the program and its unittest file in a fresh folder under `python3 -I`, capped in
   CPU, memory and wall clock (RUN_SECONDS), one run at a time a room, inside bubblewrap (sandbox): no network, no home,
   state or private folder, nothing writable but the run's own folder, a PID namespace of its own that dies with the run.
@@ -73,14 +74,14 @@ from typing import Any, AsyncIterator, Callable, Iterable
 from urllib.parse import urlencode, urlsplit
 
 from .. import nolink, words
-from ..config import read_secret, write_private
-from ..ledger import Ledger
+from ..config import audience, read_secret, write_private
+from ..ledger import OPEN, Ledger
 from ..room import Inbound, Room
 
 log = logging.getLogger("yerk.page")
 HTML = Path(__file__).with_name("page.html")
 PATH = "/page"           # the page itself: no key, no room, no data; its calls go under PATH + "/"
-CHANNEL = "page"         # the ledger's channel for a page's messages: Discord's recover never reads them
+CHANNEL = "page"         # the ledger's channel for a page's messages: one a restart cut is Discord's recover's to take up
 QUIET = 1.5              # seconds with no keystroke before the typing goes to the room as one message
 RUN_SECONDS = 10         # a test run's wall clock, and its CPU seconds
 RUN_MEMORY = 1 << 30     # a test run's address space, in bytes
@@ -629,6 +630,13 @@ def shown(line: dict[str, Any]) -> dict[str, Any]:
     return line
 
 
+def said_file(state: Path, mid: str) -> Path:
+    """The words of page message `mid` as they were typed, from before its row until its turn ends: a 0600 file beside the pages'
+    keys, where no room and no worker reads or writes (one that could would put words in the owner's mouth at the next start),
+    read back by DiscordChannel._reopen when a restart cut that turn."""
+    return state / "secrets" / "pages" / f"{mid}.said"
+
+
 class Page:
     """Every room's page: the keys, the events in, the runs, and what the rooms draw."""
 
@@ -644,8 +652,9 @@ class Page:
         return self.state / "secrets" / "pages" / f"{room}.secret"
 
     def add_room(self, room: Room) -> None:
-        """The room's page, its key minted once, what it showed read back from its folder; a page message a restart left
-        open is closed, since its keystrokes are in the room's file and a stale one would run as new."""
+        """The room's page, its key minted once, what it showed read back from its folder. A page message a restart left open whose
+        words are kept (said_file) stays open, for the room's channel to take up (DiscordChannel.recover); one with none kept is
+        closed, its keystrokes in the room's file. Words kept for a message that is not open go."""
         folder = self.state / "rooms" / room.name / "work" / "page"
         s = self.sheets[room.name] = Sheet(room, folder, read_secret(self.key_file(room.name), create=True))
 
@@ -670,8 +679,11 @@ class Page:
                        if isinstance(x, dict) and isinstance(x.get("text"), str)][-LINES_KEPT:]
             s.said_n = max((x.get("n", 0) for x in s.lines if isinstance(x.get("n"), int)), default=0) + 1
         for row in self.ledger.inbound_open(room.name):
-            if row["channel"] == CHANNEL:
+            if row["channel"] == CHANNEL and not said_file(self.state, str(row["message_id"])).is_file():
                 self.ledger.inbound_set(row["message_id"], state="abandoned", note="a page message cut by a restart; its keystrokes are in the room's file")
+        for f in self.key_file(room.name).parent.glob("*.said"):     # its turn ended as the last process went, or it has no row
+            if (r := self.ledger.inbound_get(f.stem)) is None or r["state"] not in OPEN:
+                f.unlink(missing_ok=True)
 
     def begin(self, loop: asyncio.AbstractEventLoop) -> None:
         self.loop = loop
@@ -858,8 +870,9 @@ class Page:
         return "\n".join([words.PAGE_FROM, *parts]) if parts else ""
 
     def flush(self, room: str) -> str:
-        """What waits, as the owner's message to the room now: ledgered, filed in the day log and submitted, so a busy room
-        reads it inside its running turn. Its id, or "" when nothing waited."""
+        """What waits, as the owner's message to the room now: its words kept until its turn ends (said_file), ledgered with who
+        the room answers, filed in the day log and submitted, so a busy room reads it inside its running turn. Its id, or ""
+        when nothing waited."""
         s = self.sheets[room]
         if s.quiet is not None:
             s.quiet.cancel()
@@ -876,7 +889,12 @@ class Page:
             again = last.get("at") == at and (said.startswith(last["text"]) or last["text"].startswith(said))
             self._said(s, {**(last if again else {}), "text": said, "kind": "me", "t": round(time.time(), 3), "at": at})
         mid = f"page-{room}-{time.time_ns() // 1000}"
-        self.ledger.inbound_add(mid, room, CHANNEL, "owner", len(text), created=time.time())
+        kept = said_file(self.state, mid)
+        try:                                     # before its row: a row a restart finds with none is from before they were kept
+            write_private(kept, text.encode("utf-8", "surrogatepass"))
+        except OSError as e:
+            log.warning("page %s: the words of message %s not kept: a restart that cuts it loses them: %s", room, mid, e)
+        self.ledger.inbound_add(mid, room, CHANNEL, "owner", len(text), created=time.time(), audience=audience(room, s.room.conf))
         if self.capture is not None:
             try:
                 self.capture(room, mid, "owner", text, [])
@@ -889,7 +907,7 @@ class Page:
             s.typing = dict(typing)
             self._push(s, {"typing": s.typing})
         s.boxed = False
-        s.room.submit(Inbound(mid, "owner", text))
+        s.room.submit(Inbound(mid, "owner", text, then=lambda *_: kept.unlink(missing_ok=True)))
         return mid
 
     def asking(self, s: Sheet, ev: dict[str, Any]) -> str:

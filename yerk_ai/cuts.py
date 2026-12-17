@@ -1,16 +1,21 @@
 """The line a session is given with a message whose reply a restart cut (words.REPLY_CUT), so a turn taken up again knows what was lost, what
 is done and what may be. It is built from the ledger's rows of that one turn (Ledger.did) and nothing else: the parts already in the
 room, the sends, deletes and holds on record, the workers it started, and each call let through on the owner's word that never came
-back. discord.py puts it after the message; room.py gives it to the session that was cut and to no other."""
+back. discord.py puts it after a message, jobs.py after a note or a watch's finding and workers.py after a worker's report (of);
+room.py gives it to the session that was cut and to no other."""
 from __future__ import annotations
 
 import json
+import logging
 import re
+import time
 from pathlib import Path
 from typing import Any
 
-from . import deletes, emails, texts, words
+from . import deletes, emails, hidden, texts, words
+from .ledger import Ledger
 
+log = logging.getLogger("yerk.cuts")
 FIRST, WIDE = 8, 120                                  # a text part is named by its first words; no name or call past these columns
 TO = re.compile(r"to (.+?), \d+ characters, ")        # a send's receipt (emails.receipt, Yerkd.tool_text) opens with whom it reached
 FREED = " freed: "                                    # a delete's (Yerkd.tool_delete) ends with its paths after this
@@ -86,3 +91,18 @@ def line(room: str, did: dict[str, list[dict[str, Any]]], files: list[dict[str, 
              if r["ended"] is None and not told(r, did["gates"])]
     return words.REPLY_CUT.format(n=max(0, round(ago)), parts="; ".join(parts) or words.CUT_NONE, done="; ".join(done) or words.CUT_NONE,
                             loose=words.CUT_LOOSE.format(what="; ".join(loose)) if loose else "")
+
+
+def of(ledger: Ledger, room: str, turn: str, plain: str, sent: list[dict[str, Any]]) -> tuple[tuple[str, str, str], ...]:
+    """The line a message goes with when a planned stop cut the reply to it in turn `turn` (Inbound.cut): words.REPLY_CUT, from what
+    the ledger has of that turn alone (line), `plain` (the line every other session gets) and the session it is for; () when no
+    stop's row says which session that was, or the line cannot be built: the message goes with `plain`, never lost. `sent`: the
+    files already in the room for the message (Ledger.files_sent_for)."""
+    try:
+        if not (was := ledger.cut_of(turn)):
+            return ()
+        told = line(room, ledger.did(room, turn, was["began"], was["at"]), sent, time.time() - was["at"])
+    except Exception:
+        log.exception("room %s: what the cut turn %s did could not be read", room, turn)
+        return ()
+    return ((was["session"], "\n" + hidden.out(told), plain),)

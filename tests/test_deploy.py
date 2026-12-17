@@ -201,7 +201,7 @@ def test_a_deploy_restarts_at_once_while_a_turn_runs_and_a_person_wrote_this_sec
     assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=slept.append) == 0
     out = capsys.readouterr().out.splitlines()
     assert f.restarts == [ids[1]] and deploy.head(tree) == ids[1] and slept == []
-    assert out[0] == f"{words.DONE} deployed {ids[1][:7]}" and f"{words.NOT_DONE} turns cut: 1" in out
+    assert out[0] == f"{words.DONE} deployed {ids[1][:7]}" and f"{words.PLAIN} turns cut: 1, each picked up again where it was" in out
     assert rows(state) == [("deploy", ids[0], ids[1], "proven", 1)]
 
 
@@ -350,7 +350,7 @@ def test_a_person_s_turn_left_open_by_the_restart_is_counted_as_cut(tmp_path, ca
         return real()
     f.restart = restart
     assert deploy.run(priv, state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=nap) == 0
-    assert f"{words.NOT_DONE} turns cut: 1" in capsys.readouterr().out.splitlines()
+    assert f"{words.PLAIN} turns cut: 1, each picked up again where it was" in capsys.readouterr().out.splitlines()
     assert rows(state) == [("deploy", ids[0], ids[1], "proven", 1)]
 
 
@@ -889,19 +889,46 @@ def test_when_the_restart_or_the_cut_count_raised_the_card_says_the_cut_was_not_
     assert rows(state)[-2:] == [("deploy", ids[0], ids[1], "fault", None), ("rollback", ids[1], ids[0], "proven", 0)]
 
 
-def test_the_morning_diff_names_a_proven_deploy_that_cut_a_turn(tmp_path, monkeypatch):
+def test_the_morning_names_no_deploy_for_the_turns_it_cut_and_a_cut_message_with_no_answer_as_a_dead_turn(tmp_path, monkeypatch):
+    """A reply a restart cut is picked up again, so a proven deploy that cut two is no row, its two messages answered; one of them
+    still open twenty minutes on is a dead turn, its row saying how many a restart cut, whole in two phone lines. One not proven
+    is red as it was, with no word of what it cut."""
     noon(monkeypatch)                                                  # the diff a minute on stays on the rows' day
     priv, state, accounts, cool = dead_layer(tmp_path)
-    led = Ledger(state / "ledger.sqlite")
+    led, live = Ledger(state / "ledger.sqlite"), {"units": [], "started": time.time() - 86400}
+
+    def diff(now):
+        lines, stamp = morning.build(priv, state, accounts, cool, led, live, now)
+        assert all(words.width(x) <= words.PHONE for line in lines for x in line.split("\n"))
+        return ([x for x in lines if " deploy " in x or " rollback " in x or "dead turns" in x],
+                [x for x in stamp["findings"] if x.startswith(("dead", "deploy"))])
+    for mid in ("m1", "m2"):                                           # the one turn of each of two messages, cut at the stop
+        message(led, mid, time.time() - 30, state="running")
+        assert led.cut("example-room", f"k-{mid}", "s1", time.time() - 20, {mid: 0}) == 1
     led.deploy(kind="deploy", unit="u", before="a" * 40, after="b" * 40, outcome="proven", cut=2)   # its card may be lost
+    for mid in ("m1", "m2"):                                           # taken up again at the next start, and answered
+        tid = led.record(room="example-room", outcome="ok", turn_key=f"n-{mid}", inbound=mid)
+        led.inbound_set(mid, state="answered", cut_turn=None, turn_id=tid)
+        led.delivery_plan(f"n-{mid}:0", "example-room", "reply", "hi", mid)
+        led.delivery_set(f"n-{mid}:0", state="sent", message_id=f"r-{mid}")
+    assert diff(time.time() + 60) == ([f"{words.PLAIN} dead turns: none in 24h"], [])
+    at = time.time() - 1200                                            # one no start took up, open twenty minutes on
+    message(led, "m3", at, state="running")
+    assert led.cut("example-room", "k-m3", "s1", at + 5, {"m3": 0}) == 1
+    when = words.clock(at, time.time())
+    dead = f"{words.NOT_DONE} dead turns: 1, example-room,\nlast {when}, 1 cut by a restart"
+    assert diff(time.time()) == ([dead], ["dead m3"])
+    message(led, "m4", at + 60, room="a-room-with-a-name-past-any-line", state="failed")      # one more, cut by nothing
+    assert diff(time.time())[0] == [f"{words.NOT_DONE} dead turns: 2, 2 rooms,\nlast {words.clock(at + 60, time.time())}, 1 cut by a restart"]
+    led.inbound_set("m3", room="a-room-with-a-name-past-any-line")     # a long name gives way on the first line, the clause never
+    assert diff(time.time())[0] == [f"{words.NOT_DONE} dead turns: 2, a-room-with-a-na...,\nlast {words.clock(at + 60, time.time())}, 1 cut by a restart"]
+    for mid in ("m3", "m4"):
+        led.inbound_set(mid, state="ignored")
     led.deploy(kind="deploy", unit="u", before="b" * 40, after="c" * 40, outcome="proof failed", cut=1)
     led.deploy(kind="rollback", unit="u", before="c" * 40, after="b" * 40, outcome="proven", cut=0)  # clean: not named
-    live, now = {"units": [], "started": time.time() - 86400}, time.time() + 60
-    lines, _ = morning.build(priv, state, accounts, cool, led, live, now)
-    at = words.clock(float(led.deploys(0)[0]["at"]), now)
-    assert [x for x in lines if " deploy " in x or " rollback " in x] == [
-        f"{words.NOT_DONE} deploy bbbbbbb: proven, 2 cut, {at}", f"{words.NOT_DONE} deploy ccccccc: proof failed, 1 cut"]
-    assert all(words.width(x) <= words.PHONE for x in lines)
+    now = time.time() + 60
+    at = words.clock(float(led.deploys(0)[1]["at"]), now)
+    assert diff(now)[0] == [f"{words.NOT_DONE} deploy ccccccc: proof failed, {at}", f"{words.PLAIN} dead turns: none in 24h"]
 
 
 def test_with_no_status_before_the_deploy_the_proof_wants_every_room_in_rooms_toml(tmp_path, capsys):

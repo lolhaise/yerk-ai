@@ -17,8 +17,8 @@ from yerk_ai.ledger import Ledger
 NOW = 1792303200.0
 H = 3600.0
 
-# dead_turns as it was at 30ea8dc: the rewrite must return its rows
-OLD = ("SELECT i.message_id, i.room, i.received FROM inbound i WHERE i.received >= ? AND i.received < ? AND "
+# dead_turns as it was at 30ea8dc: the rewrite must return its rows (i.cut_turn read beside them since 2026-12-17)
+OLD = ("SELECT i.message_id, i.room, i.received, i.cut_turn FROM inbound i WHERE i.received >= ? AND i.received < ? AND "
        "i.sender != 'yerk' AND i.state != 'ignored' AND NOT EXISTS (SELECT 1 FROM turns t JOIN deliveries d ON "
        "d.state = 'sent' AND (d.key LIKE t.turn_key || ':%' OR d.key LIKE t.turn_key || '-s%') WHERE "
        "t.turn_key != '' AND (t.id = i.turn_id OR CAST(t.id AS TEXT) IN (SELECT row_key FROM message_links WHERE "
