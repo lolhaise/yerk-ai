@@ -2,7 +2,7 @@
 
 The commands pyproject.toml installs, each command and flag with the help its parser gives it.
 
-Written by `yerk docs own` from the parsers in yerk_ai/cli.py, yerk_ai/daemon.py, yerk_ai/memindex.py; change those and run it again, never this page.
+Written by `yerk docs own` from the parsers in yerk_ai/cli.py, yerk_ai/daemon.py, yerk_ai/memindex.py, yerk_ai/relay/__main__.py; change those and run it again, never this page.
 
 ## yerk
 
@@ -469,3 +469,19 @@ The memory index: FTS5 over the private memory tree, updated per changed chunk, 
 - `--rebuild`: drop the index and build it again (the only full reindex)
 - `--check`: compare the index with the disk; exit 0 fresh or pending, 1 stale or scope changed, 2 failure, 3 timeout
 - `--deadline DEADLINE`: --check: seconds before it reads as a timeout; default 10.0
+
+## yerk-relay
+
+The shared Yerk bot's relay, for whoever runs that bot: it hands each server's messages to the one Yerk paired with it and keeps none of them. Nobody needs it to run Yerk AI with a bot of their own.
+
+### yerk-relay serve
+
+run the relay until it is stopped; it exits with 2 when starting it again would not help
+
+- `--state DIR`: the folder for servers.json, the one file it writes; made private to this user
+- `--token-file FILE`: the file that holds the bot's token, which no other user may read
+- `--listen HOST:PORT`: where installs reach it, behind a web server that adds TLS
+- `--public-url URL`: the address installs are given for it, like https://relay.example
+- `--memory MIB`: how much it may hold of what is on its way for everyone together, past which the server that holds most is let go; the program itself comes on top (default: %(default)s)
+- `--discord-api URL`: another address for Discord's REST API, for a test; default https://discord.com/api/v10
+- `--discord-gateway URL`: another address for Discord's gateway, for a test; default wss://gateway.discord.gg/
