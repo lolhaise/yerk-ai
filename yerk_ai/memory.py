@@ -641,7 +641,7 @@ FILE_MARK = "[text of a file sent to the room, as extracted]"    # every line of
 # (DATED: `.d`, where an undated note's is `.n`), since nothing else stands between a note's own words and its class
 DUE = r" \[due ([0-9]{4}-[0-9]{2}-[0-9]{2})(?:T([0-9]{2}:[0-9]{2}))?( event)?(?: owes ([^\[\]]+))?\]"
 DATED = re.compile(r"\.d[0-9a-f]{8}$")
-FACT = re.compile(r"^- (.+) \([^()]*, (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d)\)" + DUE + r" \[m:[^\]\s]+\]$")     # a fact file's dated line
+FACT_LINE = re.compile(r"^- (.+) \([^()]*, (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d)\)" + DUE + r" \[m:[^\]\s]+\]$")     # a fact file's dated line
 TAGGED = re.compile(r"\)( \[due [^\[\]]+\]) \[m:[^\]\s]+\]$")           # its mark as filed
 FILED = re.compile(r"^- .+ \([\w.-]+(?:#\S+)?, \d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d\)(?: \[due [^\[\]]+\])? \[m:[^\]\s]+\]$")   # a fact file's filed note
 GONE = re.compile(r" \[superseded[^\]]*\](?=(?: \[m:[^\]\s]+\])?$)")      # a superseded mark at its place, after a dated line's own
@@ -939,7 +939,7 @@ def due_of(raw: str, day: str = "") -> dict[str, str] | None:
             return None
         said, when, at, event, owes = m.groups()
         role, filed = ln.role, f"{day}T{ln.time}{ln.offset}"
-    elif m := FACT.match(GONE.sub("", raw)):
+    elif m := FACT_LINE.match(GONE.sub("", raw)):
         said, filed, when, at, event, owes = m.groups()
         role, filed = NOTE, filed.replace(" ", "T", 1)
     else:
@@ -1449,6 +1449,10 @@ SHARE = 0.4          # the keyword rank's part of the fused score, the meaning r
                      # set, Oct 24: top six 103 to 107, top one 59 to 62; 0.3 more, but a control fell; score fusion lost at every share)
 RECORD = 0.5         # a stored message's share of the fused score beside a note's: an import's line, a day of the install's own log past
                      # the window (measured on the 164-question set after the Oct 21 import: top six 99 to 105, top one 56 to 60)
+FACT = 1.5           # a fact card's line beside a note's: the card says how a thing is, the days only mention it
+COPY = 0.6           # a chunk that shares this part of the shorter one's words with a hit above it says the same thing again (`uncopied`; with
+                     # FACT, on the 209-question set, Dec 16, one half of it kept shut while they were tried: top six 125 to 134)
+COPY_WORDS = 8       # and each of the two is of this many words or more: two short lines share words by chance
 MEANING_WAIT = 5.0   # seconds a recall waits for yerk-index's meaning search (its own provider wait is shorter)
 INDEX_SEEN = "YERK_INDEX_SEEN"   # the pid a deploy saw yerk-index alive under, for its walled checks (deploy.index_held)
 READ_ON = 2000       # a room that may not read everything reads on at most this many keyword rows past the pool (memindex.search), past the
@@ -1548,6 +1552,23 @@ def meaning(s: Settings, query: str, pool: int = POOL, deadline_s: float = MEANI
     return "ok", list(out.get("hits", []))
 
 
+def uncopied(order: list[dict[str, Any]], held: list[int], k: int) -> set[int]:
+    """The ids of the k hits of `order`, best first, that are shown: each but a copy, which shares COPY of the shorter one's words with a
+    hit kept above it, both of COPY_WORDS or more, and makes room for the next. A `held` one always stays, and so does a copy when no
+    next one is left to take its place."""
+    kept, out, copies = list[frozenset[str]](), set(held), list[int]()
+    for h in order:
+        if len(out) >= k:
+            break
+        bag = frozenset(memindex.WORD.findall(memindex.norm(h["text"])))
+        if h["id"] in out or not any((n := min(len(bag), len(b))) >= COPY_WORDS and len(bag & b) >= COPY * n for b in kept):
+            out.add(h["id"])
+            kept.append(bag)
+        else:
+            copies.append(h["id"])
+    return out | set(copies[:k - len(out)])
+
+
 def fuse(keywords: list[dict[str, Any]], vectors: list[dict[str, Any]], k: int, keep: int = KEEP,
          weight: Callable[[dict[str, Any]], float] | None = None, share: float = SHARE) -> list[dict[str, Any]]:
     """Reciprocal rank fusion of the two ranked lists: each chunk scores the sum over the lists it is in
@@ -1557,7 +1578,8 @@ def fuse(keywords: list[dict[str, Any]], vectors: list[dict[str, Any]], k: int, 
     Vector hits under half the best cosine are noise and leave the fusion first. `keep` holds each
     search's own first `keep` hits in the top k (in fused order), so a lone keyword hit at rank two is
     not pushed out by chunks both searches place low. With no vectors (the meaning half off, down or late) the
-    keywords go by their cover times `weight`, so a note still comes before a record on the same words."""
+    keywords go by their cover times `weight`, so a note still comes before a record on the same words. In an ask of RECALL_HITS or
+    fewer a copy gives up its place (`uncopied`); by the keywords alone none does, since the rule was measured on the fused order."""
     top = float(vectors[0]["score"]) if vectors else 0.0
     vectors = [h for h in vectors if float(h["score"]) >= top / 2] if top > 0 else []
     if not vectors:
@@ -1572,7 +1594,8 @@ def fuse(keywords: list[dict[str, Any]], vectors: list[dict[str, Any]], k: int, 
     near = {h["id"]: h["near"] for h in vectors if h.get("near")}       # the line the meaning matched
     order = sorted(score, key=lambda i: (-score[i], -cos.get(i, 0.0)))
     held = list(dict.fromkeys([h["id"] for h in keywords[:keep]] + [h["id"] for h in vectors[:keep]]))[:k]
-    chosen = set(held) | set([cid for cid in order if cid not in held][:k - len(held)])
+    chosen = uncopied([rows[i] for i in order], held, k) if k <= RECALL_HITS else (
+        set(held) | set([cid for cid in order if cid not in held][:k - len(held)]))
     out = []
     for cid in [cid for cid in order if cid in chosen]:
         h = dict(rows[cid])
@@ -1594,13 +1617,16 @@ def tail(keywords: list[dict[str, Any]], vectors: list[dict[str, Any]], shown: l
 
 def record(s: Settings, now: datetime | None = None) -> Callable[[dict[str, Any]], float]:
     """A hit's weight in the fusion: RECORD for a stored message, a line under <private>/imports or a day of the install's
-    own log older than the room window (an import puts every day of the old chats there), else 1, a note: on the same
-    ranks the note comes first and the message is still found."""
-    oldest = window(s, now)[-1]
+    own log older than the room window (an import puts every day of the old chats there); FACT for a fact card's line, a card being
+    a file the curation sweeps, `*.md` in this tree's own facts/ and never in another folder of that name; else 1, a note: on the same
+    ranks the card comes before the note, the note before the message, and each is still found."""
+    oldest, cards = window(s, now)[-1], s.root / "facts"
 
     def weight(h: dict[str, Any]) -> float:
         p = Path(h["path"])
-        return RECORD if (s.imports and p.is_relative_to(s.imports)) or (p.parent == s.daily and p.stem < oldest) else 1.0
+        if (s.imports and p.is_relative_to(s.imports)) or (p.parent == s.daily and p.stem < oldest):
+            return RECORD
+        return FACT if p.parent == cards and p.suffix == ".md" else 1.0
     return weight
 
 

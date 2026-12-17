@@ -374,7 +374,7 @@ def test_a_stored_message_ranks_after_a_note_on_the_same_ranks(tmp_path):
         return {"id": cid, "path": str(path), "line": 1, "lines": "1-1", "text": f"t{cid}", "score": 0.9}
     old, recent = s.daily / "2026-10-01.md", s.daily / "2026-10-20.md"
     mail, note = tmp_path / "private" / "imports" / "mail" / "2026-01.md", s.root / "facts" / "kettle.md"
-    assert [weight(hit(1, p)) for p in (old, mail, recent, note)] == [memory.RECORD, memory.RECORD, 1.0, 1.0]
+    assert [weight(hit(1, p)) for p in (old, mail, recent, note)] == [memory.RECORD, memory.RECORD, 1.0, memory.FACT]
     both = [hit(1, old), hit(2, note)]                                      # the old day first in both lists, the note second
     assert [h["id"] for h in memory.fuse(both, both, 6, keep=0)] == [1, 2]
     assert [h["id"] for h in memory.fuse(both, both, 6, keep=0, weight=weight)] == [2, 1]     # the note leads; the day is kept

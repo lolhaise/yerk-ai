@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -173,6 +174,74 @@ def test_a_search_says_its_meaning_halfs_state_and_an_index_that_went_away_is_lo
     assert memory.ranked(s, "kettle", wide=False)["meaning"] == "off"                    # the exact half alone, as it was asked
     assert {state for state in STATES if state in memory.AWAY} == {"no-index", *KIN}
     assert sorted(memory.recall(s, "kettle")) == ["hits", "ok", "status"]                # what a room is handed is as it was
+
+
+# T5: a fact counts more
+def test_a_fact_cards_line_comes_before_a_notes_of_equal_rank_and_a_facts_folder_elsewhere_is_a_note(tmp_path):
+    also = tmp_path / "box" / "facts"
+    also.mkdir(parents=True)
+    s = memory.settings(tmp_path / "private", tmp_path / "state", {"timezone": "UTC", "also": [str(also)]})
+    weight = memory.record(s, datetime(2026, 10, 22, 12, tzinfo=timezone.utc))
+
+    def hit(cid: int, path: Path) -> dict:
+        return {"id": cid, "path": str(path), "line": 1, "lines": "1-1", "text": f"t{cid}", "score": 0.9}
+    card, note = s.root / "facts" / "lamp.md", s.root / "lamp-notes.md"
+    both = [hit(1, note), hit(2, card)]                                     # the note first in both lists, the card second
+    assert [h["id"] for h in memory.fuse(both, both, 6, keep=0, weight=weight)] == [2, 1]
+    assert [h["id"] for h in memory.fuse(both, [], 6, keep=0, weight=weight)] == [2, 1]       # and on the exact half alone
+    assert weight(hit(1, card)) == memory.FACT == 1.5 and weight(hit(1, note)) == 1.0
+    for other in (also / "lamp.md", s.root / "trips" / "facts" / "lamp.md", s.root / "facts.md", s.root / "facts" / "old" / "lamp.md",
+                  s.root / "facts" / "lamp.txt", tmp_path / "private" / "facts" / "lamp.md"):
+        assert weight(hit(1, other)) == 1.0, other                                            # no card the curation sweeps
+        both = [hit(1, note), hit(2, other)]
+        assert [h["id"] for h in memory.fuse(both, both, 6, keep=0, weight=weight)] == [1, 2], other
+
+
+# T6: a copy gives up its place
+SAID = "the spare key of the garden shed hangs behind the blue door"            # ten words of its own
+COPY = "Reminder: " + SAID + " since spring"                                    # the same again
+OTHERS = ("lamp oil and matches are kept in a tin under the kitchen sink", "bus nine leaves from platform four at seven each weekday morning",
+          "a recipe wants two eggs flour milk butter and one pinch salt", "piano lessons moved to tuesdays after school from next month on",
+          "our boiler was serviced last autumn by somebody from Example Heating")
+
+
+def said(*texts: str) -> list[dict]:
+    """Hits that say these, best first, each in a file of its own."""
+    return [{"id": i, "path": f"/n{i}.md", "line": 1, "lines": "1-1", "text": t, "score": 1.0 - i / 100} for i, t in enumerate(texts, 1)]
+
+
+def ids(hits: list[dict]) -> list[int]:
+    return [h["id"] for h in hits]
+
+
+def test_a_hit_that_says_again_what_one_above_it_says_makes_room_for_the_next(tmp_path, monkeypatch):
+    rows = said(SAID, COPY, *OTHERS)
+    assert ids(memory.fuse(rows, rows, 2)) == [1, 3] and ids(memory.fuse(rows, rows, 6)) == [1, 3, 4, 5, 6, 7]     # the third is in
+    pair = rows[:2]
+    assert ids(memory.fuse(pair, pair, 6)) == [1, 2]                                  # no next one: nothing is dropped
+    assert ids(memory.fuse(rows[:6], rows[:6], 6)) == [1, 2, 3, 4, 5, 6]              # six for six places, each at its own rank
+    twice = said(SAID, COPY, COPY + " too", *OTHERS[:4])
+    assert ids(memory.fuse(twice, twice, 6)) == [1, 2, 4, 5, 6, 7]                    # one place left over: the better copy has it
+    by_meaning = [rows[1], rows[0], *rows[2:]]                                        # the copy is the meaning search's own first hit
+    assert set(ids(memory.fuse(rows, by_meaning, 2))) == {1, 2} and 2 in ids(memory.fuse(rows, by_meaning, 6))       # held: it stays
+    words_first, meaning_first = [rows[2], rows[0], *rows[3:]], [rows[1], rows[0], *rows[2:]]        # a held copy that ranks last of all,
+    low = memory.fuse(words_first, meaning_first, 6, weight=lambda h: memory.RECORD if h["id"] == 2 else 1.0)     # a stored message
+    assert ids(low)[0] == 1 and ids(low)[-1] == 2 and len(low) == 6                   # takes no place from the better one above it
+    assert ids(memory.fuse(rows, rows, 7)) == [1, 2, 3, 4, 5, 6, 7] == ids(memory.fuse(rows, rows, 20))     # past the first six: as it was
+    assert ids(memory.fuse(rows, [], 2, weight=lambda h: 1.0)) == [1, 2]              # by the words alone nobody measured it: as it was
+    brief = said("shed key blue door", "shed key blue door", "lamp oil tin sink", "bus nine")      # under eight words: no measure of a copy
+    assert ids(memory.fuse(brief, brief, 2)) == [1, 2]
+    half = said(SAID, "the spare key of the garden gate is under a pot near our old green bench", *OTHERS)     # five of its words, not sixty percent
+    assert ids(memory.fuse(half, half, 2)) == [1, 2]
+
+
+def test_the_copy_stands_in_the_twelve_a_room_is_given_below_the_six(tmp_path, monkeypatch):
+    s, rows, _ = bench_layer(tmp_path)
+    pick = [dict(rows[i], text=t) for i, t in enumerate((SAID, COPY, *OTHERS))]
+    halves(monkeypatch, pick, pick)
+    stems = [Path(h["path"]).stem for h in memory.ranked(s, "shed key", 12)["hits"]]
+    assert stems == ["n00", "n02", "n03", "n04", "n05", "n06", "n01"]                 # out of the six, never out of reach
+    assert [Path(h["path"]).stem for h in memory.ranked(s, "shed key", 6)["hits"]] == stems[:6]
 
 
 # T9: a curate whose bench was away
