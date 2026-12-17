@@ -94,7 +94,7 @@ def test_thirty_five_preloaded_tools_with_slim_schemas(tmp_path):
                           "voice_note", "seen", "render", "watch", "transcripts", "need", "text", "email", "delete",
                           "github_state", "page", "texts", "texting", "attachments", "zoom", "show", "people", "saved",
                           "logins", "setup", "new_room", "usage", "codes", "ask", "form_file", "config", "turn_down", "picture"}
-    assert list(tools["ask"].inputSchema["properties"]) == ["text"]
+    assert list(tools["ask"].inputSchema["properties"]) == ["text", "channel"]     # need 204: another of its channels
     assert list(tools["picture"].inputSchema["properties"]) == ["prompt", "file", "model"]
     assert list(tools["form_file"].inputSchema["properties"]) == ["path"]
     assert list(tools["setup"].inputSchema["properties"]) == ["op", "name"]

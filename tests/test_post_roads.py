@@ -633,14 +633,14 @@ def test_f1_each_held_call_posts_its_own_held_file_whatever_order_their_gates_ru
     first_ran, second_ran, handed = threading.Event(), threading.Event(), threading.Event()
     real_pre, real_told = y.pre_tool, y.notify_later
 
-    def pre(name, room, sid_, payload):
+    def pre(name, room, sid_, payload, *looked):          # `looked`: the ask's look, read before it on the loop
         if sid_ == first_sid:
-            out = real_pre(name, room, sid_, payload)      # the first gate writes its file
+            out = real_pre(name, room, sid_, payload, *looked)      # the first gate writes its file
             first_ran.set()
             second_ran.wait(10)                            # and goes on only once the second gate wrote its own
             return out
         first_ran.wait(10)
-        out = real_pre(name, room, sid_, payload)          # the second gate writes its file
+        out = real_pre(name, room, sid_, payload, *looked)          # the second gate writes its file
         second_ran.set()
         handed.wait(10)                                    # and returns only once the first hook handed its line on
         return out
