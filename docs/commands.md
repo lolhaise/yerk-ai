@@ -398,7 +398,7 @@ what each change to Yerk AI changed, newest first, as one page: each file under 
 
 the night's card curation: the sweep (repeats, superseded and past-date lines, cite drift), then the day's facts proposed, knocked down, checked and landed only if the bench holds
 
-- `--since SINCE`: each day from this date (YYYY-MM-DD) to yesterday, for a backfill
+- `--since SINCE`: each day from this date (YYYY-MM-DD) to yesterday, for a backfill (default: from the day after the last one a finished run read, the newest seven at most)
 - `--dry-run`: say what it would change and propose, change nothing
 - `--rules`: the rule files alone: merges, cuts, condensations, moves to the topic rules, promotions and gates (a code check named, never built) proposed into <memory>/rules-proposals/<day>.md, never applied; on a converted store the rulebooks as before and each lesson for a gate alone, never the index
 - `--apply DAY N`: the owner's word: proposals N[,N...] of DAY written, backed up and fitted to each file's line, or `undo`: the last apply put back; never a converted store's index or a lesson

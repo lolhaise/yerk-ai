@@ -1,6 +1,6 @@
 """`yerk curate`: each night it tidies the fact cards, memory files of standing facts about one subject each, and adds new facts
-to them from the day's notes; `--since` runs the same over a range of days. units/yerk-curate.timer runs it after the doctor's
-(Layer 11, claims 6 and 15, decision 42). Two parts; no model rewrites a card alone. The sweep is code: on each card in the
+to them from the day's notes, a missed night's days with it; `--since` runs the same over a range of days. units/yerk-curate.timer
+runs it after the doctor's (Layer 11, claims 6 and 15, decision 42). Two parts; no model rewrites a card alone. The sweep is code: on each card in the
 tree's facts/, a line said twice, a superseded line and a line `until` a date now past become blank (cites into a card hold), and
 a cite whose quoted words left its line moves only when they sit on exactly one line of its file; every other drift is a finding,
 never a guess. The promotion: a pack per card from each day's sources as the card's reader may read them; a worker that sees the
@@ -15,6 +15,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -34,6 +35,8 @@ from .engine import claude_bin
 
 LAST, RUN, PROMPTS = "curate.json", "curate-run.json", Path(__file__).with_name("curate.md")   # RUN: this run, its lines on trial
 PACK_CHARS, CALL_CHARS = 20_000, 150_000            # a card's pack; one worker call's cards and packs together
+MADE_UP, WAIT = 7, 60                               # the days a run with no --since takes at most; the minutes it waits for an account
+log = logging.getLogger("yerk.curate")
 LINE = re.compile(r"- ([^:\n]{2,60}): (.+) \(src: ([^()]+)\)")                  # a card line: `- Key: fact (src: file:line, :line)`
 CITE = re.compile(r"(?:^|,)\s*([^,:]*):(\d+)(?:-(\d+))?\s*(?=,|$)")             # file:line or file:from-to; no file: the one before
 MARK = re.compile(r"⛔|do not state", re.I)                                     # accuracy marks: a heading's covers what it holds
@@ -269,13 +272,22 @@ def busy(state: Path) -> set[str]:
 def ask(private: Path, state: Path, conf: dict[str, Any], prompt: str, tools: str) -> str:
     """One headless Claude Code turn with `tools` (none: the prompt is all it reads) on `[curate] account` alone when it
     names one (the owner knows what else runs there; the ledger sees only Yerk's workers), else the first account in
-    order that no worker holds; its last message."""
-    rows, held = load_accounts(private / "accounts.toml"), busy(state)
+    order that no worker holds; its last message. With none free it looks again each minute, `[curate] wait_minutes` in all: `conf`
+    is the run's own, so what one turn waited the next has not, and the unit's time limit holds one wait, not one a turn."""
+    rows, held, waiting = load_accounts(private / "accounts.toml"), busy(state), False
     if (pin := conf.get("account")) and pin not in {r.name for r in rows}:
         raise RuntimeError(f"[curate] account {pin} is not in accounts.toml")
-    a = next((x for x in [r for r in rows if r.name == pin] or rows if x.name not in held), None)
-    if a is None:
-        raise RuntimeError(f"account {pin} has a worker running" if pin else "every account has a worker running")
+    may = [r for r in rows if r.name == pin] or rows
+    while all(x.name in held for x in may):
+        why, left = f"account {pin} has a worker running" if pin else "every account has a worker running", float(conf.get("wait_minutes", WAIT))
+        if left <= 0:
+            raise RuntimeError(why)
+        if not waiting:
+            log.warning("curate: %s: waiting, a look a minute, %g minutes at most", why, left)
+        waiting, conf["wait_minutes"] = True, left - 1
+        time.sleep(60 * min(1.0, left))
+        held = busy(state)
+    a = next(x for x in may if x.name not in held)
     argv = [claude_bin(), "-p", "--output-format", "text", "--model", str(conf.get("model") or "opus"), "--setting-sources", "",
             "--strict-mcp-config", "--tools", tools, "--disallowedTools", "Agent", "--permission-mode", "bypassPermissions"]
     r = subprocess.run(argv, input=hidden.out(prompt), capture_output=True, text=True, env=account_env(a), cwd=state,
@@ -419,15 +431,28 @@ def promote(s: memory.Settings, private: Path, state: Path, conf: dict[str, Any]
     return out
 
 
+def covered(state: Path) -> list[date]:
+    """The days of the last run that finished (curate.json); none where it has none or does not read."""
+    with suppress(OSError, ValueError, TypeError, KeyError):
+        return sorted(date.fromisoformat(x) for x in json.loads((state / LAST).read_text())["days"])
+    return []
+
+
 def run(private: Path, state: Path, since: str = "", dry: bool = False, now: float | None = None,
         model: Callable[[str, str], str] | None = None) -> dict[str, Any]:
-    """The sweep, then the promotion of yesterday, or of each day from `since` to yesterday; kept unless `dry`."""
+    """The sweep, then the promotion of each day from `since` to yesterday; with none, from the day after the last one on file
+    (`covered`), so a night that never ran or died is made up, the newest MADE_UP days at most; a day that leaves unread is named, one
+    before `since` too. Kept unless `dry`. Yesterday alone where no day is on file, and again in a second run that day. A run whose
+    bench was away files nothing, so it leaves the days on file where they were and the next run takes its days too."""
     now = time.time() if now is None else now
     conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
     s, c = memory.settings(private, state, dict(conf.get("memory", {}))), dict(conf.get("curate", {}))
-    today = datetime.fromtimestamp(now, s.tz).date()
-    first = date.fromisoformat(since) if since else today - timedelta(days=1)
-    days = [first + timedelta(days=i) for i in range((today - first).days)]
+    today, done = datetime.fromtimestamp(now, s.tz).date(), covered(state)
+    def to_yesterday(x: date) -> list[date]:
+        return [x + timedelta(days=i) for i in range((today - x).days)]
+    owed = to_yesterday(min([*done[-1:], today - timedelta(days=2)]) + timedelta(days=1))      # the days no finished run has read
+    days = to_yesterday(date.fromisoformat(since)) if since else owed[-MADE_UP:]
+    late = [d for d in owed if days and d < days[0]]
     backup = private / "backups" / f"curate-{today.isoformat()}"
     logs = [(private / Path(str(x)).expanduser()).resolve() for x in c.get("logs", [])]
     undone = [] if dry else undo(s, state, backup)       # a run cut off mid-landing: its lines blanked before anything else
@@ -436,7 +461,10 @@ def run(private: Path, state: Path, since: str = "", dry: bool = False, now: flo
     changed, found = sweep(s, private, logs, backup, dry, today)
     out = {"at": now, "days": [d.isoformat() for d in days], "changed": changed, "found": found,
            **promote(s, private, state, c, days, backup, dry, model, now)}
-    out["checked"] = undone + out["checked"]
+    out["checked"] = undone + ([f"not curated: {' to '.join(dict.fromkeys(map(str, (late[0], late[-1]))))}, which no run has read: "
+                                f"yerk curate --since {late[0]}"] if late else []) + out["checked"]
+    if not days or any(b and b.get("away") for b in out["bench"] or []):      # none of these days was filed: the last one that is done with
+        out["days"] = [str(x) for x in sorted([*done, *(d - timedelta(days=1) for d in days[:1])])[-1:]]
     try:                                                 # then the rule files: proposed, never applied (PR curate-rules)
         out["rules"] = rules(private, state, s, dry, now, reuse=True)["card"]    # the day's on file stand: the card's numbers
     except (Exception, SystemExit) as e:                 # rooms.toml or budgets.toml unreadable: the morning says it

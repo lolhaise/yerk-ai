@@ -633,8 +633,8 @@ def cmd_changelog(a: argparse.Namespace) -> int:
 
 
 def cmd_curate(a: argparse.Namespace) -> int:
-    """The night's card curation (curate.py): the sweep, then yesterday's facts, or each day from --since, proposed,
-    knocked down, checked and landed past the bench, then the rule files' proposals; --dry-run changes nothing. --rules:
+    """The night's card curation (curate.py): the sweep, then the facts of yesterday and of a missed night, or of each day from
+    --since, proposed, knocked down, checked and landed past the bench, then the rule files' proposals; --dry-run changes nothing. --rules:
     the proposals alone; --apply DAY N[,N...]: the owner's word, those proposals written (or `undo`, the last apply back)."""
     from . import conversion, curate
     if a.lessons or a.lessons_apply or a.lessons_undo or a.lessons_from or a.redo:
@@ -1316,7 +1316,8 @@ def parser() -> argparse.ArgumentParser:
     ch.add_argument("--dry-run", action="store_true", help="say what --gather would move, write nothing")
     cu = sub.add_parser("curate", help="the night's card curation: the sweep (repeats, superseded and past-date lines, cite "
                         "drift), then the day's facts proposed, knocked down, checked and landed only if the bench holds")
-    cu.add_argument("--since", default="", help="each day from this date (YYYY-MM-DD) to yesterday, for a backfill")
+    cu.add_argument("--since", default="", help="each day from this date (YYYY-MM-DD) to yesterday, for a backfill (default: from the day "
+                    "after the last one a finished run read, the newest seven at most)")
     cu.add_argument("--dry-run", action="store_true", help="say what it would change and propose, change nothing")
     cu.add_argument("--rules", action="store_true", help="the rule files alone: merges, cuts, condensations, moves to the topic rules, promotions "
                     "and gates (a code check named, never built) proposed into <memory>/rules-proposals/<day>.md, never applied; on a "

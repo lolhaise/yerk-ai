@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import os
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -244,6 +245,96 @@ def test_the_copy_stands_in_the_twelve_a_room_is_given_below_the_six(tmp_path, m
     assert [Path(h["path"]).stem for h in memory.ranked(s, "shed key", 6)["hits"]] == stems[:6]
 
 
+# T7: no night skipped
+def last(state: Path, *days: str) -> None:
+    (state / curate.LAST).write_text(json.dumps({"at": NOW - 86400, "days": list(days)}))
+
+
+def test_a_missed_night_is_made_up_by_the_next_the_newest_seven_days_at_most(layer):  # noqa: F811
+    priv, state, s, log = layer
+    last(state, "2026-10-17", "2026-10-18")                                              # the night that should have read Oct 19 never ran
+    calls: list = []
+    r = curate.run(priv, state, now=NOW, model=fake([], calls))
+    assert r["days"] == ["2026-10-19", "2026-10-20"] and "green tea" in calls[0][0] and "new job" in calls[0][0]
+    assert json.loads((state / curate.LAST).read_text())["days"] == r["days"] and r["checked"] == []
+    assert curate.run(priv, state, now=NOW + 86400, model=fake([], []))["days"] == ["2026-10-21"]        # each day once
+    assert curate.run(priv, state, now=NOW + 90000, model=fake([], []))["days"] == ["2026-10-21"]        # run again that day: as it was
+    last(state, "2026-10-11")                                                            # nine nights missed
+    r = curate.run(priv, state, now=NOW, model=fake([], []))
+    assert r["days"] == [f"2026-10-{d}" for d in range(14, 21)]
+    assert r["checked"] == ["not curated: 2026-10-12 to 2026-10-13, which no run has read: yerk curate --since 2026-10-12"]      # not in silence
+    r = curate.run(priv, state, since="2026-10-12", now=NOW, model=fake([], []))
+    assert r["days"] == [f"2026-10-{d}" for d in range(12, 21)] and r["checked"] == []
+    last(state, "2026-10-18")
+    r = curate.run(priv, state, since="2026-10-20", now=NOW, model=fake([], []))         # a range by hand that starts past the gap
+    assert r["days"] == ["2026-10-20"] and r["checked"] == ["not curated: 2026-10-19, which no run has read: yerk curate --since 2026-10-19"]
+
+
+@pytest.mark.parametrize("text", [None, "not json", "[]", "{}", '{"days": []}', '{"days": ["yesterday"]}', '{"days": 7}', '{"days": ["2026-10-30"]}'])
+def test_with_no_day_on_file_a_run_reads_yesterday_alone_and_the_next_goes_on_from_there(layer, text):  # noqa: F811
+    priv, state, s, log = layer
+    if text is not None:
+        (state / curate.LAST).write_text(text)
+    assert curate.run(priv, state, now=NOW, model=fake([], []))["days"] == ["2026-10-20"]
+    assert curate.run(priv, state, now=NOW + 3 * 86400, model=fake([], []))["days"] == ["2026-10-21", "2026-10-22", "2026-10-23"]
+
+
+def test_a_run_that_dies_leaves_its_day_to_the_next(layer, capsys):  # noqa: F811
+    priv, state, s, log = layer
+    last(state, "2026-10-18")
+    before = (state / curate.LAST).read_bytes()
+
+    def dies(prompt, tools):
+        raise RuntimeError("account two has a worker running")
+    with pytest.raises(RuntimeError):
+        curate.run(priv, state, now=NOW - 86400, model=dies)                             # the night that should read Oct 19
+    assert (state / curate.LAST).read_bytes() == before
+    assert curate.run(priv, state, now=NOW, model=fake([], []))["days"] == ["2026-10-19", "2026-10-20"]
+
+
+# T8: the account is waited for
+def turn(monkeypatch, *busy: set[str]) -> tuple[list[float], list[dict]]:
+    """The accounts at work at each look (the last for good), the sleeps between and the turns that ran."""
+    looks, slept, ran = list(busy), list[float](), list[dict]()
+    monkeypatch.setattr(curate, "busy", lambda state: looks.pop(0) if len(looks) > 1 else looks[0])
+    monkeypatch.setattr(curate.time, "sleep", slept.append)
+    monkeypatch.setattr(curate.subprocess, "run", lambda argv, env, **k: ran.append(env) or subprocess.CompletedProcess(argv, 0, "ok", ""))
+    return slept, ran
+
+
+def test_an_account_at_work_is_waited_for_a_look_a_minute_and_used_once_free(layer, monkeypatch, caplog):  # noqa: F811
+    priv, state, s, log = layer
+    slept, ran = turn(monkeypatch, {"two"}, {"two"}, {"two"}, set())
+    with caplog.at_level(logging.INFO, logger="yerk.curate"):
+        assert curate.ask(priv, state, {"account": "two"}, "p", "") == "ok"
+    assert slept == [60.0] * 3 and ran[0]["CLAUDE_CONFIG_DIR"].endswith(".claude-two")                  # the one it names, never another
+    assert len(caplog.records) == 1 and "account two" in caplog.records[0].getMessage() and "60 minutes" in caplog.records[0].getMessage()
+    slept, ran = turn(monkeypatch, {"one", "two"}, {"one"})                              # none named: the first that is free
+    assert curate.ask(priv, state, {}, "p", "") == "ok" and slept == [60.0] and ran[0]["CLAUDE_CONFIG_DIR"].endswith(".claude-two")
+
+
+def test_an_account_that_never_frees_gives_the_same_error_after_the_wait_and_at_once_with_none(layer, monkeypatch, caplog):  # noqa: F811
+    priv, state, s, log = layer
+    for conf, minutes in (({}, 60), ({"wait_minutes": 3}, 3), ({"wait_minutes": 0}, 0)):
+        slept, ran = turn(monkeypatch, {"one", "two"})
+        with pytest.raises(RuntimeError, match="^account two has a worker running$"):
+            curate.ask(priv, state, {"account": "two", **conf}, "p", "")
+        with pytest.raises(RuntimeError, match="^every account has a worker running$"):
+            curate.ask(priv, state, {**conf}, "p", "")
+        assert slept == [60.0] * minutes * 2 and ran == []
+    assert len([r for r in caplog.records if r.name == "yerk.curate"]) == 4              # one a wait, none where there was no wait
+
+
+def test_a_night_waits_its_minutes_once_however_many_turns_it_takes(layer, monkeypatch):  # noqa: F811
+    """The unit stops a run at its time limit, so the wait is the run's, not each turn's."""
+    priv, state, s, log = layer
+    (priv / "yerkd.toml").write_text((priv / "yerkd.toml").read_text() + "wait_minutes = 3\n")
+    slept, ran = turn(monkeypatch, {"one", "two"}, {"one", "two"}, set(), {"one", "two"})        # free for the first turn, then taken for good
+    with pytest.raises(RuntimeError, match="every account has a worker running"):
+        curate.run(priv, state, now=NOW)
+    assert slept == [60.0] * 3 and len(ran) == 1 and not (state / curate.LAST).exists()
+
+
 # T9: a curate whose bench was away
 AWAY = {"ok": True, "top_k": 10, "top_1": 5, "blind": [], "away": ["q1", "q2", "q3"]}
 WHOLE = {"ok": True, "top_k": 10, "top_1": 5, "blind": [], "away": []}
@@ -273,3 +364,25 @@ def test_a_second_bench_that_missed_a_control_is_not_called_an_index_that_took_n
     monkeypatch.setattr(curate, "taken", lambda s, cards: True)
     r = curate.run(priv, state, now=NOW, model=fake([line, f"KEEP {line}"], []))
     assert r["landed"] == [] and r["checked"] == ["nothing landed: no bench to hold the lines to"]
+
+
+def test_a_night_whose_bench_was_away_leaves_its_day_to_the_next(layer, monkeypatch):  # noqa: F811
+    priv, state, s, log = layer
+    last(state, "2026-10-18", "2026-10-19")
+    line = proposals(s)[0]
+    monkeypatch.setattr(curate.memory, "bench", lambda s: AWAY)
+    monkeypatch.setattr(curate, "taken", lambda s, cards: True)
+    r = curate.run(priv, state, now=NOW, model=fake([line, f"KEEP {line}"], []))
+    assert r["landed"] == [] and r["days"] == ["2026-10-19"] == json.loads((state / curate.LAST).read_text())["days"]     # the last day done with
+    monkeypatch.setattr(curate.memory, "bench", lambda s: WHOLE)
+    r = curate.run(priv, state, now=NOW + 86400, model=fake([line, f"KEEP {line}"], []))                # Oct 20's notes, late and not lost
+    assert r["days"] == ["2026-10-20", "2026-10-21"] and r["landed"] == [line]
+
+
+def test_an_away_night_with_no_day_on_file_and_a_run_that_reads_no_day_lose_none(layer, monkeypatch):  # noqa: F811
+    priv, state, s, log = layer
+    line = proposals(s)[0]
+    monkeypatch.setattr(curate.memory, "bench", lambda s: AWAY)
+    assert curate.run(priv, state, now=NOW, model=fake([line, f"KEEP {line}"], []))["days"] == ["2026-10-19"]        # Oct 20 is still to do
+    assert curate.run(priv, state, since="2026-10-21", now=NOW, model=fake([], []))["days"] == ["2026-10-19"]        # the sweep alone
+    assert curate.run(priv, state, now=NOW + 86400, model=fake([], []))["days"] == ["2026-10-20", "2026-10-21"]
