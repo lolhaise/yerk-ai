@@ -1,14 +1,15 @@
 """Checks what a restart at once had left over. What Yerk AI tells a room itself (a note that is due, a watch's finding, a worker's
 report) and a restart cut is told again as a person's message is: the session that was cut hears what was lost and what of it is
 done, any other hears the telling as before. A hand whose unit ended with no answer is said so in seconds, a cut ask names nothing to
-a room whose people changed, and one whose answer was in the room is told no more. Rooms, people, ids
-and texts are placeholders."""
+a room whose people changed, and one whose answer was in the room is told no more. A message typed on a room's page is answered after
+the restart that cut it. Rooms, people, ids and texts are placeholders."""
 from __future__ import annotations
 
 import asyncio
 import json
 import re
 import time
+from types import SimpleNamespace
 
 import pytest
 from test_ask import ANSWER, ASKED, ask_and_wait, handing
@@ -17,7 +18,12 @@ from test_hand_restart import WHO, again, answered_line, at_of, cut
 from test_restart_at_once import HEAD, ROOM, Box, crash, cut_line, part_sent, seen
 
 from yerk_ai import handoff, jobs, words, workers
-from yerk_ai.config import audience
+from yerk_ai.accounts import Account
+from yerk_ai.channels.discord import DiscordChannel
+from yerk_ai.channels.page import CHANNEL, Page, said_file
+from yerk_ai.config import EXAMPLE_PRIVATE, audience
+from yerk_ai.daemon import Yerkd
+from yerk_ai.ledger import Ledger
 
 PART = "The hose is on the left."
 
@@ -302,3 +308,168 @@ def test_a_hand_s_answer_whose_reply_was_in_the_room_before_the_stop_is_told_no_
         assert got == [] and (row["state"], row["reply_ids"]) == ("answered", "900") and not y2.hand_busy(ROOM)
     else:
         assert [(m.id, m.text) for _, m in got] == [(mid, first[0][1].text)] and row["state"] == "running"
+
+
+# the page
+TYPED = "HOLD_OPEN plan the beds\n  two rows,  a tab\there, caf\u00e9 \U0001f331\r\nand the last line"
+
+
+def paged(tmp_path, monkeypatch):
+    """A Box whose room has its live page on, as the room's own `page` tool leaves it (its override in the state folder)."""
+    box = Box(tmp_path, monkeypatch)
+    (box.state / "rooms" / ROOM).mkdir(parents=True)
+    (box.state / "rooms" / ROOM / "override.json").write_text('{"page": true}')
+    return box
+
+
+async def typed(y, text):
+    """The owner says `text` on the room's page: the row it made."""
+    before = {r["message_id"] for r in y.ledger._select("SELECT message_id FROM inbound WHERE channel = ?", (CHANNEL,))}
+    assert (await y.page.event(ROOM, {"kind": "say", "text": text}))["ok"]
+    [row] = [r for r in y.ledger._select("SELECT * FROM inbound WHERE channel = ?", (CHANNEL,)) if r["message_id"] not in before]
+    return row
+
+
+def kept(box):
+    """The page messages' words on the disk, by message."""
+    return {f.stem: f for f in (box.state / "secrets" / "pages").glob("*.said")}
+
+
+def test_a_message_typed_on_the_page_that_a_restart_cut_is_answered_after_it_in_the_owners_own_words(tmp_path, monkeypatch):
+    """T3: lines typed on the room's page, the stop cuts their turn. The next start's recovery of the room's own channel runs them once,
+    in the session that was cut, to the byte as they were typed, then the line on what was cut; the time they came in is their
+    own. Their words are in a 0600 file while the turn runs and gone once it is answered, and nothing is asked of Discord for
+    them, no fetch and no mark."""
+    box = paged(tmp_path, monkeypatch)
+
+    async def go():
+        async with box.up() as (y, dc):
+            row = await typed(y, TYPED)
+            mid, room = row["message_id"], await in_turn_of(box, y, row["message_id"])
+            assert row["audience"] == audience(ROOM, room.conf) and [oct(f.stat().st_mode & 0o777) for f in kept(box).values()] == ["0o600"]
+            first, sid = box.said()[-1], room.rp.session_id
+            await box.stop(y)
+        assert first == f"{words.PAGE_FROM}\n{words.PAGE_SAID.format(text=TYPED)}" and list(kept(box)) == [mid]
+        async with box.up() as (y, dc):
+            room = await in_turn_of(box, y, mid)
+            [msg] = room.inflight
+            assert room.rp.session_id == sid and cut_said(box.said()[-1]) == f"{first}\n" + cut_line()
+            assert (msg.received, msg.attempt, msg.by, msg.files) == (row["received"], 0, "", []) and list(kept(box)) == [mid]
+            await box.hear(dc, ROOM_CH, 101, "go on")                    # the turn's other line: it ends
+            await answered(y, mid)
+            await seen(lambda: kept(box) == {})
+            replies = [m.content for m in box.chans[ROOM_CH].sent if m.content.startswith("echo: ")]
+            assert len(box.said()) == 2 and len(replies) == 1 and replies[0].count("plan the beds") == 1         # run once, one reply
+            await seen(lambda: y.page.sheets[ROOM].lines[-1]["kind"] == "reply")                                 # on the page too
+        assert {m for m, _, _ in box.chans[ROOM_CH].reactions} == {101}
+    asyncio.run(go())
+
+
+def test_a_line_typed_on_the_page_before_its_channel_is_recovered_runs_once(tmp_path, monkeypatch):
+    """T3: the page is up before Discord is connected, so a line typed in those seconds is this start's own: the recovery that
+    comes after it takes up what an earlier process left, and never that one a second time."""
+    box = paged(tmp_path, monkeypatch)
+    real = DiscordChannel.recover
+
+    async def go():
+        async with box.up() as (y, dc):
+            old = (await typed(y, "HOLD_OPEN plan the beds"))["message_id"]
+            await in_turn_of(box, y, old)
+            await box.stop(y)
+        new = []
+
+        async def later(dc, cid, room):
+            new.append((await typed(dc.up, "HOLD_OPEN and the path"))["message_id"])
+            await in_turn_of(box, dc.up, new[0])                         # it runs, its turn open until another line comes
+            await real(dc, cid, room)
+        monkeypatch.setattr(DiscordChannel, "recover", later)
+        monkeypatch.setattr(Yerkd, "add_room", lambda self, name, dc, add=Yerkd.add_room: (setattr(dc, "up", self), add(self, name, dc))[1])
+        async with box.up() as (y, dc):
+            for mid in (new[0], old):                                    # the cut one folded into its turn: both answered
+                await answered(y, mid)
+            replies = "\n".join(m.content for m in box.chans[ROOM_CH].sent if m.content.startswith("echo: "))
+            assert (replies.count("and the path"), replies.count("plan the beds"), replies.count(HEAD)) == (1, 1, 1)
+            assert [y.ledger.inbound_get(m)["attempts"] for m in (new[0], old)] == [1, 1] and kept(box) == {}
+    asyncio.run(go())
+
+
+def test_a_line_typed_on_the_page_as_yerk_stops_runs_at_the_next_start_with_no_word_of_a_cut(tmp_path, monkeypatch):
+    """T3: typed once the room takes nothing more (the daemon is stopping): no turn of it was cut, so the next start runs it as it
+    was typed and nothing after it."""
+    box = paged(tmp_path, monkeypatch)
+
+    async def go():
+        async with box.up() as (y, dc):
+            y.rooms[ROOM].shutdown()
+            mid = (await typed(y, "plan the beds"))["message_id"]
+            assert box.said() == [] and y.ledger.inbound_get(mid)["state"] == "received" and list(kept(box)) == [mid]
+        async with box.up() as (y, dc):
+            await answered(y, mid)
+            assert box.said() == [f"{words.PAGE_FROM}\n{words.PAGE_SAID.format(text='plan the beds')}"]
+            await seen(lambda: kept(box) == {})
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("road", ["answered before the stop", "crashed twice", "written to others", "its words gone"])
+def test_a_page_message_that_may_not_run_again_ends_as_any_message_does(tmp_path, monkeypatch, road):
+    """T3: every look a cut message meets, met by one typed on the page as well. Its reply wholly in the room before the stop: ended
+    answered. Two crashes: NOT_RUN_AGAIN in the room and never a third run. Who the room answers changed: NOT_RUN_OTHERS, never
+    run, nothing of it posted. Its words gone from the disk between: its row ends as it did before they were kept. Nothing is
+    left on the disk and nothing asked of Discord for it."""
+    box = paged(tmp_path, monkeypatch)
+
+    async def go():
+        async with box.up() as (y, dc):
+            mid = (await typed(y, "HANG plan the beds"))["message_id"]
+            room = await in_turn_of(box, y, mid)
+            crash(room) if road == "crashed twice" else await box.stop(y)
+        if road == "crashed twice":
+            async with box.up() as (y, dc):
+                crash(await in_turn_of(box, y, mid))
+                assert box.said()[-1].endswith("plan the beds\n[redelivered after a restart]")
+        ran, posts = len(box.said()), len(box.chans[ROOM_CH].sent)
+        if road == "answered before the stop":                           # its last part posted and recorded, the stop before `answered`
+            turn = y.ledger.inbound_get(mid)["cut_turn"]
+            y.ledger.record(room=ROOM, session_id="s-1", started=time.time(), outcome="ok", turn_key=turn, inbound=mid)
+            part_sent(y.ledger, f"{turn}:0", "Two rows.", "reply", inbound=mid)
+        if road == "written to others":
+            y.ledger.inbound_set(mid, audience=audience(ROOM, {"privacy": "family", "people": [31]}))
+        if road == "its words gone":
+            monkeypatch.setattr(Page, "add_room", lambda self, room, add=Page.add_room: (add(self, room), said_file(self.state, mid).unlink())[0])
+        async with box.up() as (y, dc):
+            row, room = y.ledger.inbound_get(mid), y.rooms[ROOM]
+            assert not room.busy and not room.queue and len(box.said()) == ran and kept(box) == {}
+            assert (row["state"], row["note"], [m.content for m in box.chans[ROOM_CH].sent[posts:]]) == {
+                "answered before the stop": ("answered", "its reply was in the room before the restart", []),
+                "crashed twice": ("abandoned", "redelivered once already", [f"{words.NOT_DONE} {words.NOT_RUN_AGAIN}"]),
+                "written to others": ("abandoned", "who the room answers changed", [f"{words.NOT_DONE} {words.NOT_RUN_OTHERS}"]),
+                "its words gone": ("abandoned", "a page message cut by a restart; its words could not be read back, its keystrokes are in the "
+                                                "room's file", [])}[road]
+        assert box.chans[ROOM_CH].reactions == []
+    asyncio.run(go())
+
+
+def test_a_page_message_from_before_its_words_were_kept_ends_as_it_did_and_words_of_an_ended_one_go(tmp_path, monkeypatch):
+    """T4: an open page row with no words on the disk (the build before this one wrote none) is ended as it was. The words of a
+    message whose row is not open, or that has none, are removed at the next start; an open one's stay, another room's as well.
+    Where they are kept is hidden from every worker and is in no room's folder."""
+    state = tmp_path / "state"
+    led, now = Ledger(tmp_path / "ledger.sqlite"), time.time()
+    page, room = Page(state, led), SimpleNamespace(name=ROOM, conf={})
+    page.add_room(room)
+    for mid, who, at in (("page-old", ROOM, "running"), ("page-done", ROOM, "answered"), ("page-open", ROOM, "running"),
+                         ("page-other", f"{ROOM}-2", "received"), ("page-none", "", "")):
+        if who:
+            led.inbound_add(mid, who, CHANNEL, "owner", 4, created=now)
+            led.inbound_set(mid, state=at)
+        if mid != "page-old":
+            said_file(state, mid).write_text("words")
+    page.add_room(room)
+    assert {f.stem for f in said_file(state, "x").parent.glob("*.said")} == {"page-open", "page-other"}
+    assert [led.inbound_get(m)["state"] for m in ("page-old", "page-done", "page-open", "page-other")] == ["abandoned", "answered", "running", "received"]
+    assert led.inbound_get("page-old")["note"] == "a page message cut by a restart; its keystrokes are in the room's file"
+    (tmp_path / "box").mkdir()
+    box = paged(tmp_path / "box", monkeypatch)
+    y = Yerkd(EXAMPLE_PRIVATE, box.state, only_account=Account("one", box.state / "cfg1"))
+    f = said_file(y.state, "page-open")
+    assert any(f.is_relative_to(h) for h in y.hidden) and not f.is_relative_to(y.state / "rooms")

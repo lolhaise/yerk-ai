@@ -81,6 +81,7 @@ from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
 from ..memory import ASSISTANT, heard_then
 from ..room import HARNESS, OWN, SEVERAL, Inbound, OtherAudience, Room
+from . import page
 
 log = logging.getLogger("yerk.discord")
 T = TypeVar("T")
@@ -1182,12 +1183,12 @@ class DiscordChannel:
     async def recover(self, cid: int, room: Room) -> None:
         """What a restart left in channel `cid` of `room`, once per process (on_ready). In its own channel the old process's
         cards are removed, then the replies a crash left unconfirmed redelivered: either failing is one log line, and the
-        rest still runs. Then each open message of the channel is its own step (_reopen): one deleted, or run twice already,
-        ends as it always has; one whose step raises anything else (a 5xx, a timeout, a save cut off) is tried once more
-        after the channel's catch-up, in the order it was met, and one that fails that too is said in the room and only then
-        ended, or left open for the next start when that notice cannot be posted (_again). The catch-up runs whatever a
-        message did. A channel not reached, a catch-up that failed (once the second tries ran) and a cancellation reach the
-        caller."""
+        rest still runs. Then each open message of the channel, and in the room's own one each typed on its live page, is its own
+        step (_reopen): one deleted, or run twice already, ends as it always has; one whose step raises anything else (a 5xx, a
+        timeout, a save cut off) is tried once more after the channel's catch-up, in the order it was met, and one that fails
+        that too is said in the room and only then ended, or left open for the next start when that notice cannot be posted
+        (_again). The catch-up runs whatever a message did. A channel not reached, a catch-up that failed (once the second tries
+        ran) and a cancellation reach the caller."""
         ch = self.client.get_channel(cid) or await self.client.fetch_channel(cid)
         if cid == self.names[room.name]:                   # its own: what a restart left there; a watched one is only read
             try:
@@ -1206,8 +1207,12 @@ class DiscordChannel:
             except Exception as e:
                 log.warning("room %s: channel %s: replies a crash left not redelivered: %s", room.name, cid, fault(e))
         again: list[str] = []
+        own, began = cid == self.names[room.name], self.began.timestamp()
         for row in self.ledger.inbound_open(room.name):
-            if row["channel"] != str(cid):                 # the other channel's, or a relay (workers.py's to redo)
+            # its own channel takes up what was typed on its page too, before this start: the page is up ahead of Discord, so
+            # one typed since is in hand already
+            typed = own and row["channel"] == page.CHANNEL and float(row["received"] or 0) < began
+            if row["channel"] != str(cid) and not typed:   # the other channel's, or a relay (workers.py's to redo)
                 continue
             try:
                 await self._reopen(ch, cid, room, row)
@@ -1260,27 +1265,43 @@ class DiscordChannel:
         what of it is done (_cut), told to the session that was cut alone (Room._write). What runs keeps its row's time of
         receipt (Inbound.received), never the re-submit's: the approval word reads it (Ledger.approve's `before`). Whatever else
         it hits is raised, for recover. One whose cut turn ended ok and put every part of its reply in the room (the stop came
-        between the last post and `answered`) is ended answered: nothing run, nothing posted, its session never written again."""
+        between the last post and `answered`) is ended answered: nothing run, nothing posted, its session never written again.
+        One typed on the room's live page is taken up here too, its words from the file they are kept in (page.said_file) where a
+        Discord message is fetched: no file, edit or mark of Discord's is its, and the words go once its turn ends, or as its row
+        does here. With none to be read, its row ends as it did before they were kept."""
+        typed = page.said_file(self.state, str(row["message_id"])) if row["channel"] == page.CHANNEL and self.state else None
+
+        def gone(*_: Any) -> None:                # a page message's kept words, as its turn ends or its row does here
+            if typed is not None:
+                typed.unlink(missing_ok=True)
         if (turn := str(row.get("cut_turn") or "")) and (turn_id := self.ledger.turn_ok(turn)) is not None and \
                 (parts := self.ledger.deliveries_of(room.name, turn)) and all(p["state"] == "sent" for p in parts):
             self.ledger.inbound_set(row["message_id"], state="answered", answered=time.time(), turn_id=turn_id,
                                     reply_ids=",".join(str(p["message_id"]) for p in parts), note="its reply was in the room before the restart")
             await self._react(cid, row["message_id"], DONE, remove=ACK)
-            return
+            return gone()
         if (attempts := int(row["attempts"] or 0)) >= 2 or int(row.get("cuts") or 0) > CUT_MOST:
             await self._post(room.name, f"{words.NOT_DONE} {words.NOT_RUN_AGAIN}", "notice", [row["message_id"]])
             self.ledger.inbound_set(row["message_id"], state="abandoned", note="redelivered once already" if attempts >= 2 else
                                     f"cut by {int(row['cuts'])} restarts its own room asked for")
-            return
+            return gone()
         if self._written_to(room, row) != audience(room.name, room.conf):   # never a session made for others: nothing read
             await self._post(room.name, f"{words.NOT_DONE} {words.NOT_RUN_OTHERS}", "notice", [row["message_id"]])
             self.ledger.inbound_set(row["message_id"], state="abandoned", note="who the room answers changed")
-            return
-        try:
-            m = await ch.fetch_message(int(row["message_id"]))
-        except discord.NotFound:
-            self.ledger.inbound_set(row["message_id"], state="abandoned", note="message deleted")
-            return
+            return gone()
+        if typed is not None:
+            try:
+                said = typed.read_bytes().decode("utf-8", "surrogatepass")
+            except (OSError, ValueError):
+                self.ledger.inbound_set(row["message_id"], state="abandoned", note="a page message cut by a restart; its words could not "
+                                        "be read back, its keystrokes are in the room's file")
+                return
+        else:
+            try:
+                m = await ch.fetch_message(int(row["message_id"]))
+            except discord.NotFound:
+                self.ledger.inbound_set(row["message_id"], state="abandoned", note="message deleted")
+                return
         sent = self.ledger.files_sent_for([str(row["message_id"])])    # the cut-short turn's files: in the room already
         extra = "\n[redelivered after a restart]" if attempts or row.get("cut_turn") else ""
         if sent:
@@ -1298,6 +1319,10 @@ class DiscordChannel:
             self._hold(room, m, str(row["sender"]), extra, attempts, live=False, cut=cut)
             for x in answers:
                 self._offer(room.name, x)
+            return
+        if typed is not None:
+            room.submit(Inbound(str(row["message_id"]), str(row["sender"]), said + extra, attempt=attempts, cut=cut, then=gone,
+                                received=float(row["received"] or 0)))
             return
         if getattr(m, "edited_at", None) is not None:     # edited while Yerk was away: never a go-ahead (Ledger.go_ahead)
             self.ledger.inbound_set(str(m.id), note="; ".join(x for x in (row.get("note"), "edited before it was read") if x))
