@@ -127,7 +127,7 @@ def test_capped_is_mains_assembly_byte_for_byte_with_the_switch_absent_or_false(
     2,851 holding the same lines; and on p4a-figures-2026-12-15, the recall part's 3,600, a bound now, which holds one more
     of the room's own lines on the topic in both messages, and the two rows' sizes it moves;
     and on people-cost-2-2026-12-15, its two mechanics lines its only change; and on unhobble-tools-2026-12-17, its mechanics
-    lines its only change): the start file,
+    lines its only change; and on pilot/mechanics-recap-scope, its mechanics line its only change): the start file,
     both messages,
     the compaction, every assembled.jsonl row, the topic rules told and every log line, the same with [limits] absent and
     false."""
