@@ -1,7 +1,9 @@
 """Checks a need worker that dies on its account's limit (pipeline.py, Pipeline.rested and pick): the account rests until the
 limit's reset and the death is no verdict on the need, and at [needs] at_once 1 a need's worker starts only on an account that
-does not rest and stands under [needs] week_stop, else it waits. The worker's stream is a stand-in of the death's shape (a
-rejected rate_limit_event, then an error result, exited 1); every room, need and account here is made up."""
+does not rest and stands under [needs] week_stop, else it waits; a need worker launches on no account that rests, a rest
+written while its start waited included (Pipeline.launched), and a need's rest never shortens one the account has. The
+worker's stream is a stand-in of the death's shape (a rejected rate_limit_event, then an error result, exited 1); every
+room, need and account here is made up."""
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +16,7 @@ import pytest
 from test_needs import ASK, need
 from test_needs_pipeline import GREEN, SLUG, host_tmp, pipe, row, to_pr  # noqa: F401
 
-from yerk_ai import jobs, words
+from yerk_ai import jobs, needs, words
 
 T = float(int(time.time()))
 RESET = T + 3 * 86400 + 600                              # the limit's own reset, three days on
@@ -237,6 +239,75 @@ def test_above_at_once_one_the_pick_over_three_accounts_is_as_it_was(clocked):
     rest(y, NAMES[2], T + 60)
     assert y.pipeline.pick("build") is None
 
+
+# T7, X2: a rest written while a need worker's start waits
+def test_a_rest_written_while_a_need_workers_start_waits_launches_nothing_puts_the_need_back_and_the_next_tick_takes_one_with_room(clocked, monkeypatch):
+    y, rec, hub, units, rooms, weeks = clocked
+    three(y)
+    wrote, settled, plugins = [], [], needs.plugins
+
+    def plugged(confs, repo):                            # a room's rest lands on the builder's account while its plug-ins are read
+        if not wrote:
+            wrote.append(rest(y, NAMES[0], T + 3600))
+        return plugins(confs, repo)
+
+    async def settle(room, key, text, how, message_id=None):
+        settled.append(text)
+        return "card-1"
+
+    monkeypatch.setattr(needs, "plugins", plugged)
+    monkeypatch.setattr(rec, "worker_settle", settle)
+    day = need(y, "example-room", *ASK)["day"]
+    r, held = row(y, day), [w for w in y.ledger.workers() if w["exit"] == "did not start"]
+    assert (r["state"], r["worker"], int(r.get("fails") or 0), r.get("why")) == ("queued", "", 0, None) and not y.workers.launcher.calls
+    assert [(w["account"], w["exit_detail"], w["relay"]) for w in held] == [(NAMES[0], words.NOT_LAUNCHED, "skipped")]
+    assert len(settled) == 1 and settled[0].splitlines()[0].endswith(" worker did not start")       # its card says so
+    assert not any(words.NEED_NO_BUILDER.split(":")[0] in x for x in rec.lines)
+    asyncio.run(y.pipeline.tick())                       # the next tick picks again: an account with no rest
+    r = row(y, day)
+    assert (r["state"], at(y, r["worker"]), int(r.get("fails") or 0), len(y.workers.launcher.calls)) == ("building", NAMES[1], 0, 1)
+    was = to_pr(y, hub, day)                             # a cold read's worker: its rest lands while its start waits on the hold
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "success", "statuses": GREEN})
+
+    async def hold():
+        if len(wrote) == 1:
+            wrote.append(rest(y, NAMES[1], T + 3600))
+        return False
+
+    monkeypatch.setattr(y.workers, "held", hold)
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert (r["state"], r["worker"], int(r.get("fixes") or 0), r.get("why"), len(y.workers.launcher.calls)) == ("pr", was["worker"], 0, None, 1)
+    assert [w["account"] for w in y.ledger.workers() if w["exit"] == "did not start"] == [NAMES[1], NAMES[0]]
+    asyncio.run(y.pipeline.tick())
+    r = row(y, day)
+    assert (r["state"], at(y, r["worker"]), len(y.workers.launcher.calls)) == ("reading", NAMES[2], 2)
+    y.conf["needs"]["account"] = NAMES[0]                # by hand, its pin resting: it launches there, as before
+    two = need(y, "her-room", *OTHER)
+    got = asyncio.run(y.need_build({"day": two["day"], "n": two["n"]}, hand=True))
+    assert got["ok"] and at(y, got["id"]) == NAMES[0] and len(y.workers.launcher.calls) == 3 and y.cooldowns.until(NAMES[0], T) == T + 3600
+
+
+
+def test_a_builder_in_its_accounts_line_whose_account_rests_by_its_turn_launches_nothing_and_its_need_is_queued_as_it_was(clocked, monkeypatch):
+    y, rec, hub, units, rooms, weeks = clocked
+    pc = [True]
+
+    async def held():
+        return pc[0]
+
+    monkeypatch.setattr(y.workers, "held", held)       # the PC is held: its builder waits in its account's line
+    day = need(y, "example-room", *ASK)["day"]
+    wid = row(y, day)["worker"]
+    assert row(y, day)["state"] == "building" and y.workers.live[wid].get("waiting") and not y.workers.launcher.calls
+    rest(y, "one", T + 3600)                             # a room's rest lands while it waits
+    pc[0] = False
+    asyncio.run(y.workers.next_in_line())                # the hold ends: its turn, on the line's own road
+    r = row(y, day)
+    assert (r["state"], r["worker"], int(r.get("fails") or 0), r.get("why")) == ("queued", "", 0, None) and not y.workers.launcher.calls
+    assert (y.ledger.worker_get(wid)["exit"], wid in y.workers.live) == ("did not start", False)
+    asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], at(y, row(y, day)["worker"]), len(y.workers.launcher.calls)) == ("building", "two", 1)
 
 # T9 and T10, X1: a death for memory and a cut-off whose stream carries a limit are what they were
 def test_a_builder_out_of_memory_whose_stream_carries_a_limit_is_held_as_ever_and_its_account_rests_nothing(clocked):

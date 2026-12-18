@@ -477,6 +477,34 @@ class Pipeline:
         log.info("needs: worker %s died on account %s's limit, resting it until %s", row["id"], name, words.day_clock(until, now))
         return {"account": name, "until": until}
 
+    async def launched(self, row: dict[str, Any]) -> str:
+        """Workers' launch hook (Workers.launches, as jobs.py's launch_line), on every road to a unit: a need's worker launches
+        on no account that rests (every rest counted, as `pick` reads it), whatever the order of ticks: a rest written while
+        its start waited (the claim, the plug-ins, the hold, its account's line) by a room, health, another need worker or by
+        hand. Resting: its words, so the worker is held back (no unit, Workers.held_back), and its need put back as a limit
+        death puts it: a builder's queued with its tries as they were, a read's, a fix's or a fold's back to `pr` with a fix's
+        count as it was (a start held at its own launch has not moved it yet: its caller takes it as `waits`); the next tick
+        picks again. "" for every other worker and for one started by hand (`yerk needs build`: it goes where it goes)."""
+        spec, wid = self.y.workers.launcher._spec(Path(str(row["staging"]))), str(row["id"])   # its launcher's read, as Workers.needy
+        if not isinstance(job := spec.get("need"), dict) or spec.get("hand"):
+            return ""
+        try:
+            if (until := self.y.workers.cooldowns.until(str(row["account"]), self.now())) is None:
+                return ""
+        except (OSError, ValueError):                    # its rest cannot be read: it launches, as before
+            return ""
+        day, n, role = str(job.get("day")), int(job.get("n") or 0), str(job.get("role") or "")
+        if role:                                         # a read's, a fix's or a fold's: back to PR only once it is on the need
+            back = await asyncio.to_thread(needs.update, self.y.memory, self.y.state, day, n, lambda r, rows: {
+                "state": "pr", "worker": "", **({"fixes": max(0, int(r.get("fixes") or 0) - 1)} if role == "fix" else {})},
+                lambda r: r.get("state") in ("reading", "fixing", "folding") and r.get("worker") == wid)
+        else:                                            # a builder's: claimed (no worker yet) or on it
+            back = await asyncio.to_thread(needs.update, self.y.memory, self.y.state, day, n, {"state": "queued", "worker": ""},
+                                           lambda r: r.get("state") == "building" and str(r.get("worker") or "") in ("", wid))
+        log.info("needs: worker %s not launched: account %s rests until %s; need %s %s %s", wid, row["account"],
+                 words.day_clock(until, self.now()), day, n, "put back" if back and not needs.refused(back) else "left as it is")
+        return words.NEED_RESTS.format(account=row["account"], at=words.short_when(until, self.now()))
+
     def hit(self, hit: dict[str, Any], role: str, **at: Any) -> str:
         """The machine room's line for a need whose worker hit its account's limit: the account, when it resets, and where the
         need goes, another account that has room now, else waiting until the soonest one opens (`opens`)."""
@@ -833,8 +861,9 @@ class Pipeline:
         """A cold read's, a fix's or a fold's worker on its account (`spare`); none fits: {"ok": False, "waits": True}, nothing started."""
         if (acct := await self.spare(role)) is None:
             return {"ok": False, "waits": True}
-        return dict(await self.y.workers.start(self.room(), brief, account=acct, cap_minutes=READ_CAP, tasks=tasks,
-                                               more={"need": {"day": r["day"], "n": r["n"], "role": role}}))
+        out = dict(await self.y.workers.start(self.room(), brief, account=acct, cap_minutes=READ_CAP, tasks=tasks,
+                                              more={"need": {"day": r["day"], "n": r["n"], "role": role}}))
+        return {"ok": False, "waits": True, "error": out["held"]} if out.get("held") else out   # its account rests now (`launched`)
 
     async def fix(self, r: dict[str, Any], what: str, held: str) -> None:
         """A fix worker for `what` while the need's fixes are under [needs] fix_cap, else held with `held`."""

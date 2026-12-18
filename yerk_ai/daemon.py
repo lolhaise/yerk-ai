@@ -257,6 +257,7 @@ class Yerkd:
         self.workers.hooks.append(self.need_built)               # a need's builder, cold read or fix: its state and its line
         self.pipeline = pipeline.Pipeline(self)                  # a need from filed to live with no person (pipeline.py)
         self.workers.most = self.pipeline.most                   # a need's workers' own line on an account ([needs] at_once)
+        self.workers.launches.append(self.pipeline.launched)     # a need's worker launches on no account that rests, every road to it
         self.gates = gates.settings(self.conf.get("gates"))      # the rule-based gates (DESIGN 8)
         for n, c in self.room_confs.items():
             self.room_take(n, c, "rules")
@@ -3457,7 +3458,9 @@ class Yerkd:
         lock, so only one filed, queued, held or stuck starts one (the pipeline's road from there, pipeline.py). A builder that
         cannot start holds the need with why under [needs] auto, as a fix's or a read's does; on the hand road it is filed. The
         hand road (`hand`) is never held, so its builder starts past the machine's hold as a start given `now` does. Its claim of
-        a turned-down rider whose need is on file takes it back to riding it instead (needs.back, need_back's rule): no builder."""
+        a turned-down rider whose need is on file takes it back to riding it instead (needs.back, need_back's rule): no builder.
+        A builder whose launch was held as its account rests by then (Pipeline.launched, which put the need back) waits, as one
+        with no account; the hand road's is never held so (its spec says `hand`)."""
         day, n = str(req.get("day") or ""), int(req.get("n") or 0)
         if (acct := self.pipeline.account() if hand else await self.pipeline.spare("build")) is None:
             return {"ok": False, "waits": True, "error": words.NEED_NO_ACCOUNT, "day": day, "n": n}   # nothing claimed: it waits
@@ -3479,7 +3482,9 @@ class Yerkd:
             out = await self.workers.start(self.pipeline.room(), needs.brief(row, REPO, str(conf.get("pr_check") or ""), found, there,
                                                                              self.pipeline.waiter()),
                                            account=acct, cap_minutes=float(conf.get("cap_minutes") or needs.CAP),
-                                           tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}}, now=hand)
+                                           tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}, **({"hand": True} if hand else {})}, now=hand)
+        if out.get("held") and not hand:                 # its account rests now (Pipeline.launched put the need back): it waits
+            return {"ok": False, "waits": True, "error": out["held"], "day": day, "n": n}
         if out.get("ok") or not self.pipeline.auto():
             kept = await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"worker": out["id"]} if out.get("ok") else {"state": "filed"})
             if out.get("ok") and kept is None:           # turned down while its builder started (needs.DOWN): that builder stops
