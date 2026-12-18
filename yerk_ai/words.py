@@ -614,6 +614,7 @@ TRASH_FAILED = "not deleted: {name}\nthe trash said: {why}"
 RESET = "new session in this room\nearlier messages are not in it\nmemory carries on"        # true for a crash and for a fresh start alike
 HOOKS_DEAD = "hooks are not reaching this room\nno clock, no recall, no gates\nuntil the hooks are fixed"
 FILE_WHY = {"missing": "there is no such file", "type": "this room does not take {ext} files",
+            "script": "a script goes only to the owner's rooms",          # a room with people (discord SCRIPTS)
             "size": "it is {size} and this room takes {limit}", "empty": "it is empty",
             "outside": "it is outside this room's folders", "too large": "Discord said too large (limit {limit})",
             "refused": "Discord turned it down", "gone": "its saved copy is gone"}

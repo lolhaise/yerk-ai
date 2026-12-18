@@ -1441,6 +1441,17 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["delete that message", "delete your message", "take that message back", "unsend that", "edit your message", "remove your message"]
 
+# need-2026-12-18-205: a room asked to hand the owner a script it had written found its `send` of the .ps1 refused in the
+# owner's own room, every room refusing a script as it refuses a program, and posted a renamed copy to be renamed back.
+[abilities.scripts]
+state = "built"
+what = "Sends a script file to the owner in a room that answers the owner alone: a .ps1, .bat, .cmd or .vbs a room wrote goes with `send` under its own name, byte for byte, where before every room refused a script as it refuses a program and a room posted a renamed copy (a .txt) for the owner to rename back. A room with people is still refused one, in words that say a script goes only to the owner's rooms, and a program (an .exe, .msi or .dll, a shortcut and the like) goes to no room."
+tier = "free"
+needs = "a room that answers the owner alone; nothing to set"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["send me the script file", "send the .ps1", "a .ps1 file", "the powershell script file", "send the batch file", "a .bat file"]
+
 [abilities.github-state]
 state = "built"
 what = "The github_state tool on Yerk's own MCP server: a branch or a pull request of Yerk's own GitHub repository as GitHub has it now, so an owner's room asked whether a worker's branch was pushed, or whether its pull request is open, green or merged, reads it there instead of saying it cannot know; no room holds a GitHub login, so the daemon reads it on the needs pipeline's token, which never reaches a room."
@@ -3291,6 +3302,7 @@ abilities = [
   "rule-shape",
   "rules-changed",
   "schedule",
+  "scripts",
   "sheet",
   "stance",
   "standing-rooms",
