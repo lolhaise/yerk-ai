@@ -749,6 +749,71 @@ def test_a_start_that_failed_while_the_ledger_is_held_ends_did_not_start_with_it
     assert (row["exit"], row["exit_detail"]) == ("did not start", "the user manager is out of units") and d.w.live == {}
 
 
+HOLD = "its week reads past its line"                                            # a launch hook's words: said to whom it tells alone
+
+
+def held_once(d):
+    """A launch hook that holds the first worker launched and lets the rest go; the hooks a settle tells, heard."""
+    holding, told = [HOLD], []
+
+    async def hold(row):
+        return holding.pop() if holding else ""
+
+    async def hook(row, end):
+        told.append((row["id"], end["exit"]))
+        return False
+    d.w.launches[:], d.w.hooks[:] = [hold], [hook]
+    return told
+
+
+def test_a_worker_its_launch_holds_while_the_ledger_is_held_is_kept_live_and_the_next_pass_settles_it_as_held(tmp_path, monkeypatch, caplog):
+    """Its row left the live ones before the write that says it did not start: in no list until a restart, so nothing settled it.
+    Kept held among the live ones, its account taken till the next pass, which settles it as a hold does and starts the next."""
+    caplog.set_level(logging.INFO, logger="yerk.workers")
+    d = daemon(tmp_path, monkeypatch)
+    d.w.conf.per_account = 1
+    told, worker_set, refused = held_once(d), d.ledger.worker_set, []
+
+    def kept(wid, **fields):
+        if fields.get("exit") == "did not start" and not refused:
+            refused.append(wid)
+            raise sqlite3.OperationalError("database is locked")
+        return worker_set(wid, **fields)
+    monkeypatch.setattr(d.ledger, "worker_set", kept)
+
+    async def go():
+        with pytest.raises(sqlite3.OperationalError):
+            await d.w.start("den", "look")
+        assert list(d.w.live) == refused                                         # kept among the live ones, held
+        wid = refused[0]
+        nxt = await d.w.start("loft", "look again")                              # its account is taken: in line behind it
+        assert nxt["waiting"] and d.ledger.worker_get(wid)["finished"] is None
+        await d.w.reconcile()
+        return wid, nxt["id"]
+    wid, nxt = asyncio.run(go())
+    row = d.ledger.worker_get(wid)
+    assert (row["exit"], row["exit_detail"], row["relay"], row["relay_note"]) == ("did not start", words.NOT_LAUNCHED, "skipped", workers.UNSTARTED)
+    assert list(d.w.live) == [nxt] and told == [] and [c["unit"] for c in d.w.launcher.calls] == [workers.UNIT + nxt]
+    assert [x[2] for x in d.chan.settled if x[0] == f"worker:{wid}"] == ["settled: did not start"] and HOLD not in str(d.chan.settled)
+    assert [r.getMessage() for r in caplog.records if "not started" in r.getMessage()] == [f"worker {wid}: not started, its launch held: {HOLD}"]
+
+
+def test_a_worker_its_launch_holds_is_out_of_the_live_ones_and_settled_once(tmp_path, monkeypatch):
+    """Guard: the ledger free, as ever: settled at once, no unit, no relay, and a pass after it settles nothing again."""
+    d = daemon(tmp_path, monkeypatch)
+    told = held_once(d)
+
+    async def go():
+        out = await d.w.start("den", "look")
+        assert out == {"ok": False, "id": out["id"], "held": HOLD} and d.w.live == {}
+        await d.w.reconcile()
+        return out["id"]
+    wid = asyncio.run(go())
+    row = d.ledger.worker_get(wid)
+    assert (row["exit"], row["exit_detail"], row["relay"], row["relay_note"]) == ("did not start", words.NOT_LAUNCHED, "skipped", workers.UNSTARTED)
+    assert [x[2] for x in d.chan.settled if x[0] == f"worker:{wid}"] == ["settled: did not start"] and told == [] and d.w.launcher.calls == []
+
+
 def test_one_worker_the_ledger_does_not_take_never_keeps_another_from_its_end_past_the_next_pass(tmp_path, monkeypatch, caplog):
     """However often the one is refused: it is tried last the next time."""
     caplog.set_level(logging.INFO, logger="yerk.workers")
