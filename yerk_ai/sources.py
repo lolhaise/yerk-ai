@@ -97,6 +97,12 @@ def keys_out(text: str) -> str:
     return KEY.sub(lambda m: f"[{str(m.lastgroup).replace('_', '-')} withheld]", text)
 
 
+def on_lines(found: str, mark: str) -> str:
+    """`mark` in place of `found` on each line it runs over (a private key on real lines), each line kept a line: its line end,
+    a CR too, and a blank line as they were, so what numbers lines (a scrub's report, an import's hits, a cite) still holds."""
+    return "\n".join(mark + "\r" * p.endswith("\r") if p.strip() else p for p in found.split("\n"))
+
+
 def put(out: Path, record: Path, files: dict[str, tuple[str, list[tuple[str, str]]]], span: bool, dry: bool) -> tuple[int, int]:
     """Each file's entries, (id, text) oldest first, whose id is not on record: each put after every entry of its minute
     in the file (nothing there moves), the title and count written again (`span`: and the first and last day), the file
@@ -581,22 +587,29 @@ KEYED = re.compile(r"(?i)(?<![A-Za-z0-9])(?:token|api[ _-]?key|secret|pass(?:wor
 
 
 def withheld(data: bytes) -> tuple[bytes, list[tuple[int, str]]]:
-    """A text with each line holding a shape of yerk doctor's scan (a key, a one-time code, a password or token line), or a
+    """A text with each private key in it first written as the key kind's marker on each line it runs over, its body with its
+    header whether on one line or on lines of its own (the text whole, PRIVATE_KEY: until 2026-12-17 a line at a time took its
+    header alone), then each line holding a shape of yerk doctor's scan (a key, a one-time code, a password or token line), or a
     key naming a secret whatever its value (KEYED, a token line; a password line too runs to the line's end), written with the
     shape's kind in its place until it holds none (a kind is no shape: a line written twice is never one again);
-    (line, kind) of each line changed, by its first shape, as the doctor says one."""
-    from .doctor import SECRETS
+    (line, kind) of each line changed, by its first shape, as the doctor says one: a private key by its header's line."""
+    from .doctor import SECRETS, WHOLE_KEY
     shapes = {**SECRETS, "password line": re.compile(SECRETS["password line"].pattern + ".*"), "token line": KEYED}
     text = data.decode("utf-8", "surrogateescape")
-    if not any(rx.search(text) for rx in shapes.values()):
+    if not any(rx.search(text) for rx in (WHOLE_KEY, *shapes.values())):
         return data, []
-    lines, hits = text.split("\n"), list[tuple[int, str]]()
+    first = dict[int, str]()
+
+    def key(mo: re.Match[str]) -> str:
+        first[text.count("\n", 0, mo.start()) + 1] = "key"
+        return on_lines(mo[0], "[key withheld]")
+    lines = WHOLE_KEY.sub(key, text).split("\n")
     for n, line in enumerate(lines):
         while k := next((k for k, rx in shapes.items() if rx.search(line)), ""):
-            hits += [] if hits and hits[-1][0] == n + 1 else [(n + 1, k)]
+            first.setdefault(n + 1, k)
             line = shapes[k].sub(f"[{k.replace(' ', '-')} withheld]", line)
         lines[n] = line
-    return "\n".join(lines).encode("utf-8", "surrogateescape"), hits
+    return "\n".join(lines).encode("utf-8", "surrogateescape"), sorted(first.items())
 
 
 def box(ws: Path) -> tuple[dict[str, os.stat_result], dict[str, list[int]], list[str]]:

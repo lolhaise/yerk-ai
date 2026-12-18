@@ -26,7 +26,7 @@ from .config import REPO, ROOM_KEYS, budgets, filled, load_toml, room_defaults, 
 from .context import NONE, TOPICAL, attachments_dir, chars, layer_dir, session_start
 from .ledger import Ledger
 from .mentions import Builder
-from .sources import PRIVATE_KEY
+from .sources import PRIVATE_KEY, on_lines
 from .texting import people as tpeople, sender as tsender
 from .workers import systemctl
 
@@ -202,11 +202,23 @@ def unshaped(line: bytes, values: tuple[str, ...] = ()) -> bytes:
     return text.encode(errors="surrogateescape")
 
 
+def keyed(data: bytes, at: set[int]) -> dict[tuple[int, bytes], bytes]:
+    """Each line (from 1, and its bytes as read, a newline too) that a private key runs over whose header's line is in `at`, the
+    key's part on it swapped for MARK (on_lines): the check names a key by its header's line alone, a line of its body holding
+    no shape, so a key written on real lines goes whole from there (until 2026-12-17 its header alone did), to its END line within
+    PRIVATE_KEY's bound, or cut short, its run of key letters; each line kept a line, so the file keeps its line count."""
+    text = data.decode(errors="surrogateescape")
+    swapped = WHOLE_KEY.sub(lambda mo: on_lines(mo[0], MARK) if text.count("\n", 0, mo.start()) + 1 in at else mo[0], text)
+    old, new = ([x + b"\n" for x in b.split(b"\n")] for b in (data, swapped.encode(errors="surrogateescape")))
+    old[-1], new[-1] = old[-1][:-1], new[-1][:-1]               # what follows the last newline, as rewrite parts the file
+    return {(i, x): y for i, (x, y) in enumerate(zip(old, new), 1) if x != y}
+
+
 def scrub(private: Path, state: Path, dry: bool = False, now: float | None = None) -> list[str]:
     """`yerk doctor --scrub`: each file the secrets check names copied first into <private>/backups/scrub-<day>/ (the
     example layer's into the state folder's, as the crash repair's), then the value on each line it named swapped for
-    MARK (a saved password or card number too, kept); a line per file, by file and line, never the value; "would
-    scrub" when `dry`, nothing written."""
+    MARK (a saved password or card number too, kept), and each line of a private key whose header's line it named (keyed);
+    a line per file, by file and line, never the value; "would scrub" when `dry`, nothing written."""
     now = time.time() if now is None else now
     conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
     m, out, values = memory.settings(private, state, dict(conf.get("memory", {}))), list[str](), kept(private)
@@ -215,8 +227,9 @@ def scrub(private: Path, state: Path, dry: bool = False, now: float | None = Non
         for f, hits in leaked(private, m, now, values).items():
             at, n, kinds = {h[0] for h in hits}, iter(range(1, 1 << 62)), ", ".join(dict.fromkeys(h[1] for h in hits))
             name = label(f, private, state)
-            try:
-                done = rewrite(f, keep, lambda x: unshaped(x, values) if next(n) in at else None, dry)
+            try:                                            # a key's line as read: one the file moved under since is no key's
+                whole = keyed(f.read_bytes(), at)
+                done = rewrite(f, keep, lambda x: unshaped(whole.get((i, x), x), values) if (i := next(n)) in at or (i, x) in whole else None, dry)
             except OSError as e:
                 out.append(f"{RED} {name}: not scrubbed, {type(e).__name__}: {words.no_paths(str(e))[:80]}")
                 continue

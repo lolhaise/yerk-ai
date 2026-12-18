@@ -2248,7 +2248,10 @@ class Workers:
     async def held_back(self, row: dict[str, Any], why: str) -> None:
         """A worker whose launch a hook held: no unit, settled once as one that did not start, its card and its row saying that
         alone (never the hook's words, nor its account); no completion hook and no relay, the hook told whom it tells; its account
-        free at once, so the line it was in goes on in the same round."""
+        free at once, so the line it was in goes on in the same round. A ledger another process holds past its wait settles
+        nothing (until 2026-12-17 the worker was then in no list until a restart): the row goes back among the live ones, held
+        (`held_back`, its why), out of any line, the error goes on, and the next minute's pass (reconcile) settles it so, as
+        complete's own; its account is its till then."""
         wid = str(row["id"])
         self.live.pop(wid, None)
         self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing
@@ -2257,8 +2260,12 @@ class Workers:
             self.watch.drop(Path(row["staging"]))
         row.update(waiting=0, unlaunched=True)
         end = {**ending(row, {}, "did not start", words.NOT_LAUNCHED), "unlaunched": True}
-        self.ledger.worker_set(wid, waiting=0, finished=round(end["finished"], 3), exit="did not start", exit_detail=words.NOT_LAUNCHED,
-                               result=end["result"], relay="skipped", relay_note=UNSTARTED)
+        try:
+            self.ledger.worker_set(wid, waiting=0, finished=round(end["finished"], 3), exit="did not start", exit_detail=words.NOT_LAUNCHED,
+                                   result=end["result"], relay="skipped", relay_note=UNSTARTED)
+        except sqlite3.Error:
+            self.live[wid] = {**row, "held_back": why}
+            raise
         await self._show(row, end)
         log.info("worker %s: not started, its launch held: %s", wid, why)
 
@@ -2609,7 +2616,9 @@ class Workers:
             if row.get("waiting"):
                 continue
             try:
-                if exited(d) or row.get("failed"):
+                if row.get("held_back"):                 # held at its launch, the ledger held at its settle: settled as held
+                    await self.held_back(row, str(row["held_back"]))
+                elif exited(d) or row.get("failed"):
                     await self.complete(wid)
                 elif row["unit"] not in units and await self._gone(row):
                     await self.complete(wid, lost=True)

@@ -106,6 +106,40 @@ def test_on_an_import_the_key_is_the_tell_not_the_value():
         assert sources.withheld(line) == (line, [])
 
 
+@pytest.mark.parametrize("nl,end", [("\n", True), ("\r\n", True), ("\n", False)], ids=["lf", "crlf", "cut-short"])
+def test_a_private_key_on_lines_of_its_own_leaves_whole_named_by_its_headers_line_and_every_line_is_kept(box, capsys, nl, end):
+    """A line at a time, the header went as its kind and the body stayed, each line of it with no shape to find it by."""
+    from test_sources import LINES
+    ws, priv, state = box
+    rows = [*LINES[:4], LINES[-1]] if end else LINES[:5]                 # a key's short last line; cut short, its last whole one
+    key = ["- 09:05 the server's key: -----BEGIN RSA " + "PRIVATE KEY-----", *rows] + ["-----END RSA " + "PRIVATE KEY-----"] * end
+    lines = ["# 2026-04-03", "- 09:00 the morning", *key, "- 09:10 the kettle is on the shelf", ""]
+    (ws / "memory/2026-04-03.md").write_bytes(nl.join(lines).encode())
+    assert run(ws, priv, state) == 0
+    out, copy = capsys.readouterr().out, (priv / "openclaw/helper/memory/2026-04-03.md").read_bytes()
+    assert copy.decode().split(nl) == [*lines[:2], "- 09:05 the server's key: [key withheld]", *["[key withheld]"] * (len(key) - 1), *lines[-2:]]
+    assert copy.count(b"\n") == len(lines) - 1 and not any(x.encode() in copy for x in rows)
+    assert [x for x in out.splitlines() if "2026-04-03" in x] == ["  memory/2026-04-03.md:3 (key)"] and "scrub: 4 lines in 2 files" in out
+
+
+def test_a_private_key_on_one_line_leaves_whole_on_an_import_too():
+    """Its header went as its kind, its body stayed on the line."""
+    from test_sources import LINES, pem
+    for key in (pem(nl=" "), pem(nl=" ", end=False), pem("PGP ", nl=" ", block=" BLOCK")):
+        out, hits = sources.withheld(f"- 09:05 the key: {key} for the server\n- 09:06 the end\n".encode())
+        assert (out, hits) == (b"- 09:05 the key: [key withheld] for the server\n- 09:06 the end\n", [(1, "key")]), key[:40]
+        assert not any(x.encode() in out for x in LINES[:-1])
+
+
+def test_a_header_a_sentence_names_and_a_password_line_leave_as_before():
+    """Guards: the header alone, the lines after it as they were; a password line to its end, as its kind."""
+    text = "- its file begins -----BEGIN RSA " + "PRIVATE KEY----- and no more\n- the shelf holds Internationalisation notes\n"
+    assert sources.withheld(text.encode()) == (b"- its file begins [key withheld] and no more\n- the shelf holds Internationalisation notes\n",
+                                               [(1, "key")])
+    assert sources.withheld(f"- 09:00 the morning\n- 09:06 {PASSWORD}\n".encode()) == (
+        b"- 09:00 the morning\n- 09:06 [password-line withheld]\n", [(2, "password line")])
+
+
 def test_a_second_run_writes_nothing_and_a_box_change_deletion_and_lost_part_are_carried(box, capsys):
     ws, priv, state = box
     assert run(ws, priv, state) == 0
