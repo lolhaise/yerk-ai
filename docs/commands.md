@@ -191,6 +191,12 @@ add a one-shot or a recurring job, remove one, or list them (the room's `schedul
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
+### yerk sites ACTION
+
+the keeper for outside sites (one per site family on this connection): ask, done, tell, inflight, grant, refuse, lift, pending, state; one JSON line, exit 0 go, 75 wait, 1 no, 69 the keeper cannot be read or written; off with no [sites] in yerkd.toml or with <state>/sites/keeper.off
+
+- `ACTION`: the action and its flags, --state and --private after it; --help for more
+
 ### yerk web-watch QUESTION
 
 a watch's line: one yes or no question asked of the web by the web plug-in's watch.mjs under node, one paid search a run and no model, nothing printed until the answer is yes at or above its line, one line then and no search after (exit 6 with no node on the PATH or no such file)

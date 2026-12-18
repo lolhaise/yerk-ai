@@ -3,11 +3,15 @@ the yield and the command. Every family, host, room, caller and number here is m
 from __future__ import annotations
 
 import json
+import os
+import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
 
-from yerk_ai import sites
+from yerk_ai import cli, sites
 
 ZONE = timezone(timedelta(hours=-5))
 FAM = {"heronboard": ("heronboard.example", "heron-apply.example"), "quillpost": ("quillpost.example",)}
@@ -36,6 +40,15 @@ def now_json(folder: Path) -> dict:
     return json.loads((folder / "now.json").read_text())
 
 
+def paused_until(k: sites.Keeper, family: str) -> str | None:
+    return k.state()["families"][family]["paused_until"]
+
+
+def rows(folder: Path, sql: str) -> list[tuple]:
+    with closing(sqlite3.connect(folder / "keeper.sqlite")) as c:
+        return c.execute(sql).fetchall()
+
+
 def test_a_pause_one_call_writes_is_answered_by_a_fresh_keeper_on_the_same_folder_and_now_json_holds_it(tmp_path):
     clock = Clock(on(10, 17))
     assert keeper(tmp_path, clock).tell("429", "made.up.reader", url="https://north.heronboard.example/jobs/9")["answer"] == "paused"
@@ -61,3 +74,171 @@ def test_with_keeper_off_or_no_sites_table_an_ask_goes_and_a_429_pauses_nothing(
     assert keeper(bare, clock, conf=None).tell("429", "made.up.reader", url="https://a.heronboard.example/")["answer"] == "kept"
     assert keeper(bare, clock, conf=None).ask(5, "21:00", "made.up.batch", family="heronboard")[0] == 0
     assert {f["paused_until"] for f in now_json(bare)["families"].values()} == {None} and now_json(bare)["off"] is True
+
+
+def test_a_429_on_one_host_pauses_another_host_of_its_family_for_another_caller_to_the_later_of_4am_and_twelve_hours(tmp_path):
+    clock = Clock(on(10, 4, 33))
+    k = keeper(tmp_path, clock)
+    assert k.tell("429", "made.up.reader", url="https://north.heronboard.example/jobs/9") == \
+        {"answer": "paused", "family": "heronboard", "paused_until": "2031-03-11T04:00:00-05:00"}
+    code, line = k.ask(2, "2031-03-10T09:00", "made.up.other", url="https://jobs.heron-apply.example/list")
+    assert (code, line["answer"], line["why"]) == (1, "no", "paused past your by (made.up.reader met a wall)")
+    late = keeper(tmp_path / "late", Clock(on(10, 17)))
+    assert late.tell("challenge", "made.up.reader", family="heronboard")["paused_until"] == "2031-03-11T05:00:00-05:00"
+    assert paused_until(keeper(tmp_path / "late", Clock(on(11, 5))), "heronboard") is None
+
+
+def test_a_second_pause_within_seven_days_lasts_72_hours_and_a_403_or_a_remote_rung_pauses_nothing(tmp_path):
+    clock = Clock(on(10, 17))
+    k = keeper(tmp_path, clock)
+    assert k.tell("403", "made.up.reader", url="https://north.heronboard.example/")["answer"] == "kept"
+    assert k.tell("challenge", "made.up.reader", url="https://north.heronboard.example/", rung="L3")["answer"] == "kept"
+    assert paused_until(k, "heronboard") is None
+    k.tell("429", "made.up.reader", url="https://north.heronboard.example/")
+    clock.at = on(13, 10)
+    assert k.tell("429", "made.up.batch", family="heronboard")["paused_until"] == "2031-03-16T10:00:00-05:00"
+    clock.at = on(25, 10)
+    assert k.tell("429", "made.up.batch", family="heronboard")["paused_until"] == "2031-03-26T04:00:00-05:00"
+
+
+def test_a_lift_is_refused_for_a_callers_name_and_done_for_the_owner_and_the_owning_room_recorded_with_who(tmp_path):
+    clock = Clock(on(10, 17))
+    k = keeper(tmp_path, clock)
+    k.tell("429", "made.up.reader", family="heronboard")
+    assert k.lift("heronboard", "made.up.batch", "it looks quiet") == \
+        (1, {"answer": "no", "family": "heronboard", "why": "only the owner or the owning room lifts a pause"})
+    assert paused_until(k, "heronboard") is not None
+    assert k.lift("heronboard", "owner", "a made-up reason") == (0, {"answer": "lifted", "family": "heronboard", "by": "owner"})
+    clock.at = on(10, 18)
+    k.tell("429", "made.up.reader", family="heronboard")
+    assert k.lift("heronboard", "made-up-owning-room", "another made-up reason")[0] == 0 and paused_until(k, "heronboard") is None
+    assert rows(tmp_path, "SELECT lifted_by, lift_why FROM pause ORDER BY id") == [("owner", "a made-up reason"),
+                                                                           ("made-up-owning-room", "another made-up reason")]
+
+
+def test_a_kept_family_grants_what_is_left_of_its_night_with_its_pace_and_a_watched_family_goes(tmp_path):
+    clock = Clock(on(10, 22))
+    k = keeper(tmp_path, clock)
+    first = k.ask(4, "23:30", "made.up.batch", family="heronboard")
+    assert first == (0, {"answer": "go", "id": 1, "family": "heronboard", "granted": 4, "pace_s": 4, "until": "2031-03-11T04:00:00-05:00"})
+    second = k.ask(4, "23:30", "made.up.other", url="https://south.heronboard.example/")
+    assert (second[0], second[1]["granted"], second[1]["pace_s"]) == (0, 3, 4)
+    assert k.ask(1, "23:30", "made.up.batch", family="heronboard") == (1, {"answer": "no", "id": 3, "family": "heronboard",
+                                                                              "why": "the night's budget is spent"})
+    assert k.ask(900, "23:30", "made.up.batch", family="quillpost")[1]["granted"] == 900
+    assert k.done(1, 2, 1, 0) == (0, {"answer": "done", "id": 1})
+    assert rows(tmp_path, "SELECT done_sent, done_429, done_challenge FROM ask WHERE id = 1") == [(2, 1, 0)]
+    clock.at = on(11, 4, 1)
+    assert k.ask(7, "05:00", "made.up.batch", family="heronboard")[1]["granted"] == 7
+
+
+def test_a_large_ask_waits_with_one_notice_until_the_owning_room_grants_or_refuses_and_past_its_by_is_no(tmp_path):
+    clock = Clock(on(10, 22))
+    k = keeper(tmp_path, clock, conf={**CONF, "quillpost": {"large": 50}})
+    code, line = k.ask(60, "23:30", "made.up.batch", family="quillpost", why="a made-up sweep")
+    assert (code, line) == (75, {"answer": "wait", "id": 1, "family": "quillpost", "at": "2031-03-10T22:10:00-05:00",
+                                 "why": "a large ask: sent to the owning room"})
+    assert k.ask(60, "23:30", "made.up.batch", family="quillpost")[0] == 75
+    assert k.pending() == ["keeper: made.up.batch asks for 60 requests on quillpost by 2031-03-10T23:30:00-05:00 (a made-up sweep). "
+                           "Grant: yerk sites grant 1 [--standing-per-night N --window HH:MM-HH:MM]; refuse: yerk sites refuse 1"]
+    assert k.answered(1, "granted") == (0, {"answer": "granted", "id": 1, "family": "quillpost"})
+    assert k.ask(60, "23:30", "made.up.batch", family="quillpost")[1] == {"answer": "go", "id": 1, "family": "quillpost", "granted": 60,
+                                                                          "pace_s": None, "until": "2031-03-11T04:00:00-05:00"}
+    assert k.answered(1, "refused") == (1, {"answer": "no", "id": 1, "why": "ask 1 waits for no answer (go)"})
+    assert k.ask(60, "23:30", "made.up.batch", family="quillpost")[1]["id"] == 2
+    k.answered(2, "refused")
+    assert k.ask(60, "23:30", "made.up.batch", family="quillpost") == (1, {"answer": "no", "id": 2, "family": "quillpost",
+                                                                          "why": "refused by the owning room"})
+    k.ask(60, "23:30", "made.up.batch", family="quillpost")
+    clock.at = on(10, 23, 31)
+    assert k.ask(60, "2031-03-10T23:30", "made.up.batch", family="quillpost")[1]["why"] == "your by has passed"
+    assert len(k.pending()) == 2
+
+
+def test_a_standing_grant_answers_the_next_nights_same_ask_inside_its_window_and_waits_outside_it(tmp_path):
+    clock = Clock(on(10, 22))
+    k = keeper(tmp_path, clock, conf={**CONF, "quillpost": {"large": 50}})
+    k.ask(60, "23:30", "made.up.batch", family="quillpost")
+    k.answered(1, "granted", 100, "21:30-23:45")
+    k.pending()
+    clock.at = on(11, 21, 40)
+    first, second = (k.ask(60, "23:30", "made.up.batch", family="quillpost") for _ in range(2))
+    assert (first[0], first[1]["granted"], second[0], second[1]["granted"]) == (0, 60, 0, 40)
+    assert k.pending() == []
+    clock.at = on(12, 9)
+    assert k.ask(60, "11:00", "made.up.batch", family="quillpost")[1]["answer"] == "wait"
+
+
+def test_a_seeded_standing_grant_goes_with_no_notice_and_only_the_owner_or_the_owning_room_seeds_one(tmp_path):
+    clock = Clock(on(10, 4, 20))
+    k = keeper(tmp_path, clock, conf={**CONF, "quillpost": {"large": 50}})
+    assert k.standing("made.up.batch", "quillpost", 5000, "04:15-07:25", "made.up.batch", "a made-up why")[0] == 1
+    assert k.standing("made.up.batch", "quillpost", 5000, "04:15-07:25", "made-up-owning-room", "the room's made-up word") == \
+        (0, {"answer": "granted", "standing": 1, "family": "quillpost"})
+    assert k.ask(1200, "07:25", "made.up.batch", family="quillpost")[1]["granted"] == 1200 and k.pending() == []
+    assert rows(tmp_path, "SELECT given_by, why FROM standing") == [("made-up-owning-room", "the room's made-up word")]
+
+
+def test_an_application_in_flight_holds_a_batch_of_its_family_until_its_end_and_ten_minutes(tmp_path):
+    clock = Clock(on(10, 14))
+    k = keeper(tmp_path, clock)
+    assert k.inflight("made-up-customer-room", "https://apply.heron-apply.example/form/3")["yield_until"] == "2031-03-10T14:25:00-05:00"
+    assert k.inflight("made-up-customer-room", "https://nowhere-in-a-family.example/")["family"] == ""
+    clock.at = on(10, 14, 5)
+    k.inflight("made-up-customer-room", "https://apply.heron-apply.example/form/4")
+    assert now_json(tmp_path)["families"]["heronboard"]["yield_until"] == "2031-03-10T14:30:00-05:00"
+    code, line = k.ask(3, "18:00", "made.up.batch", family="heronboard")
+    assert (code, line["at"], line["why"]) == (75, "2031-03-10T14:30:00-05:00", "an application is in flight on this family")
+    clock.at = on(10, 14, 30)
+    assert k.ask(3, "18:00", "made.up.batch", family="heronboard")[0] == 0
+
+
+def run(capsys, *argv: str) -> tuple[int, list[str]]:
+    code = cli.main(["sites", *argv])
+    return code, capsys.readouterr().out.splitlines()
+
+
+@pytest.fixture
+def made_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(sites, "FAMILIES", FAM)
+    (priv := tmp_path / "private").mkdir()
+    (priv / "yerkd.toml").write_text('[sites]\nroom = "made-up-owning-room"\n\n[sites.heronboard]\nper_night = 7\npace_s = 4\n')
+    return ["--state", str(tmp_path / "state"), "--private", str(priv)]
+
+
+def test_the_command_says_one_json_line_with_exit_0_75_1_and_69_and_tell_and_inflight_never_fail_their_caller(tmp_path, capsys, made_up):
+    soon, late = ((datetime.now().astimezone() + d).isoformat(timespec="seconds") for d in (timedelta(hours=1), timedelta(days=30)))
+    code, out = run(capsys, "ask", "--family", "heronboard", "--n", "3", "--by", late, "--caller", "made.up.batch", *made_up)
+    assert code == 0 and len(out) == 1 and json.loads(out[0])["granted"] == 3
+    assert run(capsys, "tell", "--url", "https://x.heronboard.example/a", "--what", "429", "--caller", "made.up.reader", *made_up)[0] == 0
+    code, out = run(capsys, "ask", "--family", "heronboard", "--n", "3", "--by", late, "--caller", "made.up.batch", *made_up)
+    assert code == 75 and len(out) == 1 and json.loads(out[0])["answer"] == "wait"
+    code, out = run(capsys, "ask", "--url", "https://y.heronboard.example/b", "--n", "3", "--by", soon, "--caller", "made.up.batch", *made_up)
+    assert code == 1 and len(out) == 1 and json.loads(out[0])["answer"] == "no"
+    blocked = tmp_path / "blocked"
+    blocked.write_text("a file where the state folder would be")
+    walled = ["--state", str(blocked), "--private", made_up[3]]
+    code, out = run(capsys, "ask", "--family", "heronboard", "--n", "3", "--by", late, "--caller", "made.up.batch", *walled)
+    assert code == 69 and len(out) == 1 and json.loads(out[0])["answer"] == "down"
+    assert run(capsys, "tell", "--family", "heronboard", "--what", "challenge", "--caller", "made.up.reader", *walled) == (0, [])
+    assert run(capsys, "inflight", "--room", "made-up-room", "--url", "https://x.heronboard.example/", *walled) == (0, [])
+    assert run(capsys, "tell", "--what", "a word it does not know", *made_up) == (0, [])
+
+    def broken(state: str | None, private: str | None) -> tuple[Path, object]:
+        raise RuntimeError("a made-up fault")
+    assert sites.main(["inflight", "--room", "made-up-room", "--url", "https://x.heronboard.example/"], broken, datetime.now) == 0
+    assert sites.main(["ask", "--family", "heronboard", "--n", "1", "--by", late, "--caller", "made.up.batch"], broken, datetime.now) == 69
+    assert "lift" in sites.parser().format_help()
+
+
+def test_pending_prints_each_notice_once_and_lift_through_the_command_takes_the_owner_alone(tmp_path, capsys, made_up):
+    run(capsys, "tell", "--family", "heronboard", "--what", "challenge", "--caller", "made.up.reader", *made_up)
+    code, out = run(capsys, "pending", *made_up)
+    assert code == 0 and len(out) == 1 and out[0].startswith("keeper: heronboard paused until ")
+    assert out[0].endswith(": made.up.reader met a challenge. Lift it: yerk sites lift --family heronboard --by owner|ROOM --why WORDS")
+    assert run(capsys, "pending", *made_up) == (0, [])
+    assert run(capsys, "lift", "--family", "heronboard", "--by", "made.up.reader", "--why", "w", *made_up)[0] == 1
+    assert run(capsys, "lift", "--family", "heronboard", "--by", "owner", "--why", "a made-up reason", *made_up)[0] == 0
+    code, out = run(capsys, "state", *made_up)
+    assert code == 0 and json.loads(out[0])["families"]["heronboard"]["paused_until"] is None
+    assert os.path.isfile(Path(made_up[1]) / "sites" / "keeper.sqlite")
