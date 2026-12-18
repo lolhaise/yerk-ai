@@ -1164,7 +1164,7 @@ def mark(line: str, by: str = "") -> str:
 
 def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Settings | None = None,
              read: Any = None, seen: dict[Path, str] | None = None, *, hits: Any = None, slug: str = "", on: Any = (),
-             confs: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
+             confs: dict[str, dict[str, Any]] | None = None, dropped: Any = ()) -> dict[str, Any] | None:
     """The refusal of a rule whose line as filed misses the prompting guide's shape (shape.filing: the doctor's per-line counts,
     its examples out) or the Claude docs' lesson shape (shape.lesson, 2026-11-09: one lesson, a one-line summary first, its reason,
     a brief body, a day-log cite in place of a quote the day log holds, plain sentences), each a line of `fix` with the words that
@@ -1173,7 +1173,7 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
     is not asked. Never refused here (shape.NOT_AT_GATE): a long sentence. A style limit is refused only with no reason.
     On a converted store, the six parts a rule is saved only with too (shape.parts, every model), one line a part: `hits`, the
     caller's curate.same lines for the clash; `slug`, the lesson a replace names (else its job's live lesson), whose rooms and
-    triggers it keeps.
+    triggers it keeps; and the try (tried), each still-resolving example cite of the old words carried or `dropped` by name.
     With GATE_OFF in the state folder the parts' misses are not refused, read on each call (gate_off)."""
     from . import shape                # shape reads this module's names as it loads
     from .config import budgets
@@ -1196,7 +1196,7 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
             with suppress(OSError, ValueError):
                 confs = table(s.private)
         parts = shape.parts(name, text, root=s.root, daily=s.daily, rooms=was.rooms if was else (), on=tuple(on) or (was.on if was else ()),
-                            slug=slug, hits=hits or (), limits=limits, seen=seen, confs=confs)
+                            slug=slug, hits=hits or (), limits=limits, seen=seen, confs=confs) | tried(was, text, s.daily, dropped)
         if parts:
             return {"ok": False, "error": words.RULE_PARTS, "fix": [*fix, *shape.part_lines(parts, s.docs)]}
     return {"ok": False, "error": words.RULE_SHAPE, "fix": fix} if fix else None
@@ -1207,9 +1207,23 @@ def gate_off(s: Settings) -> bool:
     return s.state is not None and (s.state / lessons.GATE_OFF).exists()
 
 
+def tried(was: lessons.Lesson | None, text: str, daily: Path, dropped: Any = ()) -> dict[str, list[str]]:
+    """A replace in place tried on its lesson's own examples: each Landed or Bounced cite of the old words that still resolves
+    (shape.cited) is carried into the new words, or named in `dropped` (`older`'s `cite | dropped: why`, curate.dropped)."""
+    from . import shape
+    if was is None:
+        return {}
+
+    def of(words: str) -> list[str]:
+        return [m[1] for ex in shape.INSIDE.findall(words) if (m := shape.SHOWN.match(ex.strip()))]
+    new, gone = set(of(text)), set(dropped or ())
+    lost = [c for c in dict.fromkeys(of(f"{was.summary} {was.body}")) if c not in new and c not in gone and not shape.cited(c, daily)]
+    return {"example kept": [f"the old words cite {c}" for c in lost]} if lost else {}
+
+
 def rule(s: Settings, room: str, mid: str, job: str, text: str, cap: int = 0, log: DailyLog | None = None,
          books: dict[str, str] | None = None, on: tuple[str, ...] = (), also: tuple[tuple[Path, int, str], ...] = (),
-         acronyms: frozenset[str] | None = None, read: Any = None) -> dict[str, Any]:
+         acronyms: frozenset[str] | None = None, read: Any = None, dropped: Any = ()) -> dict[str, Any]:
     """How a job is done from now on, from an owner's room, into RULES: the one file every room starts with and hears
     from on its next message when it changes (context.news), shared so read_memory reads it anywhere. One line with its
     room, message and time; the job's live line before it, in RULES or TOPIC_RULES, is marked superseded by the new one, never
@@ -1226,7 +1240,7 @@ def rule(s: Settings, room: str, mid: str, job: str, text: str, cap: int = 0, lo
     on = tuple(dict.fromkeys(t for x in on if (t := " ".join(re.sub(r"[,()\[\]]", " ", x).split()))))    # no comma or bracket: the mark's
     if not job or not body:
         return {"ok": False, "error": "a rule needs the job's short name and how it is done, both as text"}
-    if refused := unshaped(job, body, acronyms, s, read, on=on):
+    if refused := unshaped(job, body, acronyms, s, read, on=on, dropped=dropped):
         return refused
     if bad := [t for t in on if not wants(t)]:
         return {"ok": False, "error": f"nothing filed: a trigger needs a word that names something, not only words like a, the or how: {'; '.join(bad)}"}

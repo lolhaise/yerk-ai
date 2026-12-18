@@ -3743,7 +3743,8 @@ class Yerkd:
         (`topic`: the reply's clause and one machine-room notice, each naming the words it loads on: `triggers`, when given).
         Turned back first, nothing written: a line out of the prompting guide's shape or missing one of the six parts (memory.unshaped,
         shape.parts: a line of another job it clashes with stays open settled kept), then one with live lines of other jobs on the
-        same thing (curate.same) until `older` settles each (curate.settled). Each verdict is a line in the room's day log; a line superseded in the rules file or the topic rules is
+        same thing (curate.same) until `older` settles each (curate.settled); `older` also names an old example dropped
+        (curate.dropped). Each verdict is a line in the room's day log; a line superseded in the rules file or the topic rules is
         marked by the new one, and one in a rulebook, persona or voice file, which no room changes, is one notice in the machine
         room for whoever keeps that file."""
         if room not in self.rooms or not self.owner(room):
@@ -3753,8 +3754,9 @@ class Yerkd:
         topics, acronyms = shape.install(dict(self.conf.get("docs") or {}))
         read = shape.pages(shape.run_by(self.room_confs, self.state, self.models))    # every model a room runs: all load the rule
         listed, said = await asyncio.to_thread(curate.same, self.private, self.memory, self.room_confs, job, text, topics), curate.settled(older)
-        held = [{**x, "verdict": "kept"} for x in listed if said.get(x["cite"], ("",))[0] == "kept"]      # a clash kept stays open
-        if refused := memory.unshaped(job, text, acronyms, self.memory, read, hits=held, on=tuple(triggers or ()), confs=self.room_confs):
+        held, gone = [{**x, "verdict": "kept"} for x in listed if said.get(x["cite"], ("",))[0] == "kept"], curate.dropped(older)
+        if refused := memory.unshaped(job, text, acronyms, self.memory, read, hits=held, on=tuple(triggers or ()), confs=self.room_confs,
+                                      dropped=gone):        # a clash settled kept stays open: kept does not settle a clash
             return refused
         if open_ := [x for x in listed if x["cite"] not in said]:
             return {"ok": False, "error": words.RULE_SAME, "older": [{k: x[k] for k in ("cite", "text", "shares")} for x in open_]}
@@ -3763,7 +3765,7 @@ class Yerkd:
         cap = 0 if uncapped(self.budgets) else int(self.budgets["session_start"]["appended"]["rules"])     # 0: no strip, no topic filing
         also = tuple((x["path"], x["line"], x["text"]) for x in listed if x["kind"] in ("rules", "topics") and said[x["cite"]][0] == "superseded")
         r = await asyncio.to_thread(memory.rule, self.memory, room, mid, job, text, cap, self.daily, context.books(self.private, self.room_confs),
-                                    tuple(triggers or ()), also, acronyms, read)
+                                    tuple(triggers or ()), also, acronyms, read, gone)
         if not r["ok"]:
             return r
         for x in listed:                    # each verdict where a person can read it; a hand-kept file's line to its keeper, once

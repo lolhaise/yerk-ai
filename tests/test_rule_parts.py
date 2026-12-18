@@ -180,6 +180,18 @@ def test_t6_a_clash_is_settled_superseded_never_kept_and_agreement_rooms_apart_o
     assert r["ok"] and r["told"] == [line["cite"]]                                                 # told to its keeper, never refused
 
 
+def test_t7_a_replace_in_place_carries_its_old_examples_or_drops_each_by_name_with_why(tmp_path):
+    y = install(tmp_path)
+    hall = "Before a hall booking, ask the owner for the date, since the hall fills fast."
+    assert rule(y, hall + ex(3), "hall bookings")["ok"]
+    r = rule(y, hall + " Ask a day ahead." + ex(4, "Landed"), "hall bookings")
+    assert [x.split(";")[0] for x in lines(r, "example kept")] == [f"example kept: the old words cite {LOG}:3"]
+    assert rule(y, hall + " Ask a day ahead." + ex(3) + ex(4, "Landed"), "hall bookings")["ok"]             # carried
+    assert lines(rule(y, hall + ex(4, "Landed"), "hall bookings", [f"{LOG}:3 | dropped: moved"]), "example kept")   # one word: no why
+    r = rule(y, hall + ex(4, "Landed"), "hall bookings", [f"{LOG}:3 | dropped: the booking moved online"])
+    assert r["ok"] and f"{LOG}:3" not in (y.memory.root / "rules" / "hall-bookings.md").read_text()
+
+
 def test_t0_the_switch_lists_and_never_refuses_and_is_read_on_each_filing(tmp_path):
     y = install(tmp_path)
     off = y.state / lessons.GATE_OFF

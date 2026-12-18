@@ -513,7 +513,7 @@ def absolute(bare: str) -> list[str]:
 # sentence (PART_PINS), quoted off its fetched page by said(part, part=True).
 PARTS = ("reason", "scope", "example", "absolute", "one file", "clash")
 PART_PINS = {"reason": "why", "scope": "built-up", "example": "on record", "absolute": "exception", "one file": "on record",
-             "clash": "on record"}
+             "clash": "on record", "example kept": "on record"}
 DATING = re.compile(r"\bsince\s+(?:\d|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|"
                     r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|(?:mon|tues|wednes|thurs|fri|satur|sun)day|yesterday|today|last|then|"
                     r"earlier|before)\b)", re.I)             # a since that dates something says when, never why

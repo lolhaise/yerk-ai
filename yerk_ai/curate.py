@@ -750,6 +750,17 @@ def settled(older: list[str] | None) -> dict[str, tuple[str, str]]:
     return out
 
 
+def dropped(older: list[str] | None) -> dict[str, str]:
+    """`older`'s `daily/D.md:N | dropped: why` lines, an example of a replaced lesson's old words let go (memory.tried), cite -> why;
+    one with no reason of two words or more drops nothing, as settled reads a verdict."""
+    out = {}
+    for x in older or []:
+        c, _, v = str(x).partition("|")
+        if (m := re.match(r"\s*dropped\b[\s:,;.-]*(.*)", v, re.I | re.S)) and c.strip() and len(m[1].split()) > 1:
+            out[c.strip()] = " ".join(m[1].split())[:200]
+    return out
+
+
 def trailer(*xs: str) -> str:
     """The trailers of `xs` as one: every room and time, every message, each once."""
     ms = [m for x in xs if (m := TRAILER.search(x))]

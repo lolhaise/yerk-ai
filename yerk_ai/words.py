@@ -295,7 +295,8 @@ PART_FIX = {"reason": "give it its reason with because, so that or why, since a 
                        "Landed for one the owner took, since a cite of the reply shows the rule at work",
             "absolute": "write in where or when it applies and the case that lifts it, or even when asked if nothing does",
             "one file": "file this as that job, word for word, so the job keeps one file",
-            "clash": "file that job again with the case in it, or settle it superseded; kept does not settle a clash"}
+            "clash": "file that job again with the case in it, or settle it superseded; kept does not settle a clash",
+            "example kept": "keep it in the new words, or drop it by name in `older` as `daily/D.md:N | dropped: why`, two words of why"}
 PART_LINE = "{part}: {said}; {fix}"
 PART_SINCE = ", since the docs say {sentence}"
 TOPICS_MOVED = "{n} rule{s} moved to rules-topics.md\nfrom rules-overflow.md, once\neach loads when its topic comes up"
