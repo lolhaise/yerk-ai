@@ -4035,4 +4035,9 @@ secs = 60
 # it is not built, by the same one rule, not folded to fit: abilities.py 3 (`told_cost` in state, census, brief and asked),
 # daemon.py 1 (recall_for reads it at the call). The tools' texts, the mechanics and words.py's lines were reworded in
 # place, the plug-in's own lines are outside this count.
+# 2026-12-18, needs-limit-2026-12-18: a need worker that dies on its account's limit rests that account and spends no try
+# of its need, and at [needs] at_once 1 a need's worker starts only on an account with room, else it waits (the owner's
+# ask: the needs pipeline moves off an account at its limit, as a room's chat does), not folded to fit: pipeline.py 45
+# (pool, pick at 1, opens, rested, hit), workers.py 21 (limit), words.py 4, config.py 2 ([needs] key texts), daemon.py 1.
+# Under the ceiling: no figure.
 lines = 65000
