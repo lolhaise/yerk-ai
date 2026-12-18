@@ -213,10 +213,11 @@ def reader(card: Path) -> memory.Reader | None:
 
 def packs(s: memory.Settings, private: Path, logs: list[Path], days: list[date]) -> tuple[dict[Path, list[tuple[Path, int, str]]], set[str]]:
     """Per card, every kept source line naming it that the card does not cite yet, newest day first, each once, as the
-    card's reader may read it, to PACK_CHARS a day; and the words the night says as names."""
+    card's reader may read it, to PACK_CHARS a day; and the words the night says as names. A moved card (memory.moves) has
+    no pack: its names read its target's, so no line lands on it and makes its pointer words."""
     out, src = {}, [(d, p, rows) for d in reversed(days) for p, rows in sources(s, private, logs, d)]
     said_as, moved = proper(src), memory.moves(s.root, memory.local_day(s))
-    for card in sorted((s.root / "facts").glob("*.md")):
+    for card in (c for c in sorted((s.root / "facts").glob("*.md")) if c.resolve() not in moved):
         text, who = card.read_text(errors="replace"), reader(card)
         pat, pack, said, size = names(card, text, said_as, moved), list[tuple[Path, int, str]](), set(), dict[date, int]()
         had = {(f, j) for m in map(LINE.match, text.splitlines()) if m for path, lo, hi, _ in cites(m[3])
@@ -409,10 +410,12 @@ def promote(s: memory.Settings, private: Path, state: Path, conf: dict[str, Any]
     if reason := unheld(out["bench"][0]):
         out["checked"].append(f"nothing landed: {reason}")
         return out
-    write_private(state / RUN, json.dumps({"pid": os.getpid(), "at": at, "lines": [[c.name, x] for c, x in land]}))   # on trial
-    for c in dict.fromkeys(c for c, _ in land):
-        add = "".join(f"{x}\n" for k, x in land if k == c).encode()
-        with memory.daily_lock(s.daily):
+    with memory.daily_lock(s.daily):                     # a card a merge moved since its pack was read: its lines go to its target
+        to = {c: t for c, t in memory.moves(s.root, memory.local_day(s)).items() if memory.file_class(c) == memory.file_class(t)}
+        land =[(s.root / "facts" / to[c.resolve()].name if c.resolve() in to else c, x) for c, x in land]
+        write_private(state / RUN, json.dumps({"pid": os.getpid(), "at": at, "lines": [[c.name, x] for c, x in land]}))   # on trial
+        for c in dict.fromkeys(c for c, _ in land):
+            add = "".join(f"{x}\n" for k, x in land if k == c).encode()
             doctor.rewrite(c, backup, lambda x: None if x.endswith(b"\n") else x + (b"\n" if x else b"") + add, False)
     for _ in range(int(conf.get("index_wait", 600))):    # yerk-index takes the new lines in before the bench reads them
         if taken(s, list(dict.fromkeys(c for c, _ in land))):

@@ -3,14 +3,15 @@ ones from each day's sources. Its cases, layer 11: the pack filter's four bugs f
 an emoji before SUPERSEDED still supersedes, names in any case, relation words find a person's lines); the wall by class (a card in a person's
 room's class gets nothing from the owner's private sources, and her room never reads a promoted private line); the sweep (repeats, superseded and
 past-date lines blank, a cite moved only on one exact match, every other drift a finding, a backup first); the promotion's gates (a worker that
-sees the pack alone, the knock-down, shape, head, secret, repeat, every cite a pack line, the bench); `--since`; a dry run; the morning line."""
+sees the pack alone, the knock-down, shape, head, secret, repeat, every cite a pack line, the bench); `--since`; a dry run; the morning line;
+a moved card (no pack of its own, and a line meant for one moved while the night runs lands on its target, never across a class)."""
 import json
 import shutil
 from datetime import datetime, timezone
 
 import pytest
 
-from yerk_ai import curate, memindex, memory, morning, words
+from yerk_ai import cards, curate, memindex, memory, morning, words
 from yerk_ai.accounts import Cooldowns, load_accounts
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.ledger import Ledger
@@ -440,3 +441,71 @@ def test_a_blind_bench_holds_nothing(layer, monkeypatch):
     assert curate.bench(s) is None
     monkeypatch.setattr(curate.memory, "bench", lambda s: {"ok": True, "top_k": 10, "top_1": 5, "blind": []})
     assert curate.bench(s)["top_k"] == 10
+
+
+def moved_layer(layer, addie):
+    """The layer with `addie` as facts/addie.md and an Oct 20 line on Addie, line 7 of that day's log."""
+    priv, state, s, log = layer
+    (s.root / "facts" / "addie.md").write_text(addie)
+    day = s.daily / "2026-10-20.md"
+    day.write_text(day.read_text() + said(20, 5, "Addie fixed the example fence") + "\n")
+    return "- Addie: fixed the example fence (src: memory/daily/2026-10-20.md:7)"
+
+
+def test_a_moved_card_gets_no_pack_its_names_read_its_targets_and_a_line_proposed_by_its_name_never_lands_on_it(layer, monkeypatch):
+    """A card a merge moved (memory.moves) is no card the night writes on: its lines go to the card its pointer names, whose pack
+    its names read, and it keeps its pointer, emptied, so it stays moved."""
+    priv, state, s, log = layer
+    moved = "# Addie\n# moved to: ada\n\n\n"
+    line = moved_layer(layer, moved)
+    pk, _ = curate.packs(s, priv, [], [datetime(2026, 10, 20).date()])
+    assert s.root / "facts" / "addie.md" not in pk and any("Addie fixed" in x for _, _, x in pk[s.root / "facts" / "ada.md"])
+    monkeypatch.setattr(curate, "bench", lambda s: {"top_k": 10, "top_1": 5, "at": "now", "seconds": 1.0})
+    monkeypatch.setattr(curate, "taken", lambda s, cards: True)
+    calls: list = []
+    r = curate.run(priv, state, now=NOW, model=fake([f"addie.md: {line}\nada.md: {line}", f"KEEP addie.md: {line}\nKEEP ada.md: {line}"], calls))
+    assert r["landed"] == [f"ada.md: {line}"] and (s.root / "facts" / "ada.md").read_text().endswith(line + "\n")
+    assert not any("addie.md (as it stands)" in p or "pack addie.md" in p for p, _ in calls)
+    assert (s.root / "facts" / "addie.md").read_text() == moved
+    assert memory.moves(s.root, memory.local_day(s)) == {(s.root / "facts" / "addie.md").resolve(): (s.root / "facts" / "ada.md").resolve()}
+
+
+def test_a_card_moved_while_the_night_runs_takes_none_of_its_lines_they_land_on_its_target(layer, monkeypatch):
+    """The owner merges a card between its pack and its landing: its lines follow the pointer the merge left, under the writers'
+    lock, so the card stays emptied and moved; a pointer to a card of another class is never followed."""
+    priv, state, s, log = layer
+    line = moved_layer(layer, "# Addie\n\n- Addie: mends the example nets (src: memory/daily/2026-10-19.md:4)\n")
+    monkeypatch.setattr(curate, "bench", lambda s: {"top_k": 10, "top_1": 5, "at": "now", "seconds": 1.0})
+    monkeypatch.setattr(curate, "taken", lambda s, cards: True)
+    calls: list = []
+
+    def model(prompt, tools):
+        calls.append((prompt, tools))
+        if len(calls) == 2:                          # the owner's merge, while the knock-down reads
+            assert cards.merge(s, priv, "addie", "ada", go=True) == 0
+        return [f"addie.md: {line}", f"KEEP addie.md: {line}"][len(calls) - 1] if len(calls) <= 2 else ""
+    r = curate.run(priv, state, now=NOW, model=model)
+    assert "=== pack addie.md" in calls[0][0] and r["landed"] == [f"ada.md: {line}"]
+    assert (s.root / "facts" / "ada.md").read_text().endswith("- Addie: mends the example nets (src: memory/daily/2026-10-19.md:4)\n"
+                                                              f"{line}\n")
+    assert (s.root / "facts" / "addie.md").read_text() == "# Addie\n# moved to: ada\n\n"
+    assert {c.name: t.name for c, t in memory.moves(s.root, memory.local_day(s)).items()} == {"addie.md": "ada.md"}
+    assert json.loads((state / "curate.json").read_text())["landed"] == r["landed"] and not (state / curate.RUN).exists()
+
+
+def test_a_line_never_follows_a_pointer_written_by_hand_onto_a_card_of_another_class(layer, monkeypatch):
+    """A merge keeps to one class; a pointer written by hand while the night runs, from the owner's card to her room's, is never
+    followed: the owner's line stays off her card, on the card it was read for."""
+    priv, state, s, log = layer
+    line, hers = moved_layer(layer, "# Addie\n\n- Addie: mends the example nets (src: memory/daily/2026-10-19.md:4)\n"), s.root / "facts" / "ada-for-her.md"
+    before = hers.read_text()
+    monkeypatch.setattr(curate, "bench", lambda s: {"top_k": 10, "top_1": 5, "at": "now", "seconds": 1.0})
+    monkeypatch.setattr(curate, "taken", lambda s, cards: True)
+    calls: list = []
+
+    def model(prompt, tools):
+        calls.append((prompt, tools))
+        if len(calls) == 2:
+            (s.root / "facts" / "addie.md").write_text("# Addie\n# moved to: ada for her\n\n\n")
+        return [f"addie.md: {line}", f"KEEP addie.md: {line}"][len(calls) - 1] if len(calls) <= 2 else ""
+    assert curate.run(priv, state, now=NOW, model=model)["landed"] == [f"addie.md: {line}"] and hers.read_text() == before
