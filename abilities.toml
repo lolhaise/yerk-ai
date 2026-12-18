@@ -2227,6 +2227,17 @@ needs = "a running yerk-index (it builds the name index when a fact file changes
 free_path = "this is the free path"
 layer = 4
 
+# need-2026-12-18-206: a room asked to merge a person's cards found the merge refusing a card already moved to the target,
+# though lines had been put on it after its move: the night's promotion read a pack for a moved card too, by its own name.
+[abilities.moved-cards]
+state = "built"
+what = "Keeps a merged card merged: a fact card that `yerk cards merge` emptied and pointed at another (`# moved to: <name>`) takes no new line, since each writer follows its pointer: `remember` files a fact named for it on its target, and the night's curation reads no pack for it, its names reading its target's, and puts a line meant for a card moved while it ran on that card's target, never across a class. A card that lines were put on after its move, live again and its pointer only words, merges into the card its pointer names by the same `yerk cards merge A B`, its lines moving as any merge's and that pointer kept in its place."
+tier = "free"
+needs = "nothing to set; a card is moved by `yerk cards merge`"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["moved card", "moved-to pointer", "moved to pointer", "lines on a moved card", "merge refuses the card"]
+
 [abilities.topic-recall]
 state = "built"
 what = "The room's own lines of the last 14 days that share the message's key terms, put in front of the model under the same 1,500-character cap."
@@ -3279,6 +3290,7 @@ abilities = [
   "logins-now",
   "memory-index",
   "mention-recall",
+  "moved-cards",
   "new-room",
   "open-loops",
   "owner-config",

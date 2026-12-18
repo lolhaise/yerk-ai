@@ -1,6 +1,7 @@
 """Checks that two cards for one person, two fact files in the memory, become one. The cases: a card is live or emptied (memory.live), an
 emptied card may say where it moved (`# moved to: <name>`, memory.moves) and then answers by its names as its target, `yerk cards merge A B`
-moves one card's live lines onto another's end and leaves it moved, recall's walk goes on through what the merge moved, deep recall hands no
+moves one card's live lines onto another's end and leaves it moved (one written on after its move, into the card its pointer names,
+its pointer kept), recall's walk goes on through what the merge moved, deep recall hands no
 front matter line and no card title, and `yerk cards near` lists the cards sharing a first word. Every name here is made up."""
 from __future__ import annotations
 
@@ -186,14 +187,16 @@ def test_the_merge_plan_writes_nothing_and_go_moves_each_live_line_once_in_order
 def test_each_refusal_of_a_merge_writes_nothing_and_says_why_in_one_line(tmp_path, capsys, monkeypatch):
     s, private = tree(tmp_path, {**MERGE, "facts/bea-quay.md": "# Bea Quay\n\n\n", "facts/cal.md": "# Cal\n\n# moved to: ada example\n",
                                  "facts/brim.md": "---\nclass: shared\n---\n# Brim\n\n- Brim: bakes.\n", "facts/MEMORY.md": "# Notes\n\n- a note\n",
-                                 "facts/dot.md": "# Dot\n\n- Dot: rows.\n# moved to: ada example\n", "notes.md": "# Notes\n\n- Ada: a note.\n"})
+                                 "facts/dot.md": "# Dot\n\n- Dot: rows.\n# moved to: cal\n", "notes.md": "# Notes\n\n- Ada: a note.\n",
+                                 "facts/eve.md": "# Eve\n# moved to: ada example\n- Eve: rows.\n# moved to: ada example\n"})
     (s.root / "facts" / "out.md").symlink_to(tmp_path / "outside.md")
     (tmp_path / "outside.md").write_text("# Out\n\n- Out: far.\n")
     before = snap(tmp_path)
     for a, b, why in (("addie", "addie.md", "are one card"), ("addie", "brim", "a merge keeps to one class and room"),
                       ("addie", "bea quay", "bea-quay.md is emptied"), ("addie", "cal", "cal.md is moved to ada-example"),
                       ("addie", "nobody", "no fact card of the tree"), ("addie", "MEMORY", "a curated file"), ("addie", "out", "a link out of the tree"),
-                      ("addie", "notes.md", "no fact card of the tree"), ("dot", "ada example", "a second would be words")):
+                      ("addie", "notes.md", "no fact card of the tree"), ("dot", "ada example", "a second would be words"),
+                      ("eve", "ada example", "a second would be words")):        # a pointer to another card, two to B
         for go in (False, True):
             assert cards.merge(s, private, a, b, go) == 2, (a, b)
             err = capsys.readouterr().err
@@ -337,3 +340,25 @@ def test_a_merge_across_two_rooms_of_one_class_is_refused_and_writes_nothing(tmp
         err = capsys.readouterr().err
         assert "a merge keeps to one class and room" in err and len(err.splitlines()) == 1 and snap(tmp_path) == before, err
     assert cards.merge(s, private, "quay", "quay-three", go=True) == 0                                  # one room: merged
+
+
+def test_a_card_written_on_after_its_move_merges_into_the_card_its_pointer_names_and_keeps_that_one_pointer(tmp_path, capsys):
+    """A line put on a moved card after its move makes it live and its pointer words (memory.moves), so each reader and writer took
+    it as a card of its own again. The merge into the card its pointer names moves those lines as any merge does, a line B holds
+    word for word not again, and keeps that pointer in its place: the card is moved again, and run twice nothing moves."""
+    after = [line(8, "Addie: rows the ferry on Mondays."), B_LINES[2]]
+    s, private = tree(tmp_path, {"facts/addie.md": "# Addie\n# moved to: ada example\n\n" + "\n".join(after) + "\n",
+                                 "facts/ada-example.md": "\n".join(B_LINES) + "\n"})
+    facts = s.root / "facts"
+    assert memory.moves(s.root, TODAY) == {}
+    assert cards.merge(s, private, "addie", "ada example", go=True) == 0
+    out = capsys.readouterr().out
+    assert "2 lines move" in out and "1 of these already" in out and 'line 2 reading "# moved to: ada example"' in out
+    assert (facts / "addie.md").read_text() == "# Addie\n# moved to: ada example\n\n\n\n"
+    assert (facts / "ada-example.md").read_text() == "\n".join([*B_LINES, after[0]]) + "\n"
+    assert (s.root / "superseded.tsv").read_text() == ("memory/facts/addie.md:4\tmemory/facts/ada-example.md:5\n"
+                                                       "memory/facts/addie.md:5\tmemory/facts/ada-example.md:3\n")
+    assert memory.moves(s.root, TODAY) == {facts / "addie.md": facts / "ada-example.md"}
+    merged = snap(s.root)
+    assert cards.merge(s, private, "addie", "ada example", go=True) == 0 and snap(s.root) == merged
+    assert "nothing to move" in capsys.readouterr().out
