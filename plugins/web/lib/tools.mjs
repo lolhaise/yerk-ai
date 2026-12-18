@@ -24,6 +24,7 @@ import { paidDomainEntry } from "./search/engines.js";
 import { runSearchPlus } from "./search/provider.js";
 import { resolvePluginSettings } from "./search/util.js";
 import { truncateSanitized, wrapWebContent } from "./untrusted.mjs";
+import { keeperOf } from "./sites.mjs";
 
 export const AT = where();
 
@@ -285,6 +286,7 @@ export async function webFetch(args, { signal, deps = {}, at = AT } = {}) {
   try {
     p = await runFetchPlus({ url, extractMode: "markdown" }, { config: { ...rest, ...dirsOf(at, "fetch") } }, { signal, capMs, told: at.told }, {
       ...deps,
+      keeper: deps.keeper === undefined ? keeperOf(at) : deps.keeper,
       credentials: { apiKey: key.value || undefined, projectId: project.value || undefined },
     });
   } catch (err) {
@@ -650,7 +652,7 @@ export async function webBrowser(args, { deps = {}, at = AT } = {}) {
   const chrome = settings.browserEngine === "chrome";
   if (args.action === "open" && !(chrome ? chromePresent(settings) : localBrowserPresent(settings))) return refuse(chrome ? NO_CHROME : NO_BROWSER);
   try {
-    const out = await browse(args, { work: workOf(at), root: rootOf(at), settings, deps, worker: Boolean(at.worker), room: at.room });
+    const out = await browse(args, { work: workOf(at), root: rootOf(at), settings, deps: { ...deps, keeper: deps.keeper === undefined ? keeperOf(at) : deps.keeper }, worker: Boolean(at.worker), room: at.room });
     return typeof out === "string" ? { content: [{ type: "text", text: out }] } : refuse(out.refused);
   } catch (err) {
     return refuse(`web_browser ${args.action}: ${firstLine(err)}`);

@@ -22,6 +22,7 @@ import { collapse, extractHtml, extractMarkdown, markdownToText } from "./extrac
 import { runSessionRung, wallFromNavError } from "./l3.js";
 import { closeLocalBrowser, localBrowserPresent, localBrowserRung, localBrowserState, localCooldownFor, localFetchRung, localTrawlRung, markLocalBlocked, rememberRead, siteMemoryPlan, takeLocalSlot } from "./local.js";
 import { appendCallLog, hostOf, isPrivateHost, recordUsage, resolveSettings, syncProjectUsage } from "./util.js";
+import { pausedFor, tellKeeper } from "../sites.mjs";
 
 const WALL_TEXT = {
   no_key: ["No Browserbase API key is configured, so no rung could run.", "no", "Put a Browserbase key in the private folder's secrets/browserbase.key, or turn the free rungs on (localEnabled)."],
@@ -506,7 +507,11 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
     bbFrom = "L3";
     total = Math.min(total, settings.hopelessMaxSeconds * 1000);
   };
-  const cool = settings.localEnabled && !l3First ? localCooldownFor(settings, hostLc) : null;
+  // The keeper for outside sites (../sites.mjs, deps.keeper): a host whose family is paused rests from this machine as a host in
+  // local cooldown does, and a local rung's challenge or 429 on a family's host is told beside markLocalBlocked, never waited on.
+  const paused = settings.localEnabled && !l3First ? pausedFor(deps.keeper, hostLc, clock()) : null;
+  const told = (a) => tellKeeper(deps.keeper, url, a?.verdict === "challenge" ? "challenge" : a?.status === 429 ? "429" : "", a?.rung || "", clock());
+  const cool = paused ? { until: paused.pausedUntil, skip: "all", why: `keeper:${paused.family}` } : settings.localEnabled && !l3First ? localCooldownFor(settings, hostLc) : null;
   if (cool?.skip === "all") bbFrom = settings.bbFetchAfterLocal ? memBb : "L3";
   const capped = settings.localEnabled && !l3First && cool?.skip !== "all" ? takeLocalSlot(settings, hostLc) : "off";
   if (!capped) {
@@ -531,7 +536,7 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
       f2 = guard(guestGate(await (deps.localBrowserRung || localBrowserRung)({ url, settings, extractMode, signal, budgetMs: Math.min(settings.localBrowserMaxSeconds * 1000, left() - 15000), guest: bookings })));
       attempts.push(f2);
       if (f2.ok) {
-        if (f1 && isLocalBlock(f1)) markLocalBlocked(settings, hostLc, f1.outcome, "F1");
+        if (f1 && isLocalBlock(f1)) markLocalBlocked(settings, hostLc, f1.outcome, "F1"), told(f1);
         finish(f2);
         return successPayload({ url, win: f2, attempts, extractMode, startedAt });
       }
@@ -549,14 +554,14 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
       if (!f3.skipped) attempts.push(f3);
       if (f3.next === "stop") return fail(pickWall(attempts));
       if (f3.ok) {
-        if (f2 && isLocalBlock(f2)) markLocalBlocked(settings, hostLc, f2.outcome, "F12");
+        if (f2 && isLocalBlock(f2)) markLocalBlocked(settings, hostLc, f2.outcome, "F12"), told(f2);
         finish(f3);
         return successPayload({ url, win: f3, attempts, extractMode, startedAt });
       }
       partial = f3.partial || partial;
       if (!hopeless && !f3.skipped && f2 && challengeKind(f2) && challengeKind(f2) === challengeKind(f3)) capHopeless(challengeKind(f3));
     }
-    if (f2 && isLocalBlock(f2)) markLocalBlocked(settings, hostLc, f2.outcome, "all");
+    if (f2 && isLocalBlock(f2)) markLocalBlocked(settings, hostLc, f2.outcome, "all"), told(f2);
     // Past the free browser a page F1 read as a login wall starts Browserbase at its browser, as before: a fetch cannot sign in.
     if (f1?.verdict === "login") bbFrom = "L3";
   }
