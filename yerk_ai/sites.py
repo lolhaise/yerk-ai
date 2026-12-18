@@ -39,6 +39,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
     "glassdoor": ("glassdoor.com",)}
 OFF, DB, NOW = "keeper.off", "keeper.sqlite", "now.json"
 GO, WAIT, NO, DOWN = 0, 75, 1, 69                       # the exit codes: go, wait (EX_TEMPFAIL), no, the keeper unreachable
+NO_PRIVATE = "no private folder: pass --private or set $YERK_PRIVATE"   # the why of every call that has none (main)
 LARGE = 3000                                            # a watched family's large ask, unless [sites.FAMILY] large says
 HOUR, DAY = 3600.0, 86400.0
 INFLIGHT, YIELD, HELD = 15 * 60.0, 10 * 60.0, 10 * 60.0  # an application kept, the batches' yield after it, a held ask's look
@@ -319,7 +320,7 @@ class Parser(argparse.ArgumentParser):
 
 def parser() -> argparse.ArgumentParser:
     common = Parser(add_help=False)
-    common.add_argument("--private", help="private folder (default: $YERK_PRIVATE)")
+    common.add_argument("--private", help="private folder (default: $YERK_PRIVATE; with neither, every action refuses)")
     common.add_argument("--state", help="state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
     p = Parser(prog="yerk sites", description="the keeper for outside sites: one JSON line; exit 0 go, 75 wait, "
                                 "1 no, 69 the keeper cannot be read or written")
@@ -386,10 +387,12 @@ def run(o: argparse.Namespace, k: Keeper) -> tuple[int, Any]:
     return GO, k.state(o.write)
 
 
-def main(argv: list[str], where: Callable[[str | None, str | None], tuple[Path, Any]], now: Callable[[], datetime],
+def main(argv: list[str], where: Callable[[str | None, str | None], tuple[Path, Any] | None], now: Callable[[], datetime],
          families: dict[str, tuple[str, ...]] | None = None) -> int:
-    """`yerk sites ...`: `where(state, private)` names the keeper's folder and the install's [sites]. One JSON line out
-    (pending: its plain lines). tell and inflight never fail a caller: any error is one line on stderr and exit 0."""
+    """`yerk sites ...`: `where(state, private)` names the keeper's folder and the install's [sites], or None for a call with
+    no private folder of the install's: then every action refuses before anything is read or written, the NO_PRIVATE line
+    and exit 69 (tell and inflight 0). One JSON line out (pending: its plain lines). tell and inflight never fail a caller:
+    any error is one line on stderr and exit 0."""
     soft = bool(argv) and argv[0] in ("tell", "inflight")
     try:
         o = parser().parse_args(argv)
@@ -397,7 +400,10 @@ def main(argv: list[str], where: Callable[[str | None, str | None], tuple[Path, 
         print(f"yerk sites: {e}", file=sys.stderr) if soft else print(json.dumps({"answer": "no", "why": f"usage: {e}"}))
         return 0 if soft else 2
     try:
-        code, out = run(o, Keeper(*where(o.state, o.private), now, families))
+        if (w := where(o.state, o.private)) is None:           # settings not the install's: no answer on them, none in its state
+            code, out = (0 if soft else DOWN), {"answer": "no", "why": NO_PRIVATE}
+        else:
+            code, out = run(o, Keeper(*w, now, families))
     except Exception as e:                                   # tell and inflight: never their caller's failure
         if soft:
             print(f"yerk sites {o.do}: not kept ({type(e).__name__}: {e})", file=sys.stderr)

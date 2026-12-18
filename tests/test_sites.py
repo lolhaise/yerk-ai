@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from yerk_ai import cli, sites
+from yerk_ai.config import EXAMPLE_PRIVATE
 
 ZONE = timezone(timedelta(hours=-5))
 FAM = {"heronboard": ("heronboard.example", "heron-apply.example"), "quillpost": ("quillpost.example",)}
@@ -285,6 +286,64 @@ def test_an_install_whose_settings_have_no_sites_table_or_no_file_at_all_runs_th
         code, out = run(capsys, "ask", "--family", "heronboard", "--n", "3", "--by", "2099-01-01T00:00", "--caller", "made.up.batch", *where)
         assert (code, json.loads(out[0])["answer"], json.loads(out[0])["why"]) == (0, "go", "the keeper is off"), case
         assert now_json(priv.parent / "state" / "sites")["off"] is True, case
+
+
+NO_PRIVATE = {"answer": "no", "why": "no private folder: pass --private or set $YERK_PRIVATE"}
+
+
+def test_a_sites_command_with_no_private_folder_refuses_and_leaves_the_state_as_it_was(tmp_path, capsys, monkeypatch, made_up):
+    # A keeper that is on, in the folder an install's own state falls back to, then every action with neither --private nor
+    # $YERK_PRIVATE (so the private folder is the fake example layer, whose settings hold no [sites]): with no flag at all, and
+    # with --state alone, the add-on's tail on a server with no private folder.
+    late = (datetime.now().astimezone() + timedelta(days=30)).isoformat(timespec="seconds")
+    home = tmp_path / "xdg" / "yerk"
+    assert run(capsys, "tell", "--family", "heronboard", "--what", "challenge", "--caller", "made.up.reader", "--state", str(home), *made_up[2:])[0] == 0
+    folder = home / "sites"
+    before, names = {n: (folder / n).read_bytes() for n in ("now.json", "keeper.sqlite")}, sorted(os.listdir(folder))
+    assert json.loads(before["now.json"])["off"] is False and json.loads(before["now.json"])["families"]["heronboard"]["paused_until"]
+    monkeypatch.delenv("YERK_PRIVATE", raising=False)
+    monkeypatch.delenv("YERK_STATE", raising=False)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+    calls = [("ask", ["--family", "heronboard", "--n", "3", "--by", late, "--caller", "made.up.batch"], 69), ("state", [], 69),
+             ("pending", [], 69), ("tell", ["--url", "https://x.heronboard.example/a", "--what", "429", "--caller", "made.up.reader"], 0),
+             ("inflight", ["--room", "made-up-room", "--url", "https://x.heronboard.example/"], 0), ("state", ["--write"], 69),
+             ("done", ["--id", "1", "--sent", "0", "--r429", "0", "--challenges", "0"], 69), ("grant", ["1", "--by", "owner"], 69),
+             ("refuse", ["1", "--by", "owner"], 69), ("lift", ["--family", "heronboard", "--by", "owner", "--why", "a made-up reason"], 69)]
+    for flags in ([], ["--state", str(home)]):
+        for action, args, code in calls:
+            got, out = run(capsys, action, *args, *flags)
+            assert (got, [json.loads(line) for line in out]) == (code, [NO_PRIVATE]), (action, args, flags)
+    assert {n: (folder / n).read_bytes() for n in before} == before and sorted(os.listdir(folder)) == names
+    never = tmp_path / "a-state-folder-never-made"
+    assert run(capsys, "tell", "--family", "heronboard", "--what", "429", "--caller", "made.up.reader", "--state", str(never))[0] == 0
+    assert run(capsys, "state", "--write", "--state", str(never))[0] == 69 and not never.exists()
+    assert run(capsys, "pending", "--state", str(home), "--private", str(EXAMPLE_PRIVATE)) == (69, [json.dumps(NO_PRIVATE)])
+    assert {n: (folder / n).read_bytes() for n in before} == before
+
+
+def test_the_same_actions_with_a_private_folder_answer_as_before(tmp_path, capsys, monkeypatch, made_up):
+    # The same calls on a made-up install, its private folder named by --private, then by $YERK_PRIVATE alone (a room's own
+    # environment): each answers from that folder's [sites], the keeper on, and writes its state as before.
+    late = (datetime.now().astimezone() + timedelta(days=30)).isoformat(timespec="seconds")
+    for case in ("--private", "$YERK_PRIVATE"):
+        if case == "--private":
+            monkeypatch.delenv("YERK_PRIVATE", raising=False)
+            flags = made_up
+        else:
+            monkeypatch.setenv("YERK_PRIVATE", made_up[3])
+            flags = ["--state", str(tmp_path / "state-by-env")]
+        code, out = run(capsys, "ask", "--family", "heronboard", "--n", "3", "--by", late, "--caller", "made.up.batch", *flags)
+        assert (code, len(out), json.loads(out[0]).get("answer"), json.loads(out[0]).get("granted")) == (0, 1, "go", 3), case
+        code, out = run(capsys, "state", *flags)
+        assert (code, json.loads(out[0]).get("off"), json.loads(out[0]).get("families", {}).get("heronboard", {}).get("kept")) == (0, False, True), case
+        assert run(capsys, "pending", *flags) == (0, []), case
+        code, out = run(capsys, "tell", "--url", "https://x.heronboard.example/a", "--what", "429", "--caller", "made.up.reader", *flags)
+        assert (code, len(out), json.loads(out[0]).get("answer"), json.loads(out[0]).get("family")) == (0, 1, "paused", "heronboard"), case
+        until = json.loads(out[0])["paused_until"]
+        code, out = run(capsys, "pending", *flags)
+        assert (code, len(out)) == (0, 1) and out[0].startswith(f"keeper: heronboard paused until {until}: made.up.reader met a 429 on x.heronboard"), case
+        written = now_json(Path(flags[1]) / "sites")
+        assert (written["off"], written["families"]["heronboard"]["paused_until"]) == (False, until), case
 
 
 def test_two_keepers_on_one_folder_write_now_json_in_the_order_they_commit_so_an_older_snapshot_never_lands_last(tmp_path, monkeypatch):

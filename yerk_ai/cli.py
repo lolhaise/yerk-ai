@@ -329,12 +329,15 @@ def cmd_jobs(a: argparse.Namespace) -> int:
 
 
 def cmd_sites(a: argparse.Namespace) -> int:
-    """`yerk sites`: the keeper for outside sites (sites.py holds every rule); here only its folder and the install's [sites]."""
+    """`yerk sites`: the keeper for outside sites (sites.py holds every rule); here only its folder and the install's [sites],
+    or None on the fake example layer (cmd_add's form): settings that are not the install's never answer for its keeper, and
+    the state folder is not even named, so nothing in it is read or written."""
     from . import sites
     from .config import load_toml
 
-    def where(state: str | None, private: str | None) -> tuple[Path, Any]:
-        priv = private_dir(private, quiet=True)
+    def where(state: str | None, private: str | None) -> tuple[Path, Any] | None:
+        if (priv := private_dir(private, quiet=True)).resolve() == EXAMPLE_PRIVATE.resolve():
+            return None
         return state_dir(state) / "sites", (load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}).get("sites")
     return sites.main(a.args, where, lambda: datetime.now().astimezone())
 
@@ -1208,7 +1211,7 @@ def parser() -> argparse.ArgumentParser:
                         "connection): ask, done, tell, inflight, grant, refuse, lift, pending, state; one JSON line, exit 0 go, 75 wait, "
                         "1 no, 69 the keeper cannot be read or written; off with no [sites] in yerkd.toml or with <state>/sites/keeper.off")
     si.add_argument("args", nargs=argparse.REMAINDER, metavar="ACTION", help="the action and its flags, --state and --private "
-                    "after it; --help for more")
+                    "after it (with neither --private nor $YERK_PRIVATE every action refuses); --help for more")
     ww = sub.add_parser("web-watch", prefix_chars="\0", add_help=False, help="a watch's line: one yes or no question asked of the web "
                         "by the web plug-in's watch.mjs under node, one paid search a run and no model, nothing printed until the answer "
                         "is yes at or above its line, one line then and no search after (exit 6 with no node on the PATH or no such file)")
