@@ -276,6 +276,34 @@ def test_the_scrub_leaves_no_line_of_a_private_keys_body_on_a_day_logs_line(tree
     assert doctor.unshaped(f"{pem(nl=' ')} {pem(nl=' ')}\n".encode()) == b"[scrubbed] [scrubbed]\n"
 
 
+@pytest.mark.parametrize("nl,end", [("\n", True), ("\r\n", True), ("\n", False)], ids=["lf", "crlf", "cut-short"])
+def test_the_scrub_takes_a_private_key_on_lines_of_its_own_whole_and_the_file_keeps_its_line_count(tree, capsys, nl, end):
+    """A key pasted on real lines: the check names its header's line, and the scrub took the header alone and left every line of
+    its body, with no shape left to find it by. Each line of it now MARK, every line kept a line; a header a sentence names keeps
+    the lines after it."""
+    from test_sources import LINES
+    priv, state, day, *_ = tree
+    rows = [*LINES[:4], LINES[-1]] if end else LINES[:5]                 # a key's short last line; cut short, its last whole one
+    key = ["- 09:30 person in a-room: use this one: -----BEGIN RSA " + "PRIVATE KEY-----", *rows] + ["-----END RSA " + "PRIVATE KEY-----"] * end
+    prose = ["- 09:31 person in a-room: the kettle is on the shelf (class: private) [m:78]",
+             "- 09:32 person in a-room: its file begins -----BEGIN RSA " + "PRIVATE KEY----- and no more (class: private) [m:79]"]
+    was = day.read_text().split("\n")
+    day.write_bytes(nl.join([*was[:3], *key, *prose, *was[3:]]).encode())
+    before = day.read_bytes().split(b"\n")
+    out = doctor.scrub(priv, state)
+    taken = list(range(4, 4 + len(key)))
+    assert [x.split(", its copy")[0] for x in out] == [
+        f"{words.DONE} memory/daily/2026-10-20.md: scrubbed lines {', '.join(map(str, [*taken, taken[-1] + 2]))} (key)"]
+    now, cr = day.read_bytes().split(b"\n"), nl[:-1].encode()
+    assert len(now) == len(before) and not any(x.encode() in day.read_bytes() for x in rows)
+    assert now[3] == b"- 09:30 person in a-room: use this one: [scrubbed]" + cr and now[4:3 + len(key)] == [b"[scrubbed]" + cr] * (len(key) - 1)
+    assert now[3 + len(key)] == before[3 + len(key)] == prose[0].encode() + cr                      # byte for byte
+    assert now[4 + len(key)] == b"- 09:32 person in a-room: its file begins [scrubbed] and no more (class: private) [m:79]" + cr
+    assert now[:3] == before[:3] and now[5 + len(key):] == before[5 + len(key):]
+    assert doctor.scrub(priv, state) == [f"{words.DONE} scrub: no secret-shaped line"]
+    assert doctor.leaked(priv, memory.settings(priv, state), time.time()) == {}
+
+
 def test_a_zeroed_day_log_line_is_backed_up_then_blank_so_every_line_number_holds(tree, capsys):
     """Seen live after a blue screen: one line was a run of NULs, another kept its text with 141 NULs after it."""
     priv, state, day, *_ = tree
