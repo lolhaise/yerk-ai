@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from yerk_ai import card, daemon, mcp_server, usage, words
+from yerk_ai import card, daemon, mcp_server, usage, words, workers
 from yerk_ai.accounts import Account
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import RoomProcess, RoomSpec, Turn, used
@@ -461,3 +461,37 @@ def test_the_tool_hands_any_days_to_its_rule_which_answers_in_its_one_line(tmp_p
     for bad in (True, 7.5, "a week"):
         assert call(days=bad) == {"ok": False, "error": words.USAGE_DAYS_OUT.format(most=daemon.USAGE_DAYS)}, bad
     assert call(days=None)["days"] == call()["days"] == 7 and call(days=3)["days"] == 3
+
+
+def test_a_result_line_a_block_boundary_cuts_is_still_read_whole(tmp_path):
+    use = {"type": "result", "subtype": "success", "total_cost_usd": 0.5,
+           "modelUsage": {"m": {"inputTokens": 3, "cacheCreationInputTokens": 0, "cacheReadInputTokens": 0, "outputTokens": 1}}}
+    other = (json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "x" * 500}]}}) + "\n").encode()
+    long = (json.dumps({**use, "result": "y" * (2 * workers.TAIL_BLOCK)}) + "\n").encode()          # spans three blocks
+    (a := tmp_path / "a").mkdir()
+    (a / "stdout.jsonl").write_bytes(other * 10 + long)
+    line = (json.dumps({**use, "result": "done"}) + "\n").encode()
+    pad, head, tail = workers.TAIL_BLOCK - len(line) // 2, b'{"type": "assistant", "t": "', b'"}\n'
+    after = head + b"z" * (pad - len(head) - len(tail)) + tail            # one line: the last block starts mid-line
+    assert len(after) == pad
+    (b := tmp_path / "b").mkdir()
+    (b / "stdout.jsonl").write_bytes(other * 3000 + line + after)
+    want = {"tokens_in": 3, "tokens_cached": 0, "tokens_out": 1, "usd": 0.5}
+    assert run_use(a) == want and run_use(b) == want
+
+
+def test_part_is_the_shown_share_of_the_shown_week():
+    rows = [{"room": r, "account": "acct-1", "kind": "turns", "n": 1, "tokens_in": 10, "tokens_cached": 0, "tokens_out": 1,
+             "usd": u, "priced": 1} for r, u in (("room-a", 0.3), ("room-b", 0.7))]
+    said = usage.room_use(rows, "room-a", 7, NOW - 7 * DAY, NOW, NOW - 30 * DAY, {"acct-1": {"seven_day": {"pct": 47.6}}}, NOW)
+    [a] = said["accounts"]
+    assert (a["share"], a["week"]["pct"], a["part"]) == (30.0, 48, 14.4)
+
+
+def test_an_account_with_no_use_in_the_window_has_no_share_and_no_part():
+    rows = [{"room": "room-a", "account": "acct-1", "kind": "turns", "n": 1, "tokens_in": 10, "tokens_cached": 0, "tokens_out": 1,
+             "usd": 0.5, "priced": 1}]
+    weeks = {"acct-1": {"seven_day": {"pct": 40}}, "acct-2": {"seven_day": {"pct": 12}}}
+    said = usage.room_use(rows, "room-a", 7, NOW - 7 * DAY, NOW, NOW - 30 * DAY, weeks, NOW)
+    two = next(a for a in said["accounts"] if a["name"] == "acct-2")
+    assert (two["turns"], two["workers"], two["share"], two["part"]) == (0, 0, None, None)

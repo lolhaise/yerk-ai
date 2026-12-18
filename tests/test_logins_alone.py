@@ -8,6 +8,7 @@ import asyncio
 import errno
 import json
 import os
+import threading
 import time
 
 from test_logins_own import OTHER, OWNER, PERSON, y  # noqa: F401  (y: the fixture, a person's room answering 31)
@@ -278,3 +279,92 @@ def test_a_password_a_person_picked_is_refused_by_seen_in_their_own_room_alone_a
     assert not [f for f in doctor.leaked(y.private, m, time.time()) if f.name == day.name]
     doctor.scrub(y.private, y.state)
     assert day.read_bytes() == before
+
+
+# a person's login and the room's lock: who the room answers is read under the lock, and the login stamped with who typed it
+def test_a_relogin_that_reaches_the_lock_last_reads_who_the_room_answers_then(y, tmp_path, monkeypatch):  # noqa: F811
+    """The people tool's relogin read who the room answers before again took the room's lock. Two
+    people changes in a row (a drop leaving the person alone, then an add), the first one's relogin reaching the lock
+    after the second's, wrote the person's login back while the room answers two people. Read under the lock, as the
+    file is written, it never is."""
+    env = saved(y, tmp_path)                             # the room answers 31 alone: 31's login typed
+    y.room_confs[PERSON]["people"] = [31, 32]
+    y.relogin(PERSON)
+    assert PICKED.encode() not in env.read_bytes()       # held back while the room answers two
+    real, held, go = logins.lock, threading.Event(), threading.Event()
+    first: list[int] = []
+
+    def slow(private, room):
+        if not first:                                    # the first relogin: on its way to the lock, held there
+            first.append(1)
+            held.set()
+            go.wait(5)
+        return real(private, room)
+    monkeypatch.setattr(logins, "lock", slow)
+    y.room_confs[PERSON]["people"] = [31]                # the drop: the room answers 31 alone
+    t = threading.Thread(target=y.relogin, args=(PERSON,))
+    t.start()
+    assert held.wait(5)
+    y.room_confs[PERSON]["people"] = [31, 33]            # the add: two people again, its relogin first to the lock
+    y.relogin(PERSON)
+    go.set()
+    t.join(5)
+    assert not t.is_alive()
+    assert PICKED.encode() not in env.read_bytes()       # never typed while the room answers two people
+
+
+
+def test_a_direct_save_in_a_room_with_no_reader_or_no_one_who_typed_it_is_refused(y, tmp_path):  # noqa: F811
+    """Save in a person's room with no reader, or with no `by`, is refused
+    under the lock (LOGIN_OWN_SHARED), nothing written: never a login kept with no `by`, nor one never typed."""
+    from yerk_ai import words
+    for by, alone in ((31, None), (None, lambda: 31), (None, lambda: None)):
+        r = logins.save(y.private, "direct", SITE, USER, "notes-9-direct", PERSON, by, alone)
+        assert r == {"ok": False, "line": words.LOGIN_OWN_SHARED}, (by, alone)
+        assert not (tmp_path / "private" / "secrets" / "rooms" / PERSON / "direct.login").exists()
+
+
+def test_a_login_whose_room_answers_two_or_none_under_the_lock_is_refused_never_saved(y, tmp_path):  # noqa: F811
+    """A person's /login is saved only while the room answers that person alone at the moment it is
+    written; a room that answers two people, or no one, by then refuses it with nothing written (a test that
+    accepts a login saved and typed later never tells the two apart)."""
+    import asyncio
+
+    from yerk_ai import words
+    real = y.browsers
+    for people in ([31, 32], []):
+        y.room_confs[PERSON]["people"] = [31]
+
+        async def changed_meanwhile(names=None, people=people):
+            y.room_confs[PERSON]["people"] = people
+            return await real(names)
+        y.browsers = changed_meanwhile
+        r = asyncio.run(y.login_save(PERSON, "late", SITE, USER, "notes-9-late", person=31))
+        y.browsers = real
+        assert r == {"ok": False, "line": words.LOGIN_OWN_SHARED}, people
+        assert not (tmp_path / "private" / "secrets" / "rooms" / PERSON / "late.login").exists(), people
+
+
+def test_a_persons_login_is_stamped_with_who_typed_it_never_with_who_the_room_answered_before_the_lock(y, tmp_path):  # noqa: F811
+    """The login keeps the id of the one who typed /login. A reader whose answer before the room's
+    lock is another person's (the room changed just before the lock) never stamps the login with that other person."""
+    def reader():
+        return 31 if logins.lock(y.private, PERSON).locked() else 32
+    r = logins.save(y.private, "stamped", SITE, USER, "notes-9-stamped", PERSON, 31, reader)
+    import json
+    assert r["ok"], r
+    assert json.loads((tmp_path / "private" / "secrets" / "rooms" / PERSON / "stamped.login").read_text())["by"] == 31
+
+
+def test_again_never_reads_through_a_link_standing_at_browser_env(y, tmp_path):  # noqa: F811
+    """A link standing at a person's room's browser.env is left as it is by the start and the
+    people tool: never read through (another file's lines copied into the room's browser file) nor written."""
+    env = saved(y, tmp_path)
+    there = tmp_path / "elsewhere.env"
+    there.write_bytes(b"OTHER_ROOMS_PASSWORD='not-this-rooms'\n")
+    env.unlink()
+    env.symlink_to(there)
+    for people in ([31, 32], [31]):
+        y.room_confs[PERSON]["people"] = people
+        logins.again(y.private, PERSON, lambda: y.alone(PERSON))
+        assert env.is_symlink() and there.read_bytes() == b"OTHER_ROOMS_PASSWORD='not-this-rooms'\n", people

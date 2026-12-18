@@ -319,6 +319,7 @@ test("launch puts both engines on the wall: the proxy with loopback named, servi
     assert.deepEqual(o.proxy, { server: "http://127.0.0.1:4321", bypass: "<-loopback>" }, engine);
     assert.ok(o.args.includes("--force-webrtc-ip-handling-policy=disable_non_proxied_udp"), engine);
     assert.equal((o.contextOptions ?? o).serviceWorkers, "block", engine);
+    assert.equal((o.contextOptions ?? o).acceptDownloads, false, engine);
   }
   assert.equal(LOOPBACK, "<-loopback>");
   await assert.rejects(launch({ localBrowserEngine: "chromium", playwrightCorePath: path.join(dir, "pw.mjs") }, "/profile", null), /never starts without its wall/);

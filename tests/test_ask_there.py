@@ -22,7 +22,7 @@ from yerk_ai.room import Inbound
 
 import test_paste
 from fake_channel import ConsoleChannel
-from test_ask import Asked, Refused
+from test_ask import Asked, Refused, asking
 from test_discord import Msg
 from test_gates import Rec, call
 from test_watch import HELPER, OWN, OWNER, ROOM, WATCHED, Bot, Spy, Watching, lines
@@ -237,3 +237,48 @@ def test_the_gates_look_ends_inside_the_gate_hooks_own_wait():
     wait = float(re.search(r"--max-time (\d+(?:\.\d+)?) ", gate["command"]).group(1))
     assert 0 < daemon.ASK_LOOK_WAIT <= wait - 3 and wait < gate["timeout"]
     assert wait == hooks.GATE_WAIT
+
+
+def test_the_gates_look_in_a_room_that_is_not_the_owners_answers_owner_only_and_never_asks_the_adapter(tmp_path):
+    """ask_refusal in a room with people: the tool is the owner's rooms' alone, so its look at a named channel is never made."""
+    y, room, ch = gated(tmp_path)
+    looked = []
+
+    async def look(room, given):
+        looked.append(given)
+        return NS(id=GARDEN), HELPER, "Garden Club"
+    ch.elsewhere = look
+    y.room_confs["example-room"] = {**y.room_confs["example-room"], "privacy": "family", "people": [31]}
+    got = asyncio.run(y.ask_refusal("example-room", pre("mcp__yerk__ask", {"text": NOTE, "channel": "#Garden Club"})))
+    assert got == words.ASK_OWNER_ONLY and looked == []
+
+
+@pytest.mark.parametrize("where", ["", "#garden club"], ids=["an-ask", "a-note"])
+def test_a_post_of_an_ask_or_a_note_lost_on_the_way_back_goes_once_more_under_the_first_ones_nonce(tmp_path, monkeypatch, where):
+    """_mentioning: Discord took the first post and its answer was lost on the connection; the second carries the first one's
+    nonce byte for byte, so Discord gives that message back and the channel holds one post."""
+    monkeypatch.setattr(dmod, "ANSWER_SETTLE", 0.1)
+    if where:
+        dc, room, s = there(tmp_path)
+        ch = s.garden
+    else:
+        dc, room, own, ch = asking(tmp_path)
+        ch.past = [Msg(ch, 902, "Noted.", author=HELPER)]
+    real, took = ch.send, {}
+
+    async def lossy(content=None, file=None, nonce=None, allowed_mentions=None):
+        if nonce in took:                                       # as Discord answers a nonce it took a moment ago
+            ch.nonces.append(nonce)
+            return took[nonce]
+        took[nonce] = m = await real(content, file, nonce, allowed_mentions)
+        if len(took) == 1:
+            raise ConnectionResetError("a made-up drop on the way back")
+        return m
+    ch.send = lossy
+
+    async def run():
+        dc.loop = asyncio.get_running_loop()
+        return await dc.ask(ROOM, NOTE, channel=where)
+    r = asyncio.run(run())
+    first, again = ch.nonces
+    assert first and first.encode() == again.encode() and len(ch.sent) == 1 and r["message"] == str(ch.sent[0].id), (ch.nonces, r)

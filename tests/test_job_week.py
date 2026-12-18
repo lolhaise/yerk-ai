@@ -832,3 +832,39 @@ def test_t3_an_owner_rooms_job_worker_card_names_its_account_waiting_and_settled
     go(p.y.workers.complete(run["worker"]))
     settled = [str(t) for k, t, *_ in ops.settled if k == f"worker:{run['worker']}"]
     assert settled and "account a0" in settled[-1], settled
+
+
+# the kept line: never told for a one-shot whose name is another taking's, and never handed by a room's own schedule tool
+def test_a_one_shot_set_again_between_its_fire_and_its_removal_is_never_told_as_edited_by_hand(tmp_path, monkeypatch):
+    p, ops, fam = lined(tmp_path, monkeypatch, "once1", when=ONCE, account="a0")
+    kept(p, a0=(69, 5))
+    j, sent, real = p.y.jobs, [], jobs.remove
+
+    def racing(path, name, **kw):                       # the owner sets the name again just before the removal's lock
+        if not sent.count("raced"):
+            sent.append("raced")
+            assert go(j.handle("", {"action": "remove", "name": name}))[0].get("ok")   # removed, then set again
+            out = jobs.schedule_add(j.path, j.units, j.env(), name, "agent", "2099-01-04 10:00", "Apply again.", "family-room", "UTC",
+                                    made=p.y.workers.answering("family-room"), account="a0")
+            assert out["ok"], out
+        return real(path, name, **kw)
+    monkeypatch.setattr(jobs, "remove", racing)
+
+    def handoff(payload):
+        sent.append(payload["job"]["action"])
+        return asyncio.run(j.handle("", payload["job"]))
+    rc = jobs.run("once1", p.private, p.state, units=j.units, handoff=handoff)
+    assert "raced" in sent and j.jobs()["once1"].payload == "Apply again.", "not driven: the name was not set again"
+    assert "kept" not in sent, f"the kept line told for a one-shot that is another taking's: {sent}"
+    assert not [t for _, t in ops.notified if t == words.JOB_ONCE_KEPT_LINE.format(name="once1")], ops.notified
+    assert rc == 0
+
+
+def test_a_rooms_schedule_tool_cannot_hand_the_kept_line(tmp_path, monkeypatch):
+    p, ops, fam = lined(tmp_path, monkeypatch, account="a0")
+    kept(p, a0=(69, 5))
+    rc, run = job_fire(p, tmp_path, "apply")
+    for room in ("work-room", "family-room"):
+        out, = go(p.y.tool_schedule(room, {"action": "kept", "name": "apply", "run": run["id"]}))
+        assert not out.get("ok"), (room, out)
+    assert not [t for _, t in ops.notified if t == words.JOB_ONCE_KEPT_LINE.format(name="apply")], ops.notified

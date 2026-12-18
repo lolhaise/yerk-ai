@@ -2125,3 +2125,29 @@ def test_a_hidden_workers_deletes_go_to_its_own_trash_and_it_keeps_its_memory_to
         spec = json.loads((Path(out["staging"]) / "worker.json").read_text())
         assert ("--trash-dir" in spec["gate"]["trash"]) is walled_ and spec["yerk_tools"] == ["recall", "read_memory"]
         assert json.loads(Path(spec["mcp_config"]).read_text())["mcpServers"]["yerk"]["args"][-1] == "recall,read_memory"
+
+
+# the settle's order: the row, the card, the telling, the next in line, then the use
+def test_the_next_in_line_starts_before_a_settled_worker_s_use_is_read(setup, monkeypatch):
+    s = setup
+    unlisted(s, "ord001", 30, exit={"result": "success", "code": "exited", "status": "0", "ended": time.time()})
+    (s.tmp / "workers" / "ord001" / "stdout.jsonl").write_text('{"type": "result", "subtype": "success", "result": "merge"}\n')
+    order = []
+    monkeypatch.setattr(workers, "run_use", lambda folder: order.append("use") or {})
+    w = s.make({"r": Busy()})
+    real = w.next_in_line
+
+    async def nxt(*a, **k):
+        order.append("next")
+        return await real(*a, **k)
+    w.next_in_line = nxt
+
+    async def go():
+        async def hook(row, end):
+            order.append("told")
+            return True
+        w.hooks.append(hook)
+        await w.complete("ord001")
+    asyncio.run(go())
+    assert s.ledger.worker_get("ord001")["finished"] and [k for k, *_ in s.chan.settled] == ["worker:ord001"]
+    assert order == ["told", "next", "use"]
