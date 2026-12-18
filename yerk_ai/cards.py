@@ -48,7 +48,8 @@ def text(p: Path) -> str:
 
 
 def plan(s: memory.Settings, a: Path, b: Path, today: date) -> dict[str, Any]:
-    """What `merge` writes, or `refused` (exit 2) or `done` (exit 0), the one line why nothing is written."""
+    """What `merge` writes, or `refused` (exit 2) or `done` (exit 0), the one line why nothing is written. An A whose one pointer
+    names B already, live again by lines a writer put on it after its move, merges as any A does, that pointer kept in its place."""
     ta, tb, moved = text(a), text(b), memory.moves(s.root, today)
     if a.resolve() == b.resolve():
         return {"refused": f"{a.name} and {b.name} are one card"}
@@ -61,7 +62,8 @@ def plan(s: memory.Settings, a: Path, b: Path, today: date) -> dict[str, Any]:
     if not memory.live(ta, today):
         return {"done": f"{a.name} is emptied already" + (f", moved to {moved[a].stem}" if a in moved else "") + ": nothing to move"}
     rows, body = ta.splitlines(keepends=True), memory.body_of(ta)
-    if any(memory.MOVED.fullmatch(x) for x in body):
+    was = [i for i, x in enumerate(body) if memory.MOVED.fullmatch(x)]      # one naming B: a writer wrote on A since its move
+    if was and (len(was) > 1 or fold(body[was[0]].partition(": ")[2]) != fold(own(b))):
         return {"refused": f"{a.name} holds a line `# moved to: ...` already, and a second would be words: take it out by hand first"}
     lines, have = [x.splitlines()[0] for x in rows], tb.splitlines()
     ends, move = [x[len(y):] for x, y in zip(rows, lines)], [i for i, x in enumerate(body) if memory.alive(x, today)]
@@ -78,7 +80,7 @@ def plan(s: memory.Settings, a: Path, b: Path, today: date) -> dict[str, Any]:
     to, out, front = f"# moved to: {own(b)}", list(lines), len(m[0].splitlines()) if (m := memory.FRONT.match(ta)) else 0
     for i in move:
         out[i], ends[i] = "", ends[i] or "\n"
-    at = 1 if len(lines) > 1 and not front and not lines[1].strip() else move[0]
+    at = was[0] if was else 1 if len(lines) > 1 and not front and not lines[1].strip() else move[0]     # its one pointer kept where it is
     out[at] = to
     points: dict[Path, str] = {}                     # each card moved to A, its one pointer naming B after
     for c in (c for c, t in moved.items() if t == a):
