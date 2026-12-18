@@ -4088,7 +4088,8 @@ class Yerkd:
         A sealed room's tells the mechanics and its own persona, rulebook and voice file alone, and keeps no shared rule's text in its folder."""
         rdir = self.state / "rooms" / room
         return context.news(rdir / "rules-seen.json", sid, self.private, self.room_confs[room], self.memory.root / memory.RULES,
-                            context.NONE if uncapped(self.budgets) else int(self.budgets["per_message"]["on_hit"]["rules"]), rdir / "work" / context.CHANGED, room)
+                            context.NONE if uncapped(self.budgets) else int(self.budgets["per_message"]["on_hit"]["rules"]), rdir / "work" / context.CHANGED, room,
+                            self.state)
 
     def rules_topic(self, room: str, sid: str, prompt: str | None, budget: int) -> tuple[str, list[str]]:
         """The topic rules this message names, the room's own and every room's, each once per session (context.topics); none in a sealed room.

@@ -22,7 +22,7 @@ from . import addons, backup, deploy, docs, emails, files, gates, hooks, jobs, l
 from . import shape as rule_shape                      # the check named "rule shape"; "layout" is the private folder's
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
-from .config import REPO, ROOM_KEYS, budgets, filled, load_toml, room_defaults, room_id, rooms, uncapped, write_private
+from .config import REPO, ROOM_KEYS, budgets, filled, flag, load_toml, room_defaults, room_id, rooms, uncapped, write_private
 from .context import NONE, TOPICAL, attachments_dir, chars, layer_dir, session_start
 from .ledger import Ledger
 from .mentions import Builder
@@ -648,16 +648,42 @@ PIN_NEED = "the lesson checks re-pinned to the Claude docs' sentences that moved
 MODEL_NEED = "the prompting page of a model a room runs added to the pages yerk docs fetches"   # shape.unpaged
 
 
-def store_read(private: Path, state: Path, m: memory.Settings) -> tuple[dict[str, Any], dict[str, Any], dict[str, list[str]]]:
+def store_read(private: Path, state: Path, m: memory.Settings, parts: bool = False) -> tuple[dict[str, Any], dict[str, Any], dict[str, list[str]]]:
     """The store against the lesson shape as the daily run reads it (shape.store on the pages of every model a room runs), with
-    yerkd.toml and the rooms by model it read by; `yerk curate --rules` reads the same, so it proposes a keep for each lesson found."""
+    yerkd.toml and the rooms by model it read by; `yerk curate --rules` reads the same, so it proposes a keep for each lesson found.
+    `parts`, the daily run's: every lesson against the six parts too, its clash by curate.same's lines, their rows built once."""
     from .config import models
     try:
         conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
-        by = rule_shape.run_by(rooms(private), state, models(conf))
+        confs = rooms(private)
+        by = rule_shape.run_by(confs, state, models(conf))
     except (OSError, ValueError):      # rooms.toml or yerkd.toml unreadable: the pages every room reads; layout and fit say why
-        conf, by = {}, {}
-    return rule_shape.store(m, dict(budgets().get("shape") or {}), docs.root(state), rule_shape.pages(by)), conf, by
+        conf, by, confs = {}, {}, {}
+    topics, built = rule_shape.install(dict(conf.get("docs") or {}))[0], list[list[dict[str, Any]]]()
+
+    def hits(job: str, text: str) -> list[dict[str, Any]]:
+        from . import curate           # curate imports this module
+        built[:] = built or [curate.same_rows(private, m, confs)]
+        return curate.same(private, m, confs, job, text, topics, built[0])
+    return rule_shape.store(m, dict(budgets().get("shape") or {}), docs.root(state), rule_shape.pages(by), hits if parts else None,
+                            confs), conf, by
+
+
+def misses(private: Path, rows: list[list[Any]]) -> dict[str, list[list[str]]]:
+    """shape.store's "parts" by the room that owns each lesson, the room in its `filed:` (a gone or sealed room's, the machine room's),
+    oldest lesson first, one [cite, line] a part, the line the room rewrites from (shape.part_lines)."""
+    try:
+        confs = rooms(private)
+    except (OSError, ValueError):
+        confs = {}
+    machine = next((n for n, c in confs.items() if c.get("role") == "machine"), "")
+    out: dict[str, list[list[str]]] = {}
+    for at, _, filed, job, got in sorted(rows, key=lambda r: str(r[2]).partition(", ")[2]):
+        room = str(filed).partition(",")[0].strip()
+        if room not in confs or str(confs[room].get("privacy", "owner")) != "owner" or flag(confs[room].get("sealed")):
+            room = machine
+        out.setdefault(room, []).extend([at, f'job "{job}", {x}'] for x in rule_shape.part_lines(got, since=False))
+    return out
 
 
 def lessons(private: Path, state: Path, m: memory.Settings, now: float, dry: bool = False,
@@ -673,11 +699,12 @@ def lessons(private: Path, state: Path, m: memory.Settings, now: float, dry: boo
     lesson line a keep settles (words.LESSON_YOURS), since its words are the owner's and a builder cannot supply their word."""
     from . import needs
     limits, root = dict(budgets().get("shape") or {}), docs.root(state)
-    r, conf, by = store_read(private, state, m)
+    r, conf, by = store_read(private, state, m, parts=not dry)      # a dry run writes no misses, so reads none
     out = rule_shape.unpaged_lines(rule_shape.unpaged(by, docs.pages(dict(conf.get("docs") or {})))) + \
         rule_shape.store_findings(r, limits, root, uncapped(budgets(conf)))
     if dry:
         return out
+    write_private(state / lesson_files.MISSES, json.dumps(misses(private, r.get("parts", []))))    # whole: a miss fixed since is gone
     day = time.strftime("%Y-%m-%d", time.localtime(now))
     (folder := root / "shape").mkdir(mode=0o700, parents=True, exist_ok=True)
     write_private(folder / "lessons.md", "---\nclass: private\n---\n" + rule_shape.store_report(r, out, day))

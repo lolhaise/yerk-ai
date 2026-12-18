@@ -45,6 +45,7 @@ OLD_CITE = re.compile(r"(?<![\w./-])((?:[\w.-]+/)*rules(?:-topics)?\.md:\d+)")  
 FILE = r"rules/[a-z0-9]+(?:-[a-z0-9]+)*\.md"
 ROW = re.compile(rf"^- (.*) \(({FILE}(?:, {FILE})*)\)$")          # an index line: a job, its lessons' files
 LESSON_MARK = "# lessons"          # news's text of a converted store opens with it, a heading the diff never tells
+MISSES = "rules-misses.json"       # <state>/: the nightly read's shape.parts misses, room -> [[cite, line]], oldest lesson first
 GATE_OFF = "rules-gate.off"        # <state>/: present, the parts' misses are listed and never refused (read on each call)
 
 
@@ -275,6 +276,23 @@ def drop(root: Path, slug: str, day: str, by: str = "") -> Lesson | None:
     unlist(root, slug)
     unkeep(root, slug)
     return was
+
+
+def misses(state: Path) -> dict[str, list[list[str]]]:
+    """MISSES as the nightly read wrote it, room -> [[cite, line]]; a missing or broken file is no misses."""
+    try:
+        got = json.loads((state / MISSES).read_text(encoding="utf-8"))
+        return {str(k): [[str(a), str(b)] for a, b in v] for k, v in got.items()} if isinstance(got, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def unmiss(state: Path, slug: str) -> None:
+    """`slug`'s lines off MISSES: it was filed again and passed, or retired."""
+    have = misses(state)
+    if any((m := CITE.search(c)) and m[1] == slug for rows in have.values() for c, _ in rows):
+        write_private(state / MISSES, json.dumps({k: [[c, x] for c, x in v if not ((m := CITE.search(c)) and m[1] == slug)]
+                                                  for k, v in have.items()}))
 
 
 def near(root: Path, most: int, size: int) -> list[str]:

@@ -3,9 +3,11 @@ line a part (its reason, where and when it applies, a real reply on file as its 
 file, no clash left); a replace in place is tried on its old words' examples; the nightly read sends each miss to the room that
 owns the lesson; and <state>/rules-gate.off turns the refusing off on the next call. Every room, job and day log here is made up."""
 import asyncio
+import json
 import shutil
+import time
 
-from yerk_ai import lessons, shape, words
+from yerk_ai import doctor, lessons, shape, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from yerk_ai.room import Inbound
@@ -70,6 +72,22 @@ def at(y: Yerkd, slug: str) -> str:
     x = lessons.parse(y.memory.root / lessons.DIR / f"{slug}.md")
     assert x is not None
     return f"{memory.cite(y.memory, y.memory.root / x.cite)}:{x.front().count(chr(10)) + 1}"
+
+
+def night(y: Yerkd) -> dict:
+    """The nightly read (`yerk doctor`'s lesson_shape) and what it left in the state folder for the rooms."""
+    doctor.lessons(y.private, y.state, y.memory, time.time(), post=lambda p: {"ok": True})
+    return json.loads((y.state / lessons.MISSES).read_text())
+
+
+def start(y: Yerkd, room: str, sid: str) -> None:
+    y.spec_for(room)
+    y.sessions.bind(room, sid, "one")
+
+
+def told(y: Yerkd, sid: str) -> str:
+    out = asyncio.run(y.hook({"hook_event_name": "UserPromptSubmit", "session_id": sid, "prompt": "anything new"}))
+    return out["hookSpecificOutput"]["additionalContext"]
 
 
 def test_t1_a_since_that_dates_something_is_no_reason_and_one_that_says_why_is(tmp_path):
@@ -192,11 +210,71 @@ def test_t7_a_replace_in_place_carries_its_old_examples_or_drops_each_by_name_wi
     assert r["ok"] and f"{LOG}:3" not in (y.memory.root / "rules" / "hall-bookings.md").read_text()
 
 
+def store(y: Yerkd) -> dict[str, str]:
+    """A store with one miss of each part, every lesson filed in example-room, the clash pair and the one file pair each named."""
+    rows = {"reason": ("short-lines", "short lines", "In every reply to the owner, write short lines." + ex()),
+            "scope": ("long-words", "long words", "Write plain words, since long ones tire the owner's eyes." + ex()),
+            "example": ("sign-off", "sign off", "In every reply to the owner, sign with initials, since the staff file by name."),
+            "absolute": ("deposits", "deposits", "In every booking, never pay a deposit, since the owner pays it." + ex()),
+            "one file": ("water-the-office-plant", "water the office plant", "In the office, water the plant, since it dries out." + ex()),
+            "clash": ("plain-replies", "plain replies", "In every reply to the owner, send no drafts as tables, since a phone shows a "
+                      "table as raw pipes." + ex())}
+    for i, (part, (slug, job, text)) in enumerate(rows.items()):
+        put(y, slug, job, text, when=f"2026-12-0{i + 1} 09:00:00+00:00")
+    put(y, "water-the-office-plants", "water the office plants", "In the office, water the plants, since they dry out." + ex(),
+        when="2026-12-08 09:00:00+00:00")
+    put(y, "hall-drafts", "hall drafts", "Before a hall booking, send the owner a draft as a short table, so the owner checks it."
+        + ex(4, "Landed"), when="2026-12-09 09:00:00+00:00")
+    return {part: at(y, slug) for part, (slug, _, _) in rows.items()}
+
+
+def test_t8_the_nightly_read_sends_each_miss_to_the_room_that_owns_the_lesson_three_lines_a_message(tmp_path):
+    y = install(tmp_path, machine=True)
+    cites = store(y)
+    misses = night(y)
+    assert set(misses) == {A}                                                    # every lesson here was filed in example-room
+    mine = misses[A]
+    for part, cite in cites.items():
+        assert [c for c, x in mine if c == cite and x.startswith('job "') and f", {part}: " in x], (part, mine)
+    assert [c for c, _ in mine][:2] == [cites["reason"], cites["scope"]]               # oldest lesson first
+    assert any(c == at(y, "water-the-office-plants") and ", one file: " in x for c, x in mine)
+    assert any(c == at(y, "hall-drafts") and ", clash: " in x for c, x in mine)
+    start(y, A, "sid-a")
+    start(y, B, "sid-b")
+    block = told(y, "sid-a")
+    shown = block.split(words.RULES_MISSES + "\n", 1)[1].splitlines()[:4]
+    assert shown[:3] == [f"- {c}: {x}" for c, x in mine[:3]] and not shown[3:4] == [f"- {mine[3][0]}: {mine[3][1]}"]
+    assert words.RULES_MISSES not in told(y, "sid-b")                                  # another room's: none
+    assert rule(y, "In every reply to the owner, write short lines, since the owner reads them on a phone." + ex(), "short lines")["ok"]
+    assert cites["reason"] not in [c for c, _ in json.loads((y.state / lessons.MISSES).read_text())[A]]     # filed again: cleared
+    assert f"- {cites['reason']}:" not in told(y, "sid-a") and f"- {cites['scope']}:" in told(y, "sid-a")
+    gone = doctor.misses(y.private, [["rules/x.md:4", "x", "old-room, 2026-12-01 09:00:00+00:00 [m:m9]", "x", {"reason": ["no why"]}],
+                                     ["rules/y.md:4", "y", f"{SEALED}, 2026-12-02 09:00:00+00:00 [m:m9]", "y", {"scope": ["none"]}]])
+    assert [c for c, _ in gone[B]] == ["rules/x.md:4", "rules/y.md:4"]                 # a gone or sealed room's: the machine room's
+    (y.state / lessons.MISSES).write_text("{not json")
+    assert words.RULES_MISSES not in told(y, "sid-a")                                  # a broken file is no misses
+
+
+def test_t9_the_owners_words_on_file_are_no_miss_at_night_and_filed_again_they_pass_the_six(tmp_path):
+    y = install(tmp_path)
+    put(y, "deposits", "deposits", "In every booking, never pay a deposit, since the owner pays it." + ex())
+    put(y, "short-lines", "short lines", "In every reply to the owner, write short lines." + ex())
+    (y.memory.root / lessons.NO_REASON).write_text("deposits\t2026-11-21\trules.md:7\tan exception\n")
+    kept = lessons.said_hash("In every reply to the owner, write short lines. " + ex().strip())
+    (y.memory.root / lessons.KEPT).write_text(f"short-lines\t2026-11-22\t{kept}\tno reason\n")
+    assert night(y) == {}                                                                # neither is a miss at night
+    r = rule(y, "In every booking, never pay a deposit, since the owner pays it." + ex(), "deposits")
+    assert [x.split(";")[0] for x in lines(r, "absolute")] == ['absolute: "never" with no exception written in']
+    assert lines(rule(y, "In every reply to the owner, write short lines." + ex(), "short lines"), "reason")
+
+
 def test_t0_the_switch_lists_and_never_refuses_and_is_read_on_each_filing(tmp_path):
     y = install(tmp_path)
     off = y.state / lessons.GATE_OFF
     off.touch()
     assert rule(y, SHORT, "short lines")["ok"]                                          # no example: filed, the switch on
+    assert [x for c, x in night(y)[A] if c == at(y, "short-lines")] == [
+        'job "short lines", example: no reply on file cited; ' + words.PART_FIX["example"]]
     off.unlink()
     r = rule(y, "In every hall note, give the room number, since the staff file by it.", "hall notes")    # no restart between
     assert [x.split(";")[0] for x in lines(r, "example")] == ["example: no reply on file cited"]

@@ -1351,6 +1351,8 @@ def rule_lesson(s: Settings, room: str, mid: str, job: str, body: str, log: Dail
         if (two := shape.twins(s.root, job, slug)) and not gate_off(s):     # the one file part again, under the lock: two at once
             return {"ok": False, "error": words.RULE_PARTS, "fix": shape.part_lines({"one file": shape.twinned(two)}, s.docs)}
         lessons.put(s.root, new)
+        if s.state is not None:                # filed and passed: its nightly misses are cleared
+            lessons.unmiss(s.state, new.slug)
         gone = [x.cite for p, _, t in also if (x := lessons.parse(p)) is not None and x.slug != new.slug and Path(p).parent ==
                 s.root / lessons.DIR and EXAMPLE.sub("", x.line).strip() == EXAMPLE.sub("", t).strip()
                 and lessons.drop(s.root, x.slug, f"{at:%Y-%m-%d}", new.slug)]

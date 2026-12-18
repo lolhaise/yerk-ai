@@ -511,7 +511,17 @@ def began_with(start: Path, name: str, text: str, path: Path) -> str:
         if any(x in whole for x in lines_of(text)) else text
 
 
-def news(path: Path, sid: str, private: Path, room: dict[str, Any], rules: Path, budget: int, kept: Path, name: str | None = None) -> str:
+def missed(state: Path | None, name: str | None, root: Path) -> str:
+    """The nightly read's misses of the lessons room `name` owns (lessons.MISSES), at most words.RULES_MISSES_AT_MOST lines, oldest
+    lesson first, under one heading; a lesson retired since is none, and a missing or broken file is no misses."""
+    from .words import RULES_MISSES, RULES_MISSES_AT_MOST
+    rows = [f"- {c}: {x}" for c, x in (lessons.misses(state).get(name, []) if state is not None and name else [])
+            if (m := lessons.CITE.search(c)) and (root / lessons.DIR / f"{m[1]}.md").is_file()]
+    return "\n".join([RULES_MISSES, *rows[:RULES_MISSES_AT_MOST]]) if rows else ""
+
+
+def news(path: Path, sid: str, private: Path, room: dict[str, Any], rules: Path, budget: int, kept: Path, name: str | None = None,
+         state: Path | None = None) -> str:
     """What changed in the mechanics, the room's persona, rulebook or voice file or the rules file since session `sid` last
     looked (decision 15), once per version: each new line and each line replaced or gone, or past `budget` their count and
     `kept`, a file in the room's work folder that holds them whole, since every room's Read reaches that folder and only an
@@ -525,8 +535,17 @@ def news(path: Path, sid: str, private: Path, room: dict[str, Any], rules: Path,
     when it started (prompting-fable-5-2: "Make these changes in new conversations only"). A sealed room's leaves the rules file
     out, as its start does (rules_text): the mechanics and its own files alone, no shared rule read, kept in `path` or told; a
     sealed session with no look of its own and no texts beside its kept start (kept while a sealed room was told nothing) reads
-    its persona, rulebook and voice off that start (began_with), so an edit made before its first look is told too."""
+    its persona, rulebook and voice off that start (began_with), so an edit made before its first look is told too. After it, on
+    every message, the lessons `name` owns that the nightly read found missing a part (missed, `state` the state folder)."""
     sealed = flag(room.get("sealed"))
+    told = missed(state, name, rules.parent) if sid and not sealed and lessons.converted(rules.parent) else ""
+    said = changed(path, sid, private, room, rules, budget, kept, name, sealed)
+    return "\n".join(x for x in (said, told) if x)
+
+
+def changed(path: Path, sid: str, private: Path, room: dict[str, Any], rules: Path, budget: int, kept: Path, name: str | None,
+            sealed: bool) -> str:
+    """news's own part: what changed in the files a room loads since session `sid` last looked."""
     base = layer_dir(private, room)          # the hand-kept files the room loads, in its start's order (APPENDED)
     hand = [(k, base / str(room[c])) for k, c in (("persona", "persona"), ("rulebook", "rulebook"), ("room_voice", "voice")) if room.get(c)]
     now = {k: ((mechanics() if k == "mechanics" else p.read_text().strip()) if p.is_file() else "", p.resolve()) for k, p in

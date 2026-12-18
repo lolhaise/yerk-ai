@@ -299,6 +299,9 @@ PART_FIX = {"reason": "give it its reason with because, so that or why, since a 
             "example kept": "keep it in the new words, or drop it by name in `older` as `daily/D.md:N | dropped: why`, two words of why"}
 PART_LINE = "{part}: {said}; {fix}"
 PART_SINCE = ", since the docs say {sentence}"
+# the nightly read's misses (shape.store, doctor.lessons) to the room that owns each lesson, on its next message (context.news)
+RULES_MISSES = "Lessons of yours the rule check refuses; file each again with its job before your answer:"
+RULES_MISSES_AT_MOST = 3       # lines a turn, oldest lesson first
 TOPICS_MOVED = "{n} rule{s} moved to rules-topics.md\nfrom rules-overflow.md, once\neach loads when its topic comes up"
 SCIENCE_NOT_BUILT = "rooms' Python libraries not built"      # science.py: the reason, uv's own last line, under it
 PART_CUT = "{part}: {n} line{s} dropped\nto fit its {cap:,} in {room}"     # at session start: whole lines of its own, no framing
