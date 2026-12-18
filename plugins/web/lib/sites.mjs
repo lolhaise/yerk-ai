@@ -1,6 +1,8 @@
 // The keeper for outside sites (yerk_ai/sites.py, `yerk sites`) as this add-on meets it. It reads one file and never the
 // keeper's database: <state>/sites/now.json, which the keeper rewrites at every change, read at most once a second, a
 // missing or unreadable file reading as no family and no pause. familyOf finds a host's family by the suffixes in it.
+// keeper.off beside it, read with each read, or now.json's own `off`, is the keeper off: no family paused and no yield,
+// at once, though no command has rewritten now.json since the switch was touched.
 // A read of a host whose family is paused is a host resting from this machine (ladder.js: no F rung, the L rungs as
 // before); a yield holds the keeper's batches, never a single read. Two tells, each the command run on a side road nothing
 // waits on (detached, killed after 2 s, its answer never read): `tell` beside markLocalBlocked, for a local rung's
@@ -37,8 +39,12 @@ function families(keeper, now) {
   if (seen && now - seen.at < READ_MS && now >= seen.at) return seen.families;
   let found = {};
   try {
-    const f = JSON.parse(fs.readFileSync(keeper.file, "utf8"))?.families;
+    const doc = JSON.parse(fs.readFileSync(keeper.file, "utf8"));
+    const f = doc?.families;
     if (f && typeof f === "object") found = f;
+    if (doc?.off === true || fs.existsSync(path.join(path.dirname(keeper.file), "keeper.off"))) {
+      found = Object.fromEntries(Object.entries(found).map(([family, at]) => [family, { ...at, paused_until: null, yield_until: null }]));
+    }
   } catch {}
   reads.set(keeper.file, { at: now, families: found });
   return found;

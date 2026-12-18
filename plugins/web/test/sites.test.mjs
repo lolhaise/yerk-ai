@@ -22,13 +22,13 @@ const iso = (ms) => new Date(ms).toISOString();
 const html = (body, status = 200) => new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
 let n = 0;
 
-// A made-up keeper: its now.json in a folder of its own, its command a node script that writes its arguments to a file
-// and then sleeps `sleep` seconds (its pid written first, so the test ends it).
-function keeperWith({ paused = 0, yielded = 0, sleep = 0 } = {}) {
+// A made-up keeper: its now.json in a folder of its own (`off` its own switch), its command a node script that writes its
+// arguments to a file and then sleeps `sleep` seconds (its pid written first, so the test ends it).
+function keeperWith({ paused = 0, yielded = 0, sleep = 0, off = false } = {}) {
   const dir = path.join(TMP, `k${++n}`);
   fs.mkdirSync(path.join(dir, "sites"), { recursive: true });
   const fam = (p, y) => ({ suffixes: ["heronboard.example", "heron-apply.example"], kept: true, paused_until: p ? iso(p) : null, yield_until: y ? iso(y) : null, pace_s: 4 });
-  fs.writeFileSync(path.join(dir, "sites", "now.json"), JSON.stringify({ off: false, families: { heronboard: fam(paused, yielded), quillpost: { suffixes: ["quillpost.example"], kept: false, paused_until: null, yield_until: null, pace_s: null } } }));
+  fs.writeFileSync(path.join(dir, "sites", "now.json"), JSON.stringify({ off, families: { heronboard: fam(paused, yielded), quillpost: { suffixes: ["quillpost.example"], kept: false, paused_until: null, yield_until: null, pace_s: null } } }));
   const script = path.join(dir, "made-up-keeper.mjs");
   fs.writeFileSync(script, `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(path.join(dir, "pid"))}, String(process.pid));\nfs.appendFileSync(${JSON.stringify(path.join(dir, "args.jsonl"))}, JSON.stringify(process.argv.slice(2)) + "\\n");\nsetTimeout(() => {}, ${sleep * 1000});\n`);
   const keeper = { ...keeperOf({ state: dir, room: "made-up-room" }, {}), command: [process.execPath, script], tail: [] };
@@ -90,6 +90,21 @@ test("the reader finds a host's family by now.json's suffixes, reads a missing o
   assert.equal(keeperOf({ state: "/made/up/state", room: "made-up-room" }, {}).command, null);
   assert.deepEqual(keeperOf({ state: "/made/up/state", private: "/made/up/private", room: "made-up-room" }, { YERK_PYTHON: "/made/up/python" }),
     { file: "/made/up/state/sites/now.json", command: ["/made/up/python", "-P", "-m", "yerk_ai.cli", "sites"], tail: ["--state", "/made/up/state", "--private", "/made/up/private"], caller: "yerk.room.made-up-room", room: "made-up-room" });
+});
+
+test("keeper.off beside a now.json still holding a pause, or now.json's own off, reads as no pause and no yield at the next read", () => {
+  const now = Date.now();
+  const k = keeperWith({ paused: now + HOUR, yielded: now + HOUR });
+  assert.equal(pausedFor(k.keeper, "north.heronboard.example", now)?.family, "heronboard");
+  fs.writeFileSync(path.join(k.dir, "sites", "keeper.off"), "");
+  assert.equal(pausedFor(k.keeper, "north.heronboard.example", now + 500)?.family, "heronboard"); // read at most once a second
+  assert.equal(pausedFor(k.keeper, "north.heronboard.example", now + 1500), null);
+  assert.deepEqual(familyOf(k.keeper, "jobs.heron-apply.example", now + 1500), { family: "heronboard", pausedUntil: 0, yieldUntil: 0 });
+  fs.rmSync(path.join(k.dir, "sites", "keeper.off"));
+  assert.equal(pausedFor(k.keeper, "north.heronboard.example", now + 3000)?.family, "heronboard");
+  const off = keeperWith({ paused: now + HOUR, yielded: now + HOUR, off: true });
+  assert.equal(pausedFor(off.keeper, "north.heronboard.example", now), null);
+  assert.deepEqual(familyOf(off.keeper, "jobs.heron-apply.example", now), { family: "heronboard", pausedUntil: 0, yieldUntil: 0 });
 });
 
 test("a host of a paused family runs no rung on this machine and is read on a remote one; a yield alone leaves the free rungs to it", async () => {
