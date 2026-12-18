@@ -3741,17 +3741,17 @@ class Yerkd:
         """`remember` with a `job`: an owner's room files how it is done from now on (memory.rule) for every room, fitted under
         the rules part's budget; one with no room even with no examples is filed as a topic rule in rules-topics.md and said
         (`topic`: the reply's clause and one machine-room notice, each naming the words it loads on: `triggers`, when given).
-        Turned back first, nothing written: a line out of the prompting guide's shape (memory.unshaped), then one with live lines
-        of other jobs on the same thing (curate.same) until `older` settles each (curate.settled). Each verdict is a line in the
-        room's day log; a line superseded in the rules file or the topic rules is marked by the new one, and one in a rulebook,
-        persona or voice file, which no room changes, is one notice in the machine room for whoever keeps that file."""
+        Turned back first, nothing written: a line out of the prompting guide's shape or missing one of the six parts (memory.unshaped,
+        shape.parts), then one with live lines of other jobs on the same thing (curate.same) until `older` settles each (curate.settled). Each verdict is a line in the room's day log; a line superseded in the rules file or the topic rules is
+        marked by the new one, and one in a rulebook, persona or voice file, which no room changes, is one notice in the machine
+        room for whoever keeps that file."""
         if room not in self.rooms or not self.owner(room):
             return {"ok": False, "line": words.RULES_OWNER_ONLY}
         if self.reader(room).sealed:        # its teaching stays its own day-log note, the job its label, never the shared rules
             return await self.tool_remember(room, text, job.strip(" :"), [])
         topics, acronyms = shape.install(dict(self.conf.get("docs") or {}))
         read = shape.pages(shape.run_by(self.room_confs, self.state, self.models))    # every model a room runs: all load the rule
-        if refused := memory.unshaped(job, text, acronyms, self.memory, read):
+        if refused := memory.unshaped(job, text, acronyms, self.memory, read, on=tuple(triggers or ()), confs=self.room_confs):
             return refused
         listed, said = await asyncio.to_thread(curate.same, self.private, self.memory, self.room_confs, job, text, topics), curate.settled(older)
         if open_ := [x for x in listed if x["cite"] not in said]:

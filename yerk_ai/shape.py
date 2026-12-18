@@ -26,7 +26,7 @@ from typing import Any
 from .config import REPO, flag
 from .context import MECHANICS, layer_dir
 from . import lessons, words
-from .memory import EXAMPLE, FRONT, RULES, Settings, cite
+from .memory import EXAMPLE, FRONT, RULES, Settings, cite, parse_line
 from .mentions import OLD
 
 COUNTS = ("no why", "loud", "untagged", "alarm")      # per line; "twice" is per room
@@ -390,9 +390,9 @@ def pins_of(check: str) -> tuple[str, ...]:
     return pin if isinstance(pin, tuple) else (pin,)
 
 
-def said(check: str, docs: Path | None = None) -> str:
-    """A check's docs sentences, each with its cite, as its refusal and its finding quote them."""
-    return " and ".join(sentence(p, docs) for p in pins_of(check))
+def said(check: str, docs: Path | None = None, part: bool = False) -> str:
+    """A check's docs sentences, each with its cite, as its refusal and its finding quote them; `part`, one of PARTS' (PART_PINS)."""
+    return " and ".join(sentence(p, docs) for p in ((PART_PINS[check],) if part else pins_of(check)))
 
 
 def pinned(docs: Path | None, read: Any = None) -> list[tuple[str, str, str]]:
@@ -490,14 +490,130 @@ def lesson(job: str, text: str, daily: Path | None = None, limits: dict[str, Any
     if long_ones:
         out["dense"] = [f"a sentence of {len(s.split())} words" for s in long_ones[:3]]
     bare = QUOTED.sub(" ", prose)
-    if ab := ABSOLUTE.findall(bare):
-        miss = [x for x, rx in (("no scope", SCOPE), ("no exception written in", EXCEPTION)) if not rx.search(bare)]
-        out |= {"absolute": [f'"{ab[0].lower()}" with {" and ".join(miss)}']} if miss else {}
+    out |= {"absolute": a} if (a := absolute(bare)) else {}
     if ASK_FIRST.search(bare) and (vague := VAGUE.search(bare)) and not NAMED.search(bare):
         out["approval"] = [f'asking first of "{vague[0]}" with no action named']
     out |= {k: [f'"{m[0]}"' for m in rx.finditer(bare)][:3] for k, rx in (("think less", THINK_LESS), ("reasoning", REASONING),
                                                                        ("style limit", STYLE_LIMIT)) if rx.search(bare)}
     return {k: v for k, v in out.items() if bound(k, read)}
+
+
+def absolute(bare: str) -> list[str]:
+    """The absolute test, of a rule's words with examples and quotes out: never, always, must not or a like word with no scope or
+    no exception written in, the words that tripped it; none when it has both."""
+    if ab := ABSOLUTE.findall(bare):
+        miss = [x for x, rx in (("no scope", SCOPE), ("no exception written in", EXCEPTION)) if not rx.search(bare)]
+        return [f'"{ab[0].lower()}" with {" and ".join(miss)}'] if miss else []
+    return []
+
+
+# The six parts a rule is saved only with (2026-12-18): every road that saves a lesson runs them (memory.unshaped, and the one file
+# part again under the writers' lock in memory.rule_lesson), and the nightly read reads every live lesson by them (store). They bind
+# on every model, never through bound(), since a rule every room loads is read by every model a room runs; each rests on one pinned
+# sentence (PART_PINS), quoted off its fetched page by said(part, part=True).
+PARTS = ("reason", "scope", "example", "absolute", "one file", "clash")
+PART_PINS = {"reason": "why", "scope": "built-up", "example": "on record", "absolute": "exception", "one file": "on record",
+             "clash": "on record"}
+DATING = re.compile(r"\bsince\s+(?:\d|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|"
+                    r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|(?:mon|tues|wednes|thurs|fri|satur|sun)day|yesterday|today|last|then|"
+                    r"earlier|before)\b)", re.I)             # a since that dates something says when, never why
+SMALL = frozenset("a an the of to for in on at by with and or my his her their its our your".split())    # out of a job's key
+NO_TO = re.compile(r"^it names (.+), which this rule says no to$|^it says no to (.+), which this rule names$")   # curate.same's
+
+
+def job_key(job: str) -> frozenset[str]:
+    """A job as the one file part reads it: its words lower case, possessives and small words out, a plural's s off, as a set."""
+    out = set()
+    for w in re.findall(r"[a-z0-9]+", re.sub(r"['’]s\b", "", job.lower())):
+        if w not in SMALL:
+            out.add(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
+    return frozenset(out)
+
+
+def twins(root: Path, job: str, slug: str = "") -> list[lessons.Lesson]:
+    """The live lessons a filing of `job` would be a second copy of: another lesson than the one it replaces (`slug`, else the first
+    live lesson of its exact job, as memory.rule_lesson picks it) whose job key (job_key) or slug base (lessons.slug_of's, before
+    its -N) is this job's. A filing after its job's only lesson was retired has none: it is that job's one file."""
+    job = " ".join(job.split()).strip(" :").lower()
+    live = lessons.store(root) if lessons.converted(root) else []
+    mine = next((x for x in live if x.slug == slug), None) if slug else next((x for x in live if x.job == job), None)
+    key, base = job_key(job), lessons.slug_of(job, set())
+    return [x for x in live if x is not mine and (job_key(x.job or x.slug) == key or lessons.slug_of(x.job or x.slug, set()) == base)]
+
+
+def twinned(two: list[lessons.Lesson]) -> list[str]:
+    return [f'job "{x.job or x.slug}" has {x.cite}' for x in two[:2]]
+
+
+def cited(at: str, daily: Path | None) -> str:
+    """What is wrong with an example's cite of a reply on file: "" when its day log is in the memory's daily folder and its line N a
+    message line (memory.parse_line)."""
+    path, _, n = at.rpartition(":")
+    folder, _, name = path.rpartition("/")
+    f = daily / name if daily is not None and folder.rpartition("/")[2] == "daily" and name else None
+    if f is None or not f.is_file():
+        return f"{at}, no such day log"
+    rows = f.read_text(encoding="utf-8", errors="replace").splitlines()
+    if not 0 < int(n) <= len(rows):
+        return f"{at}, past its last line ({len(rows)})"
+    return "" if parse_line(rows[int(n) - 1]) else f"{at}, no message on that line"
+
+
+def parts(job: str, text: str, *, root: Path, daily: Path | None, rooms: Any = (), on: Any = (), slug: str = "", hits: Any = (),
+          limits: dict[str, Any] | None = None, seen: dict[Path, str] | None = None,
+          confs: dict[str, dict[str, Any]] | None = None) -> dict[str, list[str]]:
+    """One rule against the six parts it is saved only with, each part it misses and the words that miss it (PARTS' order):
+    reason: no because, since, so that, so or why in its words, quotes and examples out, a since that dates something (DATING) no reason;
+    scope: no where or when in its words (SCOPE), no triggers (`on`) and no rooms (`rooms`), or a room in `rooms` that is no room
+           of `confs` loading the shared store (privacy owner, not sealed);
+    example: no <example>Landed, daily/D.md:N</example> or Bounced (SHOWN), or a cite whose day log is not in `daily` or whose line N
+             is no message line (cited);
+    absolute: never, always or a like word with no scope or no exception written in (absolute), on every model;
+    one file: a second copy of a job that has its file (twins; `slug`: the lesson it replaces, or the one read at night);
+    clash: a hit of curate.same (`hits`, the caller's) on a lesson that says no to a word this rule names, or names one it says no to,
+           linked by another kind beside it (a topic, a token both name, near-duplicate words, a job named), when the two can load in
+           one room (either has no rooms, or they share one); a rulebook, persona or voice line, or a rules.md line, never.
+    `limits` and `seen` are shape.lesson's, taken so a caller hands one set to both."""
+    said = re.sub(r"`[^`]*`", "code", one(text))
+    bare = QUOTED.sub(" ", TRAILER.sub("", EXAMPLE_TAGS.sub(" ", said)).strip())
+    out: dict[str, list[str]] = {}
+    if not WHY.search(DATING.sub(" ", bare)):
+        out["reason"] = ["no because, so that or why" + (f', only "{d[0]}", which dates it' if (d := DATING.search(bare)) else "")]
+    if not (SCOPE.search(bare) or on or rooms):
+        out["scope"] = ["no where or when, no triggers, no rooms"]
+    if bad := [r for r in rooms if confs is not None and (r not in confs or str(confs[r].get("privacy", "owner")) != "owner"
+                                                          or flag(confs[r].get("sealed")))]:
+        out.setdefault("scope", []).append(f"rooms: {', '.join(bad)}, no room that loads the shared rules")
+    shown = [m[1] for ex in INSIDE.findall(said) if (m := SHOWN.match(ex.strip()))]
+    if not shown:
+        out["example"] = ["examples in words, no reply on file cited" if INSIDE.search(said) else "no reply on file cited"]
+    elif wrong := [w for c in shown if (w := cited(c, daily))]:
+        out["example"] = wrong
+    if ab := absolute(bare):
+        out["absolute"] = ab
+    if two := twins(root, job, slug):
+        out["one file"] = twinned(two)
+    folder = (root / lessons.DIR).resolve()
+    for h in hits or ():
+        links = [x.strip() for x in str(h.get("shares", "")).split("; ") if x.strip()]
+        no = [m for x in links if (m := NO_TO.match(x))]
+        p = Path(str(h.get("path", "")))
+        if h.get("kind") != "rules" or not no or len(no) == len(links) or p.parent.resolve() != folder:
+            continue
+        other = lessons.parse(p)
+        if other is None or rooms and other.rooms and not set(rooms) & set(other.rooms):
+            continue
+        out.setdefault("clash", []).extend(f'{h["cite"]} ' + (f'names "{m[1]}", which this rule says no to' if m[1] else
+                                                             f'says no to "{m[2]}", which this rule names')
+                                           + (", settled kept" if h.get("verdict") == "kept" else "") for m in no[:1])
+    return {k: out[k] for k in PARTS if k in out}
+
+
+def part_lines(found: dict[str, list[str]], docs: Path | None = None, since: bool = True) -> list[str]:
+    """One line a part, `<part>: <what tripped it>; <what to write>`, the room rewrites from: a refusal's ends with the docs
+    sentence its part rests on (`since`), the nightly read's (MISSES) without it."""
+    return [words.PART_LINE.format(part=k, said="; ".join(v), fix=words.PART_FIX[k]) +
+            (words.PART_SINCE.format(sentence=said(k, docs, part=True)) if since else "") for k, v in found.items()]
 
 
 def one(text: str) -> str:

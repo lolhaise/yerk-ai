@@ -45,6 +45,7 @@ OLD_CITE = re.compile(r"(?<![\w./-])((?:[\w.-]+/)*rules(?:-topics)?\.md:\d+)")  
 FILE = r"rules/[a-z0-9]+(?:-[a-z0-9]+)*\.md"
 ROW = re.compile(rf"^- (.*) \(({FILE}(?:, {FILE})*)\)$")          # an index line: a job, its lessons' files
 LESSON_MARK = "# lessons"          # news's text of a converted store opens with it, a heading the diff never tells
+GATE_OFF = "rules-gate.off"        # <state>/: present, the parts' misses are listed and never refused (read on each call)
 
 
 @dataclass(frozen=True)

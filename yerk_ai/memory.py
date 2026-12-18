@@ -1163,13 +1163,18 @@ def mark(line: str, by: str = "") -> str:
 
 
 def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Settings | None = None,
-             read: Any = None, seen: dict[Path, str] | None = None) -> dict[str, Any] | None:
+             read: Any = None, seen: dict[Path, str] | None = None, *, hits: Any = None, slug: str = "", on: Any = (),
+             confs: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
     """The refusal of a rule whose line as filed misses the prompting guide's shape (shape.filing: the doctor's per-line counts,
     its examples out) or the Claude docs' lesson shape (shape.lesson, 2026-11-09: one lesson, a one-line summary first, its reason,
     a brief body, a day-log cite in place of a quote the day log holds, plain sentences), each a line of `fix` with the words that
     tripped it, the fix and, for a lesson check, the docs sentence it enforces read off the fetched page; None when it has the shape.
     `read` (shape.pages): the pages of every model a room runs, since every room loads the rule; a check on a page none reads
-    is not asked. Never refused here (shape.NOT_AT_GATE): a long sentence. A style limit is refused only with no reason."""
+    is not asked. Never refused here (shape.NOT_AT_GATE): a long sentence. A style limit is refused only with no reason.
+    On a converted store, the six parts a rule is saved only with too (shape.parts, every model), one line a part: `hits`, the
+    caller's curate.same lines for the clash; `slug`, the lesson a replace names (else its job's live lesson), whose rooms and
+    triggers it keeps.
+    With GATE_OFF in the state folder the parts' misses are not refused, read on each call (gate_off)."""
     from . import shape                # shape reads this module's names as it loads
     from .config import budgets
     bad = shape.filing(f"- {one_line(job).strip(' :').lower()}: {one_line(text)}", *([acronyms] if acronyms else []))
@@ -1183,7 +1188,23 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
         _, key, default = shape.LESSON[k]
         fix.append(words.RULE_OFFENCE.format(name=words.LESSON_NAMES[k], said="; ".join(v), fix=words.LESSON_FIX[k].format(
             cap=shape.threshold(limits, key, default), sentence=shape.said(k, s.docs if s else None))))
+    if s is not None and lessons.converted(s.root) and not gate_off(s):
+        name, have = one_line(job).strip(" :").lower(), lessons.store(s.root)
+        was = next((x for x in have if x.slug == slug), None) if slug else next((x for x in have if x.job == name), None)
+        if confs is None and s.private is not None:
+            from .config import rooms as table
+            with suppress(OSError, ValueError):
+                confs = table(s.private)
+        parts = shape.parts(name, text, root=s.root, daily=s.daily, rooms=was.rooms if was else (), on=tuple(on) or (was.on if was else ()),
+                            slug=slug, hits=hits or (), limits=limits, seen=seen, confs=confs)
+        if parts:
+            return {"ok": False, "error": words.RULE_PARTS, "fix": [*fix, *shape.part_lines(parts, s.docs)]}
     return {"ok": False, "error": words.RULE_SHAPE, "fix": fix} if fix else None
+
+
+def gate_off(s: Settings) -> bool:
+    """The six parts' way back: lessons.GATE_OFF in the state folder, read on each call, so touching it takes effect on the next filing."""
+    return s.state is not None and (s.state / lessons.GATE_OFF).exists()
 
 
 def rule(s: Settings, room: str, mid: str, job: str, text: str, cap: int = 0, log: DailyLog | None = None,
@@ -1205,7 +1226,7 @@ def rule(s: Settings, room: str, mid: str, job: str, text: str, cap: int = 0, lo
     on = tuple(dict.fromkeys(t for x in on if (t := " ".join(re.sub(r"[,()\[\]]", " ", x).split()))))    # no comma or bracket: the mark's
     if not job or not body:
         return {"ok": False, "error": "a rule needs the job's short name and how it is done, both as text"}
-    if refused := unshaped(job, body, acronyms, s, read):
+    if refused := unshaped(job, body, acronyms, s, read, on=on):
         return refused
     if bad := [t for t in on if not wants(t)]:
         return {"ok": False, "error": f"nothing filed: a trigger needs a word that names something, not only words like a, the or how: {'; '.join(bad)}"}
@@ -1313,6 +1334,8 @@ def rule_lesson(s: Settings, room: str, mid: str, job: str, body: str, log: Dail
         if len(new.front()) >= lessons.FRONT_MAX:
             return {"ok": False, "error": f"nothing filed: the lesson's front matter (its job, rooms and triggers) runs past "
                     f"{lessons.FRONT_MAX} characters, past which no room reads its class; give a shorter job or fewer triggers"}
+        if (two := shape.twins(s.root, job, slug)) and not gate_off(s):     # the one file part again, under the lock: two at once
+            return {"ok": False, "error": words.RULE_PARTS, "fix": shape.part_lines({"one file": shape.twinned(two)}, s.docs)}
         lessons.put(s.root, new)
         gone = [x.cite for p, _, t in also if (x := lessons.parse(p)) is not None and x.slug != new.slug and Path(p).parent ==
                 s.root / lessons.DIR and EXAMPLE.sub("", x.line).strip() == EXAMPLE.sub("", t).strip()
