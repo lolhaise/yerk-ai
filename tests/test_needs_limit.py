@@ -344,3 +344,19 @@ def test_a_builder_cut_off_whose_stream_carries_a_limit_is_said_as_a_cut_off_and
     assert (r["state"], r["worker"], int(r.get("fails") or 0)) == ("queued", "", 0)
     assert rec.lines[-1] == words.NEED_CUT_BUILD.format(n=1, ability=ASK[2]) and not any("hit the limit" in x for x in rec.lines)
     assert y.cooldowns.until("one", T) is None and not y.cooldowns.data.get("one")
+
+
+# T11, X4: a rest that cannot be read or kept
+@pytest.mark.parametrize("how", ["unreadable", "unwritable"])
+def test_a_limit_death_whose_rest_cannot_be_read_or_kept_counts_its_try_as_before_and_is_never_queued_uncounted(clocked, monkeypatch, how):
+    y, rec, hub, units, rooms, weeks = clocked
+    day = need(y, "example-room", *ASK)["day"]
+    if how == "unreadable":
+        (y.state / "cooldowns.json").write_text("not json, a hand edit cut short {")
+    else:
+        def full() -> None:
+            raise OSError(28, "No space left on device")
+        monkeypatch.setattr(y.cooldowns, "_save", full)
+    limited(y, row(y, day)["worker"])
+    r = row(y, day)
+    assert int(r.get("fails") or 0) == 1 and r["state"] != "queued" and not any("hit the limit" in x for x in rec.lines)
