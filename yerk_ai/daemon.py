@@ -3742,7 +3742,8 @@ class Yerkd:
         the rules part's budget; one with no room even with no examples is filed as a topic rule in rules-topics.md and said
         (`topic`: the reply's clause and one machine-room notice, each naming the words it loads on: `triggers`, when given).
         Turned back first, nothing written: a line out of the prompting guide's shape or missing one of the six parts (memory.unshaped,
-        shape.parts), then one with live lines of other jobs on the same thing (curate.same) until `older` settles each (curate.settled). Each verdict is a line in the room's day log; a line superseded in the rules file or the topic rules is
+        shape.parts: a line of another job it clashes with stays open settled kept), then one with live lines of other jobs on the
+        same thing (curate.same) until `older` settles each (curate.settled). Each verdict is a line in the room's day log; a line superseded in the rules file or the topic rules is
         marked by the new one, and one in a rulebook, persona or voice file, which no room changes, is one notice in the machine
         room for whoever keeps that file."""
         if room not in self.rooms or not self.owner(room):
@@ -3751,9 +3752,10 @@ class Yerkd:
             return await self.tool_remember(room, text, job.strip(" :"), [])
         topics, acronyms = shape.install(dict(self.conf.get("docs") or {}))
         read = shape.pages(shape.run_by(self.room_confs, self.state, self.models))    # every model a room runs: all load the rule
-        if refused := memory.unshaped(job, text, acronyms, self.memory, read, on=tuple(triggers or ()), confs=self.room_confs):
-            return refused
         listed, said = await asyncio.to_thread(curate.same, self.private, self.memory, self.room_confs, job, text, topics), curate.settled(older)
+        held = [{**x, "verdict": "kept"} for x in listed if said.get(x["cite"], ("",))[0] == "kept"]      # a clash kept stays open
+        if refused := memory.unshaped(job, text, acronyms, self.memory, read, hits=held, on=tuple(triggers or ()), confs=self.room_confs):
+            return refused
         if open_ := [x for x in listed if x["cite"] not in said]:
             return {"ok": False, "error": words.RULE_SAME, "older": [{k: x[k] for k in ("cite", "text", "shares")} for x in open_]}
         with self.rooms[room].lock:

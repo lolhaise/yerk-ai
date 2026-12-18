@@ -138,3 +138,55 @@ def test_t5_a_job_keeps_one_file_a_near_name_is_refused_the_exact_job_replaced_a
     assert r["ok"] and r["cite"] == "rules/water-the-office-plant.md" and r["replaced"] == ["rules/water-the-office-plant.md"]
     assert asyncio.run(y.tool_retire(A, "rules/water-the-office-plant.md", "the plant went home"))["ok"]
     assert rule(y, plant + ex(4), "water the office plant")["cite"] == "rules/water-the-office-plant-2.md"
+
+
+def test_t6_a_clash_is_settled_superseded_never_kept_and_agreement_rooms_apart_or_a_rulebook_line_are_no_clash(tmp_path):
+    y = install(tmp_path / "one")
+    put(y, "plain-replies", "plain replies", "In every reply to the owner, send no drafts as tables, since a phone shows a table as raw "
+        "pipes." + ex())
+    old = at(y, "plain-replies")
+    new = "Before a hall booking, send the owner a draft as a short table, so the owner checks it at a glance." + ex(4, "Landed")
+    r = rule(y, new, "hall drafts")
+    assert r["error"] == words.RULE_SAME and [x["cite"] for x in r["older"]] == [old]                # listed
+    assert "it says no to draft, which this rule names" in r["older"][0]["shares"] and "the topic tables" in r["older"][0]["shares"]
+    r = rule(y, new, "hall drafts", [f"{old} | kept: both still hold"])
+    assert lines(r, "clash") == [f'clash: {old} says no to "draft", which this rule names, settled kept; ' + words.PART_FIX["clash"]
+                                 + words.PART_SINCE.format(sentence=shape.said("clash", y.memory.docs, part=True))]
+    r = rule(y, new, "hall drafts", [f"{old} | superseded: the table draft replaces it"])
+    assert r["ok"] and r["replaced"] == ["rules/plain-replies.md"] and not (y.memory.root / "rules" / "plain-replies.md").exists()
+
+    y = install(tmp_path / "two")                       # both say no to drafts: they agree, a topic alone links them
+    put(y, "plain-replies", "plain replies", "In every reply to the owner, send no drafts as tables, since a phone shows a table as raw "
+        "pipes." + ex())
+    old, agree = at(y, "plain-replies"), "In the hall folder, keep no drafts in tables, since the hall staff read that folder." + ex(4)
+    assert rule(y, agree, "hall folder")["older"][0]["shares"] == "the topic tables"
+    assert rule(y, agree, "hall folder", [f"{old} | kept: both still hold"])["ok"]
+
+    y = install(tmp_path / "three")                     # kept to rooms that never load together
+    put(y, "plain-replies", "plain replies", "In every reply to the owner, send no drafts as tables, since a phone shows a table as raw "
+        "pipes." + ex(), (B,))
+    put(y, "hall-drafts", "hall drafts", "Before a hall booking, send the owner a note, so the owner knows." + ex(4, "Landed"), (A,))
+    old = at(y, "plain-replies")
+    r = rule(y, new, "hall drafts")
+    assert [x["cite"] for x in r["older"]] == [old] and "says no to draft" in r["older"][0]["shares"]
+    assert rule(y, new, "hall drafts", [f"{old} | kept: rooms apart"])["ok"]
+
+    y = install(tmp_path / "four", "- Send no drafts as tables, since a phone shows a table as raw pipes.\n")    # a rulebook line
+    r = rule(y, new, "hall drafts")
+    [line] = r["older"]
+    assert "rulebook" in line["cite"] and "it says no to draft, which this rule names" in line["shares"]
+    assert rule(y, new, "hall drafts", [f"{line['cite']} | kept: the owner keeps it"])["ok"]
+    r = rule(y, new + " Keep it to one page.", "hall drafts", [f"{line['cite']} | superseded: the table draft replaces it"])
+    assert r["ok"] and r["told"] == [line["cite"]]                                                 # told to its keeper, never refused
+
+
+def test_t0_the_switch_lists_and_never_refuses_and_is_read_on_each_filing(tmp_path):
+    y = install(tmp_path)
+    off = y.state / lessons.GATE_OFF
+    off.touch()
+    assert rule(y, SHORT, "short lines")["ok"]                                          # no example: filed, the switch on
+    off.unlink()
+    r = rule(y, "In every hall note, give the room number, since the staff file by it.", "hall notes")    # no restart between
+    assert [x.split(";")[0] for x in lines(r, "example")] == ["example: no reply on file cited"]
+    off.touch()
+    assert rule(y, "In every hall note, give the room number, since the staff file by it.", "hall notes")["ok"]
