@@ -429,3 +429,35 @@ def test_the_window_s_times_say_their_date_for_any_day_but_today():
     assert [words.day_clock(x, t) for x in (t, t - DAY, t - 7 * DAY)] == ["15:33", "Jun 19 15:33", "Jun 13 15:33"]
     said = usage.room_use([], "example-room", 7, t - 7 * DAY, t, t - 2 * DAY, {}, t)
     assert (said["since"], said["until"], said["counted_from"]) == ("Jun 13 15:33", "15:33", "Jun 18 15:33")
+
+
+def test_a_result_with_no_figures_is_unknown_use_never_zero_and_moves_no_record_s_start(tmp_path):
+    """A last result with no modelUsage, or an empty one, gave no figure: the worker's row keeps no use, never a zero that would
+    count as a run of no tokens and begin the record at its finish (Ledger.use_from)."""
+    from types import SimpleNamespace
+    from yerk_ai.workers import Workers
+    led = Ledger(tmp_path / "ledger.sqlite")
+    for i, shape in enumerate(("missing", None, [], "", {})):
+        ev = {k: v for k, v in run_result(0.5).items() if k != "modelUsage"} | ({} if shape == "missing" else {"modelUsage": shape})
+        folder = ran(tmp_path / f"w{i}", ev)
+        assert run_use(folder) == {}, shape
+        led.worker_add(id=f"w{i}", room="example-room", account="one", started=NOW - 900)
+        led.worker_set(f"w{i}", finished=NOW - 300)
+        asyncio.run(Workers.keep_use(SimpleNamespace(ledger=led), f"w{i}", folder))
+        assert led.worker_get(f"w{i}")["tokens_in"] is None, shape
+    assert led.use_from() is None and led.use(NOW - 7 * DAY, NOW) == []
+    assert words.USAGE_NOTE.endswith("A reply or a worker Claude Code gave no figure for is counted as unknown, not as zero")
+
+
+def test_the_tool_hands_any_days_to_its_rule_which_answers_in_its_one_line(tmp_path, monkeypatch):
+    """A word, a fraction and true each get USAGE_DAYS_OUT's one line, never the server's own four, nor true read as 1; null reads 7."""
+    y = room(tmp_path)
+    monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: "example-room")
+    server = mcp_server.build(y, y.port, y.hook)
+
+    def call(**args: Any) -> dict:
+        got = asyncio.run(server.call_tool("usage", args))
+        return json.loads((got[0] if isinstance(got, tuple) else got)[0].text)
+    for bad in (True, 7.5, "a week"):
+        assert call(days=bad) == {"ok": False, "error": words.USAGE_DAYS_OUT.format(most=daemon.USAGE_DAYS)}, bad
+    assert call(days=None)["days"] == call()["days"] == 7 and call(days=3)["days"] == 3

@@ -362,7 +362,7 @@ window. The owner's own rooms only. Say its figures with its `note`.
 ```
 
 - `room`: string, default ""
-- `days`: integer, default 7
+- `days`: any, default 7
 
 ## transcribe
 

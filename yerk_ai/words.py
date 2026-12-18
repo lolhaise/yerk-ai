@@ -1614,8 +1614,6 @@ SETUP_BY_HAND = "restart yerkd: the owner rooms have {name} {to} from their next
 SETUP_NO_RESTART = "{name}: nothing to restart; a key is read at its next call, a job runs as synced"
 SETUP_NOT_STARTED = "the restart did not start ({why}): restart yerkd by hand"
 SETUP_RESTARTED = "restarted {unit}: yerkd answers its status"
-SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back what {names} wrote, and restarted {unit} "
-                  "again")
 # what became of the channel the new_room tool made, when what it wrote is put back (setup.put_back, setup.channel_line)
 PUT_BACK_CHANNEL = {"deleted": "its channel #{room} is deleted",
                     "written": "its channel #{room}, the person let in, stays, since somebody wrote in it: delete it on Discord to use the name again",

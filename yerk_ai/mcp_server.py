@@ -500,7 +500,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json_out(await daemon.tool_config(caller_room(ctx), kind, room, name, file, id, said))
 
     @mcp.tool()
-    async def usage(room: str = "", days: int = 7, *, ctx: Context) -> str:
+    async def usage(room: str = "", days: Any = 7, *, ctx: Context) -> str:     # any value: tool_usage's rule answers each in its line
         """How much of the Claude accounts one room used over the last `days` days (1 for a day, 7 for a week, at most 31):
         `room` a room's name, default this one. From Yerk's own record of each reply and worker: its turns, workers and
         tokens, and on each account its `share` of the use Yerk recorded there over the same days, that account's weekly

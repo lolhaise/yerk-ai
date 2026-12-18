@@ -1442,14 +1442,16 @@ def exited(folder: Path) -> bool:
 def run_use(folder: Path) -> dict[str, Any]:
     """A worker's use of its account, from the last result event in its stdout.jsonl (last_result): its run's tokens by model
     summed (modelUsage, a run's whole: input with cache writes, cache reads, output) and its estimate (total_cost_usd, Claude
-    Code's; None where it is no finite number from 0). {} when it left no result, a crash's (its figures may be zeroed), or
-    one whose modelUsage is no table of tables or holds a count that is none (count_of): the ledger holds no use it cannot
-    show, and nothing in a file the worker's own shell writes makes this raise."""
+    Code's; None where it is no finite number from 0). {} when it left no result, a crash's (its figures may be zeroed), one
+    with no modelUsage or an empty one (missing, null, [], "", {}: no figure, so its use is unknown, never zero tokens that
+    would count and move the record's start, Ledger.use_from), or one whose modelUsage is no table of tables or holds a count
+    that is none (count_of): the ledger holds no use it cannot show, and nothing in a file the worker's own shell writes makes
+    this raise."""
     ev = last_result(folder / "stdout.jsonl")
     if ev is None or ev.get("subtype") == CRASHED:
         return {}
-    by = ev.get("modelUsage") or {}
-    if not isinstance(by, dict) or not all(isinstance(m, dict) for m in by.values()):
+    by = ev.get("modelUsage")
+    if not by or not isinstance(by, dict) or not all(isinstance(m, dict) for m in by.values()):
         return {}
     n = dict.fromkeys(("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens", "outputTokens"), 0)
     for m in by.values():
