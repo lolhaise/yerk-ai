@@ -48,7 +48,8 @@ log = logging.getLogger("yerk.index")
 CHUNK_MAX = 900                        # characters per chunk; a heading always starts a new one
 VERSION = "2"                          # the chunker and tokenizer: a change here chunks every file again on the next pass (sync)
 TOKENIZER = "porter unicode61 remove_diacritics 2"
-SKIP_DIRS = {"node_modules", "__pycache__", "overwrite-backups"}     # and every dot-folder
+SKIP_DIRS = {"node_modules", "__pycache__", "overwrite-backups", "rules-proposals"}     # and every dot-folder; rules-proposals:
+                                       # the day's rule proposals (curate.PROPOSALS), never applied: no recall hands one back as known
 SKIP_GLOBS = ("rules-backup-*",)     # the rule store's originals, kept by a conversion (curate.lessons): its lessons hold them
 SKIP_NAMES = ("*.tmp", "*.bak", "*.swp", "*~", ".#*", "*.part", "*.pre-*")   # temp and backup copies (L52)
 GRACE = 30.0                           # a change younger than this is pending, not stale
