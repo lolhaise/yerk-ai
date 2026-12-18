@@ -337,6 +337,22 @@ async def undo(http: Any, cid: str, priv: Path, state: Path, lay: Path | None, w
         await http.delete_channel(cid)
         gone = "deleted"
     except Exception:
+async def unmake(priv: Path, cid: str) -> str:
+    """The channel the new_room tool made, deleted again when what it wrote is put back (setup.put_back), through the bot's own
+    login, only while nobody has written in it: "deleted", "written" (a message is in it, so it stays) or "kept" (Discord would
+    not delete it, or could not be asked)."""
+    client = await login(priv, load_toml(priv / "yerkd.toml")["discord"])
+    try:
+        if (await client.http.get_channel(cid)).get("last_message_id"):
+            return "written"
+        await client.http.delete_channel(cid)
+        return "deleted"
+    except Exception:
+        return "kept"
+    finally:
+        await client.close()
+
+
         gone = "kept"
     now = (priv / "rooms.toml").read_text() if wrote else ""
     cut = not wrote or now.count(wrote) == 1            # never by length or place: a line put anywhere since is kept

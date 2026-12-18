@@ -2859,14 +2859,15 @@ class Yerkd:
             return {"ok": False, "line": words.NEW_ROOM_STAYS.format(why=why, channel=gone, room=f"{n}-on-yerk") if undone and not getattr(
                 a, "cut", True) else words.NEW_ROOM_UNDONE.format(why=why) if undone == "deleted" else words.NEW_ROOM_STRANDED.format(
                 why=why, room=f"{n}-on-yerk") if undone else no or words.NEW_ROOM_NOT_MADE.format(why=why)}
-        change = {"name": f"{n}-on-yerk", "op": "added", "texts": before, "journal": None, "written": [n], "moved": []}
-        return await to_end(self.serve_made(room, like, change, str(made["channel"]).partition(":")[2], word))
+        cid = str(made["channel"]).partition(":")[2]           # its channel, which a put-back deletes while nobody wrote in it
+        change = {"name": f"{n}-on-yerk", "op": "added", "texts": before, "journal": None, "written": [n], "moved": [], "channel": cid}
+        return await to_end(self.serve_made(room, like, change, cid, word))
 
     async def serve_made(self, room: str, like: str, change: dict[str, Any], channel: str, word: bool) -> dict[str, Any]:
         """new_room's last step, on a task of its own that no cancel of the call reaches (to_end): the room `change` added served at
         once (serve_new), or, where only a restart serves it, setup's restart as any change takes, its reason said first. One a
         start would refuse is put back with nothing restarted: its own block and folder, never a reminder or a setting another call
-        wrote meanwhile; its channel stays, to delete by hand, and the line says so."""
+        wrote meanwhile, and its channel while nobody has written in it (setup.put_back); the line says what became of it."""
         name = str(change["name"])
         self.made.add(name)
         what, why = await self.serve_new(name)
@@ -2874,12 +2875,13 @@ class Yerkd:
             self.made.discard(name)
             back, line = {**change, "texts": {"rooms.toml": change["texts"]["rooms.toml"]}}, words.NEW_ROOM_REFUSED
             log.warning("new room %s: put back, a start would refuse it: %s", name, why)
+            gone: dict[str, str] = {}
             try:
-                await asyncio.to_thread(setup.put_back, self.private, self.state, [back])
+                gone = await asyncio.to_thread(setup.put_back, self.private, self.state, [back])
             except OSError:                              # what is left of it keeps yerkd from its next start: said, never a fault alone
                 log.exception("new room %s: what it wrote could not be put back", name)
                 line = words.NEW_ROOM_LEFT
-            return {"ok": False, "line": line.format(why=why, room=name)}
+            return {"ok": False, "line": line.format(why=why, room=name, channel=setup.channel_line(gone or {name: "kept"}))}
         jobs = self.made_on(room, like, name) if word else ""
         line = words.NEW_ROOM_MADE.format(room=name, like=like, channel=channel)
         if what == "served":

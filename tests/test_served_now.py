@@ -516,10 +516,30 @@ def test_a_room_made_with_such_a_block_is_put_back_and_the_line_says_why_and_wha
               "wall": "cannot wall"}[why]
     assert got["ok"] is False and reason in got["line"] and got["line"].startswith("not made: "), got
     said = got["line"].removeprefix("not made: Yerk would not start with it: ").split("\n")[0]
-    assert got["line"] == words.NEW_ROOM_REFUSED.format(why=said, room="tryout-on-yerk")
+    assert got["line"] == words.NEW_ROOM_REFUSED.format(why=said, room="tryout-on-yerk", channel=words.PUT_BACK_CHANNEL["deleted"].format(
+        room="tryout-on-yerk"))
     assert setup.texts(y.private) == {**before, "jobs.toml": meanwhile} and not (y.private / "tryout").exists()
-    assert changes == [] and not [c for c in fake.calls if c[0] == "delete_channel"]
+    assert changes == [] and [c for c in fake.calls if c[0] == "delete_channel"] == [("delete_channel", MADE)]    # nobody wrote there
     assert y.room_confs == confs and "tryout-on-yerk" not in y.made and y.link.names == {"her-room": 11}
+
+
+@pytest.mark.parametrize("then", ["written", "kept"])
+def test_a_refused_room_s_channel_that_somebody_wrote_in_or_discord_will_not_delete_stays_and_the_line_says_so(made, monkeypatch, then):  # noqa: F811
+    y, home, fake, changes, voice = made
+    y.link, before = y.channels["example-room"], setup.texts(y.private)
+    monkeypatch.setattr(y, "judged", lambda name: ({}, "a made-up reason"))
+    read = fake.get_channel
+
+    async def get_channel(cid):                                     # the made channel holds a message of somebody's
+        return {**await read(cid), **({"last_message_id": "4242"} if then == "written" and cid == MADE else {})}
+
+    async def refused(cid):
+        raise move.discord.Forbidden(NS(status=403, reason="Forbidden"), "a placeholder refusal")
+    fake.get_channel, fake.delete_channel = get_channel, refused if then == "kept" else fake.delete_channel
+    got = tool(y, voice=str(voice))
+    assert got == {"ok": False, "line": words.NEW_ROOM_REFUSED.format(why="a made-up reason", room="tryout-on-yerk", channel=words.PUT_BACK_CHANNEL[
+        then].format(room="tryout-on-yerk"))} and changes == []
+    assert setup.texts(y.private) == before and not (y.private / "tryout").exists()
 
 
 def test_a_refused_room_that_could_not_be_put_back_is_said_so_since_yerk_will_not_start_on_what_is_left(made, monkeypatch):  # noqa: F811

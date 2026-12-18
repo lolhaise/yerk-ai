@@ -1616,6 +1616,10 @@ SETUP_NOT_STARTED = "the restart did not start ({why}): restart yerkd by hand"
 SETUP_RESTARTED = "restarted {unit}: yerkd answers its status"
 SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back what {names} wrote, and restarted {unit} "
                   "again")
+# what became of the channel the new_room tool made, when what it wrote is put back (setup.put_back, setup.channel_line)
+PUT_BACK_CHANNEL = {"deleted": "its channel #{room} is deleted",
+                    "written": "its channel #{room}, the person let in, stays, since somebody wrote in it: delete it on Discord to use the name again",
+                    "kept": "its channel #{room}, the person let in, could not be deleted: delete it on Discord to use the name again"}
 SETUP_GAVE_UP = "waited {cap} and gave up, {why}: not restarted; the files stay as written and yerkd's next start reads them"
 SETUP_NONE_WAITS = "nothing waits for a restart"
 # the `config` tool (daemon.tool_config): an owner room changes Yerk's own settings on the owner's word; no line holds an
@@ -2043,7 +2047,7 @@ NEW_ROOM_BY_HAND = "restart yerkd: the new room answers from its start"
 NEW_ROOM_SERVED = "served now: it answers there; nothing restarted and no reply was cut"
 NEW_ROOM_JOBS = "; a job booked from here in it needs no {word}, as in {like}"
 NEW_ROOM_REFUSED = ("not made: Yerk would not start with it: {why}\nits block is out of rooms.toml and its folder in the trash, and nothing "
-                    "restarted; its channel #{room}, the person let in, is there still: delete it on Discord to use the name again")
+                    "restarted; {channel}")
 NEW_ROOM_LEFT = ("not made: Yerk would not start with it: {why}\nwhat it wrote could not be taken back: before Yerk restarts, take {room}'s block "
                  "out of rooms.toml; its folder and its channel #{room}, the person let in, are to delete too")
 NEW_ROOM_NOT_YET = {"reply": "not served yet: a room with a wall is in the middle of a reply, and its wall has to name the new room first",

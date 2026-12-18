@@ -10,6 +10,7 @@ address only (browser.mjs openable). `off browser` takes out exactly what on wro
 through a short MCP client of its own. `run` runs every subprocess but the probe's server (its stand-in in a test)."""
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import getpass
 import json
@@ -686,7 +687,17 @@ def sync_jobs(private: Path, folder: Path) -> Any:
 
 
 def trash(folder: Path) -> Path:
-    return folder / "trash" / time.strftime("%Y-%m-%d/%H%M%S") / "setup"
+    """A trash folder of this undo's own, made here, never another's: the second it runs in (trash/YYYY-MM-DD/HHMMSS), and -1,
+    -2 after it when an undo of the same second has that one already; its `setup` inside, for what it moves. Its callers ask
+    for it only once they have something to move (put_back, an ability's off, move.undo), so none is left empty."""
+    day = folder / "trash" / time.strftime("%Y-%m-%d")
+    day.mkdir(parents=True, exist_ok=True)
+    at = time.strftime("%H%M%S")
+    for n in range(1000):
+        with contextlib.suppress(FileExistsError):
+            (here := day / (f"{at}-{n}" if n else at)).mkdir()
+            return here / "setup"
+    raise FileExistsError(f"trash: a thousand undos in second {at}")
 
 
 def put(private: Path, f: str, text: str | None) -> None:
@@ -897,7 +908,7 @@ def turn_off(name: str, entry: dict[str, Any], private: Path, folder: Path, tab:
              "yerkd.toml": ("untables", {"tables": ", ".join(f"[{t}]" for t in entry.get("yerkd", {})) or "its tables"}),
              "jobs.toml": ("unjob", {"job": name})}
     moved: list[list[str]] = []
-    to = trash(folder)
+    to: Path | None = None                       # made once a file is moved: a dry run or an off that moves none leaves no folder
     try:
         for f in changed:
             if not dry:
@@ -912,6 +923,7 @@ def turn_off(name: str, entry: dict[str, Any], private: Path, folder: Path, tab:
                 say(f"{W.PLAIN} " + W.SETUP_KEPT_FILE.format(file=r, other=keep[r]))
             elif (private / r).exists():
                 if not dry:
+                    to = to or trash(folder)
                     (to / r).parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(private / r, to / r)
                     moved.append([r, str(to / r)])
@@ -1076,19 +1088,23 @@ def restarting(private: Path, folder: Path, change: dict[str, Any], by_hand: str
     return f"{W.DONE} " + W.SETUP_AT_ONCE.format(when=W.SETUP_WHEN[bool(room)].format(most=W.span(ASKED)), name=change["name"], to=change["op"])
 
 
-def put_back(private: Path, folder: Path, changes: list[dict[str, Any]], sync: Sync = sync_jobs) -> None:
+def put_back(private: Path, folder: Path, changes: list[dict[str, Any]], sync: Sync = sync_jobs) -> dict[str, str]:
     """What each change wrote taken back, the last first: rooms.toml, yerkd.toml and jobs.toml as they were before it (byte
-    for byte; one it made, gone), the files its on wrote to the trash, those its off moved there back, setup.json's line
-    for it as it was; then the jobs' sync when jobs.toml moved."""
+    for byte; one it made, gone), the files its on wrote to the trash (a folder of its own, made only when one is there), those
+    its off moved there back, setup.json's line for it as it was; then the jobs' sync when jobs.toml moved. Last, a change the
+    new_room tool made carries its channel's id (`channel`): that channel is deleted through the bot's own login while nobody
+    has written in it (move.unmake), once every file is back, so a delete that fails keeps nothing else from going back. What
+    became of each such channel, by its change's name: "deleted", "written" or "kept", for the line to say (channel_line)."""
     synced = False
     for c in reversed(changes):
         for f, text in dict(c.get("texts", {})).items():
             if f in FILES and texts(private)[f] != text:
                 put(private, f, text)
                 synced = synced or f == "jobs.toml"
-        to = trash(folder)
+        to: Path | None = None
         for r in c.get("written", []):
             if (private / r).exists():
+                to = to or trash(folder)
                 (to / r).parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(private / r, to / r)
         for r, there in c.get("moved", []):
@@ -1100,6 +1116,21 @@ def put_back(private: Path, folder: Path, changes: list[dict[str, Any]], sync: S
     if synced:
         with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
             sync(private, folder)
+    return {str(c["name"]): unmade(private, str(c["channel"])) for c in changes if c.get("channel")}
+
+
+def unmade(private: Path, cid: str) -> str:
+    """A new room's channel taken back (move.unmake) from this thread, which runs no loop: "kept" for any fault on the way."""
+    from .move import unmake                     # late: move reads this module (trash), and discord.py is heavy to import
+    try:
+        return asyncio.run(unmake(private, cid))
+    except Exception:
+        return "kept"
+
+
+def channel_line(gone: dict[str, str]) -> str:
+    """What became of each channel a put-back took back (put_back's answer), by its room's name; "" with none."""
+    return "; ".join(words.PUT_BACK_CHANNEL[what].format(room=name) for name, what in gone.items())
 
 
 def answered(folder: Path, wait: float, sleep: Callable[[float], None]) -> bool:
@@ -1153,8 +1184,9 @@ def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[floa
                                 "asked": {r: at for r, at in asked_by(rec).items() if r not in asks}})
             continue
         changes = waits(folder).get("changes", [])
-        put_back(private, folder, changes, sync)
+        gone = channel_line(put_back(private, folder, changes, sync))
         line = f"{W.NOT_DONE} " + W.SETUP_PUT_BACK.format(unit=sd.unit, s=f"{proof:g}", names=both([f"{c['op']} {c['name']}" for c in changes]))
+        line += f"; {gone}" if gone else ""
         told(folder, changes, line)
         keep_waits(folder, {})
         sd.restart()

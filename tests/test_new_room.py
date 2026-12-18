@@ -147,7 +147,8 @@ def test_the_owner_s_ask_makes_a_person_s_room_with_its_channel_its_layer_and_it
     got = tool(y, name="second", person=str(NEWCOMER + 1), voice=str(voice), like="her-room")
     assert got == {"ok": True, "line": words.NEW_ROOM_MADE.format(room="second-on-yerk", like="her-room", channel=MADE)
                    + f"\n{words.DONE} restart waits"}
-    assert changes == [{"name": "second-on-yerk", "op": "added", "texts": then, "journal": None, "written": ["second"], "moved": []}]
+    assert changes == [{"name": "second-on-yerk", "op": "added", "texts": then, "journal": None, "written": ["second"], "moved": [],
+                        "channel": MADE}]
     setup.put_back(y.private, y.state, changes)                     # what a restart yerkd gave no status on does
     assert setup.texts(y.private) == then != before and not lay.exists() and (y.private / "tryout").is_dir()
 
@@ -848,3 +849,65 @@ def test_a_layer_there_before_the_call_is_never_moved_to_the_trash(made, monkeyp
     with pytest.raises(OSError):
         asyncio.run(move.add(a, lambda s: None))
     assert getattr(a, "undone", "") == "deleted" and (lay / "keep.md").is_file()
+
+
+# the restart's road: yerkd gave no status after it, and what the room wrote goes back, its channel with it while nobody wrote there
+@pytest.mark.parametrize("then", ["deleted", "written", "kept"])
+def test_a_restart_with_no_status_after_it_puts_the_room_back_and_its_channel_too_while_nobody_wrote_there(made, monkeypatch, then):
+    from test_setup import Quiet
+    y, home, fake, changes, voice = made
+    y.link, before = None, setup.texts(y.private)                    # nothing up to serve it on: the restart's road
+    assert tool(y, voice=str(voice))["ok"] and changes[0]["channel"] == MADE
+    read = fake.get_channel
+
+    async def get_channel(cid):                                     # somebody wrote in it since: Discord names the last message
+        return {**await read(cid), **({"last_message_id": "4242"} if then == "written" else {})}
+
+    async def refused(cid):
+        fake.calls.append(("delete_channel", cid))
+        raise move.discord.Forbidden(resp(403), "a placeholder refusal")
+    fake.get_channel, fake.delete_channel = get_channel, refused if then == "kept" else fake.delete_channel
+    Quiet(monkeypatch)
+    monkeypatch.setattr(setup.deploy, "quiet", lambda *a, **k: (True, ""))
+    monkeypatch.setattr(setup.status, "ask", lambda st, *a, **k: None)          # no status after the restart
+    setup.keep_waits(y.state, {"unit": "yerkd-standin", "changes": changes})
+    said: list[str] = []
+    assert setup.restart(y.private, y.state, say=said.append, sleep=lambda s: None, proof=0) == 1
+    assert said == [f"{words.NOT_DONE} " + words.SETUP_PUT_BACK.format(unit="yerkd-standin", s="0", names="added tryout-on-yerk")
+                    + "; " + words.PUT_BACK_CHANNEL[then].format(room="tryout-on-yerk")], said
+    assert ("delete_channel", MADE) in fake.calls if then != "written" else not [c for c in fake.calls if c[0] == "delete_channel"]
+    assert setup.texts(y.private) == before and not (y.private / "tryout").exists() and "tryout-on-yerk" not in rooms(y.private)
+
+
+def test_a_config_change_s_put_back_touches_no_channel(made, monkeypatch):
+    from test_setup import Quiet
+    y, home, fake, changes, voice = made
+    Quiet(monkeypatch)
+    monkeypatch.setattr(setup.deploy, "quiet", lambda *a, **k: (True, ""))
+    monkeypatch.setattr(setup.status, "ask", lambda st, *a, **k: None)
+    setup.keep_waits(y.state, {"unit": "yerkd-standin", "changes": [{"name": "research", "op": "on", "texts": {}, "written": [], "moved": []}]})
+    said: list[str] = []
+    assert setup.restart(y.private, y.state, say=said.append, sleep=lambda s: None, proof=0) == 1
+    assert said == [f"{words.NOT_DONE} " + words.SETUP_PUT_BACK.format(unit="yerkd-standin", s="0", names="on research")]
+    assert not [c for c in fake.calls if c[0] in ("delete_channel", "channel")]
+
+
+# an undo's trash folder is its own: two in one second never share one, and a put-back that moved nothing makes none
+def test_two_undos_in_one_second_each_keep_a_folder_whole_and_one_that_moved_nothing_leaves_none(tmp_path, monkeypatch):
+    priv, state = tmp_path / "private", tmp_path / "state"
+    priv.mkdir(), state.mkdir()
+    (state / "setup.json").write_text("{}")
+    held = {"%Y-%m-%d": "2026-01-02", "%H%M%S": "030405", "%Y-%m-%d/%H%M%S": "2026-01-02/030405"}      # the clock on one second
+    monkeypatch.setattr(setup.time, "strftime", lambda f, *a: held[f])
+    for n in ("one", "two"):                                        # two undos of one name
+        (priv / "tryout").mkdir()
+        (priv / "tryout" / "kept.md").write_text(f"the made-up {n}\n")
+        setup.put_back(priv, state, [{"name": "tryout-on-yerk", "op": "added", "texts": {}, "journal": None, "written": ["tryout"], "moved": []}])
+    day = state / "trash" / "2026-01-02"
+    assert sorted(p.name for p in day.iterdir()) == ["030405", "030405-1"] and not (priv / "tryout").exists()
+    assert [sorted(str(p.relative_to(day / f)) for p in (day / f).rglob("*")) for f in ("030405", "030405-1")] == [
+        ["setup", "setup/tryout", "setup/tryout/kept.md"]] * 2
+    assert [(day / f / "setup" / "tryout" / "kept.md").read_text() for f in ("030405", "030405-1")] == ["the made-up one\n", "the made-up two\n"]
+    setup.put_back(priv, state, [{"name": "none", "op": "added", "texts": {}, "journal": None, "written": ["gone"], "moved": []}])
+    assert sorted(p.name for p in day.iterdir()) == ["030405", "030405-1"]
+    assert setup.trash(state) == day / "030405-2" / "setup" and (day / "030405-2").is_dir()
