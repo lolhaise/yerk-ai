@@ -2227,9 +2227,12 @@ class DiscordChannel:
     async def _deliver(self, room: str, key: str, label: bool = False, fits: Callable[[], bool] | None = None) -> list[str]:
         """Post every part of `key` not yet in the room, in order; the caller holds the room's lock. A post that dies on the
         connection is sent once more under the same nonce: Discord answers a nonce it already took with that message, never
-        a second one (discord.py sends enforce_nonce). A part that failed, and the parts after it, are never posted again."""
+        a second one (discord.py sends enforce_nonce). A part that failed, and the parts after it, are never posted again. An
+        answer of a turn whose earlier answer was refused (Ledger.gave_up) posts under its parts' keys with +N after them: those
+        nonces are the refused parts' own, and Discord would give their messages back for this answer's."""
         ch, ids = await self._channel(room), []
         rows = sorted(self.ledger.deliveries_of(room, key), key=lambda r: int(r["key"].rsplit(":", 1)[1]))   # this reply's parts, never the room's history
+        again = f"+{n}" if (n := self.ledger.gave_up(room, key)) else ""
         for i, r in enumerate(rows):
             if r["state"] == "sent":
                 ids.append(str(r["message_id"]))
@@ -2245,7 +2248,7 @@ class DiscordChannel:
                             self.ledger.delivery_set(x["key"], state="failed", error=words.POST_OTHERS)
                     raise OtherAudience()
                 try:
-                    m = await ch.send(body[:MAX], nonce=nonce_for(str(r["key"])))
+                    m = await ch.send(body[:MAX], nonce=nonce_for(f"{r['key']}{again}"))
                     break
                 except (discord.HTTPException, *LOST) as e:
                     if tries == 1 and not isinstance(e, discord.HTTPException):

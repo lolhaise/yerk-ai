@@ -452,6 +452,21 @@ OWNER = frozenset("you your yours i me my mine we our".split())      # the owner
 NOTED = re.compile(r"\bfrom\s+my\s+notes\b|\bnot\s+their\s+words\b|\bproposed,?\s+not\s+confirmed\b", re.I)
 
 
+# made-up writing a message of the turn asks for: a verb of making or telling, then within a few words a story, a tale, a
+# fable, a poem or a screenplay ("write me a short story", "tell us a bedtime story", "continue the story"), or a made-up story
+# or character. Its characters' words and wants are nobody's, and the two rules below read "she said" in a story's dialogue as a
+# third person's words (seen in a test room: a story's whole reply turned back), so the room's said check leaves a reply to such
+# an ask alone (Room.said_check). A turn that asked for none is read as before ("what's the story with the deploy" asks none)
+FICTION = re.compile(r"\b(?:write|tell|make up|invent|compose|draft|continue|finish|dream up|come up with)\b[^.?!\n]{0,40}?\b"
+                     r"(?:stor(?:y|ies)|tales?|fables?|poems?|limericks?|fan ?fic(?:tion)?|screenplay)\b|"
+                     r"\bmade[- ]up (?:stor(?:y|ies)|tales?|poems?|characters?)\b", re.I)
+
+
+def fiction(asked: str) -> bool:
+    """A message of the turn asks for made-up writing (FICTION)."""
+    return bool(FICTION.search(asked))
+
+
 def read_any(ev: Evidence) -> bool:
     """A call of the turn that reads: any outside NO_READ, whatever its target (the person rule's test)."""
     with ev.lock:

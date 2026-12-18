@@ -563,6 +563,13 @@ class Ledger:
                 self.db.execute("UPDATE deliveries SET key = ? WHERE key = ?", (key, r["key"]))
                 self.db.execute("UPDATE message_links SET row_key = ? WHERE tbl = 'deliveries' AND row_key = ?", (key, r["key"]))
 
+    def gave_up(self, room: str, turn_key: str) -> int:
+        """How many answers of the turn `turn_key` were refused (refused): its rows under TURN-SESSION, a session's eight hex
+        digits, never a send's TURN-sN. The next answer's parts are posted under other nonces than theirs (discord.py _deliver),
+        since Discord answers a nonce it took a few minutes ago with the message it made then, and posts nothing. By key range."""
+        rows = self._select("SELECT key FROM deliveries WHERE key >= ? AND key < ? AND +room = ?", (f"{turn_key}-", f"{turn_key}.", room))
+        return len({m.group(1) for r in rows if (m := re.fullmatch(rf"{re.escape(turn_key)}-([0-9a-f]{{8}}):\d+", str(r["key"])))})
+
     # observability (beat.py, status.py, morning.py)
     def spend(self, row_id: int = 0, **row: Any) -> int:
         """One paid call (room, tool, engine, usd, note), so the morning diff carries the day's spend (decision 32); given one's

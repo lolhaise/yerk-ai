@@ -226,3 +226,18 @@ def test_a_long_new_room_name_is_made_where_the_state_folder_leaves_no_name_shor
     assert len(os.fsencode(y.state.resolve())) + len("/rooms/a-on-yerk/tmp") > walls.TMP_MAX, "the road was not driven: a name fits there"
     long = "a-long-made-up-name-for-a-tryout"
     assert tool(y, name=long, voice=str(voice))["ok"] and f"{long}-on-yerk" in rooms(y.private)
+
+
+def test_a_copy_s_settings_file_a_kill_left_is_swept_at_the_start_and_the_room_s_own_settings_kept(tmp_path):
+    """A compaction copy's settings-<session id>.json, left by a daemon killed while the copy ran, goes where the start empties the
+    rooms' temp folders; the room's own settings.json stays, and a link of a copy's name is unlinked, never followed."""
+    state, outside = tmp_path / "state", tmp_path / "outside.json"
+    (room := state / "rooms" / "example-room").mkdir(parents=True)
+    outside.write_text("not the room's\n")
+    (room / "settings-0f1e2d3c-4b5a-4968-8776-655443322110.json").write_text("{}")         # made-up session ids
+    (room / "settings-1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d.json").symlink_to(outside)
+    (room / "settings.json").write_text('{"model": "made-up"}\n')
+    (room / "settings-notes.json").write_text("not a copy's\n")
+    walls.tmp_emptied(state)
+    assert sorted(p.name for p in room.iterdir()) == ["settings-notes.json", "settings.json"] and outside.read_text() == "not the room's\n"
+    assert (room / "settings.json").read_text() == '{"model": "made-up"}\n'

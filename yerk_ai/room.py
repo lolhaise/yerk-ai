@@ -81,7 +81,7 @@ from .config import STARTS, audience, fast_on, flag, override, owner_alone, pinn
 from .context import MOVE_KEPT_DAYS, PACK, PACK_KEPT, SEED_KEPT, carried, kept_pack, kept_seed, moved, packless, summary_of
 from .hooks import record
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Turn, answers, fast_reaches, made_for
-from .evidence import DOCUMENT, QUOTED, Evidence, pasted, people, quotes, read_any, sheet_written, shipped
+from .evidence import DOCUMENT, QUOTED, Evidence, fiction, pasted, people, quotes, read_any, sheet_written, shipped
 from .ledger import COMPACTED_IN_TURN, Ledger
 from .lifted.classify import Failure, FailureTable
 from .meters import Meters, rest_until
@@ -284,6 +284,18 @@ class Channel(Protocol):
     def unwait(self, room: str, message_id: str) -> None: ...        # ... and that mark off where it is written
 
 
+def started(rp: RoomProcess, fresh: bool) -> None:
+    """A room's process started (Room._start), or closed before the raise goes on: a start that raises after it took its
+    session's lock (Claude Code's program missing, say) would hold that lock until yerkd restarts, and the room's next start
+    would wait on it. As a compaction copy's thread closes its own (_precompact)."""
+    try:
+        rp.start(fresh=fresh)
+    except BaseException:
+        with contextlib.suppress(Exception):
+            rp.close(grace=0)
+        raise
+
+
 class Room:
     def __init__(self, name: str, conf: dict[str, Any], spec: Callable[[], RoomSpec], accounts: list[Account],
                  channel: Channel, state: Any, ledger: Ledger, failures: FailureTable, cooldowns: Cooldowns,
@@ -338,6 +350,7 @@ class Room:
         self.stale = False                        # the settings changed mid-turn: the process closes at its end
         self.ran: RoomSpec | None = None          # the spec of the last process started
         self.out_of = ""                          # the pinned model every account is out of: the turn runs on rooms.toml's
+        self.turning = False                      # a turn runs (_turn to its end in _run): busy without it is a compaction, a take-back or a start
         self.stopped = False                      # /stop: the running turn ends now and is never run again
         self.halt = threading.Event()             # ... and a rerun's wait ends at once
         self.closing = False                      # the daemon is stopping (shutdown): nothing more starts or is written
@@ -1272,9 +1285,14 @@ class Room:
         read, prompt or earlier reply holds (evidence.quotes; `said` gives the session's earlier replies, asked for past the
         guards) from a turn with no reading call (evidence.read_any) is turned back once, naming whose: (the refusal, its shadow
         rule, what was found), or None. `owner`: the names the owner's words go by, their own only in their rooms; a person's room is
-        pointed at its own sources (words.SAID_HERE), never a file outside its layer."""
+        pointed at its own sources (words.SAID_HERE), never a file outside its layer. A turn a message of which asks for made-up
+        writing (evidence.fiction: a story, a poem, a scene) is left alone: its dialogue is no third person's words."""
         mine, person = self.in_owner_name(), str(self.conf.get("privacy", "owner")) != "owner"
         if active or self.said_bounced or not text or not (mine or person) or read_any(self.evidence):
+            return None
+        with self.lock:
+            asked = "\n".join(str(getattr(m, "text", "")) for m in self.inflight if getattr(m, "sender", "") != HARNESS)
+        if fiction(asked):
             return None
         owner = owner if mine else ()        # in a person's room the owner is a third person: their words need a read too
         found = [(who, "person-refused", d) for who, d in people(text, self.evidence, owner)]
@@ -1617,9 +1635,10 @@ class Room:
         """/stop: the running turn ends now and for good (L82): never rerun, hopped or retried fresh, its
         messages ledgered stopped, so a restart does not run them again. Only the live process is touched
         (L136); between two runs of the turn (a hop, a rerun's wait, a retry) no next run starts and nothing
-        is written again. False when no turn runs."""
+        is written again. False when no turn runs (`turning`): a compaction, a take-back or a process's start that holds the room
+        (busy) goes on to its end."""
         with self.lock:
-            if not self.busy:
+            if not self.busy or not self.turning:
                 return False
             self.stopped, rp = True, self.rp if self.reading else None
             self.halt.set()
@@ -1692,7 +1711,7 @@ class Room:
         with self.lock:
             rp = self._made(spec, account, self.evidence)
         try:
-            rp.start(fresh=fresh)
+            started(rp, fresh)
         finally:                                 # owed from the step that keeps the start: a start that fails after it (its
             if rp.took_files:                    # session's lock still held, no process launched) must not lose the mark
                 self._owe_pack(rp.session_id)
@@ -1702,7 +1721,7 @@ class Room:
             spec.fast = False
             with self.lock:
                 rp = self._made(spec, account, self.evidence)
-            rp.start(fresh=fresh)
+            started(rp, fresh)
             took = rp.took_files or (took and not fresh)
         self.rp = rp
         if took:                                  # owed the pack ahead of its first message when that start has none
@@ -1773,6 +1792,7 @@ class Room:
                     self._turn(batch)
                 finally:                         # a turn that raised has ended too
                     with self.lock:              # the settings changed in that turn: it has ended, so its
+                        self.turning = False
                         rp, self.rp, self.stale = (self.rp, None, False) if self.stale else (None, self.rp, False)
                     if rp:                       # process goes and the next message resumes on the new spec
                         rp.close()
@@ -1881,7 +1901,7 @@ class Room:
 
     def _turn(self, batch: list[Inbound]) -> None:
         with self.lock:
-            self.to_open, self.stopped = {}, False
+            self.to_open, self.stopped, self.turning = {}, False, True
             self.midturn_said, self.midturn_at = False, 0   # a copy mid-turn: at most one a turn (_midturn)
             self.halt.clear()
             self.answering = {m.id for m in batch}
@@ -2147,7 +2167,8 @@ class Room:
                 self._blank_card()                # the same turn on a card of theirs alone: with this session's audience left on it no
                                                   # later quiet end matches (_card_fits), and its message ran again without end
                 self.ledger.refused(self.name, self.turn_key, self.rp.session_id)   # the key is kept: its reply's parts give it up
-                with self.lock:
+                self.channel.open_card(self.name, self.card.render())   # up while their run works, as each turn's start opens one:
+                with self.lock:                                         # its quiet end, a stop and an answer settle it as any card
                     self.pending.extendleft(reversed(covered))
                     self.inflight, self.to_open, self.reading = list(self.pending), {}, False
                 return "fresh", turn

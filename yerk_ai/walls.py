@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import re
 import shutil
 import stat
 from pathlib import Path
@@ -205,6 +206,9 @@ def tmp_name_max(state: Path) -> int:
     return TMP_MAX - len(os.fsencode(state.resolve())) - len("/rooms//tmp")
 
 
+COPY_SETTINGS = re.compile(r"settings-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json")   # a copy's own (a uuid4)
+
+
 def tmp_emptied(state: Path, name: str = "") -> None:
     """Every `tmp` under <state>/rooms emptied, an owner room's too if one stands there (Yerkd.spec_for makes and hands the folder
     to a room with people alone, room_tmp): its entries removed through the folder held open with no link followed (a link
@@ -214,7 +218,8 @@ def tmp_emptied(state: Path, name: str = "") -> None:
     because every room's Claude Code is a child in yerkd's own unit, whose stop ends them all (KillMode=mixed), and the daemon is
     only ever started by that unit; a daemon started by hand on the same state folder leaves its rooms' processes alive when it
     dies. Never at a process start (a compaction copy runs beside the live process on the same spec) and never in the nightly
-    sweep."""
+    sweep. With them, each room's compaction copies' settings files (settings-<session id>.json, engine.RoomProcess: removed as
+    the copy closes, left for good by a daemon killed while one ran), never the room's own settings.json, nor a link's target."""
     try:
         names = sorted(e.name for e in os.scandir(state / "rooms") if e.is_dir(follow_symlinks=False) and name in ("", e.name))
     except OSError:
@@ -222,6 +227,11 @@ def tmp_emptied(state: Path, name: str = "") -> None:
     for n in names:
         try:
             with nolink.Folder(state / "rooms", n, make=False) as r:
+                with os.scandir(r.fd) as entries:              # the room's folder, held open: a link of that name is unlinked, never followed
+                    copies = [e.name for e in entries if COPY_SETTINGS.fullmatch(e.name)]
+                for e in copies:
+                    with contextlib.suppress(OSError):            # gone meanwhile, or no file: its temp folder is emptied all the same
+                        os.unlink(e, dir_fd=r.fd)
                 if stat.S_ISLNK(os.stat("tmp", dir_fd=r.fd, follow_symlinks=False).st_mode):
                     os.unlink("tmp", dir_fd=r.fd)
                     continue

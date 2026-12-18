@@ -227,3 +227,29 @@ def test_every_rooms_inbox_is_a_recall_root_an_owner_rooms_his_alone_and_a_perso
     assert memory.allowed_text(her, (hers / "hers.txt").resolve(), "example", daily=s.daily) == "example"
     assert (state / "rooms" / "own-room" / "work" / "inbox").resolve() in s.only(priv, "own-room", []).scope.roots
     assert (state / "rooms" / "own-room" / "work" / "inbox").resolve() not in s.only(priv, "other-room", []).scope.roots
+
+
+# a story asked for: its dialogue is nobody's words, and the reply goes out; a turn that asked for none is read as before
+STORY = ('"We sail at dawn," she said, and Mara wanted the lamp lit before the tide. He told her the keeper never slept. '
+         '"Then we wake him," she said.')
+
+
+def test_a_story_the_turn_asked_for_goes_out_with_its_dialogue_and_a_colleague_s_words_still_turn_back_once(tmp_path):
+    y, room = owner_room(tmp_path)
+    assert evidence.people(STORY, room.evidence) and evidence.quotes(STORY, room.evidence)        # both rules read it as words
+    stop = {"hook_event_name": "Stop", "stop_hook_active": False, "last_assistant_message": STORY}
+    assert call(y, stop)["decision"] == "block"                   # asked what Dana said: the story's "she said" is read as hers
+    for ask in ("Write me a short story about a lighthouse keeper, please.", "tell us a bedtime story with a boat in it",
+                "Continue the story from where Mara left the boat.", "a made-up story for the kids?"):
+        human_turn(room, ask)
+        room._new_card()
+        assert call(y, stop) == {} and send(y, STORY)["ok"], ask
+    for ask in ("what's the story with the July test?", "what did Dana say about the July test?", "check the inventory list"):
+        human_turn(room, ask)
+        room._new_card()
+        assert call(y, stop)["decision"] == "block", ask         # no story asked: read as before
+    human_turn(room, "Write me a short story about a lighthouse keeper.")
+    room._new_card()
+    room.inflight = []                                            # the same reply, its turn's ask gone: a colleague's words again
+    assert call(y, {**stop, "last_assistant_message": QUOTE})["decision"] == "block"
+    assert call(y, {**stop, "last_assistant_message": QUOTE}) == {}      # once
