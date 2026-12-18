@@ -128,6 +128,9 @@ def test_a_kept_family_grants_what_is_left_of_its_night_with_its_pace_and_a_watc
     assert k.ask(900, "23:30", "made.up.batch", family="quillpost")[1]["granted"] == 900
     assert k.done(1, 2, 1, 0) == (0, {"answer": "done", "id": 1})
     assert rows(tmp_path, "SELECT done_sent, done_429, done_challenge FROM ask WHERE id = 1") == [(2, 1, 0)]
+    assert k.done(2, 0, 0, 0) == (0, {"answer": "done", "id": 2})              # a report gives nothing back to the night
+    assert k.ask(1, "23:30", "made.up.third", family="heronboard") == (1, {"answer": "no", "id": 5, "family": "heronboard",
+                                                                              "why": "the night's budget is spent"})
     clock.at = on(11, 4, 1)
     assert k.ask(7, "05:00", "made.up.batch", family="heronboard")[1]["granted"] == 7
 
@@ -140,13 +143,21 @@ def test_a_large_ask_waits_with_one_notice_until_the_owning_room_grants_or_refus
                                  "why": "a large ask: sent to the owning room"})
     assert k.ask(60, "23:30", "made.up.batch", family="quillpost")[0] == 75
     assert k.pending() == ["keeper: made.up.batch asks for 60 requests on quillpost by 2031-03-10T23:30:00-05:00 (a made-up sweep). "
-                           "Grant: yerk sites grant 1 [--standing-per-night N --window HH:MM-HH:MM]; refuse: yerk sites refuse 1"]
-    assert k.answered(1, "granted") == (0, {"answer": "granted", "id": 1, "family": "quillpost"})
+                           "Grant: yerk sites grant 1 --by owner|ROOM [--standing-per-night N --window HH:MM-HH:MM]; "
+                           "refuse: yerk sites refuse 1 --by owner|ROOM"]
+    nobody = (1, {"answer": "no", "id": 1, "why": "only the owner or the owning room grants or refuses an ask"})
+    assert k.answered(1, "granted", "made.up.batch") == nobody == k.answered(1, "refused", "made.up.batch")
+    assert k.answered(1, "granted", "", 100, "00:00-23:59") == nobody
+    assert rows(tmp_path, "SELECT answer, answered_by FROM ask") == [("held", None)] and rows(tmp_path, "SELECT * FROM standing") == []
+    assert k.ask(60, "23:30", "made.up.batch", family="quillpost")[0] == 75
+    assert k.answered(1, "granted", "owner") == (0, {"answer": "granted", "id": 1, "family": "quillpost", "by": "owner"})
     assert k.ask(60, "23:30", "made.up.batch", family="quillpost")[1] == {"answer": "go", "id": 1, "family": "quillpost", "granted": 60,
                                                                           "pace_s": None, "until": "2031-03-11T04:00:00-05:00"}
-    assert k.answered(1, "refused") == (1, {"answer": "no", "id": 1, "why": "ask 1 waits for no answer (go)"})
+    assert k.answered(1, "refused", "owner") == (1, {"answer": "no", "id": 1, "why": "ask 1 waits for no answer (go)"})
     assert k.ask(60, "23:30", "made.up.batch", family="quillpost")[1]["id"] == 2
-    k.answered(2, "refused")
+    assert k.answered(2, "refused", "made.up.reader")[0] == 1 and k.ask(60, "23:30", "made.up.batch", family="quillpost")[0] == 75
+    assert k.answered(2, "refused", "made-up-owning-room")[1]["by"] == "made-up-owning-room"
+    assert rows(tmp_path, "SELECT id, answered_by FROM ask ORDER BY id") == [(1, "owner"), (2, "made-up-owning-room")]
     assert k.ask(60, "23:30", "made.up.batch", family="quillpost") == (1, {"answer": "no", "id": 2, "family": "quillpost",
                                                                           "why": "refused by the owning room"})
     k.ask(60, "23:30", "made.up.batch", family="quillpost")
@@ -159,11 +170,16 @@ def test_a_standing_grant_answers_the_next_nights_same_ask_inside_its_window_and
     clock = Clock(on(10, 22))
     k = keeper(tmp_path, clock, conf={**CONF, "quillpost": {"large": 50}})
     k.ask(60, "23:30", "made.up.batch", family="quillpost")
-    k.answered(1, "granted", 100, "21:30-23:45")
+    assert k.answered(1, "granted", "made.up.batch", 100000, "00:00-23:59")[0] == 1 and rows(tmp_path, "SELECT * FROM standing") == []
+    assert k.answered(1, "granted", "made-up-owning-room", 100, "21:30-23:45")[0] == 0
+    assert rows(tmp_path, "SELECT caller, per_night, window, given_by, why FROM standing") == \
+        [("made.up.batch", 100, "21:30-23:45", "made-up-owning-room", "ask 1")]
     k.pending()
     clock.at = on(11, 21, 40)
     first, second = (k.ask(60, "23:30", "made.up.batch", family="quillpost") for _ in range(2))
     assert (first[0], first[1]["granted"], second[0], second[1]["granted"]) == (0, 60, 0, 40)
+    assert k.done(first[1]["id"], 0, 0, 0)[0] == 0                            # a report gives nothing back to the standing grant
+    assert k.ask(60, "23:30", "made.up.batch", family="quillpost")[1]["why"] == "the night's budget is spent"
     assert k.pending() == []
     clock.at = on(12, 9)
     assert k.ask(60, "11:00", "made.up.batch", family="quillpost")[1]["answer"] == "wait"
@@ -202,7 +218,8 @@ def run(capsys, *argv: str) -> tuple[int, list[str]]:
 def made_up(tmp_path, monkeypatch):
     monkeypatch.setattr(sites, "FAMILIES", FAM)
     (priv := tmp_path / "private").mkdir()
-    (priv / "yerkd.toml").write_text('[sites]\nroom = "made-up-owning-room"\n\n[sites.heronboard]\nper_night = 7\npace_s = 4\n')
+    (priv / "yerkd.toml").write_text('[sites]\nroom = "made-up-owning-room"\n\n[sites.heronboard]\nper_night = 7\npace_s = 4\n\n'
+                                     '[sites.quillpost]\nlarge = 50\n')
     return ["--state", str(tmp_path / "state"), "--private", str(priv)]
 
 
@@ -237,8 +254,16 @@ def test_pending_prints_each_notice_once_and_lift_through_the_command_takes_the_
     assert code == 0 and len(out) == 1 and out[0].startswith("keeper: heronboard paused until ")
     assert out[0].endswith(": made.up.reader met a challenge. Lift it: yerk sites lift --family heronboard --by owner|ROOM --why WORDS")
     assert run(capsys, "pending", *made_up) == (0, [])
+    late = (datetime.now().astimezone() + timedelta(days=30)).isoformat(timespec="seconds")
+    assert run(capsys, "ask", "--family", "quillpost", "--n", "60", "--by", late, "--caller", "made.up.batch", *made_up)[0] == 75
+    assert run(capsys, "pending", *made_up)[1][0].endswith("refuse: yerk sites refuse 1 --by owner|ROOM")
+    assert run(capsys, "refuse", "1", "--by", "made.up.batch", *made_up)[0] == 1 and run(capsys, "grant", "1", *made_up)[0] == 1
+    code, out = run(capsys, "grant", "1", "--by", "made-up-owning-room", *made_up)
+    assert code == 0 and json.loads(out[0]) == {"answer": "granted", "id": 1, "family": "quillpost", "by": "made-up-owning-room"}
+    assert json.loads(run(capsys, "ask", "--family", "quillpost", "--n", "60", "--by", late, "--caller", "made.up.batch", *made_up)[1][0])["granted"] == 60
     assert run(capsys, "lift", "--family", "heronboard", "--by", "made.up.reader", "--why", "w", *made_up)[0] == 1
     assert run(capsys, "lift", "--family", "heronboard", "--by", "owner", "--why", "a made-up reason", *made_up)[0] == 0
     code, out = run(capsys, "state", *made_up)
     assert code == 0 and json.loads(out[0])["families"]["heronboard"]["paused_until"] is None
     assert os.path.isfile(Path(made_up[1]) / "sites" / "keeper.sqlite")
+

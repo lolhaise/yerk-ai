@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS pause (id INTEGER PRIMARY KEY, family TEXT, until REA
     lifted_by TEXT, lifted_at REAL, lift_why TEXT);
 CREATE TABLE IF NOT EXISTS ask (id INTEGER PRIMARY KEY, caller TEXT, family TEXT, kind TEXT, n INTEGER, by_at REAL, why TEXT,
     at REAL, answer TEXT, granted INTEGER, go_at REAL, standing_id INTEGER, done_sent INTEGER, done_429 INTEGER,
-    done_challenge INTEGER, done_at REAL);
+    done_challenge INTEGER, done_at REAL, answered_by TEXT);
 CREATE TABLE IF NOT EXISTS standing (id INTEGER PRIMARY KEY, caller TEXT, family TEXT, per_night INTEGER, window TEXT,
     given_by TEXT, why TEXT, at REAL, ask_id INTEGER);
 CREATE TABLE IF NOT EXISTS inflight (room TEXT, family TEXT, until REAL, PRIMARY KEY (room, family));
@@ -179,8 +179,10 @@ class Keeper:
         return {"answer": "kept", "family": fam, "yield_until": self.iso(t + INFLIGHT + YIELD)}
 
     def used(self, c: sqlite3.Connection, where: str, arg: Any, night: tuple[float, float]) -> int:
-        return int(c.execute(f"SELECT coalesce(sum(CASE WHEN done_at IS NULL THEN granted ELSE done_sent END), 0) FROM ask WHERE {where} = ? "
-                             "AND answer = 'go' AND go_at >= ? AND go_at < ?", (arg, *night)).fetchone()[0])
+        """What the night has granted (a family's, or a standing grant's): never what a batch says it sent, so no report gives
+        a grant back to the night."""
+        return int(c.execute(f"SELECT coalesce(sum(granted), 0) FROM ask WHERE {where} = ? AND answer = 'go' AND go_at >= ? AND go_at < ?",
+                             (arg, *night)).fetchone()[0])
 
     def ask(self, n: int, by: str, caller: str, family: str = "", url: str = "", kind: str = "batch", why: str = "") -> tuple[int, dict[str, Any]]:
         """One ask a batch: (exit code, its line)."""
@@ -230,7 +232,8 @@ class Keeper:
                     ask = c.execute("INSERT INTO ask (caller, family, kind, n, by_at, why, at, answer) VALUES (?, ?, ?, ?, ?, ?, ?, 'held')",
                                     (caller, fam, kind, n, by_t, why, t)).lastrowid
                     self.notice(c, t, f"keeper: {caller} asks for {n} requests on {fam} by {self.iso(by_t)} ({why or 'no why given'}). "
-                                      f"Grant: yerk sites grant {ask} [--standing-per-night N --window HH:MM-HH:MM]; refuse: yerk sites refuse {ask}")
+                                      f"Grant: yerk sites grant {ask} --by owner|ROOM [--standing-per-night N --window HH:MM-HH:MM]; "
+                                      f"refuse: yerk sites refuse {ask} --by owner|ROOM")
                     return answer(WAIT, "wait", ask, at=self.iso(min(by_t, t + HELD)), why="a large ask: sent to the owning room")
                 ask = prior[0]
             left = [n] + ([conf["per_night"] - self.used(c, "family", fam, night)] if self.kept(fam) else []) + \
@@ -244,19 +247,22 @@ class Keeper:
                 c.execute("UPDATE ask SET standing_id = ? WHERE id = ?", (s[0], line["id"]))
             return code, line
 
-    def answered(self, ask: int, word: str, per_night: int | None = None, window: str = "") -> tuple[int, dict[str, Any]]:
-        """grant or refuse an ask still waiting for the owning room; a grant with a per-night and a window also stands for the
-        caller's same family. An ask answered already is left as it is, so a late refusal never turns down a later ask."""
+    def answered(self, ask: int, word: str, by: str, per_night: int | None = None, window: str = "") -> tuple[int, dict[str, Any]]:
+        """grant or refuse an ask still waiting for the owning room, by the owner or the owning room alone, recorded with who; a
+        grant with a per-night and a window also stands for the caller's same family, given by that who. An ask answered
+        already is left as it is, so a late refusal never turns down a later ask."""
+        if not self.owner_or_room(by):
+            return NO, {"answer": "no", "id": ask, "why": "only the owner or the owning room grants or refuses an ask"}
         with self.write() as c:
             row = c.execute("SELECT caller, family, answer FROM ask WHERE id = ?", (ask,)).fetchone()
             if not row or row[2] != "held":
                 return NO, {"answer": "no", "id": ask, "why": f"ask {ask} waits for no answer ({row[2]})" if row else "no such ask"}
-            c.execute("UPDATE ask SET answer = ? WHERE id = ?", (word, ask))
+            c.execute("UPDATE ask SET answer = ?, answered_by = ? WHERE id = ?", (word, by, ask))
             if word == "granted" and per_night is not None and window:
                 inside(window, self.now())
                 c.execute("INSERT INTO standing (caller, family, per_night, window, given_by, why, at, ask_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                          (*row[:2], per_night, window, "grant", f"ask {ask}", self.now().timestamp(), ask))
-            return GO, {"answer": word, "id": ask, "family": row[1]}
+                          (*row[:2], per_night, window, by, f"ask {ask}", self.now().timestamp(), ask))
+            return GO, {"answer": word, "id": ask, "family": row[1], "by": by}
 
     def standing(self, caller: str, family: str, per_night: int, window: str, by: str, why: str) -> tuple[int, dict[str, Any]]:
         """A standing grant seeded with no ask, by the owner or the owning room alone."""
@@ -331,16 +337,17 @@ def parser() -> argparse.ArgumentParser:
     i = sub.add_parser("inflight", parents=[common], help="an application on a family's host: never fails its caller")
     i.add_argument("--room", required=True)
     i.add_argument("--url", required=True)
-    g = sub.add_parser("grant", parents=[common], help="grant ID [--standing-per-night N --window HH:MM-HH:MM], or a standing grant "
-                       "seeded: --standing --caller NAME --family F --per-night N --window HH:MM-HH:MM --by owner|ROOM --why WORDS")
+    g = sub.add_parser("grant", parents=[common], help="grant ID --by owner|ROOM [--standing-per-night N --window HH:MM-HH:MM], or a "
+                       "standing grant seeded: --standing --caller NAME --family F --per-night N --window HH:MM-HH:MM --by owner|ROOM --why WORDS")
     g.add_argument("id", type=int, nargs="?")
     g.add_argument("--standing-per-night", type=int)
     g.add_argument("--standing", action="store_true")
     for k in ("--caller", "--family", "--window", "--by", "--why"):
         g.add_argument(k, default="")
     g.add_argument("--per-night", type=int)
-    r = sub.add_parser("refuse", parents=[common], help="refuse a held ask")
+    r = sub.add_parser("refuse", parents=[common], help="refuse a held ask: refuse ID --by owner|ROOM")
     r.add_argument("id", type=int)
+    r.add_argument("--by", default="")
     li = sub.add_parser("lift", parents=[common], help="lift a family's pause: the owner or the owning room alone")
     for k in ("--family", "--by", "--why"):
         li.add_argument(k, required=True)
@@ -360,9 +367,9 @@ def run(o: argparse.Namespace, k: Keeper) -> tuple[int, Any]:
     if o.do == "grant" and o.standing:
         return k.standing(o.caller, o.family, o.per_night or 0, o.window, o.by, o.why)
     if o.do == "grant" and o.id is not None:
-        return k.answered(o.id, "granted", o.standing_per_night, o.window)
+        return k.answered(o.id, "granted", o.by, o.standing_per_night, o.window)
     if o.do in ("grant", "refuse"):
-        return k.answered(o.id, "refused") if o.id is not None else (NO, {"answer": "no", "why": "grant ID, or grant --standing"})
+        return k.answered(o.id, "refused", o.by) if o.id is not None else (NO, {"answer": "no", "why": "grant ID, or grant --standing"})
     if o.do == "lift":
         return k.lift(o.family, o.by, o.why)
     if o.do == "done":
