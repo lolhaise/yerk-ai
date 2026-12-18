@@ -195,7 +195,7 @@ add a one-shot or a recurring job, remove one, or list them (the room's `schedul
 
 the keeper for outside sites (one per site family on this connection): ask, done, tell, inflight, grant, refuse, lift, pending, state; one JSON line, exit 0 go, 75 wait, 1 no, 69 the keeper cannot be read or written; off with no [sites] in yerkd.toml or with <state>/sites/keeper.off
 
-- `ACTION`: the action and its flags, --state and --private after it; --help for more
+- `ACTION`: the action and its flags, --state and --private after it (with neither --private nor $YERK_PRIVATE every action refuses); --help for more
 
 ### yerk web-watch QUESTION
 
