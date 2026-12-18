@@ -2761,7 +2761,7 @@ class Yerkd:
             return {"ok": True, "line": words.MAKES_NOW.format(rooms=listed or words.PEOPLE_NONE)}
         if (want := want.strip().lower()) not in words.MAKES_NEEDS:
             return {"ok": False, "line": words.MAKES_ON_OFF}
-        if like not in (kinds := [x for x in rs if move.made_like(rs[x], True)]):
+        if like not in (kinds := [x for x in rs if move.made_like(rs[x], True, move.answering(self.state, x, rs[x]))]):
             return {"ok": False, "line": words.NEW_ROOM_LIKE.format(like=words.no_paths(like)[:60], rooms=", ".join(kinds) or "none")}
         if (m := self.owner_said(room, said)) is None:
             return {"ok": False, "line": words.PEOPLE_NOT_SAID}
@@ -2837,7 +2837,7 @@ class Yerkd:
             return {"ok": False, "line": why}
         if len(who.split()) < 3 or len(who) > WHO_MOST:
             return {"ok": False, "line": words.NEW_ROOM_WHO.format(most=WHO_MOST)}
-        kinds = [x for x in rs if move.made_like(rs[x], True)]
+        kinds = [x for x in rs if move.made_like(rs[x], True, move.answering(self.state, x, rs[x]))]   # those added by asking count
         if (like := like.strip() or (kinds[-1] if kinds else "")) not in kinds:
             return {"ok": False, "line": words.NEW_ROOM_LIKE.format(like=like or "none", rooms=", ".join(kinds) or "none")}
         before, said_lines, fault = setup.texts(self.private), list[str](), ""

@@ -911,3 +911,21 @@ def test_two_undos_in_one_second_each_keep_a_folder_whole_and_one_that_moved_not
     setup.put_back(priv, state, [{"name": "none", "op": "added", "texts": {}, "journal": None, "written": ["gone"], "moved": []}])
     assert sorted(p.name for p in day.iterdir()) == ["030405", "030405-1"]
     assert setup.trash(state) == day / "030405-2" / "setup" and (day / "030405-2").is_dir()
+
+
+def test_a_room_whose_only_person_was_added_by_asking_is_offered_and_taken_as_the_room_to_copy(made):
+    """her-room answers a person the owner had it answer by asking, and nobody rooms.toml names: offered, and made like, as a
+    room with people; the new room answers its own person alone, never hers."""
+    y, home, fake, changes, voice = made
+    toml = y.private / "rooms.toml"
+    toml.write_text(toml.read_text().replace(f"people = [{LISTED}]\n", "", 1))
+    assert "people" not in rooms(y.private)["her-room"]
+    (y.state / "rooms" / "her-room").mkdir(parents=True, exist_ok=True)
+    (y.state / "rooms" / "her-room" / "override.json").write_text(json.dumps({"people": [{"id": str(LISTED), "name": "p31", "day": "Jan 1", "by": "m:1"}]}))
+    assert move.answers(y.state, "her-room", rooms(y.private)["her-room"]) == {LISTED}
+    offered = tool(y, voice=str(voice), like="no-such-room")["line"]
+    assert offered == words.NEW_ROOM_LIKE.format(like="no-such-room", rooms="her-room"), offered
+    y.link = y.channels["example-room"]
+    got = tool(y, voice=str(voice), like="her-room")
+    assert got["ok"] and got["line"].startswith(words.NEW_ROOM_MADE.format(room="tryout-on-yerk", like="her-room", channel=MADE)), got
+    assert rooms(y.private)["tryout-on-yerk"]["people"] == [NEWCOMER] and LISTED not in y.link.people[int(MADE)]

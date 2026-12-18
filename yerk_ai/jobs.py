@@ -1086,7 +1086,8 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
                     handoff({"job": {"action": "kept", "name": name, "run": run_id}})
                 return rc
             p, _ = sync(private / FILE, units, env_for(private, state))
-            log.info("job %s: one-shot fired, removed from the file (%s)", name, "; ".join(diff_lines(p)))
+            log.info("job %s: one-shot fired, %s (%s)", name, "another taking of its name stands in the file" if table_of(private / FILE, name)
+                     else "removed from the file", "; ".join(diff_lines(p)))      # what the file holds after the removal, said
         except (OSError, subprocess.SubprocessError, JobError) as e:
             print(f"job {name}: fired, but could not be removed from the file: {e}", file=sys.stderr)
     return rc
@@ -1619,31 +1620,38 @@ class Jobs:
         keeps (its row's job, the run naming it, the run's row, the jobs file), never from memory nor from its own folder, so a
         run whose job left the file (a one-shot jobs.run took out once its start answered, a job removed) or changed while it
         waited, or whose jobs file does not parse (its own line alone then), is read as any. "": it starts. Else its run is held
-        as at the fire (hold, one streak with the fire's) and the hold's words come back: no unit. A worker of no job, or with no
-        line on its run nor on such a job, starts as before."""
+        as at the fire (hold, one streak with the fire's) and the hold's words come back: no unit. A run with no line of its own
+        while the jobs file does not parse is held too, in words of its own (JOB_FILE_UNREAD): a line the owner just wrote there
+        cannot be read. A worker of no job, or with no line on its run nor on such a job, starts as before."""
         if not row.get("job") or (run := self.ledger.job_run_for_worker(str(row["id"]))) is None:
             return ""
-        if (job := self.jobs().get(str(run["job"]))) is not None and (job.kind, job.room) != (run["kind"], run["room"]):
+        found, errors = load(self.path, now=0)
+        if (job := found.get(str(run["job"]))) is not None and (job.kind, job.room) != (run["kind"], run["room"]):
             job = None                                           # its name is another kind's or room's job now: none of its own
-        if not (lines := [x for x in (float(run.get("week_under") or 0), float(job.week_under if job else 0)) if x > 0]):
+        unread = "(file)" in errors and not float(run.get("week_under") or 0)    # no line of its own, and the file's unknown
+        if not unread and not (lines := [x for x in (float(run.get("week_under") or 0), float(job.week_under if job else 0)) if x > 0]):
             return ""
         if (acct := next((a for a in self.workers.accounts if a.name == row["account"]), None)) is None:
             return ""                                            # no such account: the launch refuses it in its own words
+        if unread:
+            return await self.hold(None, int(run["id"]), acct, None, time.time(), 0.0, unread=True)
         if (week := self.week(acct, now := time.time())) is not None and float(week["pct"]) < min(lines):
             return ""
         return await self.hold(job, int(run["id"]), acct, week, now, min(lines))
 
-    async def hold(self, job: Job | None, run_id: int, acct: Account, week: dict[str, Any] | None, now: float, line: float) -> str:
+    async def hold(self, job: Job | None, run_id: int, acct: Account, week: dict[str, Any] | None, now: float, line: float,
+                   unread: bool = False) -> str:
         """A run its line holds, at the fire (under_line) or at its worker's launch (launch_line): its row ends "not run", "did
         not start", the hold's words its delivery; one line to the machine room (alert, the owner's alone) unless the job's run
         before it, of its taking, was held for the same reason, at either (once a streak, one streak). Its name and room are the
         run's own; `line` is the line that held it (the lowest that applies); `job` the jobs file's job of its name, kind and room
         now, whose next fire is its next try, None for none (a spent one-shot, a job removed or set again for another room or
         kind, a file that does not parse): then it is said that it is not tried again, as of a one-shot that is the run's own (the
-        file holds the one it fired, or none); a one-shot set again or edited since is told by its own next fire. Its words, returned."""
+        file holds the one it fired, or none); a one-shot set again or edited since is told by its own next fire. `unread`: held as
+        the jobs file does not parse (launch_line), so no line of it is known; its next try is its next fire. Its words, returned."""
         run = self.ledger.job_run_get(run_id) or {}
         name, room = str(run.get("job") or ""), str(run.get("room") or "")
-        held, gen = words.JOB_WEEK_NONE if week is None else words.JOB_WEEK_PAST, generation_of(run)
+        held, gen = words.JOB_FILE_UNREAD if unread else words.JOB_WEEK_NONE if week is None else words.JOB_WEEK_PAST, generation_of(run)
         self.ledger.job_run_set(run_id, ended=now, exit="not run", result="did not start", delivery=held)
         log.info("job %s: run %d %s (%s)", name, run_id, held, acct.name)
         prev = self.ledger.job_runs(job=name, limit=1, before=run_id, **by_taking(gen)) if gen != "" else []
@@ -1654,9 +1662,9 @@ class Jobs:
         nxt = None                                               # fired (job_of: its taking, its content) or none of its kind and room
         with suppress(Exception):                                # its timer not read: its next fire unsaid
             nxt = None if job is None or once else (await asyncio.to_thread(self.units.timers)).get(f"{job.unit}.timer", {}).get("next")
-        then = (words.JOB_WEEK_GONE if job is None else words.JOB_WEEK_ONCE if once else       # set again or edited: its own next
-                words.JOB_WEEK_NEXT.format(at=self.hhmm(float(nxt), room)) if nxt else words.JOB_WEEK_LATER)
-        text = words.JOB_WEEK_NONE_LINE if week is None else words.JOB_WEEK_PAST_LINE
+        then = (words.JOB_WEEK_LATER if unread else words.JOB_WEEK_GONE if job is None else words.JOB_WEEK_ONCE if once else
+                words.JOB_WEEK_NEXT.format(at=self.hhmm(float(nxt), room)) if nxt else words.JOB_WEEK_LATER)   # set again or edited: its own next
+        text = words.JOB_FILE_UNREAD_LINE if unread else words.JOB_WEEK_NONE_LINE if week is None else words.JOB_WEEK_PAST_LINE
         await self.alert(job, text.format(name=name, account=acct.name, pct=round(float((week or {}).get("pct") or 0)),
                                           line=int(line), minutes=int(WEEK_FRESH // 60), next=then), run_id, owners=True)
         return held

@@ -7,6 +7,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -1378,3 +1379,48 @@ def test_w20g_a_people_start_whose_rooms_browser_folder_cannot_be_made_refuses_i
     rows, made = p.y.ledger.workers(), sorted(p.y.workers.conf.root.iterdir()) if p.y.workers.conf.root.exists() else []
     assert rows == [] and made == [] and p.units.calls == [], "a refused start made a worker, its folder or a unit"
     assert work.read_text() == "not a folder\n"
+
+
+# git's false error in a hidden unit, said before it is met: to a hidden worker of a room that answers the owner alone
+def test_a_hidden_owner_worker_is_told_git_s_lock_error_is_the_wall_and_an_open_one_and_a_people_room_s_are_not(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    assert p.units.home == "needs"
+    need, = go(p.y.workers.start("work-room", "Build the made-up need.", account="a0", more={"need": "need-7"}))
+    plain, = go(p.y.workers.start("work-room", "Sort the shelf.", account="a0"))         # the home open to it
+    theirs, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Sort the recipes."}))
+    said = {k: (Path(o["staging"]) / "PROMPT.md").read_text() for k, o in (("need", need), ("plain", plain), ("theirs", theirs))}
+    assert len(workers.GIT_WALL) < 400 and workers.GIT_WALL.startswith("- Git works in here") and "packed-refs.lock" in workers.GIT_WALL
+    assert said["need"].count(workers.GIT_WALL) == 1 and said["need"].index(workers.GIT_WALL) < said["need"].index("The brief (also in")
+    assert "packed-refs" not in said["plain"] and "packed-refs" not in said["theirs"]
+    assert p.units.hides({"room": "family-room", "people": True})                                  # hidden too, a room with people
+
+
+def test_what_the_line_says_git_in_a_dot_git_read_only_but_for_its_writable_parts_prints_the_error_and_succeeds(tmp_path):
+    """A made-up repository whose .git is read-only but for workers.GIT_RW and the list of worktrees, as a hidden unit binds it:
+    a worktree add and a commit each print that packed-refs.lock could not be created, exit 0, and the commit is there."""
+    if not shutil.which("bwrap") or not shutil.which("git") or subprocess.run(["bwrap", "--dev-bind", "/", "/", "true"],
+                                                                              capture_output=True).returncode:
+        pytest.skip("bwrap cannot run here")
+    who = "@".join(("a", "example.invalid"))                     # an address, put together here: the repository holds none
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(tmp_path),
+           "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": who, "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": who}
+    repo = tmp_path / "repo"
+    for argv in (["git", "init", "-q", "-b", "main", str(repo)], ["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "one"]):
+        subprocess.run(argv, env=env, check=True)
+    dot = repo / ".git"
+    (dot / "FETCH_HEAD").touch()
+    (dot / "worktrees").mkdir()
+    walls = ["--dev-bind", "/", "/", "--ro-bind", str(dot), str(dot)]
+    for part in (*workers.GIT_RW, "worktrees"):
+        walls += ["--bind", str(dot / part), str(dot / part)]
+
+    def walled(*argv):
+        return subprocess.run(["bwrap", *walls, *argv], env=env, capture_output=True, text=True)
+    side = tmp_path / "side"
+    add = walled("git", "-C", str(repo), "worktree", "add", "-q", str(side), "-b", "side")
+    (side / "notes.txt").write_text("a made-up line\n")
+    commit = walled("sh", "-c", f"cd {side} && git add notes.txt && git commit -q -m two")
+    for r in (add, commit):
+        assert r.returncode == 0 and "packed-refs.lock': Read-only file system" in r.stderr, (r.returncode, r.stderr)
+    log = subprocess.run(["git", "-C", str(side), "log", "--format=%s"], env=env, capture_output=True, text=True, check=True).stdout
+    assert log.split() == ["two", "one"] and not (dot / "packed-refs.lock").exists()
