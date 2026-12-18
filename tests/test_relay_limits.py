@@ -298,7 +298,7 @@ def test_an_answer_an_install_never_reads_is_its_call_still_under_way_and_is_dro
             asked[-1].sendall(f"GET /api/v10{SAY_A} HTTP/1.1\r\nHost: relay\r\nAuthorization: Bot {KEY_A}\r\n\r\n".encode())
         await until(lambda: len(w.fake.got(f"GET {SAY_A}")) == 3, "all of them at Discord")
         await asyncio.sleep(0.3)
-        assert len(meter.calls) == 3 and waits([await w.a.call("GET", f"/channels/{A_ROOM}")]) == [0.2]
+        assert len(meter.calls) == 3 and waits([await w.a.call("GET", f"/channels/{A_ROOM}")]) == pytest.approx([0.2], abs=0.0011)   # a real clock
         assert (await w.b.call("POST", SAY_B, {"content": "x"}))[0] == 200
         await until(lambda: not meter.calls, "the end of them, its minute made one second here")
         assert (await w.a.call("POST", SAY_A, {"content": "x"}))[0] == 200 and (meter.held, meter.untaken, w.relay.held) == (0, 0, 0)
