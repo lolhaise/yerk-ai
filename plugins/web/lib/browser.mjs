@@ -23,6 +23,7 @@ import dns from "node:dns/promises";
 import fs from "node:fs";
 import path from "node:path";
 import { isPrivateHost } from "./fetch/util.js";
+import { inflightKeeper, tellKeeper } from "./sites.mjs";
 import { launchChrome } from "./chrome.mjs";
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 import { LINKED, mkdirs, openFile, writeNew } from "./nolink.mjs";
@@ -189,7 +190,18 @@ export function challenge() {
 }
 const checkOn = async (page) => {
   const c = await page.evaluate(challenge).catch(() => "");
-  return CHECKS.includes(c) ? c : "";
+  if (!CHECKS.includes(c)) return "";
+  tellKeeper(keeper, urlOf(page), "challenge"); // the keeper for outside sites (sites.mjs): told on a side road, never waited on
+  return c;
+};
+// The keeper as the last call named it (deps.keeper, tools.mjs keeperOf): it is told, and nothing here ever waits on it.
+let keeper = null;
+const urlOf = (page) => {
+  try {
+    return String(page.url() ?? "");
+  } catch {
+    return "";
+  }
 };
 // Runs in the page: whether the control marked `i` is still in it (a form answered in place takes its send away).
 export const present = (i) => Boolean(document.querySelector(`[data-yerk="${i}"]`));
@@ -551,6 +563,7 @@ async function open(args, { work, root, settings, deps, room }) {
     state.tabs.delete(id);
     return { refused: `this room has ${MOST_TABS} tabs open; close one first` };
   }
+  inflightKeeper(keeper, url); // an application in flight on a family's host: told, never waited on
   try {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: WAIT_MS });
   } catch (err) {
@@ -641,6 +654,7 @@ export async function browse(args, { work, root = work, settings, deps = {}, wor
   const a = args.action;
   if (!ACTIONS.includes(a)) return { refused: `action is one of ${ACTIONS.join(", ")}` };
   clearTimeout(state.idleTimer);
+  keeper = deps.keeper ?? null;
   state.active++;
   try {
     const out = await dispatch(a, args, { work, root, settings, deps, worker, room });
@@ -684,5 +698,6 @@ async function dispatch(a, args, o) {
   }
   const after = await guard(id, page, o.deps);
   if (after) return after;
+  inflightKeeper(keeper, urlOf(page)); // a click that went on to a family's host
   return done.answer ? done.answer() : done;
 }

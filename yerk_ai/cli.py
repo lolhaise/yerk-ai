@@ -328,6 +328,17 @@ def cmd_jobs(a: argparse.Namespace) -> int:
     return 1 if bad else 0
 
 
+def cmd_sites(a: argparse.Namespace) -> int:
+    """`yerk sites`: the keeper for outside sites (sites.py holds every rule); here only its folder and the install's [sites]."""
+    from . import sites
+    from .config import load_toml
+
+    def where(state: str | None, private: str | None) -> tuple[Path, Any]:
+        priv = private_dir(private, quiet=True)
+        return state_dir(state) / "sites", (load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}).get("sites")
+    return sites.main(a.args, where, lambda: datetime.now().astimezone())
+
+
 def cmd_web_watch(a: argparse.Namespace) -> int:
     """The web plug-in's watch (plugins/web/watch.mjs beside the package, which holds every rule) under the node on the PATH:
     the same arguments and environment, its stdout and stderr untouched, its exit code; 6, said, with no node or no file."""
@@ -1193,6 +1204,11 @@ def parser() -> argparse.ArgumentParser:
     sc.add_argument("--addon", action="append", default=[], help="add: agent jobs, one of the room's own add-on tools the worker gets "
                     "too, a tool or a server's name (repeat for each), beside the room's worker_addons")
     sc.add_argument("--json", action="store_true")
+    si = sub.add_parser("sites", prefix_chars="\0", add_help=False, help="the keeper for outside sites (one per site family on this "
+                        "connection): ask, done, tell, inflight, grant, refuse, lift, pending, state; one JSON line, exit 0 go, 75 wait, "
+                        "1 no, 69 the keeper cannot be read or written; off with no [sites] in yerkd.toml or with <state>/sites/keeper.off")
+    si.add_argument("args", nargs=argparse.REMAINDER, metavar="ACTION", help="the action and its flags, --state and --private "
+                    "after it; --help for more")
     ww = sub.add_parser("web-watch", prefix_chars="\0", add_help=False, help="a watch's line: one yes or no question asked of the web "
                         "by the web plug-in's watch.mjs under node, one paid search a run and no model, nothing printed until the answer "
                         "is yes at or above its line, one line then and no search after (exit 6 with no node on the PATH or no such file)")
@@ -1395,7 +1411,7 @@ def main(argv: list[str] | None = None) -> int:
                 "add": cmd_add, "remove": cmd_add, "setup": cmd_setup,
                 "deploy": cmd_deploy, "replay": cmd_replay, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
                 "doctor": cmd_doctor,
-                "docs": cmd_docs, "changelog": cmd_changelog,
+                "docs": cmd_docs, "changelog": cmd_changelog, "sites": cmd_sites,
                 "curate": cmd_curate, "needs": cmd_needs, "calls": cmd_calls, "texting": cmd_texting}[a.cmd](a))
 
 
