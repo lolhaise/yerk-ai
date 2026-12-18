@@ -114,10 +114,12 @@ from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
 from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, TOLD_COST, audience, clamped_window, owner_alone, room_settings, uncapped, write_private
 from .context import layer_dir
-from .engine import CRASHED, claude_bin, count_of, total_of
+from .engine import CRASHED, Turn, claude_bin, count_of, total_of
 from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
 from .ledger import Ledger
+from .lifted.classify import FailureTable
 from .room import CardText, Inbound
+from .usage import reset_at
 
 log = logging.getLogger("yerk.workers")
 UNIT = "yerk-worker-"
@@ -1513,6 +1515,25 @@ def cut_off(end: dict[str, Any]) -> bool:
     TERM (exit.json's status is systemd's EXIT_STATUS, the signal's name once killed); never a death for memory, which
     would only run out again (seen live: oom-kill, exited 143, started again)."""
     return end.get("exit") == "died" and str(end.get("status") or "") in ("143", "TERM") and not for_memory(end)
+
+
+def limit(folder: Path, end: dict[str, Any], failures: FailureTable, now: float) -> dict[str, Any] | None:
+    """A worker that died on its account's limit: its stream (stdout.jsonl's last TAIL_MOST bytes, own_file) read with a room's
+    own Turn and failure table, as a room's failed turn is (seen live: a rejected rate_limit_event, then an error result 'You've
+    hit your weekly limit · resets 12am (zone)', exited 1). {kind, until}: the reset the event named, else the one its text
+    names (usage.reset_at), else None; None for any other end, a stop nobody asked for and a death for memory among them."""
+    if end.get("exit") != "died" or cut_off(end) or for_memory(end):
+        return None
+    turn = Turn(started=now)
+    for line in (own_file(folder, "stdout.jsonl", most=TAIL_MOST, tail=True) or b"").split(b"\n"):
+        with contextlib.suppress(ValueError, RecursionError):
+            if isinstance(ev := json.loads(line), dict):
+                turn.observe(now, ev)
+    text = " ".join([turn.text, *turn.errors])
+    if turn.outcome == "ok" or (f := failures.classify(turn.error_type, text, turn.flags)).cls != "quota":
+        return None
+    said = re.search(r"\bresets (?:at )?([^·\n]+)", text, re.I)
+    return {"kind": f.kind or "rate_limit", "until": turn.resets or (reset_at(said[1].strip(), now) if said else None)}
 
 
 def footer(parts: Sequence[str]) -> list[str]:

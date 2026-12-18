@@ -74,6 +74,7 @@ from pathlib import Path
 from typing import Any
 
 from . import github, hold, jobs, needs, words, workers
+from .accounts import Account
 from .config import REPO, flag, write_private
 
 log = logging.getLogger("yerk.needs")
@@ -419,28 +420,100 @@ class Pipeline:
     def account(self) -> str:
         return str(self.conf().get("account") or dict(self.y.conf.get("curate", {})).get("account") or "")
 
+    def pool(self) -> list[Account]:
+        """The accounts a need's worker may start on, in accounts.toml's order: [needs] account alone while it is set (at
+        at_once 1 `account`, [curate] account too), else [needs] accounts, else every account."""
+        c, wide = self.conf(), self.wide()
+        pin = str(c.get("account") or "") if wide else self.account()
+        names = [pin] if pin else [str(x) for x in got] if isinstance(got := c.get("accounts"), (list, tuple)) else None
+        return [a for a in self.y.workers.accounts if names is None or a.name in names]
+
     def pick(self, role: str) -> str | None:
-        """The account a need's worker (`role`: build, read, fix, fold) starts on. At [needs] at_once 1 `account`, as before.
-        Above it, from [needs] accounts (every account by default; while [needs] account is set, that one alone): each one not
-        resting and under [needs] week_stop by its week as the status card reads it (Jobs.week; none read in the last half
-        hour ranks last), ranked by the need workers on it now, its week and accounts.toml's order; one need worker an account,
-        a second only under [needs] second_under, never a third. None when none fits: the start waits (`spare`)."""
-        if not self.wide():
-            return self.account()
-        c, w = self.conf(), self.y.workers
+        """The account a need's worker (`role`: build, read, fix, fold) starts on, from its `pool`: each one not resting and
+        under [needs] week_stop by its week as the status card reads it (Jobs.week; none read in the last half hour ranks last),
+        ranked by its week and accounts.toml's order. Above [needs] at_once 1 the need workers on it now rank first, one an
+        account, a second only under [needs] second_under, never a third; at 1 [workers] per_account's line holds a second, and
+        `account` naming none of accounts.toml's is given as before, so its start says so. None when none fits, never one that
+        rests (it would only die on its limit again): the start waits (`spare`)."""
+        c, w, wide = self.conf(), self.y.workers, self.wide()
         order = [a.name for a in w.accounts]
-        pool = [str(c["account"])] if c.get("account") else [str(x) for x in got] if isinstance(got := c.get("accounts"), (list, tuple)) else order
+        if not wide and (pin := self.account()) and pin not in order:
+            return pin
         stop, second, now = float(c.get("week_stop") or 90), float(c.get("second_under") or 50), self.now()
         fits = []
-        for a in (a for a in w.accounts if a.name in pool):
+        for a in self.pool():
             if w.cooldowns.until(a.name, now) is not None:
                 continue
             pct = float(wk["pct"]) if (wk := self.y.jobs.week(a, now)) else None
             on = w.needs_on(a.name)
-            if pct is not None and pct >= stop or on >= workers.NEED_MOST or on and (pct is None or pct >= second):
+            if pct is not None and pct >= stop or wide and (on >= workers.NEED_MOST or on and (pct is None or pct >= second)):
                 continue
-            fits.append((on, math.inf if pct is None else pct, order.index(a.name), a.name))
+            fits.append((on * wide, math.inf if pct is None else pct, order.index(a.name), a.name))
         return min(fits)[-1] if fits else None
+
+    def opens(self) -> float | None:
+        """When the soonest account of the `pool` opens for a need's worker: its rest's end, or its week's reset while it stands
+        at [needs] week_stop; None when none says."""
+        now, stop, ends = self.now(), float(self.conf().get("week_stop") or 90), []
+        for a in self.pool():
+            wk = self.y.jobs.week(a, now) or {}
+            ends.append(self.y.workers.cooldowns.until(a.name, now) or (float(wk.get("resets") or 0) if float(wk.get("pct") or 0) >= stop else 0))
+        return min((e for e in ends if e), default=None)
+
+    async def rested(self, row: dict[str, Any], end: dict[str, Any]) -> dict[str, Any] | None:
+        """A need worker that died on its account's limit (workers.limit): the account rests until the limit's reset, else
+        by failures.toml's [cooldown], keyed as a room's quota failure keys it (a rate limit to the model it ran on), never
+        to an end before the rest it has there already for that model (a room's or health's, to a weekly reset: kept), and
+        the end is no verdict on the need (Yerkd.need_built, `ended`). {account, until}; None for any other end."""
+        now, name = self.now(), str(row.get("account") or "")
+        try:
+            if not name or (hit := await asyncio.to_thread(workers.limit, Path(row["staging"]), end, self.y.failures, now)) is None:
+                return None
+            kind, c = str(hit["kind"]), self.y.workers.cooldowns
+            model = str(row.get("model") or "") if kind == "rate_limit" else ""
+            longest = max((x for x in (hit["until"], c.until(name, now, model)) if x), default=None)
+            until = c.fail(name, kind, lambda k: self.y.failures.cooldown_seconds(kind, k), now, model=model, until=longest)
+        except (OSError, ValueError):                    # its rest cannot be read or kept: the death counts, as before
+            log.exception("needs: worker %s: its account's rest could not be kept", row["id"])
+            return None
+        log.info("needs: worker %s died on account %s's limit, resting it until %s", row["id"], name, words.day_clock(until, now))
+        return {"account": name, "until": until}
+
+    async def launched(self, row: dict[str, Any]) -> str:
+        """Workers' launch hook (Workers.launches, as jobs.py's launch_line), on every road to a unit: a need's worker launches
+        on no account that rests (every rest counted, as `pick` reads it), whatever the order of ticks: a rest written while
+        its start waited (the claim, the plug-ins, the hold, its account's line) by a room, health, another need worker or by
+        hand. Resting: its words, so the worker is held back (no unit, Workers.held_back), and its need put back as a limit
+        death puts it: a builder's queued with its tries as they were, a read's, a fix's or a fold's back to `pr` with a fix's
+        count as it was (a start held at its own launch has not moved it yet: its caller takes it as `waits`); the next tick
+        picks again. "" for every other worker and for one started by hand (`yerk needs build`: it goes where it goes)."""
+        spec, wid = self.y.workers.launcher._spec(Path(str(row["staging"]))), str(row["id"])   # its launcher's read, as Workers.needy
+        if not isinstance(job := spec.get("need"), dict) or spec.get("hand"):
+            return ""
+        try:
+            if (until := self.y.workers.cooldowns.until(str(row["account"]), self.now())) is None:
+                return ""
+        except (OSError, ValueError):                    # its rest cannot be read: it launches, as before
+            return ""
+        day, n, role = str(job.get("day")), int(job.get("n") or 0), str(job.get("role") or "")
+        if role:                                         # a read's, a fix's or a fold's: back to PR only once it is on the need
+            back = await asyncio.to_thread(needs.update, self.y.memory, self.y.state, day, n, lambda r, rows: {
+                "state": "pr", "worker": "", **({"fixes": max(0, int(r.get("fixes") or 0) - 1)} if role == "fix" else {})},
+                lambda r: r.get("state") in ("reading", "fixing", "folding") and r.get("worker") == wid)
+        else:                                            # a builder's: claimed (no worker yet) or on it
+            back = await asyncio.to_thread(needs.update, self.y.memory, self.y.state, day, n, {"state": "queued", "worker": ""},
+                                           lambda r: r.get("state") == "building" and str(r.get("worker") or "") in ("", wid))
+        log.info("needs: worker %s not launched: account %s rests until %s; need %s %s %s", wid, row["account"],
+                 words.day_clock(until, self.now()), day, n, "put back" if back and not needs.refused(back) else "left as it is")
+        return words.NEED_RESTS.format(account=row["account"], at=words.short_when(until, self.now()))
+
+    def hit(self, hit: dict[str, Any], role: str, **at: Any) -> str:
+        """The machine room's line for a need whose worker hit its account's limit: the account, when it resets, and where the
+        need goes, another account that has room now, else waiting until the soonest one opens (`opens`)."""
+        now = self.now()
+        goes = words.NEED_LIMIT_ON if self.pick(role) else words.NEED_LIMIT_WAITS.format(until=words.short_when(self.opens() or hit["until"], now))
+        return (words.NEED_LIMIT_BUILD if role == "build" else words.NEED_LIMIT).format(
+            account=hit["account"], at=words.short_when(hit["until"], now), goes=goes, **at)
 
     def most(self) -> int:
         """A need's workers at once on one account in the workers' own line (Workers.limit): above [needs] at_once 1 the pick's
@@ -478,7 +551,7 @@ class Pipeline:
                                    if self.wide() else words.NEED_QUEUED.format(n=needs.called(self.y.state, r), room=room, ability=ab,
                                                                                  behind=needs.called(self.y.state, busy[0]))) if busy else
                                   words.NEED_QUEUED_HELD.format(n=needs.called(self.y.state, r), room=room, ability=ab))
-        if self.wide() and self.pick("build") is None:  # no account has room for its builder: queued, one line
+        if self.pick("build") is None:                  # no account has room for its builder: queued, one line
             await self.set(r, {"state": "queued"}, "filed")
             await self.spare("build")
             return
@@ -790,8 +863,9 @@ class Pipeline:
         """A cold read's, a fix's or a fold's worker on its account (`spare`); none fits: {"ok": False, "waits": True}, nothing started."""
         if (acct := await self.spare(role)) is None:
             return {"ok": False, "waits": True}
-        return dict(await self.y.workers.start(self.room(), brief, account=acct, cap_minutes=READ_CAP, tasks=tasks,
-                                               more={"need": {"day": r["day"], "n": r["n"], "role": role}}))
+        out = dict(await self.y.workers.start(self.room(), brief, account=acct, cap_minutes=READ_CAP, tasks=tasks,
+                                              more={"need": {"day": r["day"], "n": r["n"], "role": role}}))
+        return {"ok": False, "waits": True, "error": out["held"]} if out.get("held") else out   # its account rests now (`launched`)
 
     async def fix(self, r: dict[str, Any], what: str, held: str) -> None:
         """A fix worker for `what` while the need's fixes are under [needs] fix_cap, else held with `held`."""
@@ -837,19 +911,21 @@ class Pipeline:
         await self.set(r, {"state": "reading", "worker": out["id"]})
         await self.say(words.NEED_READING.format(n=needs.called(self.y.state, r), pr=r["pr"]))
 
-    async def ended(self, row: dict[str, Any], end: dict[str, Any], role: str, day: str, n: int) -> bool:
+    async def ended(self, row: dict[str, Any], end: dict[str, Any], role: str, day: str, n: int, hit: dict[str, Any] | None = None) -> bool:
         """A cold read's, a fix worker's or a fold worker's end (Yerkd.need_built hands it here): the need's next step from its first line. Its
-        note first: no line is made when the need is gone or another worker's, and every road past that says one."""
+        note first: no line is made when the need is gone or another worker's, and every road past that says one. One that died
+        on its account's limit (`hit`, `rested`) is no verdict, as one cut off is not."""
         r = needs.find(needs.load(self.y.state), day, n)
         mine = r is not None and r.get("worker") == row["id"]
         self.y.ledger.worker_set(str(row["id"]), relay="skipped",
                                  relay_note=(words.LINE_POSTED if mine else words.LINE_NONE).format(what=f"need {role}"))
         if r is None or not mine:
             return True
-        if workers.cut_off(end):                         # no verdict: PR again, a fix's count as it was, the next tick again
+        if workers.cut_off(end) or hit:                  # no verdict: PR again, a fix's count as it was, the next tick again
             back = {"fixes": max(0, int(r.get("fixes") or 0) - 1)} if role == "fix" else {}
             await self.set(r, {"state": "pr", "worker": "", **back}, "reading", "fixing", "folding")
-            await self.say(words.NEED_CUT.format(n=needs.called(self.y.state, r), pr=r["pr"], what=words.NEED_CUT_WHAT[role]))
+            at = {"n": needs.called(self.y.state, r), "pr": r["pr"], "what": words.NEED_CUT_WHAT[role]}
+            await self.say(self.hit(hit, role, **at) if hit else words.NEED_CUT.format(**at))
             return True
         first, how = workers.first_line(Path(row["report"])), workers.settled_state(row, workers.tasks_of(Path(row["tasks"])), end)[1]
         verdict, _, why = first.partition(":")

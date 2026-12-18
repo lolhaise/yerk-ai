@@ -1373,6 +1373,11 @@ NEED_NO_BUILDER = "its builder did not start: {error}"
 NEED_CUT = WORKING + " need {n}: {what} on PR {pr} was cut off by a stop nobody asked for, so it starts again"
 NEED_CUT_WHAT = {"read": "the cold read", "fix": "the fix", "fold": "the fold"}
 NEED_CUT_BUILD = WORKING + " need {n}: its builder was cut off by a stop nobody asked for, so it starts again: {ability}"
+# a need worker that died on its account's limit (Pipeline.rested, hit): no verdict, the account rests until its reset
+NEED_LIMIT = WORKING + " need {n}: {what} on PR {pr} hit the limit of account {account}, which resets {at}{goes}"
+NEED_LIMIT_BUILD = WORKING + " need {n}: its builder hit the limit of account {account}, which resets {at}{goes}: {ability}"
+NEED_LIMIT_ON, NEED_LIMIT_WAITS = ", so it starts again on another account", ", and no account has room, so it waits until {until}"
+NEED_RESTS = "its account {account} rests until {at}, so it waits for an account with room"   # its launch held (Pipeline.launched)
 WORKTREE_KEPT = "its worktree {name} stays: {why}"                  # a need worker's note, after its line's
 WORKTREE_CHANGES, WORKTREE_REFUSED = "it has changes", "git would not remove it"
 LINE_POSTED, LINE_NOT_POSTED = "{what}: its line went to the machine room", "{what}: its line could not be posted: {why}"
