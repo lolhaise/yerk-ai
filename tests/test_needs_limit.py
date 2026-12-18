@@ -5,6 +5,7 @@ rejected rate_limit_event, then an error result, exited 1); every room, need and
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import time
 from pathlib import Path
@@ -17,6 +18,8 @@ from yerk_ai import words
 
 T = float(int(time.time()))
 RESET = T + 3 * 86400 + 600                              # the limit's own reset, three days on
+OTHER = ("what key is this song in", "no audio tool", "name the key of a song")
+NAMES = ("north-acct", "south-acct", "east-acct")
 
 
 def limited(y, wid: str, resets: float | None = RESET, text: str = "You've hit your weekly limit · resets 12am (UTC)") -> None:
@@ -59,6 +62,15 @@ def clocked(pipe, monkeypatch):  # noqa: F811
     return (*pipe, weeks)
 
 
+def three(y) -> None:
+    """Three made-up accounts in this order, the first the one a test pins."""
+    y.workers.accounts[:] = [dataclasses.replace(y.workers.accounts[0], name=n, order=i) for i, n in enumerate(NAMES)]
+
+
+def rest(y, name: str, until: float) -> None:
+    y.cooldowns.fail(name, "rate_limit", lambda k: 30, T, until=until)
+
+
 # T1, D1: a builder
 def test_a_builder_that_dies_on_its_accounts_limit_rests_that_account_until_the_reset_and_the_need_is_queued_uncounted(clocked):
     y, rec, hub, units, rooms, weeks = clocked
@@ -97,6 +109,54 @@ def test_a_cold_read_a_fix_or_a_fold_that_dies_on_its_accounts_limit_is_no_verdi
     assert y.cooldowns.until(at(y, wid), T) == RESET and set(y.cooldowns.data[at(y, wid)]) == {key(y, wid)}
 
 
+# T3, D2: at at_once 1, the pin and the pick
+def test_at_once_one_a_resting_pin_starts_no_worker_and_the_need_waits_queued_and_with_no_pin_the_pick_skips_rest_and_week_stop(clocked):
+    y, rec, hub, units, rooms, weeks = clocked
+    three(y)
+    y.conf["needs"]["account"] = NAMES[0]
+    rest(y, NAMES[0], T + 3600)
+    day = need(y, "example-room", *ASK)["day"]           # a new one through `filed`: queued, nothing claimed
+    assert row(y, day)["state"] == "queued" and not y.workers.launcher.calls
+    assert rec.lines[-1] == words.NEED_NO_ACCOUNT and rec.lines.count(words.NEED_NO_ACCOUNT) == 1
+    got = asyncio.run(y.need_build({"day": day, "n": 1}))
+    assert (got["ok"], got["waits"]) == (False, True) and not y.workers.launcher.calls
+    need(y, "example-room", *OTHER)
+    asyncio.run(y.pipeline.tick())
+    assert [r["state"] for r in (row(y, day, 1), row(y, day, 2))] == ["queued", "queued"] and not y.workers.launcher.calls
+    assert rec.lines.count(words.NEED_NO_ACCOUNT) == 1
+    y.conf["needs"].pop("account")
+    y.conf["curate"] = {"account": NAMES[0]}             # [curate] account pins it at at_once 1 too
+    assert y.pipeline.pick("build") is None
+    y.conf.pop("curate")
+    weeks.update({NAMES[1]: 40, NAMES[2]: 20})
+    assert [y.pipeline.pick(r) for r in ("build", "read", "fix", "fold")] == [NAMES[2]] * 4     # the least week
+    weeks[NAMES[1]] = 20
+    assert y.pipeline.pick("build") == NAMES[1]         # a tie: the accounts' order
+    weeks.update({NAMES[1]: 95, NAMES[2]: 40})          # 95 stands past week_stop
+    assert y.pipeline.pick("build") == NAMES[2]
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "building" and at(y, row(y, day)["worker"]) == NAMES[2] and len(y.workers.launcher.calls) == 1
+
+
+# T4, D2: none fits
+def test_at_once_one_every_account_resting_or_at_week_stop_starts_nothing_never_the_last_anyway_and_the_first_rest_to_end_takes_it(clocked):
+    y, rec, hub, units, rooms, weeks = clocked
+    three(y)
+    rest(y, NAMES[0], T + 600)
+    rest(y, NAMES[1], T + 300)
+    weeks[NAMES[2]] = 95
+    day = need(y, "example-room", *ASK)["day"]
+    for _ in range(2):
+        asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "queued" and not y.workers.launcher.calls and "worker" not in row(y, day)
+    assert rec.lines.count(words.NEED_NO_ACCOUNT) == 1
+    assert asyncio.run(y.need_build({"day": day, "n": 1}))["waits"] and y.pipeline.opens() == T + 300
+    y.pipeline.now = lambda: T + 301                     # the earliest rest is over
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "building" and at(y, row(y, day)["worker"]) == NAMES[1] and len(y.workers.launcher.calls) == 1
+    assert rec.lines[-1] == words.NEED_STARTS.format(n=1, room="example-room", ability=ASK[2])
+
+
 # T5, D1: the other deaths
 def test_a_builder_that_dies_twice_of_anything_else_is_stuck_as_before_and_a_limit_with_no_reset_rests_by_the_cooldown_uncounted(clocked):
     y, rec, hub, units, rooms, weeks = clocked
@@ -128,3 +188,21 @@ def test_a_limit_its_result_text_alone_names_rests_until_the_reset_that_text_nam
     asyncio.run(y.workers.complete(wid))
     assert y.cooldowns.until("one", noon) == noon + 43200 and set(y.cooldowns.data["one"]) == {key(y, wid)}
     assert (row(y, day)["state"], row(y, day)["worker"], int(row(y, day).get("fails") or 0)) == ("queued", "", 0)
+
+
+# G3: above at_once 1, the pick as main gives it
+def test_above_at_once_one_the_pick_over_three_accounts_is_as_it_was(clocked):
+    y, rec, hub, units, rooms, weeks = clocked
+    three(y)
+    y.conf["needs"].update({"at_once": 5, "account": NAMES[0]})
+    rest(y, NAMES[0], T + 3600)
+    assert y.pipeline.pick("build") is None
+    y.conf["needs"].pop("account")
+    weeks.update({NAMES[1]: 40, NAMES[2]: 20})
+    assert y.pipeline.pick("build") == NAMES[2]
+    weeks[NAMES[1]] = 20
+    assert y.pipeline.pick("build") == NAMES[1]
+    weeks.update({NAMES[1]: 95, NAMES[2]: 40})
+    assert y.pipeline.pick("build") == NAMES[2]
+    rest(y, NAMES[2], T + 60)
+    assert y.pipeline.pick("build") is None

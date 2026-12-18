@@ -74,6 +74,7 @@ from pathlib import Path
 from typing import Any
 
 from . import github, hold, jobs, needs, words, workers
+from .accounts import Account
 from .config import REPO, flag, write_private
 
 log = logging.getLogger("yerk.needs")
@@ -419,28 +420,45 @@ class Pipeline:
     def account(self) -> str:
         return str(self.conf().get("account") or dict(self.y.conf.get("curate", {})).get("account") or "")
 
+    def pool(self) -> list[Account]:
+        """The accounts a need's worker may start on, in accounts.toml's order: [needs] account alone while it is set (at
+        at_once 1 `account`, [curate] account too), else [needs] accounts, else every account."""
+        c, wide = self.conf(), self.wide()
+        pin = str(c.get("account") or "") if wide else self.account()
+        names = [pin] if pin else [str(x) for x in got] if isinstance(got := c.get("accounts"), (list, tuple)) else None
+        return [a for a in self.y.workers.accounts if names is None or a.name in names]
+
     def pick(self, role: str) -> str | None:
-        """The account a need's worker (`role`: build, read, fix, fold) starts on. At [needs] at_once 1 `account`, as before.
-        Above it, from [needs] accounts (every account by default; while [needs] account is set, that one alone): each one not
-        resting and under [needs] week_stop by its week as the status card reads it (Jobs.week; none read in the last half
-        hour ranks last), ranked by the need workers on it now, its week and accounts.toml's order; one need worker an account,
-        a second only under [needs] second_under, never a third. None when none fits: the start waits (`spare`)."""
-        if not self.wide():
-            return self.account()
-        c, w = self.conf(), self.y.workers
+        """The account a need's worker (`role`: build, read, fix, fold) starts on, from its `pool`: each one not resting and
+        under [needs] week_stop by its week as the status card reads it (Jobs.week; none read in the last half hour ranks last),
+        ranked by its week and accounts.toml's order. Above [needs] at_once 1 the need workers on it now rank first, one an
+        account, a second only under [needs] second_under, never a third; at 1 [workers] per_account's line holds a second, and
+        `account` naming none of accounts.toml's is given as before, so its start says so. None when none fits, never one that
+        rests (it would only die on its limit again): the start waits (`spare`)."""
+        c, w, wide = self.conf(), self.y.workers, self.wide()
         order = [a.name for a in w.accounts]
-        pool = [str(c["account"])] if c.get("account") else [str(x) for x in got] if isinstance(got := c.get("accounts"), (list, tuple)) else order
+        if not wide and (pin := self.account()) and pin not in order:
+            return pin
         stop, second, now = float(c.get("week_stop") or 90), float(c.get("second_under") or 50), self.now()
         fits = []
-        for a in (a for a in w.accounts if a.name in pool):
+        for a in self.pool():
             if w.cooldowns.until(a.name, now) is not None:
                 continue
             pct = float(wk["pct"]) if (wk := self.y.jobs.week(a, now)) else None
             on = w.needs_on(a.name)
-            if pct is not None and pct >= stop or on >= workers.NEED_MOST or on and (pct is None or pct >= second):
+            if pct is not None and pct >= stop or wide and (on >= workers.NEED_MOST or on and (pct is None or pct >= second)):
                 continue
-            fits.append((on, math.inf if pct is None else pct, order.index(a.name), a.name))
+            fits.append((on * wide, math.inf if pct is None else pct, order.index(a.name), a.name))
         return min(fits)[-1] if fits else None
+
+    def opens(self) -> float | None:
+        """When the soonest account of the `pool` opens for a need's worker: its rest's end, or its week's reset while it stands
+        at [needs] week_stop; None when none says."""
+        now, stop, ends = self.now(), float(self.conf().get("week_stop") or 90), []
+        for a in self.pool():
+            wk = self.y.jobs.week(a, now) or {}
+            ends.append(self.y.workers.cooldowns.until(a.name, now) or (float(wk.get("resets") or 0) if float(wk.get("pct") or 0) >= stop else 0))
+        return min((e for e in ends if e), default=None)
 
     async def rested(self, row: dict[str, Any], end: dict[str, Any]) -> dict[str, Any] | None:
         """A need worker that died on its account's limit (workers.limit): the account rests until the limit's reset, else
@@ -495,7 +513,7 @@ class Pipeline:
                                    if self.wide() else words.NEED_QUEUED.format(n=needs.called(self.y.state, r), room=room, ability=ab,
                                                                                  behind=needs.called(self.y.state, busy[0]))) if busy else
                                   words.NEED_QUEUED_HELD.format(n=needs.called(self.y.state, r), room=room, ability=ab))
-        if self.wide() and self.pick("build") is None:  # no account has room for its builder: queued, one line
+        if self.pick("build") is None:                  # no account has room for its builder: queued, one line
             await self.set(r, {"state": "queued"}, "filed")
             await self.spare("build")
             return
