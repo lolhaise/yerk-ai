@@ -22,14 +22,15 @@ OTHER = ("what key is this song in", "no audio tool", "name the key of a song")
 NAMES = ("north-acct", "south-acct", "east-acct")
 
 
-def limited(y, wid: str, resets: float | None = RESET, text: str = "You've hit your weekly limit · resets 12am (UTC)") -> None:
-    """The worker dies as Wed's did: a rejected rate limit (its reset when given), an error result, exited 1."""
+def limited(y, wid: str, resets: float | None = RESET, text: str = "You've hit your weekly limit · resets 12am (UTC)",
+            ends: dict | None = None) -> None:
+    """The worker dies as Wed's did: a rejected rate limit (its reset when given), an error result, exited 1 (or as `ends`)."""
     d = Path(y.ledger.worker_get(wid)["staging"])
     info = {"status": "rejected", "rateLimitType": "seven_day", **({"resetsAt": resets} if resets else {})}
     lines = [{"type": "system", "subtype": "init"}, {"type": "rate_limit_event", "rate_limit_info": info},
              {"type": "result", "subtype": "success", "is_error": True, "api_error_status": 429, "result": text}]
     (d / "stdout.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
-    (d / "exit.json").write_text(json.dumps({"result": "exit-code", "code": "exited", "status": "1"}))
+    (d / "exit.json").write_text(json.dumps(ends or {"result": "exit-code", "code": "exited", "status": "1"}))
     asyncio.run(y.workers.complete(wid))
 
 
@@ -235,3 +236,23 @@ def test_above_at_once_one_the_pick_over_three_accounts_is_as_it_was(clocked):
     assert y.pipeline.pick("build") == NAMES[2]
     rest(y, NAMES[2], T + 60)
     assert y.pipeline.pick("build") is None
+
+
+# T9 and T10, X1: a death for memory and a cut-off whose stream carries a limit are what they were
+def test_a_builder_out_of_memory_whose_stream_carries_a_limit_is_held_as_ever_and_its_account_rests_nothing(clocked):
+    y, rec, hub, units, rooms, weeks = clocked
+    day = need(y, "example-room", *ASK)["day"]
+    limited(y, row(y, day)["worker"], ends={"result": "oom-kill", "code": "exited", "status": "143"})
+    r, how = row(y, day), words.outcome("died", why=words.DIED["oom-kill"])[1]
+    assert (r["state"], r["worker"], r["why"], int(r.get("fails") or 0)) == ("held", "", f"its builder {how}", 0)
+    assert y.cooldowns.until("one", T) is None and not y.cooldowns.data.get("one") and len(y.workers.launcher.calls) == 1
+
+
+def test_a_builder_cut_off_whose_stream_carries_a_limit_is_said_as_a_cut_off_and_its_account_rests_nothing(clocked):
+    y, rec, hub, units, rooms, weeks = clocked
+    day = need(y, "example-room", *ASK)["day"]
+    limited(y, row(y, day)["worker"], ends={"result": "exit-code", "code": "exited", "status": "143"})
+    r = row(y, day)
+    assert (r["state"], r["worker"], int(r.get("fails") or 0)) == ("queued", "", 0)
+    assert rec.lines[-1] == words.NEED_CUT_BUILD.format(n=1, ability=ASK[2]) and not any("hit the limit" in x for x in rec.lines)
+    assert y.cooldowns.until("one", T) is None and not y.cooldowns.data.get("one")
