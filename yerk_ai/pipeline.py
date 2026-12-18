@@ -462,15 +462,17 @@ class Pipeline:
 
     async def rested(self, row: dict[str, Any], end: dict[str, Any]) -> dict[str, Any] | None:
         """A need worker that died on its account's limit (workers.limit): the account rests until the limit's reset, else
-        by failures.toml's [cooldown], keyed as a room's quota failure keys it (a rate limit to the model it ran on), and
+        by failures.toml's [cooldown], keyed as a room's quota failure keys it (a rate limit to the model it ran on), never
+        to an end before the rest it has there already for that model (a room's or health's, to a weekly reset: kept), and
         the end is no verdict on the need (Yerkd.need_built, `ended`). {account, until}; None for any other end."""
         now, name = self.now(), str(row.get("account") or "")
         try:
             if not name or (hit := await asyncio.to_thread(workers.limit, Path(row["staging"]), end, self.y.failures, now)) is None:
                 return None
-            kind = str(hit["kind"])
-            until = self.y.workers.cooldowns.fail(name, kind, lambda k: self.y.failures.cooldown_seconds(kind, k), now,
-                                                  model=str(row.get("model") or "") if kind == "rate_limit" else "", until=hit["until"])
+            kind, c = str(hit["kind"]), self.y.workers.cooldowns
+            model = str(row.get("model") or "") if kind == "rate_limit" else ""
+            longest = max((x for x in (hit["until"], c.until(name, now, model)) if x), default=None)
+            until = c.fail(name, kind, lambda k: self.y.failures.cooldown_seconds(kind, k), now, model=model, until=longest)
         except (OSError, ValueError):                    # its rest cannot be read or kept: the death counts, as before
             log.exception("needs: worker %s: its account's rest could not be kept", row["id"])
             return None

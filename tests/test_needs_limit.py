@@ -309,6 +309,23 @@ def test_a_builder_in_its_accounts_line_whose_account_rests_by_its_turn_launches
     asyncio.run(y.pipeline.tick())
     assert (row(y, day)["state"], at(y, row(y, day)["worker"]), len(y.workers.launcher.calls)) == ("building", "two", 1)
 
+# T8, X3: a need's rest never shortens a longer one
+def test_a_limit_naming_no_reset_on_an_account_rested_to_its_weekly_reset_keeps_that_rest_and_with_none_there_rests_by_the_cooldown(clocked):
+    y, rec, hub, units, rooms, weeks = clocked
+    day = need(y, "example-room", *ASK)["day"]
+    wid = row(y, day)["worker"]
+    week, model = T + 5 * 86400 + 900, y.ledger.worker_get(wid)["model"]
+    y.cooldowns.fail("one", "rate_limit", lambda r: y.failures.cooldown_seconds("rate_limit", r),   # as health's own call writes it
+                     model=model, until=week)
+    limited(y, wid, resets=None, text="You've hit your limit")
+    assert y.cooldowns.until("one", T) == y.cooldowns.until("one", T, model) == week and set(y.cooldowns.data["one"]) == {key(y, wid)}
+    assert (row(y, day)["state"], row(y, day)["worker"], int(row(y, day).get("fails") or 0)) == ("queued", "", 0)
+    asyncio.run(y.pipeline.tick())
+    assert at(y, wid := row(y, day)["worker"]) == "two"
+    limited(y, wid, resets=None, text="You've hit your limit")   # none there: the cooldown, as T5 reads it
+    assert y.cooldowns.until("two", T) == T + y.failures.cooldown_seconds("rate_limit", 0) == T + 30
+
+
 # T9 and T10, X1: a death for memory and a cut-off whose stream carries a limit are what they were
 def test_a_builder_out_of_memory_whose_stream_carries_a_limit_is_held_as_ever_and_its_account_rests_nothing(clocked):
     y, rec, hub, units, rooms, weeks = clocked
