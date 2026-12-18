@@ -1618,6 +1618,8 @@ SETUP_RESTARTED = "restarted {unit}: yerkd answers its status"
 PUT_BACK_CHANNEL = {"deleted": "its channel #{room} is deleted",
                     "written": "its channel #{room}, the person let in, stays, since somebody wrote in it: delete it on Discord to use the name again",
                     "kept": "its channel #{room}, the person let in, could not be deleted: delete it on Discord to use the name again"}
+SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back what {names} wrote, and restarted {unit} "
+                  "again")
 SETUP_GAVE_UP = "waited {cap} and gave up, {why}: not restarted; the files stay as written and yerkd's next start reads them"
 SETUP_NONE_WAITS = "nothing waits for a restart"
 # the `config` tool (daemon.tool_config): an owner room changes Yerk's own settings on the owner's word; no line holds an
@@ -1685,7 +1687,8 @@ USAGE_DAYS_OUT = "days is a whole number from 1 to {most}: 1 for a day, 7 for a 
 USAGE_NOTE = ("turns, workers and tokens are each reply's and each worker's own as Claude Code reported them. An account's "
               "`share` is this room's part of the use Yerk recorded on that account over the same days; its `part` is that "
               "share of the account's weekly meter as last read, an estimate of this room's part of that week, high when the "
-              "account is also used outside Yerk, since the meter counts all of its use")
+              "account is also used outside Yerk, since the meter counts all of its use. A reply or a worker Claude Code gave no "
+              "figure for is counted as unknown, not as zero")
 SETUP_TOOL_ASKS = ("{name} asks for a key, and a key is never typed in a room: the owner turns it on with its button on /setup's "
                    "card, or with `yerk setup on {name}` in a terminal")
 
