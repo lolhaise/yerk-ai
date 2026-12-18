@@ -3547,7 +3547,8 @@ class Yerkd:
         the machine room, never a relay turn; under [needs] auto a failed build starts once more, then the need is stuck (one
         cut off by a stop nobody asked for, workers.cut_off, is queued with no worker and nothing counted, and the queue starts
         it on the first tick after the restart, since on a box shutdown the daemon is stopping too; one that died for memory,
-        workers.for_memory, is held with that, since it would only run out again). A cold read or a fix
+        workers.for_memory, is held with that, since it would only run out again; one that died on its account's limit rests
+        that account, Pipeline.rested, and is queued as one cut off is). A cold read or a fix
         worker goes to the pipeline (Pipeline.ended); False for any other worker. First, any need worker's clean worktrees go (needs.tidy), so
         the next worker can take the branch, and its note names each that stays."""
         try:
@@ -3557,9 +3558,9 @@ class Yerkd:
         if not isinstance(job, dict):
             return False
         day, n = str(job.get("day")), int(job.get("n") or 0)
-        kept = await asyncio.to_thread(needs.tidy, Path(row["staging"]))
+        kept, hit = await asyncio.to_thread(needs.tidy, Path(row["staging"])), await self.pipeline.rested(row, end)
         if job.get("role") in ("read", "fix", "fold"):
-            done = await self.pipeline.ended(row, end, str(job["role"]), day, n)
+            done = await self.pipeline.ended(row, end, str(job["role"]), day, n, hit)
             if kept:                                     # after the note ended wrote
                 said = str((self.ledger.worker_get(str(row["id"])) or {}).get("relay_note") or "")
                 self.ledger.worker_set(str(row["id"]), relay_note="; ".join([said, *kept]))
@@ -3570,7 +3571,7 @@ class Yerkd:
                                     workers.first_line(Path(row["report"])), end["exit"] == "done", plugs)
         if needs.refused(r):                             # the store cannot be read: its end is not written, the note says why
             kept, r = [*kept, str(r["error"])], None
-        if r is not None and r.get("state") == "filed" and self.pipeline.auto() and workers.cut_off(end):   # no verdict: the next tick's
+        if r is not None and r.get("state") == "filed" and self.pipeline.auto() and (workers.cut_off(end) or hit):   # no verdict: the next tick's
             r = await asyncio.to_thread(needs.update, self.memory, self.state, day, n, {"state": "queued", "worker": ""},
                                         lambda x: x.get("state") == "filed")
         note = words.LINE_NONE.format(what="need build")

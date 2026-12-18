@@ -442,6 +442,23 @@ class Pipeline:
             fits.append((on, math.inf if pct is None else pct, order.index(a.name), a.name))
         return min(fits)[-1] if fits else None
 
+    async def rested(self, row: dict[str, Any], end: dict[str, Any]) -> dict[str, Any] | None:
+        """A need worker that died on its account's limit (workers.limit): the account rests until the limit's reset, else
+        by failures.toml's [cooldown], keyed as a room's quota failure keys it (a rate limit to the model it ran on), and
+        the end is no verdict on the need (Yerkd.need_built, `ended`). {account, until}; None for any other end."""
+        now, name = self.now(), str(row.get("account") or "")
+        try:
+            if not name or (hit := await asyncio.to_thread(workers.limit, Path(row["staging"]), end, self.y.failures, now)) is None:
+                return None
+            kind = str(hit["kind"])
+            until = self.y.workers.cooldowns.fail(name, kind, lambda k: self.y.failures.cooldown_seconds(kind, k), now,
+                                                  model=str(row.get("model") or "") if kind == "rate_limit" else "", until=hit["until"])
+        except (OSError, ValueError):                    # its rest cannot be read or kept: the death counts, as before
+            log.exception("needs: worker %s: its account's rest could not be kept", row["id"])
+            return None
+        log.info("needs: worker %s died on account %s's limit, resting it until %s", row["id"], name, words.day_clock(until, now))
+        return {"account": name, "until": until}
+
     def most(self) -> int:
         """A need's workers at once on one account in the workers' own line (Workers.limit): above [needs] at_once 1 the pick's
         bound (workers.NEED_MOST), else 0, [workers] per_account as before."""
@@ -837,19 +854,21 @@ class Pipeline:
         await self.set(r, {"state": "reading", "worker": out["id"]})
         await self.say(words.NEED_READING.format(n=needs.called(self.y.state, r), pr=r["pr"]))
 
-    async def ended(self, row: dict[str, Any], end: dict[str, Any], role: str, day: str, n: int) -> bool:
+    async def ended(self, row: dict[str, Any], end: dict[str, Any], role: str, day: str, n: int, hit: dict[str, Any] | None = None) -> bool:
         """A cold read's, a fix worker's or a fold worker's end (Yerkd.need_built hands it here): the need's next step from its first line. Its
-        note first: no line is made when the need is gone or another worker's, and every road past that says one."""
+        note first: no line is made when the need is gone or another worker's, and every road past that says one. One that died
+        on its account's limit (`hit`, `rested`) is no verdict, as one cut off is not."""
         r = needs.find(needs.load(self.y.state), day, n)
         mine = r is not None and r.get("worker") == row["id"]
         self.y.ledger.worker_set(str(row["id"]), relay="skipped",
                                  relay_note=(words.LINE_POSTED if mine else words.LINE_NONE).format(what=f"need {role}"))
         if r is None or not mine:
             return True
-        if workers.cut_off(end):                         # no verdict: PR again, a fix's count as it was, the next tick again
+        if workers.cut_off(end) or hit:                  # no verdict: PR again, a fix's count as it was, the next tick again
             back = {"fixes": max(0, int(r.get("fixes") or 0) - 1)} if role == "fix" else {}
             await self.set(r, {"state": "pr", "worker": "", **back}, "reading", "fixing", "folding")
-            await self.say(words.NEED_CUT.format(n=needs.called(self.y.state, r), pr=r["pr"], what=words.NEED_CUT_WHAT[role]))
+            at = {"n": needs.called(self.y.state, r), "pr": r["pr"], "what": words.NEED_CUT_WHAT[role]}
+            await self.say(words.NEED_CUT.format(**at))
             return True
         first, how = workers.first_line(Path(row["report"])), workers.settled_state(row, workers.tasks_of(Path(row["tasks"])), end)[1]
         verdict, _, why = first.partition(":")
