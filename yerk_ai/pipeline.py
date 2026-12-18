@@ -477,6 +477,14 @@ class Pipeline:
         log.info("needs: worker %s died on account %s's limit, resting it until %s", row["id"], name, words.day_clock(until, now))
         return {"account": name, "until": until}
 
+    def hit(self, hit: dict[str, Any], role: str, **at: Any) -> str:
+        """The machine room's line for a need whose worker hit its account's limit: the account, when it resets, and where the
+        need goes, another account that has room now, else waiting until the soonest one opens (`opens`)."""
+        now = self.now()
+        goes = words.NEED_LIMIT_ON if self.pick(role) else words.NEED_LIMIT_WAITS.format(until=words.short_when(self.opens() or hit["until"], now))
+        return (words.NEED_LIMIT_BUILD if role == "build" else words.NEED_LIMIT).format(
+            account=hit["account"], at=words.short_when(hit["until"], now), goes=goes, **at)
+
     def most(self) -> int:
         """A need's workers at once on one account in the workers' own line (Workers.limit): above [needs] at_once 1 the pick's
         bound (workers.NEED_MOST), else 0, [workers] per_account as before."""
@@ -886,7 +894,7 @@ class Pipeline:
             back = {"fixes": max(0, int(r.get("fixes") or 0) - 1)} if role == "fix" else {}
             await self.set(r, {"state": "pr", "worker": "", **back}, "reading", "fixing", "folding")
             at = {"n": needs.called(self.y.state, r), "pr": r["pr"], "what": words.NEED_CUT_WHAT[role]}
-            await self.say(words.NEED_CUT.format(**at))
+            await self.say(self.hit(hit, role, **at) if hit else words.NEED_CUT.format(**at))
             return True
         first, how = workers.first_line(Path(row["report"])), workers.settled_state(row, workers.tasks_of(Path(row["tasks"])), end)[1]
         verdict, _, why = first.partition(":")

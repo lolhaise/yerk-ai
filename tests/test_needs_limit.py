@@ -14,7 +14,7 @@ import pytest
 from test_needs import ASK, need
 from test_needs_pipeline import GREEN, SLUG, host_tmp, pipe, row, to_pr  # noqa: F401
 
-from yerk_ai import words
+from yerk_ai import jobs, words
 
 T = float(int(time.time()))
 RESET = T + 3 * 86400 + 600                              # the limit's own reset, three days on
@@ -188,6 +188,35 @@ def test_a_limit_its_result_text_alone_names_rests_until_the_reset_that_text_nam
     asyncio.run(y.workers.complete(wid))
     assert y.cooldowns.until("one", noon) == noon + 43200 and set(y.cooldowns.data["one"]) == {key(y, wid)}
     assert (row(y, day)["state"], row(y, day)["worker"], int(row(y, day).get("fails") or 0)) == ("queued", "", 0)
+
+
+# T6, D3: the machine room's line
+def test_the_limits_line_names_the_account_its_reset_and_where_the_need_goes_both_ways_and_no_room(clocked):
+    y, rec, hub, units, rooms, weeks = clocked
+    day = need(y, "example-room", *ASK)["day"]
+    limited(y, row(y, day)["worker"])                    # another account has room
+    on = words.NEED_LIMIT_BUILD.format(n=1, account="one", at=words.short_when(RESET, T), goes=words.NEED_LIMIT_ON, ability=ASK[2])
+    assert rec.lines[-1] == on and rec.lines.count(on) == 1
+    assert on.endswith(f" need 1: its builder hit the limit of account one, which resets {words.short_when(RESET, T)}, so it starts again on another account: {ASK[2]}")
+    asyncio.run(y.pipeline.tick())
+    y.conf["needs"]["account"] = "two"                   # pinned: while it rests the need waits for it
+    limited(y, row(y, day)["worker"], resets=RESET + 3600)
+    waits = words.NEED_LIMIT_WAITS.format(until=words.short_when(RESET + 3600, T))
+    assert rec.lines[-1] == words.NEED_LIMIT_BUILD.format(n=1, account="two", at=words.short_when(RESET + 3600, T), goes=waits, ability=ASK[2])
+    assert rec.lines[-1].endswith(f"which resets {words.short_when(RESET + 3600, T)}, and no account has room, so it waits until "
+                                  f"{words.short_when(RESET + 3600, T)}: {ASK[2]}")
+    assert not any(room in x for x in (on, rec.lines[-1]) for room in ("example-room", "her-room", "ops-room"))
+    assert row(y, day)["state"] == "queued" and int(row(y, day).get("fails") or 0) == 0
+
+
+def test_the_limits_lines_at_their_widest_are_one_line_that_fits_a_rooms_line():
+    n, ab, acct, when = words.NEED_OF.format(n=99999, day="2026-12-31"), "x" * 80, "a" * 64, "Wed 12:59p"
+    goes = words.NEED_LIMIT_WAITS.format(until=when)
+    said = [words.NEED_LIMIT_BUILD.format(n=n, account=acct, at=when, goes=goes, ability=ab),
+            words.NEED_LIMIT.format(n=n, pr=99999, what=words.NEED_CUT_WHAT["read"], account=acct, at=when, goes=goes)]
+    assert all(len(x) <= jobs.ALERT_MAX and "\n" not in x for x in said), [len(x) for x in said]
+    assert said[1] == (f"{words.WORKING} need {n}: the cold read on PR 99999 hit the limit of account {acct}, which resets {when}, "
+                       f"and no account has room, so it waits until {when}")
 
 
 # G3: above at_once 1, the pick as main gives it

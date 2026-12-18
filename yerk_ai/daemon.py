@@ -3548,7 +3548,7 @@ class Yerkd:
         cut off by a stop nobody asked for, workers.cut_off, is queued with no worker and nothing counted, and the queue starts
         it on the first tick after the restart, since on a box shutdown the daemon is stopping too; one that died for memory,
         workers.for_memory, is held with that, since it would only run out again; one that died on its account's limit rests
-        that account, Pipeline.rested, and is queued as one cut off is). A cold read or a fix
+        that account, Pipeline.rested, and is queued as one cut off is, said with the account, its reset and where it goes). A cold read or a fix
         worker goes to the pipeline (Pipeline.ended); False for any other worker. First, any need worker's clean worktrees go (needs.tidy), so
         the next worker can take the branch, and its note names each that stays."""
         try:
@@ -3578,8 +3578,8 @@ class Yerkd:
         if r is not None:
             ab, st, num = words.line(str(r["ability"]), 80), r.get("state"), needs.called(self.state, r)
             line = (words.NEED_PR.format(n=num, pr=r.get("pr"), ability=ab) if st == "pr" else words.NEED_BRANCH.format(
-                n=num, branch=r.get("branch"), ability=ab) if st == "built" else words.NEED_CUT_BUILD.format(n=num, ability=ab)
-                if st == "queued" else words.NEED_FAILED.format(n=num, how=how, ability=ab))
+                n=num, branch=r.get("branch"), ability=ab) if st == "built" else (self.pipeline.hit(hit, "build", n=num, ability=ab)
+                if hit else words.NEED_CUT_BUILD.format(n=num, ability=ab)) if st == "queued" else words.NEED_FAILED.format(n=num, how=how, ability=ab))
             line += words.NEED_PLUGIN.format(names=", ".join(r.get("plugins") or ())) * bool(st in ("pr", "built") and r.get("plugins"))
             to = str(row["room"])                        # read right before the post: a build runs up to an hour
             note = (await self.posted(to, line, "need build") if self.owner(to) else
