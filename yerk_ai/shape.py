@@ -297,10 +297,11 @@ LESSON = {"enumerated": ("brief", "lesson_cases", 3), "summary": ("lesson", "les
 # owner's own preference, and the gate asks of it only its reason.
 NOT_AT_GATE, COUNT_ONLY = frozenset({"dense"}), frozenset({"style limit"})
 ABSOLUTE = re.compile(r"\b(?:never|always|must not|mustn['’]t|under no circumstances|at all times|at no time|no matter what|"
-                      r"without exception|in no case|not ever)\b", re.I)
+                      r"without exception|in no case|not ever)\b(?!-\w)", re.I)    # the first part of a hyphened name orders nothing
 SCOPE = re.compile(r"\b(?:when|whenever|while|where|wherever|before|after|during|until|once|unless)\b|\b(?:in|on|for|at|inside|"
                    r"outside|within)\s+(?:a|an|the|any|every|each|this|that|these|those|his|her|their|my|your|our|its|one|another|other|all)\b", re.I)
-EXCEPTION = re.compile(r"\b(?:unless|except|only (?:if|when|after|with)|until|even (?:if|when|asked)|no exceptions?|go-ahead|"
+EXCEPTION = re.compile(r"\b(?:unless|except|only (?:if|when|after|with|for)|(?<!never )(?<!not )(?<!n't )(?<!n’t )skip [^.;!?\n]{1,80}? "
+                       r"(?:when|if)|until|even (?:if|when|asked)|no exceptions?|go-ahead|"
                        r"approv(?:al|ed|es)|say-so|(?:his|her|their|the owner's) (?:ok|okay|word)|(?:when|if) (?:he|she|they|the owner) "
                        r"(?:asks?|says?|approves?|tells?))\b", re.I)
 ASK_FIRST = re.compile(r"\b(?:ask(?:s|ing)? (?:him |her |them |the owner |me )?(?:first|before)|(?:get|getting|needs?|wait for|"

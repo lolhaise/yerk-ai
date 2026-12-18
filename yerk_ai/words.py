@@ -2135,8 +2135,8 @@ LOGIN_OWN_UNWRITTEN = "not saved: this room's browser\nfile could not be written
 LOGIN_OWN_HALF = "saved, its browser file not:\nlogin {name} is kept, but the\nroom's browser cannot type it yet;\ntell the owner"
 LOGIN_OWN_QUOTES = ("not saved: this room's browser\ncannot type a user or password\nholding ' ` and \" (or ' ` and \\)\n"
                     "all at once; nothing was kept")
-LOGIN_OWN_SHARED = ("not saved: this room answers more\nthan one person, and its browser\ntypes its logins for any of them;\n"
-                    "ask the owner for a room of your own")
+LOGIN_OWN_SHARED = ("not saved: a login is kept only in\na room that answers you alone, as\nits browser types it for whoever\n"
+                    "the room answers; ask the owner\nfor a room of your own")
 # the `codes` tool (need 175, mailcodes.py): the mail a site sent a room's person, forwarded by their own filter to the room's
 # own address on the [codes] mailbox; never the person's inbox, nor the owner's mail
 CODES_NO_ROOM = "no room made this call, so no codes address is its own"

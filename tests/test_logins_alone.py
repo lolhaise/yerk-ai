@@ -368,3 +368,16 @@ def test_again_never_reads_through_a_link_standing_at_browser_env(y, tmp_path): 
         y.room_confs[PERSON]["people"] = people
         logins.again(y.private, PERSON, lambda: y.alone(PERSON))
         assert env.is_symlink() and there.read_bytes() == b"OTHER_ROOMS_PASSWORD='not-this-rooms'\n", people
+
+
+def test_the_refusal_says_a_login_is_kept_only_where_the_room_answers_you_alone_whoever_it_answers(y, tmp_path):  # noqa: F811
+    """Refused where the room answers no one, someone else alone, or more than one person: one line, true in each of the three,
+    at a phone's width by line."""
+    for alone in (lambda: None, lambda: 32):                # no one; another person alone
+        r = logins.save(y.private, "direct", SITE, USER, "notes-9-direct", PERSON, 31, alone)
+        assert r == {"ok": False, "line": words.LOGIN_OWN_SHARED}
+    y.room_confs[PERSON]["people"] = [31, 32]               # more than one person
+    assert asyncio.run(y.login_save(PERSON, "late", SITE, USER, "notes-9-late", person=31)) == {"ok": False, "line": words.LOGIN_OWN_SHARED}
+    said = " ".join(words.LOGIN_OWN_SHARED.split())
+    assert said.startswith("not saved: a login is kept only in a room that answers you alone") and "more than one" not in said
+    assert all(words.width(x) <= words.PHONE for x in f"{words.NOT_DONE} {words.LOGIN_OWN_SHARED}".splitlines())

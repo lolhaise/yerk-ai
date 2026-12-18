@@ -3,6 +3,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -87,7 +88,7 @@ def test_the_hook_endpoint_answers_over_http(tmp_path):
     assert other.json() == {}
 
 
-def test_thirty_five_preloaded_tools_with_slim_schemas(tmp_path):
+def test_the_preloaded_tools_with_slim_schemas(tmp_path):
     y = daemon(tmp_path)
     tools = {t.name: t for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())}
     assert set(tools) == {"send", "unsend", "hold", "recall", "read_memory", "remember", "worker", "schedule", "settings", "transcribe",
@@ -630,3 +631,12 @@ def test_a_bound_hook_call_marks_the_room_alive_but_session_start_does_not(tmp_p
         after_start = getattr(room, "hooked", False)
         c.post("/hook", json={"hook_event_name": "Stop", "session_id": "sid-7"})
     assert (after_start, room.hooked) == (False, True)
+
+
+def test_the_server_s_docstring_names_each_tool_a_room_is_handed_and_no_count():
+    """Its head names every tool `build` hands a room, `config` among them, and no number of them, which went stale twice."""
+    tools = {t.name for t in asyncio.run(mcp_server.build(object(), 0, None).list_tools())}
+    head = " ".join(mcp_server.__doc__.split("). ")[0].split())
+    named = set(re.findall(r"\b[a-z_]+\b", head.split("these tools (", 1)[1].split(";")[0]))
+    assert named == tools and "config" in named, (named ^ tools)
+    assert not re.search(r"\b(?:thirty|forty|\d+)[- ]?\w*\s+tools\b", head), head
