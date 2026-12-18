@@ -494,3 +494,23 @@ def test_the_mechanics_say_the_5_2_blocks_in_their_own_voice_and_each_absolute_c
     assert "say in a line what you are about to do" in text and "a short recap that stands on its own" in text
     assert "write for a reader who has not seen your tool calls or files: key points first, plain words in full sentences" in text
     assert "an ordinary obstacle" in text and "is left alone: say plainly what you found" in text            # finishing work
+
+
+def test_a_hyphened_never_orders_nothing_and_only_for_and_skip_when_are_exceptions_where_nothing_forbids_the_skip():
+    """ABSOLUTE passes over the first part of a hyphened name; EXCEPTION reads "only for" and "skip ... when" or "skip ... if"
+    inside one sentence, never after never, not or n't. A bare "never" with no exception is named as before. Made-up rules."""
+    assert not shape.ABSOLUTE.search("Keep the never-a-lid rule for the soup pot.") and shape.ABSOLUTE.search("Never lift the lid.")
+    assert not shape.ABSOLUTE.search("A never-ending list of chores.") and shape.ABSOLUTE.search("Always, never-minded or not, knock.")
+    for said in ("Use the blue pot only for soup.", "Skip the garnish when the plate is full.", "Skip it if the guest says no.",
+                 "Always rinse the pot; skip the rinse when it is new."):
+        assert shape.EXCEPTION.search(said), said
+    for said in ("Never skip it when the pot is hot.", "Do not skip it when a guest waits.", "Don't skip the rinse if it smells.",
+                 "Don’t skip the rinse if it smells.", "Skip the garnish. When the plate is full, serve.", "Use the blue pot for soup."):
+        assert not shape.EXCEPTION.search(said), said
+    named = shape.lesson("pots", "Never lift the lid while the rice cooks, since the steam is the cook.", None, LIMITS, read=FABLE2)
+    assert named == {"absolute": ['"never" with no exception written in']}, named
+    assert shape.lesson("pots", "Keep the never-a-lid rule while the rice cooks, since the steam is the cook.", None, LIMITS, read=FABLE2) == {}
+    assert shape.lesson("pots", "Never lift the lid while the rice cooks, since the steam is the cook; skip it when the timer rang.",
+                        None, LIMITS, read=FABLE2) == {}
+    assert shape.lesson("pots", "Never skip the timer when the rice cooks, since the steam is the cook.", None, LIMITS, read=FABLE2) == {
+        "absolute": ['"never" with no exception written in']}

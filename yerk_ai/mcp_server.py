@@ -2,10 +2,10 @@
 # official Python SDK) and the send tool's shape are adapted from Hermes Agent v0.22.2,
 # mcp_serve.py (create_mcp_server, messages_send), https://github.com/NousResearch/hermes-agent
 # Copyright (c) 2025 Nous Research. MIT License. See NOTICE.
-"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: thirty-seven tools (send,
+"""Yerk AI's own MCP server, the tools every room is given beyond Claude Code's own, served over HTTP on this machine only: these tools (send,
 unsend, hold, recall, read_memory, remember, worker, schedule, settings, transcribe, voice_note, seen, render, watch, transcripts, need, turn_down, text, email, delete,
-github_state, page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes, ask, form_file, picture; setup, new_room, usage, ask and
-turn_down the owner's rooms' alone, new_room because no room writes rooms.toml or acts as the bot, usage because it shows every room and every account and no room
+github_state, page, texts, texting, attachments, zoom, show, people, saved, logins, setup, new_room, usage, codes, ask, form_file, config, picture; setup, new_room, usage,
+ask, config and turn_down the owner's rooms' alone, config because only the owner's own words change Yerk's settings, new_room because no room writes rooms.toml or acts as the bot, usage because it shows every room and every account and no room
 reads the ledger, ask because the other assistant it asks acts as the owner, turn_down because only the owner's word turns a need down). Transcribe, voice_note, watch, transcripts, text, email, github_state, attachments, unsend, ask
 and saved are here and not plug-ins because the daemon has the network (github_state the token, unsend, ask and saved the bot) and a room's shell has none, saved
 also because only the daemon reads the secrets and no room may, codes for both (the mailbox's login is a secret), logins because no room
@@ -500,7 +500,7 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json_out(await daemon.tool_config(caller_room(ctx), kind, room, name, file, id, said))
 
     @mcp.tool()
-    async def usage(room: str = "", days: int = 7, *, ctx: Context) -> str:
+    async def usage(room: str = "", days: Any = 7, *, ctx: Context) -> str:     # any value: tool_usage's rule answers each in its line
         """How much of the Claude accounts one room used over the last `days` days (1 for a day, 7 for a week, at most 31):
         `room` a room's name, default this one. From Yerk's own record of each reply and worker: its turns, workers and
         tokens, and on each account its `share` of the use Yerk recorded there over the same days, that account's weekly

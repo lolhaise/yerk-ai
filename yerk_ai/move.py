@@ -43,18 +43,27 @@ ARCHIVED = (("get_public_archived_threads", False), ("get_private_archived_threa
 BOT_ALLOW = 1024 | 65536 | 2048 | 16384 | 32768 | 64
 
 
-def made_like(c: dict[str, Any], person: bool) -> bool:
-    """A room a new one may copy: on Discord, with people for a person room (its wall is reused), else an owner
-    room that is not the machine room."""
+def made_like(c: dict[str, Any], person: bool, who: frozenset[int] = frozenset()) -> bool:
+    """A room a new one may copy: on Discord, with people for a person room (its wall is reused), rooms.toml's or `who`, the
+    people it answers (answering: those the owner had it answer by asking too, given at each call site), else an owner room
+    that is not the machine room."""
     if not str(c.get("channel", "")).startswith("discord:"):
         return False
-    return bool(c.get("people")) if person else str(c.get("privacy", "owner")) == "owner" and not c.get("role")
+    return bool(c.get("people") or who) if person else str(c.get("privacy", "owner")) == "owner" and not c.get("role")
 
 
 def answers(state: Path, name: str, c: dict[str, Any]) -> frozenset[int]:
     """The people room `name` answers besides the owner: rooms.toml's and those the owner had it answer by asking (the people
     tool, kept in the daemon's override), whom the daemon joins to them at its start."""
     return people(name, c) | {int(p["id"]) for p in added(state, name)}
+
+
+def answering(state: Path, name: str, c: dict[str, Any]) -> frozenset[int]:
+    """answers for made_like's call sites: none for a block whose people do not read (its start refuses it in its own words)."""
+    try:
+        return answers(state, name, c)
+    except SystemExit:
+        return frozenset()
 
 
 class Unread(Exception):
@@ -185,11 +194,12 @@ async def add(a: argparse.Namespace, say: Callable[[str], None] = print) -> int:
     t = load_toml(REPO / "examples" / "rooms" / ("person.toml" if a.person else "owner.toml"))
     room = t["room"].format(name=a.room)
     kind, _, old = a.source.partition(":")
-    like = a.like or next((n for n in reversed(rs) if n != room and made_like(rs[n], bool(a.person))), "")
+    like = a.like or next((n for n in reversed(rs) if n != room and made_like(rs[n], bool(a.person), answering(state, n, rs[n]))), "")
     if a.room in OWN_NAMES:
         print(f"{a.room}: Yerk writes a folder of that name in {priv} itself; a room takes another name", file=sys.stderr)
         return 2
-    if a.source and (kind != "discord" or not old.isdigit()) or not made_like(rs.get(like, {}), bool(a.person)):
+    if a.source and (kind != "discord" or not old.isdigit()) or not made_like(rs.get(like, {}), bool(a.person),
+                                                                                 answering(state, like, rs.get(like, {}))):
         print("--from takes discord:<channel or thread id>" if a.source and (kind != "discord" or not old.isdigit()) else
               f"--like: {like or 'none'} is no {'person' if a.person else 'owner'} room on Discord to make {room} like",
               file=sys.stderr)
@@ -325,6 +335,22 @@ async def add(a: argparse.Namespace, say: Callable[[str], None] = print) -> int:
         say(f"backfill: {saved} is not in {room}'s also; add it there and to yerkd.toml [memory] also by hand" if "also" in block else
             f"backfill: none, {room} has no also (it recalls every [memory] also root) and a backfill takes only a folder it lists")
     return 1 if bad else 0
+
+
+async def unmake(priv: Path, cid: str) -> str:
+    """The channel the new_room tool made, deleted again when what it wrote is put back (setup.put_back), through the bot's own
+    login, only while nobody has written in it: "deleted", "written" (a message is in it, so it stays) or "kept" (Discord would
+    not delete it, or could not be asked)."""
+    client = await login(priv, load_toml(priv / "yerkd.toml")["discord"])
+    try:
+        if (await client.http.get_channel(cid)).get("last_message_id"):
+            return "written"
+        await client.http.delete_channel(cid)
+        return "deleted"
+    except Exception:
+        return "kept"
+    finally:
+        await client.close()
 
 
 async def undo(http: Any, cid: str, priv: Path, state: Path, lay: Path | None, wrote: str) -> tuple[str, bool]:

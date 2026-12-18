@@ -501,6 +501,8 @@ JOB_ROOM_BUSY_LINE = ("job {name} did not run: room {room} has people and its wo
 JOB_WALLED_REFUSED_LINE = "job {name} did not run: the worker of room {room}, a room with people, could not start: {why}"
 # an agent job with a line on its account's week (week_under, Jobs.under_line): a run starts only while the week reads under it
 JOB_WEEK_PAST, JOB_WEEK_NONE = "held: its account's week reads past the job's line", "held: its account's week has no reading"
+JOB_FILE_UNREAD = "held: the jobs file does not parse, so its line is not known"     # a run with no line of its own (Jobs.launch_line)
+JOB_FILE_UNREAD_LINE = "job {name}: not started, the jobs file does not parse, so its line is not known; {next}"
 JOB_WEEK_PAST_LINE = "job {name}: not started, {account} reads {pct}% of its week, its line is {line}%; {next}"
 JOB_WEEK_NONE_LINE = "job {name}: not started, {account} has no reading of its week from the last {minutes} minutes, its line is {line}%; {next}"
 JOB_WEEK_NEXT, JOB_WEEK_LATER, JOB_WEEK_ONCE = "next try {at}", "next try at its next fire", "a one-shot, so it is not tried again"
@@ -1614,6 +1616,10 @@ SETUP_BY_HAND = "restart yerkd: the owner rooms have {name} {to} from their next
 SETUP_NO_RESTART = "{name}: nothing to restart; a key is read at its next call, a job runs as synced"
 SETUP_NOT_STARTED = "the restart did not start ({why}): restart yerkd by hand"
 SETUP_RESTARTED = "restarted {unit}: yerkd answers its status"
+# what became of the channel the new_room tool made, when what it wrote is put back (setup.put_back, setup.channel_line)
+PUT_BACK_CHANNEL = {"deleted": "its channel #{room} is deleted",
+                    "written": "its channel #{room}, the person let in, stays, since somebody wrote in it: delete it on Discord to use the name again",
+                    "kept": "its channel #{room}, the person let in, could not be deleted: delete it on Discord to use the name again"}
 SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back what {names} wrote, and restarted {unit} "
                   "again")
 SETUP_GAVE_UP = "waited {cap} and gave up, {why}: not restarted; the files stay as written and yerkd's next start reads them"
@@ -1683,7 +1689,8 @@ USAGE_DAYS_OUT = "days is a whole number from 1 to {most}: 1 for a day, 7 for a 
 USAGE_NOTE = ("turns, workers and tokens are each reply's and each worker's own as Claude Code reported them. An account's "
               "`share` is this room's part of the use Yerk recorded on that account over the same days; its `part` is that "
               "share of the account's weekly meter as last read, an estimate of this room's part of that week, high when the "
-              "account is also used outside Yerk, since the meter counts all of its use")
+              "account is also used outside Yerk, since the meter counts all of its use. A reply or a worker Claude Code gave no "
+              "figure for is counted as unknown, not as zero")
 SETUP_TOOL_ASKS = ("{name} asks for a key, and a key is never typed in a room: the owner turns it on with its button on /setup's "
                    "card, or with `yerk setup on {name}` in a terminal")
 
@@ -2043,7 +2050,7 @@ NEW_ROOM_BY_HAND = "restart yerkd: the new room answers from its start"
 NEW_ROOM_SERVED = "served now: it answers there; nothing restarted and no reply was cut"
 NEW_ROOM_JOBS = "; a job booked from here in it needs no {word}, as in {like}"
 NEW_ROOM_REFUSED = ("not made: Yerk would not start with it: {why}\nits block is out of rooms.toml and its folder in the trash, and nothing "
-                    "restarted; its channel #{room}, the person let in, is there still: delete it on Discord to use the name again")
+                    "restarted; {channel}")
 NEW_ROOM_LEFT = ("not made: Yerk would not start with it: {why}\nwhat it wrote could not be taken back: before Yerk restarts, take {room}'s block "
                  "out of rooms.toml; its folder and its channel #{room}, the person let in, are to delete too")
 NEW_ROOM_NOT_YET = {"reply": "not served yet: a room with a wall is in the middle of a reply, and its wall has to name the new room first",
@@ -2130,8 +2137,8 @@ LOGIN_OWN_UNWRITTEN = "not saved: this room's browser\nfile could not be written
 LOGIN_OWN_HALF = "saved, its browser file not:\nlogin {name} is kept, but the\nroom's browser cannot type it yet;\ntell the owner"
 LOGIN_OWN_QUOTES = ("not saved: this room's browser\ncannot type a user or password\nholding ' ` and \" (or ' ` and \\)\n"
                     "all at once; nothing was kept")
-LOGIN_OWN_SHARED = ("not saved: this room answers more\nthan one person, and its browser\ntypes its logins for any of them;\n"
-                    "ask the owner for a room of your own")
+LOGIN_OWN_SHARED = ("not saved: a login is kept only in\na room that answers you alone, as\nits browser types it for whoever\n"
+                    "the room answers; ask the owner\nfor a room of your own")
 # the `codes` tool (need 175, mailcodes.py): the mail a site sent a room's person, forwarded by their own filter to the room's
 # own address on the [codes] mailbox; never the person's inbox, nor the owner's mail
 CODES_NO_ROOM = "no room made this call, so no codes address is its own"

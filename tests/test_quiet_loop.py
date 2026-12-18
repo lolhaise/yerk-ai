@@ -11,6 +11,7 @@ import time
 import pytest
 
 from yerk_ai import words
+from yerk_ai.channels.discord import nonce_for
 from yerk_ai.config import audience
 from yerk_ai.room import AUDIENCE_RECAP, OtherAudience
 
@@ -102,8 +103,8 @@ def test_t2_the_same_turn_whose_second_run_says_something_posts_it_once_for_the_
     next_run(h, 2)
     shown, made = h.r.card.render(), set(h.r.card_made)
     over(h)
-    old, reply = h.sent(HERS)                                      # posted once, and no second card beside it
-    assert old.deleted and reply.content.startswith("echo: ") and AUDIENCE_RECAP in reply.content and len(h.runs()) == 2
+    old, card, reply = h.sent(HERS)                                # posted once, and no second card beside it: theirs is gone
+    assert old.deleted and card.deleted and reply.content.startswith("echo: ") and AUDIENCE_RECAP in reply.content and len(h.runs()) == 2
     assert h.answered("701") == ("answered", str(reply.id))
     assert [(r["key"], r["kind"], r["state"], r["audience"]) for r in h.ledger.deliveries(HERS)] == [(f"{key}:0", "reply", "sent", now(h))]
     assert CANARY not in shown and made <= {now(h)}, (shown, made)     # and the run's own card was nobody else's while it worked
@@ -178,8 +179,8 @@ def test_words_refused_leave_the_second_runs_words_theirs_to_post(her):
     key = h.r.turn_key
     joined(h.y, 41)
     over(h)
-    old, reply = h.sent(HERS)
-    assert old.deleted and reply.content.startswith("echo: ") and CANARY not in reply.content.lower() and len(h.runs()) == 2
+    old, card, reply = h.sent(HERS)                                # the card of their run went as their answer came
+    assert old.deleted and card.deleted and reply.content.startswith("echo: ") and CANARY not in reply.content.lower() and len(h.runs()) == 2
     assert h.answered("701") == ("answered", str(reply.id)) and [r["turn_key"] for r in turns(h)] == [key, key]
     assert [(r["state"], r["message_id"]) for r in h.ledger.deliveries_of(HERS, key)] == [("sent", str(reply.id))]
     [refused] = [r for r in h.ledger.deliveries(HERS) if r["state"] == "failed"]       # still on record, as what it was
@@ -214,3 +215,89 @@ def test_words_refused_then_a_second_run_that_is_stopped_says_so_in_the_room(her
     assert state == "stopped" and len(h.runs()) == 2
     said = [m.edits[-1] if m.edits else m.content for m in standing(h)]
     assert [x for x in said if words.NOT_ANSWERED in x and words.STOPPED in x] and CANARY not in "".join(said).lower(), (ids, said)
+
+
+# a long answer cut between two parts as who the room answers changed: the next answer's parts go out under nonces of their own
+LONG = " ".join(["made-up"] * 400)               # an echo past one post's 2,000 characters: two parts
+
+
+def remembers(h, monkeypatch, then=lambda m: None):
+    """The room's channel as Discord answers a nonce: one it took a few minutes ago gives back the message it made then, and
+    nothing is posted. `then(m)` after each new post; `h.lose`, a nonce whose first post is taken and whose answer is lost on
+    the connection (the post is in the room, the room never hears so)."""
+    ch, took, real, h.lose = h.client.chans[ROOM_CH], {}, h.client.chans[ROOM_CH].send, ""
+
+    async def send(content=None, file=None, nonce=None):
+        if nonce is not None and nonce in took:
+            ch.nonces.append(nonce)
+            return took[nonce]
+        m = await real(content, file, nonce)
+        took[nonce] = m if nonce is not None else None
+        then(m)
+        if nonce == h.lose:
+            h.lose = ""
+            raise ConnectionResetError("a made-up drop on the way back")
+        return m
+    monkeypatch.setattr(ch, "send", send)
+    return ch
+
+
+def test_a_long_answer_cut_as_a_person_is_let_in_is_answered_again_in_posts_of_its_own(her, monkeypatch):
+    """The first answer's first part stands as the person is let in; the rest is refused and the message runs again for them
+    under the same turn key. Its parts went out under that key's nonces before, which Discord had just taken: the second
+    answer's first part was never posted, and the message read as answered by the earlier session's post."""
+    h = her
+
+    def then(m, let=[]):
+        if m.content.startswith("echo: ") and not let:
+            let.append(joined(h.y, 41))                            # let in as the first part stands: the second is not theirs
+    ch = remembers(h, monkeypatch, then)
+    h.begin(f"{SAYS} {LONG}")
+    key = h.r.turn_key
+    h.lose = nonce_for(f"{key}:0+1")                               # the second answer's first post: lost once on the way back
+    over(h)
+    firsts = [m for m in h.sent(HERS) if m.content.startswith("echo: ")]
+    assert len(firsts) == 2 and not [m for m in firsts if m.deleted] and len(h.runs()) == 2, [m.content[:40] for m in h.sent(HERS)]
+    mine, theirs = firsts
+    state, ids = h.answered("701")
+    assert state == "answered" and str(theirs.id) in ids.split(",") and str(mine.id) not in ids.split(",")
+    assert AUDIENCE_RECAP in theirs.content and AUDIENCE_RECAP not in mine.content
+    said = [n for n in ch.nonces if n]
+    assert said == [nonce_for(f"{key}:0"), nonce_for(f"{key}:0+1"), nonce_for(f"{key}:0+1"), nonce_for(f"{key}:1+1")], said
+    assert h.ledger.gave_up(HERS, key) == 1 and [r["state"] for r in h.ledger.deliveries_of(HERS, key)] == ["sent", "sent"]
+
+
+def test_a_reply_after_a_send_of_its_own_turn_goes_out_under_its_key_alone(her, monkeypatch):
+    """A send of the turn is keyed TURN-sN: no answer of the turn was refused, so the reply's nonce is its key's, as always."""
+    h = her
+    ch = remembers(h, monkeypatch)
+    h.begin(SAYS)
+    key = h.r.turn_key
+    h.send(HERS, ANSWER)
+    over(h)
+    assert nonce_for(f"{key}:0") in ch.nonces
+    assert not [n for n in ch.nonces if n and "+" in n] and h.sent(HERS)[-1].content.startswith("echo: ")
+
+
+def test_while_the_second_run_works_one_card_of_theirs_stands_and_stopped_then_one_post_says_so(her):
+    h = her
+    h.begin(f"{SAYS} {WORDS_FIRST}")
+    joined(h.y, 41)
+    next_run(h, 2)
+    [card] = standing(h)                                           # up while their run works, nothing of the earlier session on it
+    assert CANARY not in "".join([card.content, *card.edits]).lower() and h.d.cards.get(HERS) is card
+    assert h.r.stop()
+    over(h)
+    [left] = standing(h)
+    said = left.edits[-1] if left.edits else left.content
+    assert words.NOT_ANSWERED in said and words.STOPPED in said and CANARY not in said.lower() and h.answered("701")[0] == "stopped"
+
+
+def test_a_quiet_second_run_leaves_its_one_note_on_the_card_opened_for_it(her):
+    h = her
+    h.begin(f"{SAYS_NOTHING} {WORDS_FIRST}")
+    joined(h.y, 41)
+    next_run(h, 2)
+    [card] = standing(h)
+    over(h)
+    assert standing(h) == [card] and card.edits[-1].split("\n")[0] == QUIET and h.answered("701") == ("answered", str(card.id))

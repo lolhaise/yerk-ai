@@ -433,8 +433,8 @@ def test_t6_a_told_turn_whose_room_answers_others_by_its_end_is_run_again_for_th
     h.on()
     until(lambda: h.answered(f"watch-{rid}")[0] == "answered")
     h.ended("her-room")
-    card, line = h.sent("her-room")
-    assert card.deleted and card_hows(h.d)[str(card.id)] == words.POST_OTHERS and words.FOUND_HELD in line.content
+    card, theirs, line = h.sent("her-room")                        # the card of their run went as their line came
+    assert card.deleted and card_hows(h.d)[str(card.id)] == words.POST_OTHERS and words.FOUND_HELD in line.content and theirs.deleted
     assert h.answered(f"watch-{rid}") == ("answered", str(line.id)) and h.ledger.job_run_get(rid)["delivery"] == words.JOB_HELD
 
 

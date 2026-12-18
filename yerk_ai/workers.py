@@ -206,6 +206,13 @@ CGROUP, OWN_CGROUP = Path("/sys/fs/cgroup"), Path("/proc/self/cgroup")   # cgrou
 SIZE, SUFFIXES = re.compile(r"([1-9][0-9]*)([KMGT]?)"), ("", "K", "M", "G", "T")   # a size as systemd reads it, base 1024
 HOMES = ("open", "needs", "hidden")            # [workers] home: the owner's home as a worker's unit sees it (Systemd.sandbox)
 GIT_RW = ("objects", "refs", "logs", "FETCH_HEAD")   # all of .git a commit and a fetch write; the list of worktrees is the unit's own
+# told before it is met, to a worker whose home is hidden and whose room answers the owner alone (Workers.start): the rest of
+# .git is read-only by decision, so git prints that packed-refs.lock could not be created and succeeds; workers that took it
+# for a failure wrote files of their own under .git to see, and one left under refs/heads broke every later fetch
+GIT_WALL = ("- Git works in here: a worktree add, a commit, a merge and a fetch each write where they should. Some of them print that "
+            "packed-refs.lock could not be created (Read-only file system): that is your unit's wall round the rest of .git, and "
+            "nothing failed. Put no file of your own in any .git, not even to see whether git can: one there has broken every fetch "
+            "of a repository.\n")
 # outside the home, the doors a hidden home shuts with it (2026-11-24, each measured in a throwaway unit): /run empty and
 # read-only but for the unit's own runtime folder (the user bus, rootless Docker, the SSH agent, the system bus, every service's
 # socket, WSL's interop, tailscaled's: what nobody listed is shut too); /mnt empty (Windows' drives, and the whole disk again
@@ -1442,14 +1449,16 @@ def exited(folder: Path) -> bool:
 def run_use(folder: Path) -> dict[str, Any]:
     """A worker's use of its account, from the last result event in its stdout.jsonl (last_result): its run's tokens by model
     summed (modelUsage, a run's whole: input with cache writes, cache reads, output) and its estimate (total_cost_usd, Claude
-    Code's; None where it is no finite number from 0). {} when it left no result, a crash's (its figures may be zeroed), or
-    one whose modelUsage is no table of tables or holds a count that is none (count_of): the ledger holds no use it cannot
-    show, and nothing in a file the worker's own shell writes makes this raise."""
+    Code's; None where it is no finite number from 0). {} when it left no result, a crash's (its figures may be zeroed), one
+    with no modelUsage or an empty one (missing, null, [], "", {}: no figure, so its use is unknown, never zero tokens that
+    would count and move the record's start, Ledger.use_from), or one whose modelUsage is no table of tables or holds a count
+    that is none (count_of): the ledger holds no use it cannot show, and nothing in a file the worker's own shell writes makes
+    this raise."""
     ev = last_result(folder / "stdout.jsonl")
     if ev is None or ev.get("subtype") == CRASHED:
         return {}
-    by = ev.get("modelUsage") or {}
-    if not isinstance(by, dict) or not all(isinstance(m, dict) for m in by.values()):
+    by = ev.get("modelUsage")
+    if not by or not isinstance(by, dict) or not all(isinstance(m, dict) for m in by.values()):
         return {}
     n = dict.fromkeys(("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens", "outputTokens"), 0)
     for m in by.values():
@@ -2078,6 +2087,7 @@ class Workers:
             + "- Your tool calls pass Yerk AI's gates: a plain delete in your folder goes to the trash; a delete "
             "elsewhere or after a cd, an external action (a post, a login, money, a message out) and a change to "
             "Yerk AI's own config are refused. Put what you could not do in your report.\n"
+            + (GIT_WALL if hide and not people else "")
             + (f"- Not there for you, since your unit hides them: {', '.join(unseen)}. The brief names them; name them in your "
                "report's first lines, with what you did without them.\n" if unseen else "")
             + (f"- A file meant for the room goes in its work folder, {work}: the one place the room can read it, and your shell writes there. "

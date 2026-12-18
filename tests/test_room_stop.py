@@ -2,19 +2,21 @@
 once and for good; with no turn running, or no such room, nothing is touched; and it opens with the install's secret alone, so no
 worker and no room, one with people least of all, stops another room's turn."""
 import asyncio
+import json
+import threading
 import time
 from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
 from test_people_workers import go, people
-from test_slash import ROOM, Chan, say, starts, wait
+from test_slash import ROOM, Chan, say, slash, starts, wait, wire
 
-from yerk_ai import cli, mcp_server, words, workers
+from yerk_ai import cli, engine, mcp_server, words, workers
 from yerk_ai.accounts import Account
-from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.config import EXAMPLE_PRIVATE, audience
 from yerk_ai.daemon import Yerkd
-from yerk_ai.room import Inbound
+from yerk_ai.room import Inbound, SessionTable
 
 FAKE = Path(__file__).with_name("fake_claude.py")
 REFUSED = {"ok": False, "error": "the worker secret reads memory only (recall, read_memory)"}      # /control's answer to a worker
@@ -130,3 +132,112 @@ def test_the_stop_command_prints_the_line_and_its_exit_says_whether_a_turn_was_s
         assert capsys.readouterr().out == line + "\n" and sent.pop() == ({"stop": name}, 60)
         wait(lambda: not room.busy)
     assert y.ledger.inbound_get("1")["state"] == "stopped"
+
+
+# a compaction, a take-back and a process's start hold the room with no turn in it: nothing is running there to stop
+def held(monkeypatch, owner, name, inside, go):
+    """`owner`'s `name` waits, once called, until the test lets it go on (`go`), `inside` set as it starts to wait."""
+    real = getattr(owner, name)
+
+    def hold(*a, **k):
+        inside.set()
+        assert go.wait(20)
+        return real(*a, **k)
+    monkeypatch.setattr(owner, name, hold)
+
+
+def holding(y, room, tmp_path, monkeypatch, what):
+    """The room held by `what` and no turn in it, the work waiting inside on the test: (go, the thread, what the work gave back)."""
+    inside, go, out = threading.Event(), threading.Event(), []
+    if what == "compaction":
+        held(monkeypatch, room, "_compact_held", inside, go)
+        work = room.compact_now
+    elif what == "take-back":                                   # a move that stands, back to the session the room is on
+        (tmp_path / "rooms" / ROOM / "moved.json").write_text(json.dumps({
+            "from": room.rp.session_id, "to": "made-up-session", "at": time.time(), "from_audience": audience(ROOM, room.conf)}))
+        held(monkeypatch, SessionTable, "bind", inside, go)
+        work = room.back
+    else:                                                       # the idle compaction of a room with no process alive
+        room.rp.close()
+        room.grown, room.window, room.compact_at, room.context = True, 1000, 0.5, 900
+        held(monkeypatch, room, "_start", inside, go)
+        work = lambda: room.idle_compact(asked=True)       # noqa: E731
+    t = threading.Thread(target=lambda: out.append(work()), daemon=True)
+    t.start()
+    assert inside.wait(20)
+    return go, t, out
+
+
+def nothing_to_stop(y, room, dc, tmp_path, monkeypatch, capsys):
+    """room_stop, /stop and the command each answer that nothing is running, and nothing is marked stopped."""
+    monkeypatch.setattr(cli, "_control", lambda state, payload, timeout=60: asyncio.run(y.control(payload)))
+    assert room.busy and not room.stop()
+    assert control(y, {"stop": ROOM}) == (200, {"ok": False, "room": ROOM, "running": False, "line": words.NOTHING_TO_STOP})
+    assert slash(dc, "stop") == [("message", f"{words.PLAIN} {words.NOTHING_TO_STOP}", True)]
+    assert cli.main(["room", "stop", ROOM, "--state", str(tmp_path)]) == 1 and capsys.readouterr().out == words.NOTHING_TO_STOP + "\n"
+    assert not room.stopped and not room.halt.is_set()
+
+
+@pytest.mark.parametrize("what", ["compaction", "take-back", "idle start"])
+def test_a_room_held_with_no_turn_in_it_has_nothing_to_stop_and_its_work_and_a_waiting_message_go_on(y, tmp_path, monkeypatch, capsys, what):
+    dc, room, chan = wire(y)
+    say(y, room, "1", "hello")
+    wait(lambda: not room.busy)
+    go, t, out = holding(y, room, tmp_path, monkeypatch, what)
+    say(y, room, "2", "a message that waits")
+    nothing_to_stop(y, room, dc, tmp_path, monkeypatch, capsys)
+    go.set()
+    t.join(20)
+    wait(lambda: y.ledger.inbound_get("2")["state"] == "answered" and not room.busy)
+    assert out == [{"compaction": "ok", "take-back": (True, words.BACK_DONE.format(n=0)), "idle start": True}[what]], out
+    assert chan.replies[-1] == "echo: a message that waits" and room.rp.alive()
+
+
+def test_a_turn_that_raised_has_ended_so_a_compaction_after_it_has_nothing_to_stop(y, tmp_path, monkeypatch, capsys):
+    dc, room, chan = wire(y)
+    say(y, room, "1", "hello")
+    wait(lambda: not room.busy)
+    real = room.evidence.reset
+
+    def fault():
+        room.evidence.reset = real
+        raise RuntimeError("a made-up fault inside the turn")
+    room.evidence.reset = fault
+    say(y, room, "2", "this turn raises")
+    wait(lambda: not room.busy and y.ledger.inbound_get("2")["state"] != "running")
+    go, t, out = holding(y, room, tmp_path, monkeypatch, "compaction")
+    nothing_to_stop(y, room, dc, tmp_path, monkeypatch, capsys)
+    go.set()
+    t.join(20)
+    assert out == ["ok"]
+
+
+def test_a_stop_while_the_turns_own_process_starts_stops_that_turn(y, tmp_path, monkeypatch):
+    dc, room, chan = wire(y)
+    inside, go = threading.Event(), threading.Event()
+    held(monkeypatch, room, "_start", inside, go)
+    say(y, room, "1", "hello")
+    assert inside.wait(20)
+    assert slash(dc, "stop") == [("message", f"{words.DONE} {words.STOP_DONE}", True)]
+    go.set()
+    wait(lambda: not room.busy)
+    assert y.ledger.inbound_get("1")["state"] == "stopped"
+
+
+def test_a_start_that_raises_after_its_session_s_lock_closes_its_process_and_the_room_s_next_start_takes_the_session(y, tmp_path, monkeypatch):
+    """Claude Code's program missing at a resume: the start raises after RoomProcess.start took the session's lock. Closed before
+    the raise goes on, the lock is free at once, and the room's next start resumes that session, never waiting on it."""
+    dc, room, chan = wire(y)
+    say(y, room, "1", "hello")
+    wait(lambda: not room.busy)
+    sid = room.rp.session_id
+    room.rp.close()
+    monkeypatch.setenv("YERK_CLAUDE", str(tmp_path / "no-such-program"))
+    with pytest.raises(OSError):
+        room._start(room._account())
+    lock = engine.SessionLock(tmp_path / "locks" / f"{sid}.lock").acquire()     # free: nobody holds it
+    lock.release()
+    monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
+    say(y, room, "2", "hello again")
+    wait(lambda: y.ledger.inbound_get("2")["state"] == "answered" and not room.busy)
+    assert room.rp.session_id == sid and chan.replies[-1] == "echo: hello again"
