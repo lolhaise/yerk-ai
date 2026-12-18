@@ -10,9 +10,11 @@ rest and its minute caps among them): the keeper only adds a pause, a budget and
 FAMILIES, the one table the tree holds, names each family by its host suffixes, as data: no number, room or caller of an
 install. The budgets, paces and the owning room are the install's [sites] settings; with no [sites] table the keeper is
 off, as with <state>/sites/keeper.off, read first by every call: every ask goes, every tell is kept and pauses nothing.
-The state is one SQLite file, <state>/sites/keeper.sqlite (WAL, every write one BEGIN IMMEDIATE transaction with a 5 s busy
-wait), and now.json beside it, rewritten inside every write (a temp file and a rename, 0600): what every other reader
-reads, never the database, so a restart loses nothing. Standard library only; its folder, settings and clock passed in.
+The state is one SQLite file, <state>/sites/keeper.sqlite (made 0600 in a 0700 folder; WAL, every write one BEGIN IMMEDIATE
+transaction with a 5 s busy wait), and now.json beside it, rewritten inside every write (a temp file and a rename, 0600): what every other reader
+reads, never the database, so a restart loses nothing; it names families, suffixes and times, never a room, a caller, an
+ask's words or a notice. A night's budget is spent by what is granted, never given back by a batch's report (`done`).
+Standard library only; its folder, settings and clock passed in.
 """
 from __future__ import annotations
 
@@ -112,11 +114,17 @@ class Keeper:
         t = datetime.fromisoformat(by)
         return (t if t.tzinfo else t.replace(tzinfo=at.tzinfo)).timestamp()
 
+    def connect(self, **how: Any) -> sqlite3.Connection:
+        """The database, in its folder made 0700; the file made 0600 before SQLite first opens it, never another's to read for a
+        moment, and its -wal and -shm made with the file's mode."""
+        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.close(os.open(self.folder / DB, os.O_RDWR | os.O_CREAT, 0o600))
+        return sqlite3.connect(self.folder / DB, timeout=5, **how)
+
     @contextmanager
     def write(self) -> Iterator[sqlite3.Connection]:
         """One BEGIN IMMEDIATE transaction; now.json rewritten inside it, so two writers never leave an older one last."""
-        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with closing(sqlite3.connect(self.folder / DB, timeout=5, isolation_level=None)) as c:
+        with closing(self.connect(isolation_level=None)) as c:
             c.execute("PRAGMA busy_timeout = 5000")
             c.execute("PRAGMA journal_mode = WAL")
             c.executescript(SCHEMA)
@@ -176,7 +184,7 @@ class Keeper:
             return {"answer": "kept", "family": ""}
         with self.write() as c:
             c.execute("INSERT OR REPLACE INTO inflight (room, family, until) VALUES (?, ?, ?)", (room, fam, t + INFLIGHT))
-        return {"answer": "kept", "family": fam, "yield_until": self.iso(t + INFLIGHT + YIELD)}
+        return {"answer": "kept", "family": fam, "yield_until": None if self.off() else self.iso(t + INFLIGHT + YIELD)}
 
     def used(self, c: sqlite3.Connection, where: str, arg: Any, night: tuple[float, float]) -> int:
         """What the night has granted (a family's, or a standing grant's): never what a batch says it sent, so no report gives
@@ -299,8 +307,7 @@ class Keeper:
         if write:
             with self.write() as c:
                 return self.snapshot(c)
-        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with closing(sqlite3.connect(self.folder / DB, timeout=5)) as c:
+        with closing(self.connect()) as c:
             c.executescript(SCHEMA)
             return self.snapshot(c)
 

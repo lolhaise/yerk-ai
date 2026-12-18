@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -70,10 +71,14 @@ def test_with_keeper_off_or_no_sites_table_an_ask_goes_and_a_429_pauses_nothing(
     code, line = keeper(tmp_path, clock).ask(5, "21:00", "made.up.batch", family="heronboard")
     assert (code, line["answer"], line["granted"], line["why"]) == (0, "go", 5, "the keeper is off")
     assert now_json(tmp_path)["off"] is True and now_json(tmp_path)["families"]["heronboard"]["paused_until"] is None
+    off_inflight = {"answer": "kept", "family": "heronboard", "yield_until": None}
+    assert keeper(tmp_path, clock).inflight("made-up-customer-room", "https://apply.heron-apply.example/form/1") == off_inflight
+    assert now_json(tmp_path)["families"]["heronboard"]["yield_until"] is None
     bare = tmp_path / "bare"
     assert keeper(bare, clock, conf=None).tell("429", "made.up.reader", url="https://a.heronboard.example/")["answer"] == "kept"
     assert keeper(bare, clock, conf=None).ask(5, "21:00", "made.up.batch", family="heronboard")[0] == 0
-    assert {f["paused_until"] for f in now_json(bare)["families"].values()} == {None} and now_json(bare)["off"] is True
+    assert keeper(bare, clock, conf=None).inflight("made-up-customer-room", "https://apply.heron-apply.example/form/2") == off_inflight
+    assert {(f["paused_until"], f["yield_until"]) for f in now_json(bare)["families"].values()} == {(None, None)} and now_json(bare)["off"] is True
 
 
 def test_a_429_on_one_host_pauses_another_host_of_its_family_for_another_caller_to_the_later_of_4am_and_twelve_hours(tmp_path):
@@ -267,3 +272,95 @@ def test_pending_prints_each_notice_once_and_lift_through_the_command_takes_the_
     assert code == 0 and json.loads(out[0])["families"]["heronboard"]["paused_until"] is None
     assert os.path.isfile(Path(made_up[1]) / "sites" / "keeper.sqlite")
 
+
+def test_an_install_whose_settings_have_no_sites_table_or_no_file_at_all_runs_the_command_with_the_keeper_off(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(sites, "FAMILIES", FAM)
+    for case in ("settings with no sites table", "no settings file"):
+        (priv := tmp_path / case.replace(" ", "-") / "private").mkdir(parents=True)
+        if case.startswith("settings"):
+            (priv / "yerkd.toml").write_text("# made-up settings with no [sites] table\n[needs]\nhold_minutes = 10\n")
+        where = ["--state", str(priv.parent / "state"), "--private", str(priv)]
+        code, out = run(capsys, "tell", "--url", "https://north.heronboard.example/jobs/3", "--what", "429", "--caller", "made.up.reader", *where)
+        assert (code, json.loads(out[0])) == (0, {"answer": "kept", "family": "heronboard", "paused_until": None}), case
+        code, out = run(capsys, "ask", "--family", "heronboard", "--n", "3", "--by", "2099-01-01T00:00", "--caller", "made.up.batch", *where)
+        assert (code, json.loads(out[0])["answer"], json.loads(out[0])["why"]) == (0, "go", "the keeper is off"), case
+        assert now_json(priv.parent / "state" / "sites")["off"] is True, case
+
+
+def test_two_keepers_on_one_folder_write_now_json_in_the_order_they_commit_so_an_older_snapshot_never_lands_last(tmp_path, monkeypatch):
+    # Two writers are two processes, each with its own temp name for now.json (named by the pid): here two threads, each its own.
+    monkeypatch.setattr(sites.os, "getpid", threading.get_ident)
+    clock = Clock(on(10, 17))
+    a, b = keeper(tmp_path, clock), keeper(tmp_path, clock)
+    a.tell("429", "made.up.reader", family="heronboard")                       # a pause for A to lift
+    taken, go_on = threading.Event(), threading.Event()
+
+    def held(c: sqlite3.Connection) -> dict:                                   # A's snapshot taken, A held before its file is written
+        out = sites.Keeper.snapshot(a, c)
+        taken.set()
+        assert go_on.wait(10), "A was never let go on"
+        return out
+    monkeypatch.setattr(a, "snapshot", held)
+    ta = threading.Thread(target=a.lift, args=("heronboard", "owner", "a made-up reason"))
+    ta.start()
+    assert taken.wait(10), "A never took its snapshot"
+    with closing(sqlite3.connect(tmp_path / "keeper.sqlite", timeout=0, isolation_level=None)) as probe:
+        try:                                                                   # is the writer's lock A's while A is held?
+            probe.execute("BEGIN IMMEDIATE")
+            probe.execute("ROLLBACK")
+            free = True
+        except sqlite3.OperationalError:
+            free = False
+    tb = threading.Thread(target=b.tell, args=("429", "made.up.batch"), kwargs={"family": "heronboard"})
+    tb.start()
+    if free:                                                                   # nothing holds B back: B tells and writes first
+        tb.join(10)
+        assert not tb.is_alive(), "B never ended with the lock free"
+    go_on.set()
+    ta.join(10)
+    tb.join(10)
+    assert not ta.is_alive() and not tb.is_alive(), "a writer never ended"
+    recorded = keeper(tmp_path, clock).state()["families"]["heronboard"]["paused_until"]   # from the database, nothing written
+    assert recorded == "2031-03-13T17:00:00-05:00" == now_json(tmp_path)["families"]["heronboard"]["paused_until"]
+
+
+def test_now_json_names_no_room_caller_words_of_an_ask_or_notice_whatever_the_calls(tmp_path):
+    clock = Clock(on(10, 22))
+    words = ["made-up-room-saltreed", "made.up.marrowlark", "made.up.brindlemoss", "made-up-room-thistlewren", "lanternfish",
+             "quillfeather", "keeper:", "Grant:", "Lift it"]
+    k = keeper(tmp_path, clock, conf={"room": "made-up-room-saltreed", "heronboard": {"per_night": 7}, "quillpost": {"large": 50}})
+    k.ask(3, "23:30", "made.up.marrowlark", family="heronboard", why="a sweep of the quillfeather boards")
+    k.ask(60, "23:30", "made.up.marrowlark", family="quillpost", why="a quillfeather sweep, large")
+    k.inflight("made-up-room-thistlewren", "https://lanternfish.heron-apply.example/form/1")
+    k.tell("429", "made.up.brindlemoss", url="https://lanternfish.heronboard.example/jobs/1", rung="F1")
+    k.standing("made.up.marrowlark", "quillpost", 500, "04:15-07:25", "made-up-room-saltreed", "a quillfeather standing word")
+    assert rows(tmp_path, "SELECT count(*) FROM notice") == [(2,)]
+    text = (tmp_path / "now.json").read_text()
+    assert json.loads(text)["families"]["heronboard"]["paused_until"] is not None
+    assert [w for w in words if w in text] == []
+
+
+def test_the_keepers_database_with_its_wal_and_shm_is_0600_from_its_first_moment_in_a_0700_folder(tmp_path, monkeypatch):
+    mask, seen, inside = os.umask(0o022), [], {}
+    real = sqlite3.connect
+
+    def connect(path: Path, *a: object, **kw: object) -> sqlite3.Connection:   # the file's mode as SQLite has just opened it
+        c = real(path, *a, **kw)
+        seen.append(os.stat(path).st_mode & 0o777)
+        return c
+    try:
+        monkeypatch.setattr(sites.sqlite3, "connect", connect)
+        folder = tmp_path / "sites"
+        k = keeper(folder, Clock(on(10, 17)))
+
+        def snap(c: sqlite3.Connection) -> dict:                               # inside a write: the database and its -wal and -shm open
+            inside.update({n: (folder / n).stat().st_mode & 0o777 for n in ("keeper.sqlite", "keeper.sqlite-wal", "keeper.sqlite-shm")})
+            return sites.Keeper.snapshot(k, c)
+        monkeypatch.setattr(k, "snapshot", snap)
+        k.tell("429", "made.up.reader", family="heronboard")
+        keeper(tmp_path / "read-only-first", Clock(on(10, 17))).state()
+    finally:
+        os.umask(mask)
+    assert inside == {"keeper.sqlite": 0o600, "keeper.sqlite-wal": 0o600, "keeper.sqlite-shm": 0o600}
+    assert seen == [0o600, 0o600] and (tmp_path / "read-only-first" / "keeper.sqlite").stat().st_mode & 0o777 == 0o600
+    assert {d.stat().st_mode & 0o777 for d in (folder, tmp_path / "read-only-first")} == {0o700}
