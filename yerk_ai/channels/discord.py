@@ -37,6 +37,7 @@
 - Files: one path (`send_file`): a snapshot under a new name in the room's outbox, size and type
   checked against what the bot can send (measured, BOT_UPLOAD), the message id recorded, a
   visible notice on any miss that names the limit (in exact bytes only where MB would read the same).
+  A script (SCRIPTS) goes to a room that answers the owner alone; a program (FORBIDDEN) to none.
 - A saved card's or login's detail (the `saved` tool, on the owner's own word): one post in the room naming it, never a
   value, with one button; the owner's tap is answered where only the owner sees it, deleted after `[discord]
   reveal_seconds`; the offer's token only in the state's secrets until its tap or its end. Never a direct message.
@@ -75,7 +76,7 @@ from discord.http import handle_message_parameters
 from discord.utils import snowflake_time, time_snowflake
 
 from .. import addons, cuts, files as extracted, nolink, pictures, status, transcribe, watch, words
-from ..config import EFFORTS, audience, room_id, uncapped, write_private
+from ..config import EFFORTS, audience, owner_alone, room_id, uncapped, write_private
 from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
@@ -92,7 +93,8 @@ TAKEN, WAIT = words.TAKEN_MARK, words.WAIT_MARK    # taken into the running repl
 REDELIVERED = words.SUB + words.SENT_AGAIN    # the line above a part posted again after a restart
 MIN_EDIT = 1.0        # seconds between card edits after the first
 TYPING_EVERY = 8.0    # the typing signal is refreshed this often while nothing is visible (Discord shows it ~10 s)
-FORBIDDEN = {".exe", ".bat", ".cmd", ".com", ".scr", ".msi", ".dll", ".ps1", ".vbs", ".jar", ".apk", ".lnk", ".reg", ".hta", ".cpl", ".pif"}
+FORBIDDEN = {".exe", ".com", ".scr", ".msi", ".dll", ".jar", ".apk", ".lnk", ".reg", ".hta", ".cpl", ".pif"}   # no room takes one
+SCRIPTS = {".ps1", ".bat", ".cmd", ".vbs"}   # text read before it runs: only a room that answers the owner alone takes one (need 205)
 # What the bot can send, measured 2026-10-17 through discord.py's own send with the bot's token in
 # the test room's guild (boost tier 1, which discord.py's table puts at 10,485,760): 20,971,520
 # bytes sent, 20,971,521 refused with 413 / 40005 "Request entity too large". Discord's answer wins
@@ -1455,7 +1457,7 @@ class DiscordChannel:
         base = key.rsplit(":", 1)[0]
         snaps = sorted((self.state / "rooms" / room / "outbox").glob(f"*-{base}-{name}")) if self.state else []
         snap = snaps[-1] if snaps else None
-        why = words.file_why("gone") if snap is None else self.file_problem(ch, snap)
+        why = words.file_why("gone") if snap is None else self.file_problem(ch, snap, room)
         caption = f"{REDELIVERED}\n{r['body'] or ''}".strip()
         m = None
         if why is None and snap is not None:
@@ -2327,13 +2329,16 @@ class DiscordChannel:
                 withheld()
             return await self._post(room, in_place or f"{words.NOT_DONE} {words.POST_OTHERS}", "notice", [])
 
-    def file_problem(self, ch: Any, path: Path) -> str | None:
-        """Why a file cannot go to this room, or None."""
+    def file_problem(self, ch: Any, path: Path, room: str = "") -> str | None:
+        """Why a file cannot go to `room`, or None. A script (SCRIPTS) goes there only when it answers the owner alone,
+        read at this check (config.owner_alone of its conf, people joined); a program (FORBIDDEN) goes to no room."""
         limit = upload_limit(ch)
         if not path.is_file():
             return words.file_why("missing")
-        if path.suffix.lower() in FORBIDDEN:
-            return words.file_why("type", ext=path.suffix.lower())
+        if (ext := path.suffix.lower()) in FORBIDDEN:
+            return words.file_why("type", ext=ext)
+        if ext in SCRIPTS and not ((r := self.rooms.get(self.names.get(room, 0))) and owner_alone(r.name, r.conf)):
+            return words.file_why("script")
         if (size := path.stat().st_size) > limit:
             said, cap = words.sizes(size, limit)
             return words.file_why("size", size=said, limit=cap)
@@ -2392,7 +2397,7 @@ class DiscordChannel:
                                         audience=made_of(fits))
         if row["state"] == "sent":                # this key went out already
             return [str(row["message_id"])]
-        why = self.file_problem(ch, path)
+        why = self.file_problem(ch, path, room)
         snap = None
         if why is None and self.state:
             outbox = self.state / "rooms" / room / "outbox"

@@ -152,7 +152,7 @@ def test_every_notice_is_state_first_plain_and_phone_width():
     ch = type("Ch", (), {"guild": None})()
     d = dmod.DiscordChannel.__new__(dmod.DiscordChannel)
     big = Path(__file__)
-    reasons = [d.file_problem(ch, Path("/nonexistent/x.pdf")), words.file_why("type", ext=".exe"),
+    reasons = [d.file_problem(ch, Path("/nonexistent/x.pdf")), words.file_why("type", ext=".exe"), words.file_why("script"),
                words.file_why("size", size="25 MB", limit="20 MB"), words.file_why("outside"),
                dmod.refusal(discord.HTTPException(type("R", (), {"status": 413, "reason": "Payload Too Large"})(),
                                                   {"code": 40005, "message": "Request entity too large"}),
