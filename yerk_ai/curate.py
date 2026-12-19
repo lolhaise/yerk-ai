@@ -688,32 +688,39 @@ def held(private: Path, s: memory.Settings, confs: dict[str, dict[str, Any]]) ->
     return [(k, p, name) for p, (k, name) in out.items()]
 
 
-def same(private: Path, s: memory.Settings, confs: dict[str, dict[str, Any]], job: str, text: str,
-         topics: dict[str, str] | None = None) -> list[dict[str, Any]]:
-    """The live lines on the same thing as a rule about to be filed (`job`: `text`) in the files the owner rooms load (held), its
-    own job's lines out (the filing marks those), each {cite, text, kind, path, line, shares}, in file order. What links one: a topic
-    of the twice count both say (`topics`, shape.TOPICS by default), near-duplicate words (near), a mark, code, a quoted phrase, a
-    channel or a file both name, a word one says no to that the other names but does not say no to as well (two lines that say no to
-    one word agree on it), or either's job named by the other; then a line naming the job of a rules line so linked. Examples are no
-    one's words here, and a word or token more than SAME_MOST lines say links none."""
-    job, mine = memory.one_line(job).strip(" :").lower(), " ".join(memory.EXAMPLE.sub("", memory.one_line(text)).split())
+def same_rows(private: Path, s: memory.Settings, confs: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every live line same() reads, in file order: each held file's, then each lesson as one rule line, cited at its summary; built
+    once a run by a caller that asks same() of many rules (doctor.store_read, the nightly read of every lesson)."""
     rows: list[dict[str, Any]] = []
     for kind, p, name in held(private, s, confs):
         rule = kind in ("rules", "topics")
         for n, raw, ex in shape.lines(p.read_text(encoding="utf-8", errors="replace"), rule):
             w = memory.EXAMPLE.sub("", raw)
             w = w[:o.start()] if (o := shape.OPEN.search(w)) else w            # a block opening on the line: the words before it
-            if ex and w == raw or not w.strip() or mentions.OLD in raw or rule and (not raw.startswith("- ") or raw.lower().startswith(f"- {job}: ")):
+            if ex and w == raw or not w.strip() or mentions.OLD in raw or rule and not raw.startswith("- "):
                 continue
             w = memory.ON.sub("", memory.SCOPE.sub("", TRAILER.sub("", w))) if rule else w
             rows.append({"cite": f"{name}:{n}", "text": raw.strip(), "kind": kind, "path": p, "line": n, "low": flat(w).lower(),
-                         "said": split(w)[1] if rule else w, "job": memory.topic(raw).lower() if rule else ""})
+                         "said": split(w)[1] if rule else w, "job": memory.topic(raw).lower() if rule else "", "lead": raw.lower() if rule else ""})
     for x in lessons.store(s.root) if lessons.converted(s.root) else ():     # each lesson as one rule line, cited at its summary
-        if x.job.lower() != job:
-            w = memory.ON.sub("", memory.SCOPE.sub("", TRAILER.sub("", memory.EXAMPLE.sub("", x.line))))
-            rows.append({"cite": f"{memory.cite(s, s.root / x.cite)}:{x.front().count(chr(10)) + 1}", "text": x.line, "kind": "rules",
-                         "path": (s.root / x.cite).resolve(), "line": x.front().count(chr(10)) + 1, "low": flat(w).lower(),
-                         "said": split(w)[1], "job": x.job.lower()})
+        w = memory.ON.sub("", memory.SCOPE.sub("", TRAILER.sub("", memory.EXAMPLE.sub("", x.line))))
+        rows.append({"cite": f"{memory.cite(s, s.root / x.cite)}:{x.front().count(chr(10)) + 1}", "text": x.line, "kind": "rules",
+                     "path": (s.root / x.cite).resolve(), "line": x.front().count(chr(10)) + 1, "low": flat(w).lower(),
+                     "said": split(w)[1], "job": x.job.lower(), "lead": ""})
+    return rows
+
+
+def same(private: Path, s: memory.Settings, confs: dict[str, dict[str, Any]], job: str, text: str,
+         topics: dict[str, str] | None = None, built: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """The live lines on the same thing as a rule about to be filed (`job`: `text`) in the files the owner rooms load (held), its
+    own job's lines out (the filing marks those), each {cite, text, kind, path, line, shares}, in file order. What links one: a topic
+    of the twice count both say (`topics`, shape.TOPICS by default), near-duplicate words (near), a mark, code, a quoted phrase, a
+    channel or a file both name, a word one says no to that the other names but does not say no to as well (two lines that say no to
+    one word agree on it), or either's job named by the other; then a line naming the job of a rules line so linked. Examples are no
+    one's words here, and a word or token more than SAME_MOST lines say links none. `built`: same_rows, made once for many calls."""
+    job, mine = memory.one_line(job).strip(" :").lower(), " ".join(memory.EXAMPLE.sub("", memory.one_line(text)).split())
+    rows = [r for r in (same_rows(private, s, confs) if built is None else built)
+            if not (r["lead"].startswith(f"- {job}: ") if r["lead"] else r["kind"] == "rules" and r["job"] == job)]
     new, rx = flat(f"{job}: {mine}").lower(), {t: re.compile(v, re.I) for t, v in (topics or shape.TOPICS).items()}
     count: dict[str, int] = {}
 
@@ -747,6 +754,17 @@ def settled(older: list[str] | None) -> dict[str, tuple[str, str]]:
         c, _, v = str(x).partition("|")
         if (m := re.match(r"\s*(superseded|kept)\b[\s:,;.-]*(.*)", v, re.I | re.S)) and c.strip() and len(m[2].split()) > 1:
             out[c.strip()] = (m[1].lower(), " ".join(m[2].split())[:200])
+    return out
+
+
+def dropped(older: list[str] | None) -> dict[str, str]:
+    """`older`'s `daily/D.md:N | dropped: why` lines, an example of a replaced lesson's old words let go (memory.tried), cite -> why;
+    one with no reason of two words or more drops nothing, as settled reads a verdict."""
+    out = {}
+    for x in older or []:
+        c, _, v = str(x).partition("|")
+        if (m := re.match(r"\s*dropped\b[\s:,;.-]*(.*)", v, re.I | re.S)) and c.strip() and len(m[1].split()) > 1:
+            out[c.strip()] = " ".join(m[1].split())[:200]
     return out
 
 

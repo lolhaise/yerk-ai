@@ -121,6 +121,8 @@ def test_a_lesson_of_the_last_day_is_read_as_its_filing_read_it_so_its_own_cited
     priv, state, *_ = tree
     m = memory.settings(priv, state)
     (m.root / lessons.DIR).mkdir(parents=True)
+    m.daily.mkdir(parents=True, exist_ok=True)                  # the reply its example cites, on file (shape.parts)
+    (m.daily / "2026-01-05.md").write_text("# 2026-01-05\n\n- 09:15:00+00:00 example-room owner: is the check done [c:room] [m:m0]\n")
     words_ = ('Hand over a check whose pass line prints a value only a real answer gives. Since a count in a list reads 1 for an '
               'empty answer, the line "all good here now" passed a blank page too.')
     filed = memory.rule(m, "example-room", "m1", "write a check", f"{words_} <example>Bounced, daily/2026-01-05.md:3</example>")

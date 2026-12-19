@@ -1163,13 +1163,19 @@ def mark(line: str, by: str = "") -> str:
 
 
 def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Settings | None = None,
-             read: Any = None, seen: dict[Path, str] | None = None) -> dict[str, Any] | None:
+             read: Any = None, seen: dict[Path, str] | None = None, *, hits: Any = None, slug: str = "", on: Any = (),
+             confs: dict[str, dict[str, Any]] | None = None, dropped: Any = ()) -> dict[str, Any] | None:
     """The refusal of a rule whose line as filed misses the prompting guide's shape (shape.filing: the doctor's per-line counts,
     its examples out) or the Claude docs' lesson shape (shape.lesson, 2026-11-09: one lesson, a one-line summary first, its reason,
     a brief body, a day-log cite in place of a quote the day log holds, plain sentences), each a line of `fix` with the words that
     tripped it, the fix and, for a lesson check, the docs sentence it enforces read off the fetched page; None when it has the shape.
     `read` (shape.pages): the pages of every model a room runs, since every room loads the rule; a check on a page none reads
-    is not asked. Never refused here (shape.NOT_AT_GATE): a long sentence. A style limit is refused only with no reason."""
+    is not asked. Never refused here (shape.NOT_AT_GATE): a long sentence. A style limit is refused only with no reason.
+    On a converted store, the six parts a rule is saved only with too (shape.parts, every model), one line a part: `hits`, the
+    caller's curate.same lines for the clash; `slug`, the lesson a replace names (else its job's live lesson), whose rooms and
+    triggers it keeps; and the try (tried), each still-resolving example cite of the old words carried or `dropped` by name. The
+    owner's words filed again (shape.owned, as at night): a lesson his lists keep is refused for no reason, scope, example or absolute.
+    With GATE_OFF in the state folder the parts' misses are not refused, read on each call (gate_off)."""
     from . import shape                # shape reads this module's names as it loads
     from .config import budgets
     bad = shape.filing(f"- {one_line(job).strip(' :').lower()}: {one_line(text)}", *([acronyms] if acronyms else []))
@@ -1183,12 +1189,53 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
         _, key, default = shape.LESSON[k]
         fix.append(words.RULE_OFFENCE.format(name=words.LESSON_NAMES[k], said="; ".join(v), fix=words.LESSON_FIX[k].format(
             cap=shape.threshold(limits, key, default), sentence=shape.said(k, s.docs if s else None))))
+    if s is not None and lessons.converted(s.root) and not gate_off(s):
+        name, have = one_line(job).strip(" :").lower(), lessons.store(s.root)
+        was = next((x for x in have if x.slug == slug), None) if slug else next((x for x in have if x.job == name), None)
+        if confs is None and s.private is not None:
+            from .config import rooms as table
+            with suppress(OSError, ValueError):
+                confs = table(s.private)
+        mine, both = was.slug if was else "", shape.lists(s.root)       # the owner's words filed again: owned, as at night
+        parts = shape.owned(s.root, mine, text, shape.parts(
+            name, text, root=s.root, daily=s.daily, rooms=was.rooms if was else (), on=tuple(on) or (was.on if was else ()), slug=slug,
+            hits=hits or (), limits=limits, seen=seen, confs=confs), both) | tried(was, text, s.daily, dropped)
+        if parts:
+            return {"ok": False, "error": words.RULE_PARTS, "fix": [*fix, *shape.part_lines(parts, s.docs, fixes=shape.fixes(
+                s.root, mine, text, parts, both))]}
     return {"ok": False, "error": words.RULE_SHAPE, "fix": fix} if fix else None
+
+
+def gate_off(s: Settings) -> bool:
+    """The six parts' way back: lessons.GATE_OFF in the state folder, read on each call, so touching it takes effect on the next filing."""
+    return s.state is not None and (s.state / lessons.GATE_OFF).exists()
+
+
+def looked(root: Path, have: list[lessons.Lesson] | None = None) -> str:
+    """The store's live lessons as a filing's checks read them (the try's lesson, same()'s lessons for the clash), one hash of every
+    live lesson's file, its front matter and words: memory.rule_lesson compares it under the lock with the store as it stands."""
+    if have is None and not lessons.converted(root):
+        return ""
+    return hashlib.sha1("\0".join(x.text() for x in (lessons.store(root) if have is None else have)).encode()).hexdigest()
+
+
+def tried(was: lessons.Lesson | None, text: str, daily: Path, dropped: Any = ()) -> dict[str, list[str]]:
+    """A replace in place tried on its lesson's own examples: each Landed or Bounced cite of the old words that still resolves
+    (shape.cited) is carried into the new words, or named in `dropped` (`older`'s `cite | dropped: why`, curate.dropped)."""
+    from . import shape
+    if was is None:
+        return {}
+
+    def of(words: str) -> list[str]:
+        return [m[1] for ex in shape.INSIDE.findall(words) if (m := shape.SHOWN.match(ex.strip()))]
+    new, gone = set(of(text)), set(dropped or ())
+    lost = [c for c in dict.fromkeys(of(f"{was.summary} {was.body}")) if c not in new and c not in gone and not shape.cited(c, daily)]
+    return {"example kept": [f"the old words cite {c}" for c in lost]} if lost else {}
 
 
 def rule(s: Settings, room: str, mid: str, job: str, text: str, cap: int = 0, log: DailyLog | None = None,
          books: dict[str, str] | None = None, on: tuple[str, ...] = (), also: tuple[tuple[Path, int, str], ...] = (),
-         acronyms: frozenset[str] | None = None, read: Any = None) -> dict[str, Any]:
+         acronyms: frozenset[str] | None = None, read: Any = None, dropped: Any = (), saw: str | None = None) -> dict[str, Any]:
     """How a job is done from now on, from an owner's room, into RULES: the one file every room starts with and hears
     from on its next message when it changes (context.news), shared so read_memory reads it anywhere. One line with its
     room, message and time; the job's live line before it, in RULES or TOPIC_RULES, is marked superseded by the new one, never
@@ -1200,17 +1247,19 @@ def rule(s: Settings, room: str, mid: str, job: str, text: str, cap: int = 0, lo
     filing loads on beside its job's words, in place of what its own words name (an [on: ...] mark before its trailer); a topic filing
     naming none keeps its job's live topic rule's. `replaced` names every line of its job it marked, in either file, and each of
     `also` (path, line, its text when listed: another job's line in either file on the same thing, curate.same) it marked by the new
-    line, the one still holding those words. A line out of the prompting guide's shape or the Claude docs' lesson shape is never filed (unshaped)."""
+    line, the one still holding those words. A line out of the prompting guide's shape or the Claude docs' lesson shape is never filed (unshaped).
+    `saw` (looked): the store as the caller's checks read it (tool_rule's, before same()), else as this call's own read it."""
     job, body = one_line(job).strip(" :").lower(), one_line(text)
+    saw = looked(s.root) if saw is None else saw              # before any check reads the store
     on = tuple(dict.fromkeys(t for x in on if (t := " ".join(re.sub(r"[,()\[\]]", " ", x).split()))))    # no comma or bracket: the mark's
     if not job or not body:
         return {"ok": False, "error": "a rule needs the job's short name and how it is done, both as text"}
-    if refused := unshaped(job, body, acronyms, s, read):
+    if refused := unshaped(job, body, acronyms, s, read, on=on, dropped=dropped):
         return refused
     if bad := [t for t in on if not wants(t)]:
         return {"ok": False, "error": f"nothing filed: a trigger needs a word that names something, not only words like a, the or how: {'; '.join(bad)}"}
     if lessons.converted(s.root):
-        return rule_lesson(s, room, mid, job, body, log, on, also)
+        return rule_lesson(s, room, mid, job, body, log, on, also, saw=saw)
     path, head, at = s.root / RULES, f"- {job}: ", datetime.now(timezone.utc).astimezone(s.tz)
     tail, tier, stripped, k, rooms, cues, swapped = f" ({room}, {at:%Y-%m-%d %H:%M:%S%:z}) [m:{mid}]", s.root / TOPIC_RULES, list[str](), 0, list[str](), list[str](), list[int]()
     new = f"{head}{body}{tail}"
@@ -1292,13 +1341,15 @@ def uncapped_install(s: Settings) -> bool:
 
 
 def rule_lesson(s: Settings, room: str, mid: str, job: str, body: str, log: DailyLog | None, on: tuple[str, ...],
-                also: tuple[tuple[Path, int, str], ...] = (), slug: str = "") -> dict[str, Any]:
+                also: tuple[tuple[Path, int, str], ...] = (), slug: str = "", saw: str | None = None) -> dict[str, Any]:
     """memory.rule on a converted store (lessons.py): the job's lesson replaced in place (`slug`, else its job's first live lesson),
     its old words a note in the room's day log, where its history stays; else a new lesson, on its job's index line (a new job's
     line after the last). Each of `also` (another lesson on the same thing, curate.same) still holding its words is retired,
     replaced by this one. The index's limits are a reminder, never a refusal, as code-memory's own are: on a capped install a
     filing that takes rules.md near or past them is filed, and its result (`index`) says to shorten the index by merging or
-    dropping stale lessons; an uncapped one's result says nothing of it (uncapped_install)."""
+    dropping stale lessons; an uncapped one's result says nothing of it (uncapped_install). `saw` (looked): the store as the filing's
+    checks read it; changed since (another filing meanwhile), refused with words.RULE_MOVED, so the checks run again on the store as
+    it stands (the switch skips it, as it skips the parts); a retried call of the same filing writes nothing, as before."""
     from . import shape
     summary, rest = split_summary(body)
     at = datetime.now(timezone.utc).astimezone(s.tz)
@@ -1307,13 +1358,21 @@ def rule_lesson(s: Settings, room: str, mid: str, job: str, body: str, log: Dail
         was = next((x for x in have if x.slug == slug), None) if slug else next((x for x in have if x.job == job), None)
         if was is not None and (was.summary, was.body) == (summary, rest):          # a retried call
             return {"ok": True, "job": job, "cite": was.cite, "replaced": []}
+        if saw is not None and looked(s.root, have) != saw and not gate_off(s):    # the try and the clash read a store gone since
+            return {"ok": False, "error": words.RULE_MOVED}
         new = lessons.Lesson(was.slug if was else lessons.slug_of(job, {x.slug for x in have} | set(lessons.retired(s.root))), job,
                              summary, rest, was.cls if was else "shared", was.rooms if was else (), on or (was.on if was else ()),
                              f"{room}, {at:%Y-%m-%d %H:%M:%S%:z} [m:{mid}]")
         if len(new.front()) >= lessons.FRONT_MAX:
             return {"ok": False, "error": f"nothing filed: the lesson's front matter (its job, rooms and triggers) runs past "
                     f"{lessons.FRONT_MAX} characters, past which no room reads its class; give a shorter job or fewer triggers"}
+        if (two := shape.twins(s.root, job, slug)) and not gate_off(s):     # the one file part again, under the lock: two at once
+            found = {"one file": shape.twinned(two)}
+            return {"ok": False, "error": words.RULE_PARTS, "fix": shape.part_lines(found, s.docs, fixes=shape.fixes(
+                s.root, was.slug if was else "", body, found))}
         lessons.put(s.root, new)
+        if s.state is not None:                # filed and passed: its nightly misses are cleared
+            lessons.unmiss(s.state, new.slug)
         gone = [x.cite for p, _, t in also if (x := lessons.parse(p)) is not None and x.slug != new.slug and Path(p).parent ==
                 s.root / lessons.DIR and EXAMPLE.sub("", x.line).strip() == EXAMPLE.sub("", t).strip()
                 and lessons.drop(s.root, x.slug, f"{at:%Y-%m-%d}", new.slug)]

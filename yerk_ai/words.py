@@ -283,6 +283,37 @@ RULE_SAME = ("not filed yet: each line in `older` is live and speaks about the s
              "`cite | kept: why`, one clause")
 RULE_SETTLED = "rule \"{job}\" ({cite}) and {old}: {verdict}, {why}"      # the room's day log, a verdict a line, for a person to audit
 RULE_TELL = "a new rule outdates {old}\n\"{line}\"\nrule \"{job}\": {cite}, from {room}\nwhoever keeps {file} fixes it there"
+# the six parts a rule is saved only with (shape.parts, 2026-12-18): a refusal a line a part, `<part>: <what tripped it>; <what to
+# write>`, then the docs sentence the part rests on, so the room rewrites and calls `remember` again with the same job
+RULE_PARTS = ("not filed: a rule is saved only when it is whole: its reason, where and when it applies, a real reply on file as its "
+              "example, any never or always with its exception, its job's own file, and no clash left; rewrite what each line of "
+              "`fix` names and call again")
+PART_FIX = {"reason": "give it its reason with because, so that or why, since a since that dates something says when, never why",
+            "scope": "say where or when it applies (in every reply to the owner, before a payment), or give it triggers, and keep "
+                     "it to rooms that load the shared rules",
+            "example": "add <example>Bounced, daily/YYYY-MM-DD.md:N</example> for the reply the owner corrected, N its line, or "
+                       "Landed for one the owner took, since a cite of the reply shows the rule at work",
+            "absolute": "write in where or when it applies and the case that lifts it, or even when asked if nothing does",
+            "one file": "file this as that job, word for word, so the job keeps one file",
+            "clash": "file that job again with the case in it, or settle it superseded; kept does not settle a clash",
+            "example kept": "keep it in the new words, or drop it by name in `older` as `daily/D.md:N | dropped: why`, two words of why"}
+# a one file or clash line where one of the two lessons holds the owner's words (shape.mine: his lists keep it): the room's other
+# lesson is the one to retire or settle, never his (shape.fixes); OWNED when the line is of his lesson, BESIDE when it names his
+PART_FIX_OWNED = {"one file": "retire that lesson, not this one: this one's words are the owner's and stay as they are",
+                  "clash": "file that job again with the case in it, or retire it, not this one: this one's words are the owner's "
+                           "and stay as they are"}
+PART_FIX_BESIDE = {"one file": "retire this lesson, or file it under a job of its own: that one's words are the owner's and stay "
+                               "as they are",
+                   "clash": "file this job again with the case in it, or retire it: that one's words are the owner's and stay as "
+                            "they are"}
+PART_LINE = "{part}: {said}; {fix}"
+PART_SINCE = ", since the docs say {sentence}"
+# a filing whose checks read the store before another filing changed it (memory.rule_lesson, under the writers' lock)
+RULE_MOVED = ("not filed: another filing changed the rules while this one's checks ran, so they read a store that is gone; call "
+              "again with the same job, and the checks run on the rules as they stand")
+# the nightly read's misses (shape.store, doctor.lessons) to the room that owns each lesson, on its next message (context.news)
+RULES_MISSES = "Lessons of yours the rule check refuses; file each again with its job before your answer:"
+RULES_MISSES_AT_MOST = 3       # lines a turn, oldest lesson first
 TOPICS_MOVED = "{n} rule{s} moved to rules-topics.md\nfrom rules-overflow.md, once\neach loads when its topic comes up"
 SCIENCE_NOT_BUILT = "rooms' Python libraries not built"      # science.py: the reason, uv's own last line, under it
 PART_CUT = "{part}: {n} line{s} dropped\nto fit its {cap:,} in {room}"     # at session start: whole lines of its own, no framing

@@ -17,7 +17,15 @@ def store(tmp_path):
     """A converted store: its rules/ folder there, nothing filed yet."""
     m = memory.settings(EXAMPLE_PRIVATE, tmp_path / "state")
     (m.root / lessons.DIR).mkdir(parents=True)
-    return m, memory.DailyLog(m.daily, m.tz)
+    return parts_off(m), memory.DailyLog(m.daily, m.tz)
+
+
+def parts_off(m: memory.Settings) -> memory.Settings:
+    """The six parts' way back on (lessons.GATE_OFF): these tests read the store's layout, its index, news and recall, never what a
+    rule must hold, and file placeholder rules with no reply on file to cite; tests/test_rule_parts.py holds the six."""
+    assert m.state is not None
+    (m.state / lessons.GATE_OFF).touch()
+    return m
 
 
 def test_a_rule_is_one_lesson_file_its_class_first_its_summary_then_its_body_and_the_index_lists_it(tmp_path):
@@ -170,7 +178,7 @@ def test_the_morning_diff_counts_an_uncapped_rooms_lessons_as_that_room_is_sent_
     private, state = tmp_path / "private", tmp_path / "state"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "yerkd.toml").write_text("[limits]\nuncapped = true\n")
-    m = memory.settings(private, state)
+    m = parts_off(memory.settings(private, state))
     (m.root / lessons.DIR).mkdir(parents=True)
     memory.rule(m, "example-room", "m1", "open web pages", WEB)
     memory.rule(m, "example-room", "m2", "book the hall", HALL)
@@ -188,7 +196,7 @@ def test_room_add_measures_the_new_rooms_start_with_the_installs_budgets_and_the
     private, state = tmp_path / "private", tmp_path / "state"
     shutil.copytree(EXAMPLE_PRIVATE, private)
     (private / "yerkd.toml").write_text("[limits]\nuncapped = true\n")
-    m = memory.settings(private, state)
+    m = parts_off(memory.settings(private, state))
     (m.root / lessons.DIR).mkdir(parents=True)
     memory.rule(m, "example-room", "m1", "book the hall", HALL)
     hall = m.root / "rules" / "book-the-hall.md"
@@ -642,7 +650,7 @@ def test_a_none_row_carries_a_lesson_refused_for_a_reason_alone_named_and_excuse
 
 def test_the_apply_lists_each_lesson_carried_with_no_reason_and_a_replacement_or_a_retire_takes_it_off(tmp_path):
     from yerk_ai import conversion
-    m = old_store(tmp_path)
+    m = parts_off(old_store(tmp_path))
     (m.root / memory.RULES).write_text((m.root / memory.RULES).read_text().replace(WEB, "Open web pages with the example browser."))
     (m.root / "rules-proposals").mkdir()
     (m.root / "rules-proposals" / "reasons.tsv").write_text("tree/rules.md:8\tnone\ntree/rules.md:9\tnone\n")

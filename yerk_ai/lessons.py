@@ -11,9 +11,13 @@ leads to the lesson that replaced it, and CITES, written by the conversion (cura
 before it to the lesson its rule became. An install with no rules/ folder has not converted and keeps the one-line-per-rule files (memory.rule)."""
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import hashlib
 import json
+import os
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -45,6 +49,9 @@ OLD_CITE = re.compile(r"(?<![\w./-])((?:[\w.-]+/)*rules(?:-topics)?\.md:\d+)")  
 FILE = r"rules/[a-z0-9]+(?:-[a-z0-9]+)*\.md"
 ROW = re.compile(rf"^- (.*) \(({FILE}(?:, {FILE})*)\)$")          # an index line: a job, its lessons' files
 LESSON_MARK = "# lessons"          # news's text of a converted store opens with it, a heading the diff never tells
+MISSES = "rules-misses.json"       # <state>/: the nightly read's shape.parts misses, room -> [[cite, line]], oldest lesson first
+TOLD = "told:"                     # MISSES' record of the rooms its lines rode to, room -> the day told (tell); no room's name holds a colon
+GATE_OFF = "rules-gate.off"        # <state>/: present, the parts' misses are listed and never refused (read on each call)
 
 
 @dataclass(frozen=True)
@@ -274,6 +281,60 @@ def drop(root: Path, slug: str, day: str, by: str = "") -> Lesson | None:
     unlist(root, slug)
     unkeep(root, slug)
     return was
+
+
+def misses(state: Path) -> dict[str, list[list[str]]]:
+    """MISSES as the nightly read wrote it, room -> [[cite, line]]; a missing or broken file is no misses."""
+    try:
+        got = json.loads((state / MISSES).read_text(encoding="utf-8"))
+        return {str(k): [[str(a), str(b)] for a, b in v] for k, v in got.items() if k != TOLD} if isinstance(got, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def told(state: Path) -> dict[str, str]:
+    """MISSES' record of the rooms told its lines since the nightly read wrote it, room -> the day told; none in a missing or broken file."""
+    try:
+        got = json.loads((state / MISSES).read_text(encoding="utf-8")).get(TOLD)
+        return {str(k): str(v) for k, v in got.items()} if isinstance(got, dict) else {}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+@contextlib.contextmanager
+def misses_lock(state: Path) -> Iterator[None]:
+    """The lock of MISSES' writers (the nightly read, unmiss, tell), a flock beside it, so a record of a room told never brings back
+    a night's lines the nightly read has since written over, nor loses them."""
+    fd = os.open(state / f".{MISSES}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def tell(state: Path, room: str, day: str) -> bool:
+    """Room `room` told its lines of MISSES (context.missed), recorded by room with the day: True the first time since the nightly read
+    wrote the file whole (which writes no record), so its lines ride once a night; False when it was told already."""
+    with misses_lock(state):
+        if room in (was := told(state)) or not (have := misses(state)):
+            return False
+        write_private(state / MISSES, json.dumps({**have, TOLD: {**was, room: day}}))
+        return True
+
+
+def unmiss(state: Path, slug: str) -> None:
+    """`slug`'s lines off MISSES: it was filed again and passed, or retired. The record of the rooms told stays, so a room told this
+    night is told nothing more until the next."""
+    def of(rows: dict[str, list[list[str]]]) -> bool:
+        return any((m := CITE.search(c)) and m[1] == slug for v in rows.values() for c, _ in v)
+    if not of(misses(state)):                  # none of its lines on file: nothing to write, no lock taken
+        return
+    with misses_lock(state):
+        if of(have := misses(state)):
+            was = told(state)
+            write_private(state / MISSES, json.dumps({**{k: [[c, x] for c, x in v if not ((m := CITE.search(c)) and m[1] == slug)]
+                                                         for k, v in have.items()}, **({TOLD: was} if was else {})}))
 
 
 def near(root: Path, most: int, size: int) -> list[str]:

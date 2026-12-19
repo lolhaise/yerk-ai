@@ -33,6 +33,7 @@ def install(tmp_path, key="", limits=ON):
     toml.write_text(toml.read_text().replace(f"[rooms.{ROOM}]\n", f"[rooms.{ROOM}]\n{key}\n", 1))
     m = memory.settings(private, state)
     (m.root / lessons.DIR).mkdir(parents=True)
+    (state / lessons.GATE_OFF).touch()       # the six parts' way back: these read how a start carries lessons, not what one holds
     for i, (job, text) in enumerate(THREE.items()):
         assert memory.rule(m, ROOM, f"m{i}", job, text)["ok"]
     return private, state, m
