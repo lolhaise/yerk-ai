@@ -14,6 +14,10 @@
 - One file: a new job whose words match a live lesson's job (lower case, a/an/the, possessives and small words out, a
   plural's s off) or its file name is refused, the line naming that job and its file; it is checked again under the
   writers' lock, so two filings at once cannot both make a file. A job whose only lesson was retired is filed new.
+- Two filings at once: under the writers' lock a filing compares the lessons with what its checks read (the lesson its try
+  read, the lessons the clash read); changed since by another filing, it is refused with `not filed: another filing changed
+  the rules while this one's checks ran ...` and the room calls again, so its try and its clash run on the lessons as they
+  stand. A retried call of the same filing writes nothing, as before; `rules-gate.off` skips this read as it skips the rest.
 - A clash: a line `remember` lists in `older` from a lesson that says no to a word this rule names (or names one this rule
   says no to), linked by another kind beside it (a topic, a token both name, near-duplicate words, a job named), when the
   two can load in one room. Settling it `kept` no longer settles it: the refusal's clash line says so; `superseded`
@@ -23,10 +27,16 @@
   `daily/D.md:N | dropped: why` (two words of why or more).
 - Each night `yerk doctor` reads every live lesson by the same six parts and writes the misses to
   `<state>/rules-misses.json`, by the room in each lesson's `filed:` (a gone or sealed room's to the machine room). That
-  room's next message carries at most three of them, oldest lesson first, under "Lessons of yours the rule check
-  refuses; file each again with its job before your answer:". A line clears when its lesson is filed again and passes,
-  or is retired. A lesson the owner's lists hold as the owner's words (rules-no-reason.tsv, rules-kept.tsv) is no miss at night
-  of the part it is listed for; filed again, it must pass all six.
-- A store not yet converted to lessons, and the conversion, check as before.
+  room's first message after the night's read carries at most three of them, oldest lesson first, under "Lessons of yours
+  the rule check refuses; file each again with its job before your answer:", once: the file records the room as told (by
+  room, the day told), its later messages carry none, and the next night's read, written whole, tells what still misses.
+  A line clears when its lesson is filed again and passes, or is retired.
+- The owner's words stay his: a lesson on rules-no-reason.tsv, or on rules-kept.tsv with the words kept, is told no reason,
+  scope, example or never-or-always miss at night, whatever its row names, and filed again it is refused for none of those
+  four. Its one-file or clash miss is still told, the line naming the room's other lesson to retire or settle, never his
+  (a line of the room's own lesson beside his says the same). Nothing new writes either list. The lesson shape's older
+  no-reason check still asks a reason of a refile, as before.
+- A store not yet converted to lessons keeps the checks it had: the six parts, the try and the nightly read bind on a
+  converted store only, and the conversion (`yerk curate --lessons`) is its road to them.
 - **Upgrading:** none: the check is on by default and `<state>/rules-gate.off` turns its refusing off, read on each
   filing with no restart; the nightly read lists the misses either way.
