@@ -513,11 +513,15 @@ def began_with(start: Path, name: str, text: str, path: Path) -> str:
 
 def missed(state: Path | None, name: str | None, root: Path) -> str:
     """The nightly read's misses of the lessons room `name` owns (lessons.MISSES), at most words.RULES_MISSES_AT_MOST lines, oldest
-    lesson first, under one heading; a lesson retired since is none, and a missing or broken file is no misses."""
+    lesson first, under one heading, on the room's first message after the nightly read wrote them and on none after it that night:
+    the file records the room told (lessons.tell), and the next night's read, written whole, tells what still misses. A lesson
+    retired since is none, and a missing or broken file is no misses."""
     from .words import RULES_MISSES, RULES_MISSES_AT_MOST
     rows = [f"- {c}: {x}" for c, x in (lessons.misses(state).get(name, []) if state is not None and name else [])
             if (m := lessons.CITE.search(c)) and (root / lessons.DIR / f"{m[1]}.md").is_file()]
-    return "\n".join([RULES_MISSES, *rows[:RULES_MISSES_AT_MOST]]) if rows else ""
+    if not rows or state is None or not name or not lessons.tell(state, name, time.strftime("%Y-%m-%d")):
+        return ""
+    return "\n".join([RULES_MISSES, *rows[:RULES_MISSES_AT_MOST]])
 
 
 def news(path: Path, sid: str, private: Path, room: dict[str, Any], rules: Path, budget: int, kept: Path, name: str | None = None,
@@ -536,7 +540,8 @@ def news(path: Path, sid: str, private: Path, room: dict[str, Any], rules: Path,
     out, as its start does (rules_text): the mechanics and its own files alone, no shared rule read, kept in `path` or told; a
     sealed session with no look of its own and no texts beside its kept start (kept while a sealed room was told nothing) reads
     its persona, rulebook and voice off that start (began_with), so an edit made before its first look is told too. After it, on
-    every message, the lessons `name` owns that the nightly read found missing a part (missed, `state` the state folder)."""
+    the room's first message after the nightly read, the lessons `name` owns that it found missing a part (missed, `state` the state
+    folder), once a night."""
     sealed = flag(room.get("sealed"))
     told = missed(state, name, rules.parent) if sid and not sealed and lessons.converted(rules.parent) else ""
     said = changed(path, sid, private, room, rules, budget, kept, name, sealed)

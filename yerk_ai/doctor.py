@@ -704,7 +704,8 @@ def lessons(private: Path, state: Path, m: memory.Settings, now: float, dry: boo
         rule_shape.store_findings(r, limits, root, uncapped(budgets(conf)))
     if dry:
         return out
-    write_private(state / lesson_files.MISSES, json.dumps(misses(private, r.get("parts", []))))    # whole: a miss fixed since is gone
+    with lesson_files.misses_lock(state):      # whole: a miss fixed since is gone, and so is the record of the rooms told
+        write_private(state / lesson_files.MISSES, json.dumps(misses(private, r.get("parts", []))))
     day = time.strftime("%Y-%m-%d", time.localtime(now))
     (folder := root / "shape").mkdir(mode=0o700, parents=True, exist_ok=True)
     write_private(folder / "lessons.md", "---\nclass: private\n---\n" + rule_shape.store_report(r, out, day))

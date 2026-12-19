@@ -87,7 +87,7 @@ def start(y: Yerkd, room: str, sid: str) -> None:
 
 def told(y: Yerkd, sid: str) -> str:
     out = asyncio.run(y.hook({"hook_event_name": "UserPromptSubmit", "session_id": sid, "prompt": "anything new"}))
-    return out["hookSpecificOutput"]["additionalContext"]
+    return out.get("hookSpecificOutput", {}).get("additionalContext", "")      # a message with nothing to add has none
 
 
 def test_t1_a_since_that_dates_something_is_no_reason_and_one_that_says_why_is(tmp_path):
@@ -247,7 +247,10 @@ def test_t8_the_nightly_read_sends_each_miss_to_the_room_that_owns_the_lesson_th
     assert words.RULES_MISSES not in told(y, "sid-b")                                  # another room's: none
     assert rule(y, "In every reply to the owner, write short lines, since the owner reads them on a phone." + ex(), "short lines")["ok"]
     assert cites["reason"] not in [c for c, _ in json.loads((y.state / lessons.MISSES).read_text())[A]]     # filed again: cleared
-    assert f"- {cites['reason']}:" not in told(y, "sid-a") and f"- {cites['scope']}:" in told(y, "sid-a")
+    assert words.RULES_MISSES not in told(y, "sid-a")                                  # once a night: its later messages, none
+    night(y)
+    again = told(y, "sid-a")
+    assert f"- {cites['reason']}:" not in again and f"- {cites['scope']}:" in again     # the next night tells what still misses
     gone = doctor.misses(y.private, [["rules/x.md:4", "x", "old-room, 2026-12-01 09:00:00+00:00 [m:m9]", "x", {"reason": ["no why"]}],
                                      ["rules/y.md:4", "y", f"{SEALED}, 2026-12-02 09:00:00+00:00 [m:m9]", "y", {"scope": ["none"]}]])
     assert [c for c, _ in gone[B]] == ["rules/x.md:4", "rules/y.md:4"]                 # a gone or sealed room's: the machine room's
@@ -267,6 +270,28 @@ def test_t9_the_owners_words_on_file_are_no_miss_at_night_and_filed_again_as_the
     assert r["ok"] and r["cite"] == "rules/deposits.md"                                  # no exception asked of the owner's never
     r = rule(y, "In every reply to the owner, write short lines." + ex(), "short lines")      # nor a part of the six of his keep:
     assert r["error"] == words.RULE_SHAPE and len(r["fix"]) == 1                          # main's own no reason line, as on main
+
+
+def test_t12_a_rooms_miss_lines_ride_its_first_message_after_the_night_and_none_after_until_the_next_night(tmp_path):
+    y = install(tmp_path)
+    put(y, "short-lines", "short lines", "In every reply to the owner, write short lines." + ex())                     # no reason
+    put(y, "sign-off", "sign off", "In every reply to the owner, sign with initials, since the staff file by name.",     # no example
+        when="2026-12-02 09:00:00+00:00")
+    mine = night(y)[A]
+    start(y, A, "sid-a")
+    first = told(y, "sid-a")
+    assert first.split(words.RULES_MISSES + "\n", 1)[1].splitlines()[:2] == [f"- {c}: {x}" for c, x in mine]   # its first message
+    assert words.RULES_MISSES not in told(y, "sid-a")                                      # its second: none
+    assert list(lessons.told(y.state)) == [A] and lessons.misses(y.state) == {A: mine}       # recorded told, by room; the lines kept
+    start(y, A, "sid-a2")
+    assert words.RULES_MISSES not in told(y, "sid-a2")                                     # the room's new session that night: none
+    assert rule(y, "In every reply to the owner, write short lines, since the owner reads them on a phone." + ex(), "short lines")["ok"]
+    assert [c for c, _ in lessons.misses(y.state)[A]] == [at(y, "sign-off")] and list(lessons.told(y.state)) == [A]   # cleared, still told
+    assert words.RULES_MISSES not in told(y, "sid-a2")
+    night(y)                                                                                # the next night: what still misses
+    again = told(y, "sid-a2")
+    assert f"- {at(y, 'sign-off')}:" in again and f"- {at(y, 'short-lines')}:" not in again
+    assert words.RULES_MISSES not in told(y, "sid-a2")
 
 
 def owners(y: Yerkd, reason: str = "", kept: str = "") -> None:
