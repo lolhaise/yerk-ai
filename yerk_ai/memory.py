@@ -1173,7 +1173,8 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
     is not asked. Never refused here (shape.NOT_AT_GATE): a long sentence. A style limit is refused only with no reason.
     On a converted store, the six parts a rule is saved only with too (shape.parts, every model), one line a part: `hits`, the
     caller's curate.same lines for the clash; `slug`, the lesson a replace names (else its job's live lesson), whose rooms and
-    triggers it keeps; and the try (tried), each still-resolving example cite of the old words carried or `dropped` by name.
+    triggers it keeps; and the try (tried), each still-resolving example cite of the old words carried or `dropped` by name. The
+    owner's words filed again (shape.owned, as at night): a lesson his lists keep is refused for no reason, scope, example or absolute.
     With GATE_OFF in the state folder the parts' misses are not refused, read on each call (gate_off)."""
     from . import shape                # shape reads this module's names as it loads
     from .config import budgets
@@ -1195,10 +1196,13 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
             from .config import rooms as table
             with suppress(OSError, ValueError):
                 confs = table(s.private)
-        parts = shape.parts(name, text, root=s.root, daily=s.daily, rooms=was.rooms if was else (), on=tuple(on) or (was.on if was else ()),
-                            slug=slug, hits=hits or (), limits=limits, seen=seen, confs=confs) | tried(was, text, s.daily, dropped)
+        mine, both = was.slug if was else "", shape.lists(s.root)       # the owner's words filed again: owned, as at night
+        parts = shape.owned(s.root, mine, text, shape.parts(
+            name, text, root=s.root, daily=s.daily, rooms=was.rooms if was else (), on=tuple(on) or (was.on if was else ()), slug=slug,
+            hits=hits or (), limits=limits, seen=seen, confs=confs), both) | tried(was, text, s.daily, dropped)
         if parts:
-            return {"ok": False, "error": words.RULE_PARTS, "fix": [*fix, *shape.part_lines(parts, s.docs)]}
+            return {"ok": False, "error": words.RULE_PARTS, "fix": [*fix, *shape.part_lines(parts, s.docs, fixes=shape.fixes(
+                s.root, mine, text, parts, both))]}
     return {"ok": False, "error": words.RULE_SHAPE, "fix": fix} if fix else None
 
 
@@ -1349,7 +1353,9 @@ def rule_lesson(s: Settings, room: str, mid: str, job: str, body: str, log: Dail
             return {"ok": False, "error": f"nothing filed: the lesson's front matter (its job, rooms and triggers) runs past "
                     f"{lessons.FRONT_MAX} characters, past which no room reads its class; give a shorter job or fewer triggers"}
         if (two := shape.twins(s.root, job, slug)) and not gate_off(s):     # the one file part again, under the lock: two at once
-            return {"ok": False, "error": words.RULE_PARTS, "fix": shape.part_lines({"one file": shape.twinned(two)}, s.docs)}
+            found = {"one file": shape.twinned(two)}
+            return {"ok": False, "error": words.RULE_PARTS, "fix": shape.part_lines(found, s.docs, fixes=shape.fixes(
+                s.root, was.slug if was else "", body, found))}
         lessons.put(s.root, new)
         if s.state is not None:                # filed and passed: its nightly misses are cleared
             lessons.unmiss(s.state, new.slug)

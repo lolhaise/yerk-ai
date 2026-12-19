@@ -678,11 +678,11 @@ def misses(private: Path, rows: list[list[Any]]) -> dict[str, list[list[str]]]:
         confs = {}
     machine = next((n for n, c in confs.items() if c.get("role") == "machine"), "")
     out: dict[str, list[list[str]]] = {}
-    for at, _, filed, job, got in sorted(rows, key=lambda r: str(r[2]).partition(", ")[2]):
+    for at, _, filed, job, got, *fix in sorted(rows, key=lambda r: str(r[2]).partition(", ")[2]):
         room = str(filed).partition(",")[0].strip()
         if room not in confs or str(confs[room].get("privacy", "owner")) != "owner" or flag(confs[room].get("sealed")):
             room = machine
-        out.setdefault(room, []).extend([at, f'job "{job}", {x}'] for x in rule_shape.part_lines(got, since=False))
+        out.setdefault(room, []).extend([at, f'job "{job}", {x}'] for x in rule_shape.part_lines(got, since=False, fixes=next(iter(fix), None)))
     return out
 
 

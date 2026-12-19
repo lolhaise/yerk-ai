@@ -255,7 +255,7 @@ def test_t8_the_nightly_read_sends_each_miss_to_the_room_that_owns_the_lesson_th
     assert words.RULES_MISSES not in told(y, "sid-a")                                  # a broken file is no misses
 
 
-def test_t9_the_owners_words_on_file_are_no_miss_at_night_and_filed_again_they_pass_the_six(tmp_path):
+def test_t9_the_owners_words_on_file_are_no_miss_at_night_and_filed_again_as_they_stand_are_filed(tmp_path):
     y = install(tmp_path)
     put(y, "deposits", "deposits", "In every booking, never pay a deposit, since the owner pays it." + ex())
     put(y, "short-lines", "short lines", "In every reply to the owner, write short lines." + ex())
@@ -264,8 +264,48 @@ def test_t9_the_owners_words_on_file_are_no_miss_at_night_and_filed_again_they_p
     (y.memory.root / lessons.KEPT).write_text(f"short-lines\t2026-11-22\t{kept}\tno reason\n")
     assert night(y) == {}                                                                # neither is a miss at night
     r = rule(y, "In every booking, never pay a deposit, since the owner pays it." + ex(), "deposits")
-    assert [x.split(";")[0] for x in lines(r, "absolute")] == ['absolute: "never" with no exception written in']
-    assert lines(rule(y, "In every reply to the owner, write short lines." + ex(), "short lines"), "reason")
+    assert r["ok"] and r["cite"] == "rules/deposits.md"                                  # no exception asked of the owner's never
+    r = rule(y, "In every reply to the owner, write short lines." + ex(), "short lines")      # nor a part of the six of his keep:
+    assert r["error"] == words.RULE_SHAPE and len(r["fix"]) == 1                          # main's own no reason line, as on main
+
+
+def owners(y: Yerkd, reason: str = "", kept: str = "") -> None:
+    """The owner's two lists as a conversion and his keeps leave them: `reason`, NO_REASON's rows; `kept`, KEPT's."""
+    (y.memory.root / lessons.NO_REASON).write_text(reason)
+    (y.memory.root / lessons.KEPT).write_text(kept)
+
+
+def test_t10_the_owners_listed_words_are_told_no_word_part_at_night_and_a_twin_beside_them_is_told_by_the_twins_name(tmp_path):
+    y = install(tmp_path)
+    put(y, "nicknames", "nicknames", "In every reply to the owner, never use a nickname, since the owner keeps it formal.")   # no example
+    put(y, "door-bell", "door bell", "Never ring the front bell." + ex(), when="2026-12-02 09:00:00+00:00")   # no reason, a bare never
+    owners(y, "nicknames\t2026-11-21\trules.md:4\tan exception\n",
+           f"door-bell\t2026-11-22\t{lessons.said_hash('Never ring the front bell. ' + ex().strip())}\tno reason\n")
+    assert night(y) == {}                                     # whatever its row names: no reason, scope, example or absolute asked
+    put(y, "nickname", "nickname", "In every reply to the owner, write the owner's full name, since the staff file by it." + ex(4),
+        when="2026-12-03 09:00:00+00:00")                     # the room's own second copy of the job
+    mine = night(y)[A]
+    his, twin = at(y, "nicknames"), at(y, "nickname")
+    assert [c for c, _ in mine] == [his, twin]                # one file still told for his lesson, and for the twin
+    assert mine[0][1] == ('job "nicknames", one file: job "nickname" has rules/nickname.md; ' + words.PART_FIX_OWNED["one file"])
+    assert mine[1][1] == ('job "nickname", one file: job "nicknames" has rules/nicknames.md; ' + words.PART_FIX_BESIDE["one file"])
+    assert not [x for _, x in mine if any(f", {k}: " in x for k in ("reason", "scope", "example", "absolute"))]
+
+
+def test_t11_the_owners_listed_words_filed_again_are_never_refused_for_a_part_his_list_keeps_as_his(tmp_path):
+    y = install(tmp_path)
+    put(y, "deposits", "deposits", "Never pay a deposit, since the owner pays it." + ex())              # a bare never, his
+    dated = "In every reply to the owner, write short lines, since Nov 21." + ex()                     # a since that only dates it
+    put(y, "short-lines", "short lines", dated)                                                         # listed for no reason, his
+    owners(y, "deposits\t2026-11-21\trules.md:7\tan exception\nshort-lines\t2026-11-21\trules.md:8\ta reason\n")
+    r = rule(y, "In every booking, never pay a deposit, since the owner pays it." + ex(), "deposits")     # a scope added, no exception
+    assert r["ok"] and r["replaced"] == ["rules/deposits.md"]
+    r = rule(y, dated, "short lines")                                                                   # its words as they stand
+    assert r["ok"] and r["cite"] == "rules/short-lines.md"
+    put(y, "brief-lines", "brief lines", dated)                                                         # the same words, no list's
+    r = rule(y, dated, "brief lines")                                                                   # as today: refused
+    assert [x.split(";")[0] for x in lines(r, "reason")] == ['reason: no because, so that or why, only "since Nov", which dates it']
+    assert "deposits" not in lessons.listed(y.memory.root)    # main's: a replace that passed takes it off his list, nothing new writes it
 
 
 def test_t0_the_switch_lists_and_never_refuses_and_is_read_on_each_filing(tmp_path):

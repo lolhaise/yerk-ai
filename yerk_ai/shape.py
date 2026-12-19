@@ -514,7 +514,6 @@ def absolute(bare: str) -> list[str]:
 PARTS = ("reason", "scope", "example", "absolute", "one file", "clash")
 PART_PINS = {"reason": "why", "scope": "built-up", "example": "on record", "absolute": "exception", "one file": "on record",
              "clash": "on record", "example kept": "on record"}
-WORD_PARTS = {"reason": ("no reason", "reason"), "example": ("on record", "example"), "absolute": ("absolute",)}   # a keep's checks
 DATING = re.compile(r"\bsince\s+(?:\d|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|"
                     r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|(?:mon|tues|wednes|thurs|fri|satur|sun)day|yesterday|today|last|then|"
                     r"earlier|before)\b)", re.I)             # a since that dates something says when, never why
@@ -610,24 +609,51 @@ def parts(job: str, text: str, *, root: Path, daily: Path | None, rooms: Any = (
     return {k: out[k] for k in PARTS if k in out}
 
 
-def part_lines(found: dict[str, list[str]], docs: Path | None = None, since: bool = True) -> list[str]:
+def part_lines(found: dict[str, list[str]], docs: Path | None = None, since: bool = True,
+               fixes: dict[str, str] | None = None) -> list[str]:
     """One line a part, `<part>: <what tripped it>; <what to write>`, the room rewrites from: a refusal's ends with the docs
-    sentence its part rests on (`since`), the nightly read's (MISSES) without it."""
-    return [words.PART_LINE.format(part=k, said="; ".join(v), fix=words.PART_FIX[k]) +
+    sentence its part rests on (`since`), the nightly read's (MISSES) without it. `fixes`: a part's own fix in place of
+    words.PART_FIX's (shape.fixes: a one file or clash line beside the owner's words)."""
+    return [words.PART_LINE.format(part=k, said="; ".join(v), fix=(fixes or {}).get(k) or words.PART_FIX[k]) +
             (words.PART_SINCE.format(sentence=said(k, docs, part=True)) if since else "") for k, v in found.items()]
 
 
+OWNED = ("reason", "scope", "example", "absolute")      # the word parts the owner's lists lift, whatever a row names (fix 1 of 58)
+
+
+def lists(root: Path) -> tuple[dict[str, tuple[str, str, str]], dict[str, tuple[str, str, str]]]:
+    """The owner's two lists as mine reads them: NO_REASON's rows and KEPT's, read once for many lessons."""
+    return lessons.listed(root), lessons.kept(root)
+
+
+def mine(root: Path, slug: str, text: str, listed: Any = None) -> bool:
+    """Whether a lesson's words are the owner's: `slug` on NO_REASON, any row, or on KEPT with these words (lessons.said_hash),
+    since a keep holds the words it kept and a hand's edit since is no longer his."""
+    rows, held = listed or lists(root)
+    return bool(slug) and (slug in rows or (slug in held and held[slug][1] == lessons.said_hash(text)))
+
+
 def owned(root: Path, slug: str, text: str, found: dict[str, list[str]], listed: Any = None) -> dict[str, list[str]]:
-    """The nightly read's parts, the owner's words out: a lesson NO_REASON lists or KEPT holds is no miss of the word parts it is listed
-    for (reason, example, absolute) while its words are the ones listed, as store reads shape.lesson's; never of one file or clash.
-    A filing of it again runs the six whole (memory.unshaped), since lessons.put takes it off both lists."""
-    reason, open_, uncited = (listed or (lessons.no_reason(root), lessons.no_exception(root), lessons.listed_for(root, "uncited")))
-    held = lessons.kept(root).get(slug)
-    on = set(lessons.checks(held[2])) if held and held[1] == lessons.said_hash(text) else set()
-    drop = {k for k, names in WORD_PARTS.items() if on & set(names)} | {k for k, at in (("reason", reason), ("example", uncited)) if slug in at}
-    if slug in open_ and all("no scope" not in x for x in found.get("absolute", [])):
-        drop.add("absolute")
-    return {k: v for k, v in found.items() if k not in drop}
+    """A lesson's parts, the owner's words out: a lesson NO_REASON lists or KEPT holds (mine) is no miss of the word parts (OWNED:
+    reason, scope, example, absolute), whatever its row names, at night (store) and filed again (memory.unshaped, the same rule),
+    since no room writes a reason, a scope, an example or an exception into his words; its one file and clash misses stay, each
+    line naming the room's other lesson to retire or settle (fixes). Nothing here writes either list."""
+    return {k: v for k, v in found.items() if k not in OWNED} if mine(root, slug, text, listed) else found
+
+
+def fixes(root: Path, slug: str, text: str, found: dict[str, list[str]], listed: Any = None) -> dict[str, str]:
+    """The fix of a one file or clash line where one of the two lessons holds the owner's words, never pushing his to be rewritten:
+    a line of his lesson tells the room to retire or settle the other (words.PART_FIX_OWNED); a line naming his lesson, to retire
+    or settle this one (words.PART_FIX_BESIDE); none else, so the line keeps words.PART_FIX."""
+    both = listed or lists(root)
+    if mine(root, slug, text, both):
+        return {k: words.PART_FIX_OWNED[k] for k in words.PART_FIX_OWNED if k in found}
+    out = {}
+    for k in words.PART_FIX_BESIDE:
+        for c in (m[1] for x in found.get(k, ()) if (m := lessons.CITE.search(x))):
+            if (o := lessons.parse(root / lessons.DIR / f"{c}.md")) is not None and mine(root, o.slug, f"{o.summary} {o.body}", both):
+                out[k] = words.PART_FIX_BESIDE[k]
+    return out
 
 
 def one(text: str) -> str:
@@ -684,7 +710,8 @@ def store(m: Settings, limits: dict[str, Any], docs: Path | None = None, read: A
     found with the checks a keep would hold, its words' misses; a front matter a room cannot read is none: no keep holds it. "by keep":
     each lesson found whose every miss is its words', so a keep settles it whole and no build can, since no build writes the owner's word.
     "parts": with `hits` (job, words -> curate.same's lines, doctor.store_read's), each live lesson of a converted store that misses one
-    of the six parts (parts, the owner's words out by owned), as [cite, slug, its filed line, job, {part: words}], for its room."""
+    of the six parts (parts, the owner's words out by owned), as [cite, slug, its filed line, job, {part: words}, {part: its
+    fix beside the owner's words} (fixes)], for its room."""
     found, counted, seen, alone = list[tuple[str, list[str]]](), list[str](), dict[Path, str](), list[str]()   # seen: each day log read once
     listed, named, unlifted, open_ = lessons.no_reason(m.root), list[str](), list[str](), lessons.no_exception(m.root)
     held, keeps, to_keep = lessons.kept(m.root), dict[str, list[str]](kept=[], changed=[]), list[tuple[str, list[str]]]()
@@ -692,12 +719,12 @@ def store(m: Settings, limits: dict[str, Any], docs: Path | None = None, read: A
     apart: dict[str, list[str]] = {k: [] for k in kept}
     every, owed = rows_of(m), list[list[Any]]()
     by = {x.slug: x for x in lessons.store(m.root)} if hits is not None and lessons.converted(m.root) else {}
-    lists = (listed, open_, lessons.listed_for(m.root, "uncited"))
+    both = (lessons.listed(m.root), held)                  # the owner's lists, read once: mine, owned and fixes
     for at, job, text, _ in every if by else ():
         if (c := lessons.CITE.search(at)) and (x := by.get(c[1])) is not None and (owes := owned(m.root, x.slug, text, parts(
                 job, text, root=m.root, daily=m.daily, rooms=x.rooms, on=x.on, slug=x.slug, hits=hits(job, text), limits=limits,
-                seen=seen, confs=confs), lists)):
-            owed.append([at, x.slug, x.filed, job, owes])
+                seen=seen, confs=confs), both)):
+            owed.append([at, x.slug, x.filed, job, owes, fixes(m.root, x.slug, text, owes, both)])
     for at, job, text, layout in every:
         missed = lesson(job, text, m.daily, limits, seen, read) | layout
         if (c := lessons.CITE.search(at)) and c[1] in listed:

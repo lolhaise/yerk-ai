@@ -297,6 +297,15 @@ PART_FIX = {"reason": "give it its reason with because, so that or why, since a 
             "one file": "file this as that job, word for word, so the job keeps one file",
             "clash": "file that job again with the case in it, or settle it superseded; kept does not settle a clash",
             "example kept": "keep it in the new words, or drop it by name in `older` as `daily/D.md:N | dropped: why`, two words of why"}
+# a one file or clash line where one of the two lessons holds the owner's words (shape.mine: his lists keep it): the room's other
+# lesson is the one to retire or settle, never his (shape.fixes); OWNED when the line is of his lesson, BESIDE when it names his
+PART_FIX_OWNED = {"one file": "retire that lesson, not this one: this one's words are the owner's and stay as they are",
+                  "clash": "file that job again with the case in it, or retire it, not this one: this one's words are the owner's "
+                           "and stay as they are"}
+PART_FIX_BESIDE = {"one file": "retire this lesson, or file it under a job of its own: that one's words are the owner's and stay "
+                               "as they are",
+                   "clash": "file this job again with the case in it, or retire it: that one's words are the owner's and stay as "
+                            "they are"}
 PART_LINE = "{part}: {said}; {fix}"
 PART_SINCE = ", since the docs say {sentence}"
 # the nightly read's misses (shape.store, doctor.lessons) to the room that owns each lesson, on its next message (context.news)
