@@ -122,13 +122,14 @@ def test_the_briefs_of_a_builder_and_a_fix_worker_send_every_test_run_through_th
                    f"yerk_ai.hold --file {shlex.quote(str(f))} --minutes 12 --wait 20")
     line = needs.waits(cmd)
     assert line == (f"- The machine this runs on gives way while its owner uses it: run every test command (the suite, one test, the "
-                    f"pr-check) through `{cmd} -- <command>`, as `{cmd} -- uv run pytest -q`. Its exit 75 means the machine is held "
+                    f"pr-check) through `{cmd} -- <command>`, as `{cmd} -- uv run python tests/suite.py`. Its exit 75 means the machine is held "
                     "and nothing was started: wait five minutes and run it again, up to three times; if it still holds, go on with "
                     "everything that needs no test run and say in REPORT.md's first line that the tests could not run because the "
                     "machine was held.\n")
     for text in (needs.brief(r, REPO, "", wait=cmd), needs.fix_brief(r, REPO, "", "- ci/a: failure (x)", wait=cmd)):
         assert f"\n{line}- Never amend" in text
-    assert f"ALL PASS.\n{line}\nYour REPORT.md's first line is exactly one of" in needs.read_brief(r, REPO, "x-check", wait=cmd)   # the cold read too
+    assert (f"ALL PASS; answer each line it prints that begins `NOTE weaker:` in one sentence in REPORT.md.\n{line}\nYour REPORT.md's "
+            "first line is exactly one of") in needs.read_brief(r, REPO, "x-check", wait=cmd)   # the cold read too
     assert needs.read_brief(r, REPO, "x-check") == needs.read_brief(r, REPO, "x-check", wait="")
     assert needs.waiter({"hold": "", "hold_minutes": 12}, REPO) == "" and needs.waits("") == ""        # no hold: as before
     assert needs.brief(r, REPO, "") == needs.brief(r, REPO, "", wait="") and "yerk_ai.hold" not in needs.brief(r, REPO, "")

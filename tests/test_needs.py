@@ -140,6 +140,46 @@ def test_the_brief_from_a_need_carries_every_ask_the_repo_and_the_shape_of_done(
     assert "The repository is public: a fixture is an invented sentence" in b and "never who asked, when, where or in which words" in b
 
 
+# The suite in parts (tests/suite.py): what each brief tells a need's worker to run, and where.
+SUITE_ROW = {"day": "2026-03-04", "n": 2, "ability": "read a bus timetable", "state": "filed", "pr": 9, "branch": "need-2026-03-04-2",
+             "head": "b" * 40, "asks": [{"room": "example-room", "at": "2026-03-04 10:00", "mid": "m-1", "asked": "when is the next bus",
+                                         "tried": "a web search", "needed": "read a timetable", "shadow": ""}]}
+CHECKER = "/opt/checks/pr-check"
+
+
+def test_a_builders_brief_runs_the_suite_in_parts_one_run_at_a_time_and_plain_pytest_only_on_a_tree_without_the_launcher():
+    for check in ("", CHECKER):
+        b = needs.brief(SUITE_ROW, Path("/srv/yerk-ai"), check)
+        assert "Repo /srv/yerk-ai (package yerk_ai, tests in tests/, `uv run python tests/suite.py` runs them all in parts). Work in a git " in b
+        assert ("the full suite green (`uv run python tests/suite.py`, its exit status read, never through `| tail`; one run of it at a time, "
+                "and the pr-check runs it itself; a part killed for memory, once more with `--parts 2`; a tree without tests/suite.py, cut "
+                "before it, `uv run pytest -q`); ruff and mypy clean. ") in b
+        assert b.count("uv run pytest") == 1 and b.count("`uv run python tests/suite.py`") == 3 - bool(check), check
+
+
+def test_a_fix_workers_brief_reproduces_the_failure_with_the_suite_in_parts_on_that_python():
+    f = needs.fix_brief(SUITE_ROW, Path("/srv/yerk-ai"), "", "- ci/test (3.13): failure")
+    assert ("Reproduce it first (the suite in parts, on that Python through `uv run --python X python tests/suite.py` when uv has it). "
+            "Fold origin/main in first when the branch is behind it.") in f
+
+
+def test_the_check_line_asks_each_note_weaker_answered_and_without_a_checker_names_the_suite_in_parts():
+    assert needs.checked(CHECKER) == ("Before your last commit run `/opt/checks/pr-check <your worktree>` and fix until it prints ALL PASS; answer "
+                                      "each line it prints that begins `NOTE weaker:` in one sentence in REPORT.md.")
+    assert needs.checked("") == ("Before your last commit run the full suite (`uv run python tests/suite.py`), ruff and mypy in your worktree and "
+                                 "fix until all three are clean.")
+
+
+def test_a_cold_read_and_a_fold_worker_name_no_suite_command_beyond_the_check_line_and_the_wait_line():
+    for check in ("", CHECKER):
+        for wait in ("", "hold-wrapper"):
+            for text in (needs.read_brief(SUITE_ROW, Path("/srv/yerk-ai"), check, wait=wait),
+                         needs.fold_brief(SUITE_ROW, Path("/srv/yerk-ai"), check, wait=wait)):
+                assert needs.checked(check) in text and needs.waits(wait) in text
+                rest = text.replace(needs.checked(check), "").replace(needs.waits(wait), "")
+                assert "pytest" not in rest and "suite.py" not in rest, rest
+
+
 def test_a_builders_brief_quoting_a_path_its_unit_hides_starts_and_tells_the_builder_in_its_prompt(tmp_path, capsys):
     """need_build reads no start answer but its id: the builder hears of the path in PROMPT.md, and the build goes on."""
     y, rec = ops(tmp_path, "example-room")

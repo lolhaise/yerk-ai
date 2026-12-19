@@ -445,7 +445,8 @@ def brief(r: dict[str, Any], repo: Path, check: str = "", offered: dict[str, dic
         f"time{'s' * (k != 1)}:\n\n" + "".join(filed(a) + "\n" for a in r["asks"]) +
         "\nA line marked [shadow] is what a room did anyway: what it improvised, never the way to build.\n\n"
         "## Where\n"
-        f"Repo {repo} (package yerk_ai, tests in tests/, `uv run pytest -q`). Work in a git worktree on a new branch `{branch}` "
+        f"Repo {repo} (package yerk_ai, tests in tests/, `uv run python tests/suite.py` runs them all in parts). Work in a git worktree on a new "
+        f"branch `{branch}` "
         f"from main, made under your own folder: `git -C {repo} worktree add <your folder>/wt -b {branch} main`. Read first: "
         "README.md, STYLE.md and yerk_ai/words.py (every line a room or a card prints), abilities.toml (the new ability gets its "
         "entry and its place in [menu]), yerk_ai/mechanics.md (one line, only when every room must know the new way), yerk_ai/mcp_server.py and "
@@ -456,8 +457,10 @@ def brief(r: dict[str, Any], repo: Path, check: str = "", offered: dict[str, dic
         "## What done looks like\n"
         "1. The ability built once, the one best way, in Yerk itself, so one deploy gives every room the same way: never a "
         "workaround for one room, a script in a room's folder, or a rule telling rooms to improvise.\n"
-        "2. Tests in the existing style for what it does and for the wall the asks above hit; the full suite green (`uv run pytest -q`, its exit status "
-        "read, never through `| tail`); ruff and mypy clean. Every person, place, handle and id in a test, a fixture, a doc or the change's record is a "
+        "2. Tests in the existing style for what it does and for the wall the asks above hit; the full suite green (`uv run python tests/suite.py`, its "
+        "exit status read, never through `| tail`; one run of it at a time, and the pr-check runs it itself; a part killed for memory, once more "
+        "with `--parts 2`; a tree without tests/suite.py, cut before it, `uv run pytest -q`); ruff and mypy clean. Every person, place, handle and "
+        "id in a test, a fixture, a doc or the change's record is a "
         "placeholder, never one from the asks above. The repository is public: a fixture is an invented sentence in a neutral setting, never a room's ask, "
         "reply or message with its names changed, and no test, comment, doc, commit message or branch name carries the owner's quoted words, a date or clock "
         "time of their messages, a room's own name, or a real figure, ticket number or address.\n3. A sentence on the ability in docs/GUIDE.md, no count, under the "
@@ -500,7 +503,7 @@ def waiter(conf: dict[str, Any], repo: Path, slots: str = "", kept: bool = False
 def waits(cmd: str) -> str:
     """A brief's line on the hold (`waiter`): every test run through it, and what its exit 75 asks; "" with no hold set."""
     return (f"- The machine this runs on gives way while its owner uses it: run every test command (the suite, one test, the "
-            f"pr-check) through `{cmd} -- <command>`, as `{cmd} -- uv run pytest -q`. Its exit {hold.WAITED} means the machine "
+            f"pr-check) through `{cmd} -- <command>`, as `{cmd} -- uv run python tests/suite.py`. Its exit {hold.WAITED} means the machine "
             "is held and nothing was started: wait five minutes and run it again, up to three times; if it still holds, go on "
             "with everything that needs no test run and say in REPORT.md's first line that the tests could not run because the "
             "machine was held.\n") if cmd else ""
@@ -508,8 +511,10 @@ def waits(cmd: str) -> str:
 
 def checked(tool: str) -> str:
     """The pr-check line every brief carries: [needs] pr_check names the install's checker, else the checks by hand."""
-    return (f"Before your last commit run `{tool} <your worktree>` and fix until it prints ALL PASS." if tool else
-            "Before your last commit run the full suite, ruff and mypy in your worktree and fix until all three are clean.")
+    return (f"Before your last commit run `{tool} <your worktree>` and fix until it prints ALL PASS; answer each line it prints that "
+            "begins `NOTE weaker:` in one sentence in REPORT.md." if tool else
+            "Before your last commit run the full suite (`uv run python tests/suite.py`), ruff and mypy in your worktree and fix until all "
+            "three are clean.")
 
 
 def where(r: dict[str, Any], repo: Path) -> str:
@@ -536,8 +541,8 @@ def fix_brief(r: dict[str, Any], repo: Path, check: str, what: str, offered: dic
     or on the plug-in's branch when the fix lives in a plug-in (`plugged`)."""
     return (f"# Yerk: fix PR {r.get('pr')}, need {r['n']} of {r['day']}: \"{r['ability']}\"\n\n" + where(r, repo) +
             plugged(offered or {}, dict(r.get("plugins") or {}), f"need-{r['day']}-{r['n']}") +
-            f"What to fix:\n{what}\n\nReproduce it first (the suite, on that Python through `uv run --python X` when uv has "
-            "it). Fold origin/main in first when the branch is behind it. Fix it with a NEW commit on the branch, never an amend, "
+            f"What to fix:\n{what}\n\nReproduce it first (the suite in parts, on that Python through `uv run --python X python tests/suite.py` "
+            "when uv has it). Fold origin/main in first when the branch is behind it. Fix it with a NEW commit on the branch, never an amend, "
             "a squash or a rebase: every commit on the branch is pushed within seconds. Never push, open a PR, merge or deploy.\n"
             + RULES.format(check=checked(check), wait=waits(wait)) + "\nYour REPORT.md's first line is `fixed: <short sha>` or `cannot: <why>`.\n")
 
