@@ -3,6 +3,7 @@ under rules/, its front matter first with its class, then its one-line summary, 
 files; a lesson replaced in place and a retired one's tombstone; the index at a session start, each body where a topic rule loaded, every body on
 an uncapped install; a session from before a conversion told nothing about it. Every value here is a placeholder."""
 import json
+from pathlib import Path
 
 from yerk_ai import context, lessons, memory
 from yerk_ai.config import EXAMPLE_PRIVATE
@@ -262,6 +263,37 @@ def test_a_lesson_is_one_chunk_in_the_recall_index_from_its_summary_its_front_ma
     backup.parent.mkdir()
     backup.write_text("- book the hall: an original\n")
     assert not m.scope.contains(backup.resolve()) and m.scope.contains(f.resolve())     # the originals stay out of recall
+
+
+PROPOSAL = "# Rule proposals 2031-03-16\n\n1. merge: book the example hall two weeks ahead, since the fair fills it first.\n"
+
+
+def indexed_beside_proposals(tmp_path) -> set[str]:
+    """An index built over a made-up memory folder: the rule store (rules.md, a lesson under rules/) and beside it the folder of rule
+    proposals curate writes each day. Each file the index holds a chunk of, by its path in the folder."""
+    from yerk_ai import memindex
+    root = tmp_path / "memory"
+    for rel, text in (("rules.md", f"- book the hall: {HALL}\n"), ("rules/book-the-hall.md", f"{HALL}\n"),
+                      ("rules-proposals/2031-03-16.md", PROPOSAL)):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    idx = memindex.Index(tmp_path / "state" / "index.sqlite", memindex.Scope((root,)))
+    try:
+        idx.sync()
+        return {Path(p).relative_to(root).as_posix() for (p,) in idx.conn.execute("SELECT DISTINCT path FROM chunks")}
+    finally:
+        idx.close()
+
+
+def test_the_rule_proposals_folder_is_never_indexed(tmp_path):
+    from yerk_ai import memindex
+    assert memindex.skip_dir("rules-proposals")
+    paths = indexed_beside_proposals(tmp_path)
+    assert paths and not {p for p in paths if p.startswith("rules-proposals/")}     # chunks built, none of a proposal: none recalled as known
+
+
+def test_a_file_beside_the_proposals_folder_is_still_indexed(tmp_path):
+    assert indexed_beside_proposals(tmp_path) == {"rules.md", "rules/book-the-hall.md"}     # the rule store beside it, and nothing else
 
 
 def chain(m, n: int) -> list[str]:
