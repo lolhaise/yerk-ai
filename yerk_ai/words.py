@@ -308,6 +308,9 @@ PART_FIX_BESIDE = {"one file": "retire this lesson, or file it under a job of it
                             "they are"}
 PART_LINE = "{part}: {said}; {fix}"
 PART_SINCE = ", since the docs say {sentence}"
+# a filing whose checks read the store before another filing changed it (memory.rule_lesson, under the writers' lock)
+RULE_MOVED = ("not filed: another filing changed the rules while this one's checks ran, so they read a store that is gone; call "
+              "again with the same job, and the checks run on the rules as they stand")
 # the nightly read's misses (shape.store, doctor.lessons) to the room that owns each lesson, on its next message (context.news)
 RULES_MISSES = "Lessons of yours the rule check refuses; file each again with its job before your answer:"
 RULES_MISSES_AT_MOST = 3       # lines a turn, oldest lesson first

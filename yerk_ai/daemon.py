@@ -3746,13 +3746,15 @@ class Yerkd:
         same thing (curate.same) until `older` settles each (curate.settled); `older` also names an old example dropped
         (curate.dropped). Each verdict is a line in the room's day log; a line superseded in the rules file or the topic rules is
         marked by the new one, and one in a rulebook, persona or voice file, which no room changes, is one notice in the machine
-        room for whoever keeps that file."""
+        room for whoever keeps that file. The store as same() and the try read it (memory.looked) goes to the writers' lock, where a
+        filing of the same store meanwhile turns this one back (words.RULE_MOVED) to be called again."""
         if room not in self.rooms or not self.owner(room):
             return {"ok": False, "line": words.RULES_OWNER_ONLY}
         if self.reader(room).sealed:        # its teaching stays its own day-log note, the job its label, never the shared rules
             return await self.tool_remember(room, text, job.strip(" :"), [])
         topics, acronyms = shape.install(dict(self.conf.get("docs") or {}))
         read = shape.pages(shape.run_by(self.room_confs, self.state, self.models))    # every model a room runs: all load the rule
+        saw = await asyncio.to_thread(memory.looked, self.memory.root)          # the store as same() and the try read it, for the lock
         listed, said = await asyncio.to_thread(curate.same, self.private, self.memory, self.room_confs, job, text, topics), curate.settled(older)
         held, gone = [{**x, "verdict": "kept"} for x in listed if said.get(x["cite"], ("",))[0] == "kept"], curate.dropped(older)
         if refused := memory.unshaped(job, text, acronyms, self.memory, read, hits=held, on=tuple(triggers or ()), confs=self.room_confs,
@@ -3765,7 +3767,7 @@ class Yerkd:
         cap = 0 if uncapped(self.budgets) else int(self.budgets["session_start"]["appended"]["rules"])     # 0: no strip, no topic filing
         also = tuple((x["path"], x["line"], x["text"]) for x in listed if x["kind"] in ("rules", "topics") and said[x["cite"]][0] == "superseded")
         r = await asyncio.to_thread(memory.rule, self.memory, room, mid, job, text, cap, self.daily, context.books(self.private, self.room_confs),
-                                    tuple(triggers or ()), also, acronyms, read, gone)
+                                    tuple(triggers or ()), also, acronyms, read, gone, saw)
         if not r["ok"]:
             return r
         for x in listed:                    # each verdict where a person can read it; a hand-kept file's line to its keeper, once

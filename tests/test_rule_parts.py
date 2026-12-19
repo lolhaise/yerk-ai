@@ -294,6 +294,57 @@ def test_t12_a_rooms_miss_lines_ride_its_first_message_after_the_night_and_none_
     assert words.RULES_MISSES not in told(y, "sid-a2")
 
 
+def landing(monkeypatch, y: Yerkd, job: str, text: str) -> list[dict]:
+    """Another room's filing that lands while this one's checks run: played when this one reaches the writers' lock (memory.rule_lesson),
+    every check of its own read, through the road (memory.rule, its own checks first); its result in the list."""
+    from yerk_ai import memory
+    real, got = memory.rule_lesson, list[dict]()
+
+    def lock(*a, **k):
+        if not got:
+            got.append({})
+            got[0] = memory.rule(y.memory, B, "m-8", job, text, 0, y.daily)
+        return real(*a, **k)
+    monkeypatch.setattr(memory, "rule_lesson", lock)
+    return got
+
+
+def test_t13_a_filing_whose_try_read_the_store_before_its_jobs_first_lesson_landed_is_refused_and_the_first_keeps_its_example(
+        tmp_path, monkeypatch):
+    y = install(tmp_path / "one")
+    hall = "Before a hall booking, ask the owner for the date, since the hall fills fast."
+    first = landing(monkeypatch, y, "hall bookings", hall + ex(3))
+    r = rule(y, hall + ex(4, "Landed"), "hall bookings")                  # its checks read no lesson of the job: nothing to try
+    assert first[0]["ok"] and first[0]["cite"] == "rules/hall-bookings.md"                     # the other landed meanwhile
+    assert r["ok"] is False and r == {"ok": False, "error": words.RULE_MOVED}
+    assert f"{LOG}:3" in (y.memory.root / "rules" / "hall-bookings.md").read_text()              # nothing lost
+    monkeypatch.undo()
+    r = rule(y, hall + ex(4, "Landed"), "hall bookings")                  # called again: the try reads the first's example
+    assert [x.split(";")[0] for x in lines(r, "example kept")] == [f"example kept: the old words cite {LOG}:3"]
+
+    y = install(tmp_path / "two")                                         # the same filing twice at once: a retried call
+    landing(monkeypatch, y, "hall bookings", hall + ex(3))
+    r = rule(y, hall + ex(3), "hall bookings")
+    assert r["ok"] and r["replaced"] == [] and r["cite"] == "rules/hall-bookings.md"             # writes nothing, as before
+
+
+def test_t14_two_filings_that_clash_whose_checks_read_the_store_before_either_landed_are_never_both_filed(tmp_path, monkeypatch):
+    y = install(tmp_path)
+    plain = "In every reply to the owner, send no drafts as tables, since a phone shows a table as raw pipes." + ex()
+    new = "Before a hall booking, send the owner a draft as a short table, so the owner checks it at a glance." + ex(4, "Landed")
+    first = landing(monkeypatch, y, "plain replies", plain)
+    r = rule(y, new, "hall drafts")                                       # its same() read no lesson saying no to drafts
+    assert first[0]["ok"] and first[0]["cite"] == "rules/plain-replies.md"                      # the other landed meanwhile
+    assert r["ok"] is False and r == {"ok": False, "error": words.RULE_MOVED}
+    assert not (y.memory.root / "rules" / "hall-drafts.md").exists()                            # never both
+    monkeypatch.undo()
+    r = rule(y, new, "hall drafts")                                       # called again: same() lists the clash, as in order
+    assert r["error"] == words.RULE_SAME and [x["cite"] for x in r["older"]] == [at(y, "plain-replies")]
+    (y.state / lessons.GATE_OFF).touch()                                  # the switch skips the lock's read, as it skips the parts
+    landing(monkeypatch, y, "hall notes", "In every hall note, give the room number, since the staff file by it." + ex())
+    assert rule(y, "In every reply to the owner, sign with initials, since the staff file by name." + ex(), "sign off")["ok"]
+
+
 def owners(y: Yerkd, reason: str = "", kept: str = "") -> None:
     """The owner's two lists as a conversion and his keeps leave them: `reason`, NO_REASON's rows; `kept`, KEPT's."""
     (y.memory.root / lessons.NO_REASON).write_text(reason)

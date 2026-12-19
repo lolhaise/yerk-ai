@@ -1211,6 +1211,14 @@ def gate_off(s: Settings) -> bool:
     return s.state is not None and (s.state / lessons.GATE_OFF).exists()
 
 
+def looked(root: Path, have: list[lessons.Lesson] | None = None) -> str:
+    """The store's live lessons as a filing's checks read them (the try's lesson, same()'s lessons for the clash), one hash of every
+    live lesson's file, its front matter and words: memory.rule_lesson compares it under the lock with the store as it stands."""
+    if have is None and not lessons.converted(root):
+        return ""
+    return hashlib.sha1("\0".join(x.text() for x in (lessons.store(root) if have is None else have)).encode()).hexdigest()
+
+
 def tried(was: lessons.Lesson | None, text: str, daily: Path, dropped: Any = ()) -> dict[str, list[str]]:
     """A replace in place tried on its lesson's own examples: each Landed or Bounced cite of the old words that still resolves
     (shape.cited) is carried into the new words, or named in `dropped` (`older`'s `cite | dropped: why`, curate.dropped)."""
@@ -1227,7 +1235,7 @@ def tried(was: lessons.Lesson | None, text: str, daily: Path, dropped: Any = ())
 
 def rule(s: Settings, room: str, mid: str, job: str, text: str, cap: int = 0, log: DailyLog | None = None,
          books: dict[str, str] | None = None, on: tuple[str, ...] = (), also: tuple[tuple[Path, int, str], ...] = (),
-         acronyms: frozenset[str] | None = None, read: Any = None, dropped: Any = ()) -> dict[str, Any]:
+         acronyms: frozenset[str] | None = None, read: Any = None, dropped: Any = (), saw: str | None = None) -> dict[str, Any]:
     """How a job is done from now on, from an owner's room, into RULES: the one file every room starts with and hears
     from on its next message when it changes (context.news), shared so read_memory reads it anywhere. One line with its
     room, message and time; the job's live line before it, in RULES or TOPIC_RULES, is marked superseded by the new one, never
@@ -1239,8 +1247,10 @@ def rule(s: Settings, room: str, mid: str, job: str, text: str, cap: int = 0, lo
     filing loads on beside its job's words, in place of what its own words name (an [on: ...] mark before its trailer); a topic filing
     naming none keeps its job's live topic rule's. `replaced` names every line of its job it marked, in either file, and each of
     `also` (path, line, its text when listed: another job's line in either file on the same thing, curate.same) it marked by the new
-    line, the one still holding those words. A line out of the prompting guide's shape or the Claude docs' lesson shape is never filed (unshaped)."""
+    line, the one still holding those words. A line out of the prompting guide's shape or the Claude docs' lesson shape is never filed (unshaped).
+    `saw` (looked): the store as the caller's checks read it (tool_rule's, before same()), else as this call's own read it."""
     job, body = one_line(job).strip(" :").lower(), one_line(text)
+    saw = looked(s.root) if saw is None else saw              # before any check reads the store
     on = tuple(dict.fromkeys(t for x in on if (t := " ".join(re.sub(r"[,()\[\]]", " ", x).split()))))    # no comma or bracket: the mark's
     if not job or not body:
         return {"ok": False, "error": "a rule needs the job's short name and how it is done, both as text"}
@@ -1249,7 +1259,7 @@ def rule(s: Settings, room: str, mid: str, job: str, text: str, cap: int = 0, lo
     if bad := [t for t in on if not wants(t)]:
         return {"ok": False, "error": f"nothing filed: a trigger needs a word that names something, not only words like a, the or how: {'; '.join(bad)}"}
     if lessons.converted(s.root):
-        return rule_lesson(s, room, mid, job, body, log, on, also)
+        return rule_lesson(s, room, mid, job, body, log, on, also, saw=saw)
     path, head, at = s.root / RULES, f"- {job}: ", datetime.now(timezone.utc).astimezone(s.tz)
     tail, tier, stripped, k, rooms, cues, swapped = f" ({room}, {at:%Y-%m-%d %H:%M:%S%:z}) [m:{mid}]", s.root / TOPIC_RULES, list[str](), 0, list[str](), list[str](), list[int]()
     new = f"{head}{body}{tail}"
@@ -1331,13 +1341,15 @@ def uncapped_install(s: Settings) -> bool:
 
 
 def rule_lesson(s: Settings, room: str, mid: str, job: str, body: str, log: DailyLog | None, on: tuple[str, ...],
-                also: tuple[tuple[Path, int, str], ...] = (), slug: str = "") -> dict[str, Any]:
+                also: tuple[tuple[Path, int, str], ...] = (), slug: str = "", saw: str | None = None) -> dict[str, Any]:
     """memory.rule on a converted store (lessons.py): the job's lesson replaced in place (`slug`, else its job's first live lesson),
     its old words a note in the room's day log, where its history stays; else a new lesson, on its job's index line (a new job's
     line after the last). Each of `also` (another lesson on the same thing, curate.same) still holding its words is retired,
     replaced by this one. The index's limits are a reminder, never a refusal, as code-memory's own are: on a capped install a
     filing that takes rules.md near or past them is filed, and its result (`index`) says to shorten the index by merging or
-    dropping stale lessons; an uncapped one's result says nothing of it (uncapped_install)."""
+    dropping stale lessons; an uncapped one's result says nothing of it (uncapped_install). `saw` (looked): the store as the filing's
+    checks read it; changed since (another filing meanwhile), refused with words.RULE_MOVED, so the checks run again on the store as
+    it stands (the switch skips it, as it skips the parts); a retried call of the same filing writes nothing, as before."""
     from . import shape
     summary, rest = split_summary(body)
     at = datetime.now(timezone.utc).astimezone(s.tz)
@@ -1346,6 +1358,8 @@ def rule_lesson(s: Settings, room: str, mid: str, job: str, body: str, log: Dail
         was = next((x for x in have if x.slug == slug), None) if slug else next((x for x in have if x.job == job), None)
         if was is not None and (was.summary, was.body) == (summary, rest):          # a retried call
             return {"ok": True, "job": job, "cite": was.cite, "replaced": []}
+        if saw is not None and looked(s.root, have) != saw and not gate_off(s):    # the try and the clash read a store gone since
+            return {"ok": False, "error": words.RULE_MOVED}
         new = lessons.Lesson(was.slug if was else lessons.slug_of(job, {x.slug for x in have} | set(lessons.retired(s.root))), job,
                              summary, rest, was.cls if was else "shared", was.rooms if was else (), on or (was.on if was else ()),
                              f"{room}, {at:%Y-%m-%d %H:%M:%S%:z} [m:{mid}]")
