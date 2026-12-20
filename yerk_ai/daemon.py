@@ -49,6 +49,7 @@ from .config import (EFFORTS, REPO, SHELLS, STARTS, RoomTable, account_and_model
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, answers, fast_probe, made_for
 from .ledger import Ledger, problem_key
 from .lifted.classify import FailureTable
+from .lifted.clock import clock_line
 from .lifted.loopguard import LoopGuard
 from .lifted.systemd_notify import notify
 from .meters import Meters
@@ -4539,6 +4540,10 @@ class Yerkd:
             self.rooms[name].evidence.give(f"{prompt}\n{added}", recall=any(h in added for h in hooks.HEADS))
         return out
 
+    def room_now(self, name: str) -> datetime:
+        """The time now in the room's own zone: the clock note's reading (pre_tool), replaced in tests."""
+        return datetime.now(ZoneInfo(str(self.room_confs.get(name, {}).get("timezone") or "UTC")))
+
     def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any],
                  looked: str = "") -> tuple[dict[str, Any], str, str, int, Path | None]:
         """The PreToolUse gates in order: hardline, trash, restart, people-files, approval. (answer, line for the room, the line in its place
@@ -4605,9 +4610,13 @@ class Yerkd:
                                          cut=self.ledger.released_cut(name, rule, key, bound, self.started))
                 model += words.STANDING_HINT.format(word=self.gates.word) if rule == gates.STANDING and to and self.admin(name) else ""
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
-        if v is None:                 # no gate has a word on it: a command with no description, all its card row can say, is asked for one
+        if v is None:                 # no gate has a word on it: a bare command is asked for a description, a time written ahead told the time now
             bare = tool == "Bash" and not str(ti.get("description") or "").replace("`", "").split()
-            return ({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words.STEP_UNSAID}} if bare else {}), "", "", 0, None
+            ahead = gates.ahead(tool, ti, now := self.room_now(name))     # its minutes (`later` is the schedule gate's above)
+            if ahead:
+                log.info("room %s: a time %d min ahead of the clock, told the time now", name, max(ahead))
+            said = "\n".join(([words.STEP_UNSAID] if bare else []) + ([words.CLOCK_AHEAD.format(clock=clock_line(now))] if ahead else []))
+            return ({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": said}} if said else {}), "", "", 0, None
         gid = self.ledger.gate(room=name, session_id=sid, turn=room.turn_key, gate=v.gate, decision=v.decision,
                                tool=tool, rule=v.rule, detail=v.detail, tool_use_id=str(payload.get("tool_use_id") or "") or None)
         hold, in_place, held = 0, "", None
