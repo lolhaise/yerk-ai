@@ -12,6 +12,8 @@ import net from "node:net";
 import { isPrivateHost } from "./fetch/util.js";
 
 export const REFUSAL = "refused by the room's browser wall: a private address (this machine, its network) never opens here";
+// A host on the install's own-browser list (ownBrowserHosts, fetch/util.js ownBrowserHost), refused by name before any lookup.
+export const OWN_REFUSAL = "refused by the room's browser wall: this site is on the install's own-browser list (ownBrowserHosts), read only in the owner's own browser";
 
 // The default judge: a host may be reached when it is public by name and every address it resolves to is public; it is
 // reached at the first IPv4 one of those addresses, else the first (a machine without IPv6 still reaches a host that has
@@ -33,12 +35,20 @@ export async function judgeHost(host, lookup = (h) => dns.lookup(h, { all: true 
 const HOP = new Set(["proxy-authorization", "proxy-connection", "proxy-authenticate"]);
 
 // Starts the wall. `judge(host, port)` answers { ok, address }; the tests pass one that calls a loopback test server public
-// by its port. Answers { port, server, close }.
-export async function startWall({ judge = (host) => judgeHost(host) } = {}) {
+// by its port. `own(host)` is true for a host on the install's own-browser list: refused with its own line, before the
+// judge, so no lookup and no connection is made for it. Answers { port, server, close }.
+export async function startWall({ judge = (host) => judgeHost(host), own = () => false } = {}) {
   const sockets = new Set();
-  const refuse = (res) => {
+  const listed = (host) => {
+    try {
+      return own(host) === true;
+    } catch {
+      return true; // a list that cannot be read refuses
+    }
+  };
+  const refuse = (res, line = REFUSAL) => {
     res.writeHead(403, { "content-type": "text/plain; charset=utf-8", "x-yerk-wall": "refused", connection: "close" });
-    res.end(REFUSAL + "\n");
+    res.end(line + "\n");
   };
   const server = http.createServer(async (req, res) => {
     let u;
@@ -51,6 +61,7 @@ export async function startWall({ judge = (host) => judgeHost(host) } = {}) {
     if (u.protocol !== "http:") return refuse(res);
     const port = Number(u.port || 80);
     const host = u.hostname.replace(/^\[|\]$/g, "");
+    if (listed(host)) return refuse(res, OWN_REFUSAL);
     const j = await Promise.resolve(judge(host, port)).catch(() => ({ ok: false }));
     if (!j?.ok || !j.address) return refuse(res);
     const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !HOP.has(k)));
@@ -71,6 +82,7 @@ export async function startWall({ judge = (host) => judgeHost(host) } = {}) {
     const m = /^\[?([^\]]+?)\]?:(\d{1,5})$/.exec(req.url || "");
     const host = m ? m[1] : "";
     const port = m ? Number(m[2]) : 0;
+    if (m && listed(host)) return sock.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nX-Yerk-Wall: refused\r\nConnection: close\r\n\r\n${OWN_REFUSAL}\n`);
     const j = m ? await Promise.resolve(judge(host, port)).catch(() => ({ ok: false })) : { ok: false };
     if (!j?.ok || !j.address) return sock.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nX-Yerk-Wall: refused\r\nConnection: close\r\n\r\n${REFUSAL}\n`);
     const up = net.connect(port, j.address, () => {

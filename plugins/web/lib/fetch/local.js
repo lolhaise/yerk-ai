@@ -17,10 +17,10 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { takeWindow } from "../common.mjs";
 import { readAnswers, writtenQuestion } from "./commons.js";
-import { detectChallenge, judgePage } from "./detect.js";
+import { detectChallenge, judgePage, saysNotThere } from "./detect.js";
 import { DOCUMENT_CAP, documentKind, mayBeDocument } from "./document.js";
 import { collapse, extractHtml } from "./extract.js";
-import { isPrivateHost, readJson, recordUsage, sleep, writeJsonAtomic } from "./util.js";
+import { isPrivateHost, ownBrowserHost, readJson, recordUsage, sleep, writeJsonAtomic } from "./util.js";
 
 const CHROME_MAJOR = "146";
 const BROWSER_HEADERS = {
@@ -222,12 +222,18 @@ export async function judgeRendered({ p, url, settings, extractMode, rung }) {
   const judged = judgePage({ status: p.status, html: p.html || "", finalUrl: p.finalUrl || url, ex, minVisibleChars: settings.minVisibleChars, hardFloor: settings.minVisibleCharsHard });
   const titleCandidates = [p.title, ex.title, ...Array.from(String(p.html || "").matchAll(/<title[^>]*>([\s\S]*?)<\/title>/gi), (m) => m[1]), ...Array.from(String(p.html || "").matchAll(/<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']*)["']/gi), (m) => m[1])];
   if (titleCandidates.some((t) => /^\s*(undefined|null|\[object Object\])\b/i.test(String(t || "")) || /^\s*General PDP Template\b/i.test(String(t || "")))) {
-    return { rung, ok: false, wall: "empty", outcome: "thin:render_empty", status: p.status, verdict: "thin", why: "render_empty", ex };
+    return { rung, ok: false, wall: "empty", outcome: "thin:render_empty", status: p.status, verdict: "thin", why: "render_empty", ex, finalUrl: p.finalUrl || url };
   }
   let verdict = judged.verdict;
   if (p.challengeWait?.timedOut && verdict === "thin") verdict = "challenge";
   if (verdict === "ok") return { rung, ok: true, status: p.status, finalUrl: p.finalUrl || url, ctype: "text/html", ex, outcome: "ok", verdict };
-  return { rung, ok: false, wall: verdict, outcome: `${verdict}${judged.why ? `:${judged.why}` : ""}`, status: p.status, verdict, why: judged.why, ex };
+  // A page that only says it is not there (detect.js saysNotThere): a 200 whose rendered words are the site's own "page not
+  // found" is thin for want of text, and every rung after this one hands back the same sentence. The site has answered, so
+  // the rung does, short, and the climb ends here. Thin only: a challenge, an empty render or a wait that timed out is not one.
+  if (verdict === "thin" && !p.challengeWait?.timedOut && String(ex.content ?? "").trim() && saysNotThere(collapse(p.innerText || "") || ex.visibleText || "")) {
+    return { rung, ok: true, status: p.status, finalUrl: p.finalUrl || url, ctype: "text/html", ex, outcome: "ok:not_there", short: true, verdict };
+  }
+  return { rung, ok: false, wall: verdict, outcome: `${verdict}${judged.why ? `:${judged.why}` : ""}`, status: p.status, verdict, why: judged.why, ex, finalUrl: p.finalUrl || url }; // where it landed: the ladder's guard reads it
 }
 
 // ---- F1: plain local fetch -----------------------------------------------------
@@ -268,6 +274,7 @@ export function localNetWall(err) {
   if (/CERT|SSL|TLS|self.signed|unable to verify/i.test(msg)) return "tls_error";
   if (code === "TOO_LARGE") return "too_large";
   if (code === "PRIVATE_HOST") return "invalid_url";
+  if (code === "OWN_BROWSER") return "own_browser_only";
   if (code === "TOO_MANY_REDIRECTS") return "connection_failed";
   return "connection_failed";
 }
@@ -288,10 +295,17 @@ async function isPublicTarget(hostname, checkDns, block) {
   }
 }
 
-export async function fetchPublicOnly(url, init, fetchImpl, block, maxHops = 10) {
+// `own(host)`: the install's own-browser list (util.js ownBrowserHost). A hop to a listed host is refused as a private one
+// is, before its request and before any lookup of its name: the rung ends own_browser_only and the climb with it.
+export async function fetchPublicOnly(url, init, fetchImpl, block, { maxHops = 10, own = () => false } = {}) {
   let cur = url;
   for (let hop = 0; hop <= maxHops; hop++) {
     const u = new URL(cur);
+    if (own(u.hostname)) {
+      const e = new Error("refused a host on the install's own-browser list");
+      e.code = "OWN_BROWSER";
+      throw e;
+    }
     if (!/^https?:$/.test(u.protocol) || !(await isPublicTarget(u.hostname, fetchImpl === fetch, block))) {
       const e = new Error(`refused a private or non-web target: ${u.protocol}//${u.hostname}`);
       e.code = "PRIVATE_HOST";
@@ -325,7 +339,7 @@ export async function localFetchRung({ url, settings, extractMode, signal, timeo
   let hopFinal;
   try {
     const sig = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
-    ({ res, finalUrl: hopFinal } = await fetchPublicOnly(url, { headers: browserHeaders(settings), signal: sig }, fetchImpl, settings.blockPrivateHosts));
+    ({ res, finalUrl: hopFinal } = await fetchPublicOnly(url, { headers: browserHeaders(settings), signal: sig }, fetchImpl, settings.blockPrivateHosts, { own: (h) => ownBrowserHost(settings, h) }));
     buf = await readCapped(res, mayBeDocument(res.headers.get("content-type")) ? Math.max(settings.localMaxBytes, DOCUMENT_CAP) : settings.localMaxBytes);
   } catch (err) {
     if (signal?.aborted) throw err;
@@ -333,7 +347,7 @@ export async function localFetchRung({ url, settings, extractMode, signal, timeo
     // A DNS failure from this machine is a DNS failure everywhere, and a private target is refused on
     // every rung; anything else may be a bot wall (TLS fingerprint resets) or Node's missing
     // intermediate certificates, so let a browser try.
-    return { rung: "F1", ok: false, wall, outcome: `net:${wall}`, ms: Date.now() - t0, next: wall === "dns_error" || wall === "invalid_url" ? "stop" : "F2" };
+    return { rung: "F1", ok: false, wall, outcome: `net:${wall}`, ms: Date.now() - t0, next: wall === "dns_error" || wall === "invalid_url" || wall === "own_browser_only" ? "stop" : "F2" };
   }
   recordUsage(settings, { localFetchCalls: 1, localBytes: buf.length });
   const status = res.status;

@@ -21,7 +21,7 @@ import { documentKind } from "./document.js";
 import { collapse, extractHtml, extractMarkdown, markdownToText } from "./extract.js";
 import { runSessionRung, wallFromNavError } from "./l3.js";
 import { closeLocalBrowser, localBrowserPresent, localBrowserRung, localBrowserState, localCooldownFor, localFetchRung, localTrawlRung, markLocalBlocked, rememberRead, siteMemoryPlan, takeLocalSlot } from "./local.js";
-import { appendCallLog, hostOf, isPrivateHost, recordUsage, resolveSettings, syncProjectUsage } from "./util.js";
+import { appendCallLog, hostOf, isPrivateHost, ownBrowserHost, recordUsage, resolveSettings, syncProjectUsage } from "./util.js";
 import { pausedFor, tellKeeper } from "../sites.mjs";
 
 const WALL_TEXT = {
@@ -46,6 +46,7 @@ const WALL_TEXT = {
   guest_choice: ["This Bookings page stayed on Microsoft's \"Sign in or continue as guest\" screen: its meeting types and open times show only after a click on Continue as guest, which only the machine's own browser (F2) makes, and no rung got past it.", "maybe", "Retry in a minute (the machine's browser may have been busy); if it stays, ask the page's owner for the open times in words."],
   empty: ["Every rung loaded the page but found no readable text.", "maybe", "The content may be inside an image, a canvas or an app that needs interaction."],
   offsite_redirect: ["A browser rung was sent off to another site by the page's scripts or its ads, and what loaded there is not this page.", "maybe", "Retry (an ad redirect is random); if the site it landed on is the page you actually want, fetch that URL directly; else open the page in the owner's own browser."],
+  own_browser_only: ["This site is on the install's own-browser list (ownBrowserHosts): no rung of this tool reads it, on this machine or at Browserbase.", "no", "In an owner room, open the page in the owner's own browser with the hands plug-in; in any other room, say that this site is not read from here. Do not call web_fetch, web_image or web_browser on this site again."],
 };
 
 // The same walls as a room that is not told what a call cost reads them (tools.mjs `told`), where WALL_TEXT names a price or a bill.
@@ -269,7 +270,8 @@ function successPayload({ url, win, attempts, extractMode, startedAt }) {
   const climbed = attempts.length > 1;
   const warnings = [];
   if (climbed) warnings.push(`fetch-plus read this at ${win.rung} after ${trail(attempts.slice(0, -1))}`);
-  if (win.short) warnings.push("fetch-plus: the rendered page is short; it may be partial");
+  if (win.outcome === "ok:not_there") warnings.push("fetch-plus: the site answered that this page does not exist, in its own words below"); // local.js judgeRendered
+  else if (win.short) warnings.push("fetch-plus: the rendered page is short; it may be partial");
   if (isBookingsPage(url)) warnings.push(`fetch-plus read this Bookings page as a guest, in the anonymous view its share links open, with no sign-in${win.guest === "clicked" ? ", past its Continue as guest button" : ""}`); // the gate in runFetchPlus keeps its choice screen out of here
   // A written question (need 37): F1 asks for the answer the page loads after it opens (commons.js); no other rung can.
   if (win.answers) warnings.push(win.answers.note);
@@ -327,6 +329,7 @@ function failurePayload({ url, wall, attempts, extractMode, startedAt, host, par
 }
 
 function pickWall(attempts) {
+  if (attempts.some((a) => a.wall === "own_browser_only")) return "own_browser_only"; // a hop or a landing on the install's list ended it
   const last = attempts[attempts.length - 1];
   const l3 = attempts.find((a) => a.rung === "L3") || attempts.find((a) => a.rung === "L3n");
   // The ladder stopped because Browserbase refused (auth, quota, unreachable): name that,
@@ -384,6 +387,14 @@ function refuseOffsite(r, to) {
     landed = `${u.origin}${u.pathname}`; // no query string: an ad landing's tracking is not worth repeating
   } catch {}
   return { rung: r.rung, ok: false, wall: "offsite_redirect", verdict: "offsite", outcome: `offsite:${to}`, offsite: to, landed: landed.slice(0, 120), status: r.status, ms: r.ms, phases: r.phases, ctxNote: r.ctxNote, proxies: r.proxies, proxyRetry: r.proxyRetry, pictures: r.pictures, driver: r.driver, ...(r.billed ? { billed: true, seconds: r.seconds, bytes: r.bytes } : {}), ...(r.first ? { first: r.first } : {}) };
+}
+
+// A browser rung (F2, F3, L3n, L3) that landed on a host of the install's own-browser list (util.js ownBrowserHost): that
+// one request was made, and nothing after it is. Its text is dropped and the climb ends own_browser_only; a session's
+// spend fields are kept, as refuseOffsite keeps them. L1 and L2 cannot report where they landed (fetchRung), so a URL
+// off the list that redirects to a listed host is followed unseen there.
+function refuseOwn(r) {
+  return { rung: r.rung, ok: false, wall: "own_browser_only", verdict: "own_browser", outcome: "landed:own_browser_only", next: "stop", status: r.status, ms: r.ms, phases: r.phases, ctxNote: r.ctxNote, proxies: r.proxies, proxyRetry: r.proxyRetry, pictures: r.pictures, driver: r.driver, ...(r.billed ? { billed: true, seconds: r.seconds, bytes: r.bytes } : {}), ...(r.first ? { first: r.first } : {}) };
 }
 
 // ---- entry -----------------------------------------------------------------------
@@ -454,6 +465,10 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
     return fail("invalid_url");
   }
   if (!/^https?:$/.test(parsed.protocol) || (settings.blockPrivateHosts && isPrivateHost(parsed.hostname))) return fail("invalid_url");
+  // ownBrowserHosts (util.js ownBrowserHost): a site the install reads only in the owner's own browser gets no rung, free or
+  // Browserbase, before the key's check, site memory, the keeper's pause, the cooldown and the rate slot: nothing is asked
+  // of it, nothing of this machine's state changes, and the call log's row (an empty trail) is all it leaves.
+  if (ownBrowserHost(settings, parsed.hostname)) return fail("own_browser_only");
 
   creds = deps.credentials || {}; // the keys, read by tools.mjs from the private folder's secrets
   // The free rungs need no key; a missing key stops the ladder only where Browserbase starts.
@@ -476,7 +491,9 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
     const d = registrableDomain(hostOf(u || ""));
     if (d) allowed.add(d);
   };
+  // A landing on a host of the install's own-browser list ENDS the climb there (refuseOwn), whatever the rung read.
   const guard = (r) => {
+    if (ownBrowserHost(settings, hostOf(r?.finalUrl || r?.partial?.finalUrl || ""))) return refuseOwn(r);
     const to = r?.ok ? offsiteLanding({ url, finalUrl: r.finalUrl, allowed, settings }) : null;
     return to ? refuseOffsite(r, to) : r;
   };
