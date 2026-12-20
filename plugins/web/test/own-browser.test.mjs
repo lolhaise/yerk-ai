@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import http from "node:http";
 import { after, test } from "node:test";
+import { browse, closeBrowser, scan } from "../lib/browser.mjs";
 import { MONEY } from "../lib/common.mjs";
 import { runImage } from "../lib/fetch/image.js";
 import { describeWall, runFetchPlus, WALLS } from "../lib/fetch/ladder.js";
@@ -15,6 +17,7 @@ import { _test as local } from "../lib/fetch/local.js";
 import { DEFAULTS, flushPending, ownBrowserHost, resolveSettings } from "../lib/fetch/util.js";
 import { keeperOf, spawned } from "../lib/sites.mjs";
 import { webFetch, webImage } from "../lib/tools.mjs";
+import { judgeHost, OWN_REFUSAL, REFUSAL, startWall } from "../lib/wall.mjs";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "yerk-own-browser-test-"));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -296,4 +299,232 @@ test("a picture on a listed site: the same refusal with no seam called, the wall
   }
   assert.equal(said[0], said[1]);
   assert.doesNotMatch(said[1], MONEY);
+});
+
+// ---- D5: the room's own browser -----------------------------------------------------------------------------------------
+// A stand-in browser (as test/browser.test.mjs makes one, copied, never imported): each goto and each launch written down,
+// a page's address moved by `redirect` (url -> where it lands) or by a click, its text in `view`.
+const PUBLIC = async () => [{ address: "203.0.113.7", family: 4 }];
+const OWN_BROWSER = (what) => `web_browser did not open ${what}: this site is on the install's own-browser list (ownBrowserHosts). ${NEXT}`;
+function standIn({ redirect = {}, text = "Apply for the role", onClick = null } = {}) {
+  const gotos = [];
+  const launched = [];
+  const handlers = {};
+  let wallPort = 0;
+  // the wall's own check before the browser is handed out (browser.mjs proveWall): sent to the wall as a proxy request
+  const viaProxy = (url) => new Promise((resolve) => {
+    const r = http.request({ host: "127.0.0.1", port: wallPort, path: url }, (res) => {
+      res.resume();
+      resolve({ status: () => res.statusCode, headers: () => res.headers });
+    });
+    r.on("error", () => resolve(null));
+    r.end();
+  });
+  const pages = [];
+  const view = { text, title: "A made-up form" };
+  const controls = [{ i: 0, kind: "link", tag: "a", type: "a", label: "Where it goes", name: "", id: "", autocomplete: "", required: false, value: "" }];
+  const makePage = () => {
+    const page = {
+      at: "",
+      shut: false,
+      async goto(url) {
+        if (wallPort && url.startsWith(`http://127.0.0.1:${wallPort}/`)) return viaProxy(url);
+        if (url !== "about:blank") gotos.push(url);
+        this.at = redirect[url] ?? url;
+        return null;
+      },
+      url() { return this.at; },
+      async title() { return view.title; },
+      async evaluate(fn, arg) {
+        if (fn === scan) return structuredClone(controls);
+        return arg === undefined ? view.text : view.text.trim() === arg;
+      },
+      locator() {
+        return { click: async () => onClick?.(page, view) };
+      },
+      on(ev, fn) { (this.ons ??= {})[ev] = fn; },
+      isClosed() { return this.shut; },
+      async close() {
+        this.shut = true;
+        this.ons?.close?.();
+      },
+    };
+    pages.push(page);
+    return page;
+  };
+  const ctx = {
+    async route() {},
+    on(ev, fn) { handlers[ev] = fn; },
+    async newPage() {
+      const p = makePage();
+      handlers.page?.(p);
+      return p;
+    },
+    pages: () => pages.filter((p) => !p.shut),
+    async close() { handlers.close?.(); },
+  };
+  // the wall the browser started with, kept so a test can send a request through it as the browser would
+  const launch = async (settings, profile, wall) => (launched.push({ profile, wall }), (wallPort = wall.port), ctx);
+  return { gotos, launched, pages, view, deps: { launch, lookup: PUBLIC } };
+}
+const roomWork = () => fs.mkdtempSync(path.join(TMP, "room-work-"));
+const LISTED = { ownBrowserHosts: ["listed.example"] };
+
+test("web_browser: an open of a listed host is refused in words before anything else: no browser started for a fresh room, no tab, no keeper's tell, no request", async () => {
+  await closeBrowser();
+  const work = roomWork();
+  const k = keeperWith();
+  const b = standIn();
+  const s0 = spawned.count;
+  const url = "https://apply.wrenboard.example/form/3";
+  const r = await browse({ action: "open", url }, { work, settings: { ownBrowserHosts: ["wrenboard.example"] }, deps: { ...b.deps, keeper: k.keeper } });
+  assert.deepEqual(r, { refused: OWN_BROWSER(url) });
+  const dot = await browse({ action: "open", url: "https://apply.wrenboard.example./form/3" }, { work, settings: { ownBrowserHosts: ["wrenboard.example"] }, deps: { ...b.deps, keeper: k.keeper } });
+  assert.deepEqual(dot, { refused: OWN_BROWSER("https://apply.wrenboard.example./form/3") });
+  assert.deepEqual([b.launched.length, b.pages.length, b.gotos.length], [0, 0, 0]);
+  assert.equal(fs.existsSync(path.join(work, "browser")), false);
+  assert.equal(spawned.count, s0);
+  assert.equal(fs.existsSync(path.join(k.dir, "args.jsonl")), false);
+  await closeBrowser();
+});
+
+test("web_browser: a tab that a redirect, a link or the page's own navigation takes to a listed host is closed and the call refused in the same words, none of its page read", async () => {
+  // a redirect at the open
+  await closeBrowser();
+  const b = standIn({ redirect: { "https://jobs.example.org/go": "https://www.listed.example/landing" }, text: "A listed page that says quokka" });
+  const r = await browse({ action: "open", url: "https://jobs.example.org/go" }, { work: roomWork(), settings: LISTED, deps: b.deps });
+  assert.deepEqual(Object.keys(r), ["refused"]);
+  assert.equal(r.refused.replace(/^web_browser did not open the page tab \d+ went/, "web_browser did not open the page tab N went"), OWN_BROWSER("the page tab N went on to (the tab is closed)"));
+  assert.doesNotMatch(JSON.stringify(r), /quokka|landing/);
+  assert.equal(b.pages[0].shut, true);
+  // a link clicked
+  await closeBrowser();
+  const work = roomWork();
+  const c = standIn({ onClick: (page, view) => ((page.at = "https://listed.example./after-the-link"), (view.text = "A listed page that says quokka")) });
+  const out = await browse({ action: "open", url: "https://jobs.example.org/apply" }, { work, settings: LISTED, deps: c.deps });
+  const tab = /in tab (\d+)/.exec(out)[1];
+  const clicked = await browse({ action: "click", tab, label: "Where it goes" }, { work, settings: LISTED, deps: c.deps });
+  assert.deepEqual(clicked, { refused: OWN_BROWSER(`the page tab ${tab} went on to (the tab is closed)`) });
+  assert.doesNotMatch(JSON.stringify(clicked), /quokka|after-the-link/);
+  assert.equal(c.pages[0].shut, true);
+  assert.match((await browse({ action: "read", tab }, { work, settings: LISTED, deps: c.deps })).refused, /no tab/);
+  // the page's own navigation, met before a read
+  const out2 = await browse({ action: "open", url: "https://jobs.example.org/apply" }, { work, settings: LISTED, deps: c.deps });
+  const tab2 = /in tab (\d+)/.exec(out2)[1];
+  c.pages.at(-1).at = "https://jobs.listed.example/moved";
+  c.view.text = "A listed page that says quokka";
+  const read = await browse({ action: "read", tab: tab2 }, { work, settings: LISTED, deps: c.deps });
+  assert.deepEqual(read, { refused: OWN_BROWSER(`the page tab ${tab2} went on to (the tab is closed)`) });
+  assert.equal(c.pages.at(-1).shut, true);
+  await closeBrowser();
+});
+
+test("web_browser: a host off the list opens as before beside a listed one, and with the list emptied the listed host opens", async () => {
+  await closeBrowser();
+  const b = standIn();
+  const work = roomWork();
+  assert.match(await browse({ action: "open", url: "https://notlisted.example/apply" }, { work, settings: LISTED, deps: b.deps }), /^web_browser opened https:\/\/notlisted\.example\/apply in tab \d+/);
+  assert.match(await browse({ action: "open", url: "https://listed.example/apply" }, { work, settings: { ownBrowserHosts: [] }, deps: b.deps }), /^web_browser opened https:\/\/listed\.example\/apply in tab \d+/);
+  assert.match(await browse({ action: "open", url: "https://listed.example/apply" }, { work, settings: {}, deps: b.deps }), /^web_browser opened https:\/\/listed\.example\/apply in tab \d+/);
+  assert.deepEqual(b.gotos, ["https://notlisted.example/apply", "https://listed.example/apply", "https://listed.example/apply"]);
+  await closeBrowser();
+});
+
+async function served(handler) {
+  const srv = http.createServer(handler);
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  return srv;
+}
+function viaWall(port, target) {
+  return new Promise((resolve) => {
+    const r = http.request({ host: "127.0.0.1", port, path: target, headers: { host: new URL(target).host } }, (res) => {
+      let body = "";
+      res.on("data", (d) => (body += d));
+      res.on("end", () => resolve({ status: res.statusCode, wall: res.headers["x-yerk-wall"], body }));
+    });
+    r.on("error", (e) => resolve({ status: 0, body: String(e.message) }));
+    r.end();
+  });
+}
+function tunnel(port, target) {
+  return new Promise((resolve) => {
+    const r = http.request({ host: "127.0.0.1", port, method: "CONNECT", path: target });
+    r.on("connect", (res, sock, head) => {
+      if (res.statusCode !== 200) {
+        let body = head?.toString() ?? "";
+        sock.on("data", (d) => (body += d));
+        sock.on("end", () => resolve({ status: res.statusCode, wall: res.headers["x-yerk-wall"], body }));
+        sock.on("error", () => resolve({ status: res.statusCode, wall: res.headers["x-yerk-wall"], body }));
+        return;
+      }
+      sock.write("GET /tunnelled HTTP/1.1\r\nHost: jobs.test\r\nConnection: close\r\n\r\n");
+      let body = "";
+      sock.on("data", (d) => (body += d));
+      sock.on("end", () => resolve({ status: 200, body }));
+    });
+    r.on("error", (e) => resolve({ status: 0, body: String(e.message) }));
+    r.end();
+  });
+}
+
+test("the wall: a plain request and a tunnel to a listed host get its 403 and its own line, judged by no lookup; a host off the list passes as before", async () => {
+  const hits = [];
+  const pub = await served((req, res) => {
+    hits.push(req.url);
+    res.end(`public ${req.url}`);
+  });
+  const P = pub.address().port;
+  const judged = [];
+  // every name here is the loopback test server's, public by its port: a listed host let through would reach it
+  const judge = async (host, port) => (judged.push(host), port === P ? { ok: true, address: "127.0.0.1" } : judgeHost(host, PUBLIC));
+  const wall = await startWall({ judge, own: (h) => ownBrowserHost(LISTED, h) });
+  try {
+    for (const target of [`http://listed.example:${P}/x`, `http://www.listed.example:${P}/x`, `http://listed.example.:${P}/x`]) {
+      assert.deepEqual(await viaWall(wall.port, target), { status: 403, wall: "refused", body: `${OWN_REFUSAL}\n` }, target);
+    }
+    for (const target of [`listed.example:${P}`, `jobs.listed.example:${P}`]) {
+      assert.deepEqual(await tunnel(wall.port, target), { status: 403, wall: "refused", body: `${OWN_REFUSAL}\n` }, target);
+    }
+    assert.deepEqual(judged, []);
+    assert.deepEqual(hits, []);
+    const ok = await viaWall(wall.port, `http://jobs.test:${P}/form`);
+    assert.deepEqual([ok.status, ok.body], [200, "public /form"]);
+    const through = await tunnel(wall.port, `notlisted.example:${P}`);
+    assert.equal(through.status, 200);
+    assert.match(through.body, /public \/tunnelled/);
+    assert.deepEqual(hits, ["/form", "/tunnelled"]);
+    // a private address is still the wall's other refusal
+    assert.deepEqual(await viaWall(wall.port, `http://127.0.0.1:${P + 1 === 65536 ? P - 1 : P + 1}/x`), { status: 403, wall: "refused", body: `${REFUSAL}\n` });
+  } finally {
+    await wall.close();
+    pub.close();
+  }
+  // with no list the wall is as it was: the listed name is judged and reaches the test server
+  const pub2 = await served((req, res) => res.end("public"));
+  const P2 = pub2.address().port;
+  const plain = await startWall({ judge: async (host, port) => (port === P2 ? { ok: true, address: "127.0.0.1" } : { ok: false }) });
+  try {
+    assert.equal((await viaWall(plain.port, `http://listed.example:${P2}/x`)).status, 200);
+  } finally {
+    await plain.close();
+    pub2.close();
+  }
+});
+
+test("the room's browser starts its wall with the list it read: a listed host is refused at its wall, a host off the list passes", async () => {
+  await closeBrowser();
+  const pub = await served((req, res) => res.end(`public ${req.url}`));
+  const P = pub.address().port;
+  const b = standIn();
+  const judge = async (host, port) => (port === P ? { ok: true, address: "127.0.0.1" } : { ok: false });
+  try {
+    assert.match(await browse({ action: "open", url: "https://jobs.example.org/apply" }, { work: roomWork(), settings: LISTED, deps: { ...b.deps, judge } }), /^web_browser opened/);
+    const { wall } = b.launched[0];
+    assert.deepEqual(await viaWall(wall.port, `http://cdn.listed.example:${P}/x.js`), { status: 403, wall: "refused", body: `${OWN_REFUSAL}\n` });
+    assert.equal((await tunnel(wall.port, `listed.example:${P}`)).status, 403);
+    assert.deepEqual((await viaWall(wall.port, `http://cdn.notlisted.example:${P}/x.js`)).body, "public /x.js");
+  } finally {
+    await closeBrowser();
+    pub.close();
+  }
 });
