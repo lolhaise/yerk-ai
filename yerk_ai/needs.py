@@ -227,7 +227,9 @@ def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, 
     ability whose every filing is of its side (its count + 1), else a new need riding the first open one across the wall
     that rides none (`riding`: built once, live with it), else a new need; a new one numbered past every proposal of the
     day and every need of any day, the page's block written. A retried call files once. The answer names the room's own
-    words alone (`own`, `told`); `rides` is for the daemon, never the room (ANSWER)."""
+    words alone (`own`, `told`); `rides` and `test_held` are for the daemon, never the room (ANSWER). `sender` is the turn's
+    role (room.turn_role), stamped on the filing: a new need a test sender's turn files is held in this one write (HELD), told
+    as any new need is, and any other turn's filing leaves such a need out, a need of its own built as if it were not there."""
     a: dict[str, Any] = {k: one_line(v).strip() for k, v in (("asked", asked), ("tried", tried), ("needed", needed), ("shadow", shadow))}
     if not (a["asked"] and a["tried"] and a["needed"]):
         return {"ok": False, "error": "a need is three things, each as text: what was asked, what you tried, what you needed"}
@@ -238,7 +240,8 @@ def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, 
             rows = load(state)
         except Unreadable as e:
             return {"ok": False, "error": str(e)}
-        like = [x for x in rows if x.get("state") not in CLOSED and same(str(x["ability"]), a["needed"])]
+        like = [x for x in rows if x.get("state") not in CLOSED and same(str(x["ability"]), a["needed"])   # a test sender's
+                and (sender == TEST or not (x.get("state") == "held" and x.get("held_by")))]   # held need: only its own kind's
         r = next((x for x in like if {side(y) for y in x["asks"]} == {side(a)}), None)
         again = r is not None and any((x["room"], x["mid"], x["needed"]) == (room, mid, a["needed"]) for x in r["asks"])
         if r is None:

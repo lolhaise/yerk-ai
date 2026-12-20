@@ -221,3 +221,55 @@ def test_any_change_of_state_ends_the_mark(pipe):  # noqa: F811
     assert len(y.workers.launcher.calls) == 1
     needs.update(y.memory, y.state, kept["day"], kept["n"], {"worker": ""})
     assert row(y, kept["day"], kept["n"])["held_by"] == "test-webhook"
+
+
+# D4: a person's or the owner's filing never meets it
+@pytest.mark.parametrize("senders", [("owner",), (HARNESS,), ()], ids=["owner", "yerk", "none"])
+def test_needs_of_the_owners_turn_yerks_own_turn_and_a_turn_with_no_message_build_as_today(pipe, senders):  # noqa: F811
+    """The owner's turn, Yerk's own (a worker's report, a job's result) and a turn with no message in it: built at once, as
+    before, never marked."""
+    y, rec, hub, units, rooms = pipe
+    r = files(y, "example-room", *senders)
+    got = row(y, r["day"])
+    assert words.NEED_STARTS.format(n=needs.called(y.state, got), room="example-room", ability=ASK[2]) in rec.lines
+    assert got["state"] == "building" and "held_by" not in got and len(y.workers.launcher.calls) == 1
+
+
+def test_the_owners_filing_of_an_ability_a_test_sender_filed_first_is_a_need_of_its_own(pipe):  # noqa: F811
+    """The owner's filing of an ability a test sender's turn filed first never folds into the held need: it is a need of its
+    own, built at once, and the test sender's stays held for a person."""
+    y, rec, hub, units, rooms = pipe
+    t, o = files(y, "example-room", "test-webhook"), files(y, "example-room", "owner")
+    assert (t["n"], o["n"], o["folded"]) == (1, 2, False)
+    assert held(y, t["day"], 1) and row(y, o["day"], 2)["state"] == "building" and len(y.workers.launcher.calls) == 1
+
+
+def test_a_test_senders_filing_folds_into_an_open_need_and_starts_nothing(pipe):  # noqa: F811
+    """A test sender's filing of an ability the owner's need is being built for is counted on it, as before: no second
+    builder, its state as it was, no mark."""
+    y, rec, hub, units, rooms = pipe
+    o = files(y, "example-room", "owner")
+    t = files(y, "example-room", "test-webhook")
+    got = row(y, o["day"])
+    assert (t["n"], t["folded"], t["count"]) == (1, True, 2) and got["state"] == "building" and "held_by" not in got
+    assert len(y.workers.launcher.calls) == 1
+
+
+def test_a_need_held_for_another_reason_still_takes_the_owners_filing(pipe):  # noqa: F811
+    """A need held for a reason of its own (no mark) takes the owner's filing of its ability as before: folded, counted, and
+    nothing starts."""
+    y, rec, hub, units, rooms = pipe
+    r = needs.file(y.memory, y.state, "example-room", "m-0", *ASK, mine=y.owner)
+    needs.update(y.memory, y.state, r["day"], r["n"], {"state": "held", "why": "a placeholder reason of its own"})
+    o = files(y, "example-room", "owner")
+    assert (o["n"], o["folded"], o["count"]) == (1, True, 2) and row(y, r["day"])["state"] == "held" and y.workers.launcher.calls == []
+
+
+def test_a_persons_message_in_a_room_a_test_sender_wrote_in_builds_as_today(pipe):  # noqa: F811
+    """In a people room a test sender's turn files one ability (held); the person's own message there files another, built
+    at once: the hold is the message's, never the room's."""
+    y, rec, hub, units, rooms = pipe
+    t, p = files(y, "her-room", "test-webhook"), files(y, "her-room", "person", ask=BUS)
+    got = row(y, p["day"], p["n"])
+    assert held(y, t["day"], t["n"]) and got["state"] == "building" and len(y.workers.launcher.calls) == 1
+    assert words.NEED_STARTS.format(n=needs.called(y.state, got), room="her-room", ability=BUS[2]) in rec.lines
