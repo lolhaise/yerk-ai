@@ -45,7 +45,8 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
     "PreToolUse": "runs the gates in order (gates.py): hardline, trash (a delete rewritten into the trash), restart, people files (a "
     "write into another room's, one with people), approval; a "
     "call the daemon gave no answer for (down, slow past 8 s, an error) is refused, never run, with one line for the model; a "
-    "command no gate has a word on that came with no description, all its row on the card can say, runs and is asked for one beside its result",
+    "command no gate has a word on that came with no description, all its row on the card can say, runs and is asked for one beside its result; "
+    "a call that writes a clock time later than now runs and is told the time now beside its result",
     "PostToolUse": "times the call into the tool_times ledger, and a result holding a character a screen does not show (a TAG "
     "character, a bidirectional control: hidden.answer) it answers with that result, in its own shape, without them, which the model "
     "reads in its place; a result with none goes on as it came",

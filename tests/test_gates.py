@@ -14,12 +14,14 @@ import urllib.request
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from yerk_ai import card, evidence, gates, hooks, mcp_server, memindex, memory, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
+from yerk_ai.lifted.clock import clock_line
 from fake_channel import ConsoleChannel
 from yerk_ai.engine import SessionTable
 from yerk_ai.room import DIRECTIVE, NOTE_CHARS, SHAPE, YOU, Inbound
@@ -318,6 +320,191 @@ def test_a_command_with_no_description_is_asked_for_one_and_runs_as_it_would_hav
     assert [(r["gate"], r["decision"]) for r in y.ledger.rows(10, "gates")] == [("trash", "rewrite"), ("approval", "hold")]   # a note is no gate's row
     assert len(ch.notes) == 1 and "held" in ch.notes[0]                                         # and the room is told nothing of one
     assert words.STEP["bash"] in words.STEP_UNSAID and "`description`" in words.STEP_UNSAID and len(words.STEP_UNSAID) < 260
+
+
+# the clock note (2026-12-20): a call that writes a clock time later than now runs, and is told the time now beside its result.
+# A room is handed one [clock] line as its message comes; in one install a turn ran on for minutes and its notes set down steps
+# by times the clock had not reached. Each room's clock is pinned (pinned): no test here reads the real one through the note.
+TORONTO = ZoneInfo("America/Toronto")
+
+
+def pinned(y, *at):
+    """y.room_now replaced by a fixed time on Saturday 2026-12-05 in a made-up room's zone; the list of its reads beside it."""
+    now, reads = datetime(2026, 12, 5, *at, tzinfo=TORONTO), []
+
+    def room_now(name):
+        reads.append(name)
+        return now
+    y.room_now = room_now
+    return now, reads
+
+
+def pre_call(y, tool, ti):
+    return call(y, {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": ti})
+
+
+def clock_note(now):
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words.CLOCK_AHEAD.format(clock=clock_line(now))}}
+
+
+def test_a_work_note_written_ahead_of_the_clock_is_told_the_time_now_and_runs(tmp_path):
+    y, room, ch = setup(tmp_path)                   # one command near a turn's end, its steps set down by times not yet come
+    now, _ = pinned(y, 11, 26, 58)
+    ti = {"command": "cat >> notes.md <<'EOF'\n## Rank check\n- at 11:28 it ranked third\n- at 11:29 the list moved\n"
+                     "- At 11:32 it held, about three minutes\nEOF", "description": "adding the rank check to the notes"}
+    assert gates.ahead("Bash", ti, now) == [2, 3, 6]
+    assert pre_call(y, "Bash", ti) == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": words.CLOCK_AHEAD.format(
+        clock="[clock] Saturday 2026-12-05 11:26 EST")}}                                       # no decision, no new input: it runs
+    assert y.ledger.rows(10, "gates") == [] and ch.notes == []                                # no gate's row; the room is told nothing
+    assert [(r["event"], r["outcome"]) for r in y.ledger.rows(10, "hook_calls")] == [("PreToolUse", "context")]
+
+
+def test_a_block_headed_ahead_of_its_writing_is_told_the_time_now(tmp_path):
+    y, room, ch = setup(tmp_path)
+    now, _ = pinned(y, 10, 50, 10)
+    ti = {"file_path": str(tmp_path / "notes.md"), "content": "## 10:55\n- the board read green\n- two rows were added\n"}
+    assert gates.ahead("Write", ti, now) == [5] and pre_call(y, "Write", ti) == clock_note(now)
+
+
+def test_a_planned_time_goes_ahead_never_refused_and_the_note_allows_it(tmp_path):
+    y, room, ch = setup(tmp_path)
+    now, _ = pinned(y, 13, 0, 0)
+    plan = {"file_path": str(tmp_path / "plan.md"), "content": "The call is at 2:30."}           # 14:30, the nearer: past the hour
+    assert gates.ahead("Write", plan, now) == [] and pre_call(y, "Write", plan) == {}
+    soon = {**plan, "content": "The call is at 13:20."}                                       # by its words a plan, all the same noted
+    out = pre_call(y, "Write", soon)
+    assert gates.ahead("Write", soon, now) == [20] and out == clock_note(now) and "permissionDecision" not in json.dumps(out)
+    assert "planned ahead stands" in out["hookSpecificOutput"]["additionalContext"]
+
+
+def test_a_time_inside_a_link_is_no_time_written(tmp_path):
+    y, room, ch = setup(tmp_path)
+    now, _ = pinned(y, 11, 26, 58)
+    linked = {"file_path": str(tmp_path / "seen.md"), "content": "- the clip: https://example.com/v?t=11:40 (its second half)\n"}
+    assert gates.ahead("Write", linked, now) == [] and pre_call(y, "Write", linked) == {}
+    plain = {**linked, "content": "- the clip at 11:40 (its second half)\n"}
+    assert gates.ahead("Write", plain, now) == [14] and pre_call(y, "Write", plain) == clock_note(now)
+
+
+def test_a_version_number_is_no_clock_time(tmp_path):
+    y, room, ch = setup(tmp_path)
+    now, _ = pinned(y, 11, 26, 58)
+    ti = {"command": "echo 'pinned to 11.28'", "description": "saying the pinned version"}
+    assert gates.ahead("Bash", ti, now) == [] and pre_call(y, "Bash", ti) == {}
+    ti = {**ti, "command": "echo 'pinned to 11:28'"}
+    assert gates.ahead("Bash", ti, now) == [2] and pre_call(y, "Bash", ti) == clock_note(now)
+
+
+def test_a_time_passed_or_one_minute_ahead_gets_nothing(tmp_path):
+    y, room, ch = setup(tmp_path)
+    now, _ = pinned(y, 11, 26, 58)
+    for said, minutes in (("at 11:20", []), ("at 11:27", []), ("at 11:28", [2]), ("at 12:26", [60]), ("at 12:27", [])):   # the grace, the ceiling
+        ti = {"file_path": str(tmp_path / "log.md"), "content": f"- {said} the queue was read\n"}
+        assert gates.ahead("Write", ti, now) == minutes and pre_call(y, "Write", ti) == (clock_note(now) if minutes else {}), said
+
+
+def test_a_date_beside_a_time_names_its_day_and_a_dates_day_is_never_an_hour(tmp_path):
+    y, room, ch = setup(tmp_path)
+    now, _ = pinned(y, 12, 0, 0)
+    for text, minutes in (("Dec 5 12:40 checked", [40]), ("2026-12-06 12:40", []), ("2026-12-05T12:40", [40]), ("on Dec 12 30 people came", [])):
+        ti = {"file_path": str(tmp_path / "log.md"), "content": text}
+        assert gates.ahead("Write", ti, now) == minutes and pre_call(y, "Write", ti) == (clock_note(now) if minutes else {}), text
+
+
+def test_a_bare_command_that_writes_ahead_gets_both_notes_in_one_answer(tmp_path):
+    y, room, ch = setup(tmp_path)
+    now, _ = pinned(y, 11, 26, 58)
+    assert pre_call(y, "Bash", {"command": "echo '- at 11:40 the list moved' >> notes.md"}) == {"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "additionalContext": words.STEP_UNSAID + "\n" + words.CLOCK_AHEAD.format(clock=clock_line(now))}}
+
+
+def test_a_gates_word_stays_the_whole_answer_when_the_call_writes_a_time_ahead(tmp_path):
+    y, room, ch = setup(tmp_path)
+    now, reads = pinned(y, 11, 26, 58)
+    ti = {"command": 'git commit -m "at 11:40" && git push origin main', "description": "pushing the fix"}
+    assert gates.ahead("Bash", ti, now) == [14]                                               # the note was due
+    held = pre_call(y, "Bash", ti)["hookSpecificOutput"]                                     # and the hold's word is the whole answer
+    assert held == {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": held["permissionDecisionReason"]}
+    assert "read as this call came" not in json.dumps(held) and reads == []                  # the clock is read on the note's road only
+
+
+def test_only_the_text_a_call_writes_is_read_for_a_time(tmp_path):
+    y, room, ch = setup(tmp_path)
+    now, _ = pinned(y, 11, 26, 58)
+    job = {"action": "add", "name": "board", "kind": "note", "when": "2026-12-05 11:50", "what": "Look at the board again."}
+    for tool, ti in (("mcp__yerk__schedule", job),                                           # its `when` is the job's time: a plan
+                     ("mcp__yerk__remember", {"text": "The review of the board.", "due": "2026-12-05 11:50"}),
+                     ("Read", {"file_path": str(tmp_path / "11:40.md")}),
+                     ("Write", {"file_path": str(tmp_path / "a.py"), "content": 'START = "11:40"\n'}),   # a code file's times are literals
+                     ("Edit", {"file_path": str(tmp_path / "notes.md"), "old_string": "- at 11:40 the list moved",
+                               "new_string": "- at 11:40 the list moved twice"}),                   # a time it keeps is no time it writes
+                     ("mcp__yerk__send", {"text": "at 11:40 the list moved"})):                    # a post, no record of the room's own
+        assert gates.ahead(tool, ti, now) == [] and pre_call(y, tool, ti) == {}, tool
+    for tool, ti in (("mcp__yerk__schedule", {**job, "what": "Look again: at 11:40 the list moved."}),
+                     ("mcp__yerk__remember", {"text": "at 11:40 the list moved"})):
+        assert gates.ahead(tool, ti, now) == [14] and pre_call(y, tool, ti) == clock_note(now), tool
+
+
+def test_the_clock_note_opens_with_the_time_now_and_allows_a_plan(tmp_path):
+    y, room, ch = setup(tmp_path)
+    now, _ = pinned(y, 11, 26, 58)
+    said = pre_call(y, "Write", {"file_path": str(tmp_path / "log.md"), "content": "- at 11:40 the list moved\n"})["hookSpecificOutput"]
+    said = said["additionalContext"]                                                          # as the room is told it
+    assert said == words.CLOCK_AHEAD.format(clock=clock_line(now)) and said.startswith(clock_line(now) + ", read as this call came.")
+    assert "planned ahead stands" in said and "Nothing here needs a reply" in said
+    assert not any(w in said.lower() for w in ("refus", "do not", "never", "wrong"))
+    assert len(words.CLOCK_AHEAD.format(clock=clock_line(datetime(2026, 12, 9, 11, 26, tzinfo=TORONTO)))) < 300     # a Wednesday
+
+
+def test_mechanics_says_a_call_writing_a_later_time_is_answered_with_the_time_now():
+    assert Path(gates.__file__).with_name("mechanics.md").read_text().splitlines()[2] == (
+        "- Each room message has a `[clock]` line (work out relative times from it; it is the time the message came, and a call that "
+        "writes a later time is answered with the time now) and a `[message]` line (room, sender, privacy class).")
+
+
+def test_a_call_with_no_time_is_answered_as_before_and_starts_nothing(tmp_path, monkeypatch):
+    y, room, ch = setup(tmp_path)
+    now, reads = pinned(y, 11, 26, 58)
+
+    def started(*a, **k):
+        raise AssertionError(f"a process was started: {a[:1]}")
+    monkeypatch.setattr(subprocess, "run", started)
+    monkeypatch.setattr(subprocess, "Popen", started)
+    page = "- the list moved on, and the board read\n" * 25000                                # no time in it, and no cap on what is read
+    for tool, ti in (("Bash", {"command": "ls", "description": "listing the folder"}), ("Read", {"file_path": str(tmp_path / "long.md")}),
+                     ("Write", {"file_path": str(tmp_path / "long.md"), "content": page})):
+        reads.clear()
+        assert pre_call(y, tool, ti) == {} and len(reads) <= 1, tool                           # the clock read once a call at most
+    reads.clear()
+    out = pre_call(y, "Write", {"file_path": str(tmp_path / "long.md"), "content": page + "at 11:40 it moved"})   # its last line
+    assert out != {} and out == clock_note(now) and len(reads) <= 1
+    assert len(page) == 1_000_000 and not gates.clock_minutes(page, now)
+
+
+def test_the_rooms_now_is_read_in_its_own_zone(tmp_path):
+    y, room, ch = setup(tmp_path)
+    y.room_confs["east-room"], y.room_confs["plain-room"] = {"timezone": "America/Toronto"}, {}
+    assert y.room_now("example-room").tzinfo == ZoneInfo("UTC")                                  # its rooms.toml
+    assert y.room_now("east-room").tzinfo == TORONTO and y.room_now("plain-room").tzinfo == ZoneInfo("UTC")
+    assert abs(y.room_now("east-room").timestamp() - time.time()) < 60
+
+
+def test_a_time_past_midnight_written_before_it_is_ahead(tmp_path):
+    y, room, ch = setup(tmp_path)
+    now, _ = pinned(y, 23, 59, 0)
+    for said in ("at 12:05 AM", "at 00:05"):
+        ti = {"file_path": str(tmp_path / "log.md"), "content": f"- {said} the backup ran\n"}
+        assert gates.ahead("Write", ti, now) == [6] and pre_call(y, "Write", ti) == clock_note(now), said
+
+
+def test_a_zones_offset_after_a_time_is_no_time_of_its_own(tmp_path):
+    y, room, ch = setup(tmp_path)                    # "+05:30" and "+00:00" name a zone, never 5:30 or midnight
+    for at, text in (((17, 0, 0), "2026-12-05 21:30:00+05:30 the export ran"), ((23, 30, 0), "04:30:00+00:00 the export ran")):
+        now, _ = pinned(y, *at)
+        ti = {"file_path": str(tmp_path / "log.md"), "content": text}
+        assert gates.ahead("Write", ti, now) == [] and pre_call(y, "Write", ti) == {}, text
+    now, _ = pinned(y, 17, 0, 0)                     # the same time with a space before it is still read
+    assert gates.ahead("Write", {"file_path": str(tmp_path / "log.md"), "content": "at 17:30 the export ran"}, now) == [30]
 
 
 def test_a_restart_causing_write_is_refused_during_a_human_turn_or_a_rebuild_and_passes_otherwise(tmp_path):

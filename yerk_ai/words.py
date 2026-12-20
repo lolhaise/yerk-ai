@@ -134,6 +134,10 @@ STEP_N = "step {n}"                       # a room with people and card = "count
 # what the model is told beside the result of a command that came with no description, all its row has to say (daemon.pre_tool)
 STEP_UNSAID = ("This command came with no `description`, so its row on the room's card reads only \"running a command\". From the "
                "next command on, give each one a description: a few plain words on what the step is for. Nothing here needs a reply.")
+# what the model is told beside the result of a call that writes a clock time later than now (daemon.pre_tool, gates.ahead)
+CLOCK_AHEAD = ("{clock}, read as this call came. The call writes a time later than that: a time set down as passed is one read "
+               "from a clock, a length of time is two such reads apart, and a time planned ahead stands as it is. Nothing here "
+               "needs a reply.")
 WHY = {                                   # a failed turn, in plain words: the failure class, else the outcome
     "auth": "the account's login was refused", "quota": "out of usage on every account",
     "transient": "Claude was busy; ask again", "overflow": "the conversation is too long",
