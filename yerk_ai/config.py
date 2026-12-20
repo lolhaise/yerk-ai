@@ -400,7 +400,8 @@ YERKD_WORDS = {
                             "one past them waits, up to hold_wait_minutes, then exits 75 with nothing run (default none: no slots)",
               "cap_minutes": "a builder's minutes before it is stopped (default 60)",
               "auto": "the pipeline: a filed need is built, checked, read cold, merged, deployed and live with no person, one at a "
-                      "time, and one filed before it and never built is queued on its next tick (default true when the private "
+                      "time, and one filed before it and never built is queued on its next tick; one a test sender's message filed is "
+                      "held for `yerk needs build` (default true when the private "
                       "folder holds a GitHub login, secrets/github.token, else false; false: `yerk needs build` by hand, as before)",
               "fix_cap": "fix workers a need's PR gets for red checks or a cold read's fix first before it is held (default 2)",
               "checks_minutes": "minutes a PR's head waits, from the first status of its checks, for all of them before the need is "

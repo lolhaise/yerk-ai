@@ -12,6 +12,7 @@ itself this way: one need at a time (two open PRs that change the same lines con
   again by itself (workers.for_memory: it would only run out again). A need still filed that no build ever claimed (filed
   before the pipeline, or with auto off) is queued on a tick (`pickup`); one a build came back from stays, a person's call.
   At the daemon's start a need left building with no worker (the daemon died between the claim and its start) is queued (`begin`).
+  A need a test sender's message filed is never started here: needs.file holds it, and need_build's claim takes it by hand alone.
 - The watch (`tick`: its own task every EVERY seconds, and once each time the channel connects): built, then its PR
   (github.pr_for), then PR; a PR's head's checks all in ([needs] contexts) and green: the cold read; one red: a fix worker
   while fixes < [needs] fix_cap, else held. Two clocks a head, each in time not held (`run`), a new head starts both: no

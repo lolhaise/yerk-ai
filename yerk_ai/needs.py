@@ -20,6 +20,7 @@ for every room, so every room shares the same one best way of doing each thing.
 - The pipeline (pipeline.py, [needs] auto): one need at a time from filed to live, the rest queued, or up to [needs] at_once
   built, checked and read cold side by side, each landed one at a time; its states are below (FLIGHT, ROAD, CLOSED) and each
   one's words are `said`'s.
+- A new need a test sender's message filed is held in its filing's own write (HELD): only `yerk needs build` starts its builder.
 - Plug-ins (need 36 of 2026-11-02): an add-on whose code is a git repository of its own (`plugins`, from the rooms' mcp
   tables) is named in the brief, and a fix living there is built there on a branch of the need's name; the build's end
   records it (`ahead`), the cold read and a fix worker are handed it, the merge fast-forwards the checkout the rooms run (`land`).
