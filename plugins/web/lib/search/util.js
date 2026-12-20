@@ -7,6 +7,10 @@ import path from "node:path";
 export const PROVIDER_ID = "search-plus";
 // Every engine searchOrder may name. exa and parallel-paid need a key and are skipped without one.
 export const ENGINES = ["exa", "parallel-paid", "you", "parallel", "firecrawl", "duckduckgo"];
+// The engines that book no spend row (tools.mjs searchRows books exa and parallel-paid alone): each keyless, no account of the
+// install's behind it. A room on free reads only searches with these alone (provider.js runSearchPlus `free`); a list, not
+// "every engine but the keyed two", so an engine added later reaches such a room only once it is named here.
+export const FREE_ENGINES = ["you", "parallel", "firecrawl", "duckduckgo"];
 
 // Since 2026-10-19 (a quality shoot-out of every engine that could be tried for free): one order for
 // every engine, Exa (auto) first, Parallel paid (fast) second, You.com keyless third, Parallel's free

@@ -49,6 +49,38 @@ The plug-in runs outside a room's walls, as the owner's user, while a room with 
 - `server.mjs`: starts the plug-in as one MCP server, the way a room's Claude Code attaches it; every tool's result, an error's too, goes through `lib/hidden.mjs`, and what a tool throws reaches the model with its words cleaned the same way, its code as it was.
 - `watch.mjs`: the web watch's command line, which `yerk web-watch` runs under node.
 
+## Free reads only: --free
+
+A room whose web tools must book no spend row gets `--free` in its own web-ladder table's args, beside its `--room`, in
+rooms.toml. Off unless it is there: every other room, and every owner room, runs as before. It is an argument and not an env
+key because a process's arguments are its own table's line alone, while an env key comes in from whatever started it; so
+no room can turn another's on or off. A worker started from the room gets the room's own table with its args as written
+(`yerk_ai/workers.py` `room_addons`), so its workers read the room the free way too.
+
+```toml
+[rooms.example-on-yerk.mcp.web-ladder]
+type = "stdio"
+command = "/usr/bin/node"
+args = ["/path/to/yerk-ai/plugins/web/server.mjs", "--private", "/path/to/private", "--state", "/path/to/state", "--room", "example-on-yerk", "--free"]
+```
+
+- `web_fetch`: the free steps (F1 to F3), the own-browser list and the ÖBB reads run as before, and the climb ends where the
+  first Browserbase step (L1, L2, L3n or L3) would start, on every path: the ladder, site memory's remembered step,
+  `bbFetchAfterLocal`, the hopeless rule, a document, an off-site landing, `l3FirstHosts`. A page only such a step could
+  read comes back as the wall this machine's steps met (`fetch-plus could not read this page. wall=... host=... rungs=...`)
+  with one line more, that this room reads the web from this machine only, so the page was not opened another way. Where no
+  step on this machine ran (they are off, resting from the site, at their per-minute cap, or the site is in `l3FirstHosts`)
+  the wall is `local_skipped`, saying which. No Browserbase key is read, and no line names a missing one.
+- `web_image`: the same, F1 alone, with its own one line.
+- `web_search`: the keyless engines alone (`lib/search/util.js` `FREE_ENGINES`: You.com's, Parallel's keyless search,
+  Firecrawl keyless, DuckDuckGo), in the install's order; an order that names none of them gets the default order's
+  keyless ones. Exa and Parallel's paid Search API, the two that book a row, are never asked and their keys never read.
+  When no engine answers, the refusal is one line.
+- `web_research` and `web_research_result` refuse in one line that names `web_search`, before any key is read.
+- `web_browser` is the room's own browser as before; it books nothing.
+- A room made like a room with the switch (`yerk room add --like`, or the `new_room` tool, which customer rooms are made by)
+  gets the switch with the rest of that room's table, beside its own `--room`.
+
 ## The web watch: watch.mjs
 
 - What it asks: one yes or no question, the line of a script job with `deliver = "tell"` (`yerk web-watch "QUESTION"`). Each run is one Exa search, 8 results, that also asks Exa the question about its own results in the same call (`decisions`, a reading of yes from 0 to 1), and no model; never the other engines, which answer no question. `--query`, `--site`, `--days` and `--line` (above 0.5 and below 1, default 0.9) shape it; `--show` prints the reading once by hand and keeps nothing.
@@ -65,6 +97,7 @@ The plug-in runs outside a room's walls, as the owner's user, while a room with 
 - `test/commons.test.mjs`: reading a House of Commons written answer, on recorded pages.
 - `test/engine.test.mjs`: the engine as a fresh install resolves it: defaults that name no machine's folders, auto, playwright-core's own Chromium, and web_browser refused before any launch where no engine is installed.
 - `test/fetch.test.mjs`: the fetch ladder's steps and its page verdicts.
+- `test/free-reads.test.mjs`: a room on free reads only (`--free`): every client that books a spend row stubbed and recorded (Browserbase's Fetch and sessions, Exa's search, the Exa Agent, Parallel's paid Search API), each of the six tools run with every key there and none of them asked, no row above zero in the ledger, every path of the ladder that would climb to Browserbase held at the free steps (each also run with the switch off, where it does climb), the wall and its one line in both kinds of room, and the control: the switch off asks each paid client as before.
 - `test/fixtures/`: the recorded files the tests read: `cf-g2.html`, a bot-check page, and `notice.doc`, an old-format Word file.
 - `test/hidden.test.mjs`: `lib/hidden.mjs`'s rule, `server.mjs`'s results through it over stdio (a kept answer's list and a refusal), and `hand-proxy.mjs` over a made-up server: a result without the hidden characters, a flag and a ZWJ emoji whole, a clean result and a notification the very same line; an error reply and a notification of the server's through the proxy cleaned too, and a tool of `server.mjs` that throws (its `lib/tools.mjs` swapped by a loader hook in the child alone) answered with its words cleaned.
 - `test/hand.test.mjs`: the hand's live view on a stand-in tab, through a plain client on loopback: its address, the owner's front and the view answering through it, its key and Host checks, what an input may be, its ends, a request it cannot read (no key, a target no URL parse takes) refused alone, a body past 4 KB answered 413, an ended view's port taken by the next hand at once, and a listen error other than a port in use ending the start at its first port.

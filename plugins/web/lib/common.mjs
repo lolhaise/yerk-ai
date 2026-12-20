@@ -25,7 +25,11 @@ import path from "node:path";
 // `told`: this room is told what a call cost, YERK_TOLD_COST set to 1, the daemon's own answer (yerk_ai/config.py
 // owner_alone: a room that answers the owner alone), which it writes after the table's own env at each start of the room
 // or of its worker. Anything else there, or nothing, is a room with people: no answer of this add-on names a figure or says a
-// word of MONEY (below).
+// word of MONEY (below). `free`: this room reads the web the free way only, `--free` in its own web-ladder table's args beside
+// its --room (an argument, never an env key: a process's arguments are its own table's line alone, where an env key comes in
+// from whatever started it, so no other room and no parent can turn it on or off). A Yerk worker's add-on is the room's own
+// table with its args as written (yerk_ai/workers.py room_addons), so a room's workers read it too. Absent, every tool is as
+// before; on, no rung or engine that books a spend row runs and web_research refuses (tools.mjs).
 const canWrite = (dir) => {
   try {
     fs.accessSync(dir, fs.constants.W_OK);
@@ -53,7 +57,8 @@ export function where(argv = process.argv.slice(2), env = process.env, cwd = pro
   // people: an add-on of a Yerk worker from a room with people (its add-ons unit sets YERK_PEOPLE_WORKER after the table's own env)
   const people = env.YERK_PEOPLE_WORKER === "1" ? { people: true } : {};
   const told = env.YERK_TOLD_COST === "1" ? { told: true } : {};
-  return { private: priv ? path.resolve(priv) : "", state, web, own: worker && !writable(state) ? path.join(path.resolve(folder), "web") : web, worker, room: room || null, work, limit: Number.isInteger(limit) && limit >= 1000 ? limit : null, ...people, ...told };
+  const free = argv.includes("--free") ? { free: true } : {};
+  return { private: priv ? path.resolve(priv) : "", state, web, own: worker && !writable(state) ? path.join(path.resolve(folder), "web") : web, worker, room: room || null, work, limit: Number.isInteger(limit) && limit >= 1000 ? limit : null, ...people, ...told, ...free };
 }
 
 // The room's work folder, as where() names it; an `at` made by hand (the tests) gives the folder its room implies.

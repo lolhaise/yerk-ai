@@ -58,7 +58,8 @@ OWNERS_WORDS = {
 ADDONS_WORDS = {
     "browser.mjs": ["a card field or a payment never goes through this browser: money is the owner's, on their own screen"],   # a site's payment
     "common.mjs": ["INSERT INTO spend (t, room, tool, engine, usd, note) VALUES (?, ?, ?, ?, ?, ?)",              # the ledger, and stderr
-                   "yerk-web: spend rows went to web/spend-unledgered.jsonl, the ledger did not take them ( )"],
+                   "yerk-web: spend rows went to web/spend-unledgered.jsonl, the ledger did not take them ( )",
+                   "--free"],                                    # the switch's own name, an argument read from the room's table
     "fetch/image.js": ["free", "The free rung did not get the picture, and there is no Browserbase key for the paid ones."],       # `told`
     "fetch/ladder.js": ["free rungs"],                                                                                             # `told`
     "research.mjs": ["US$", "metered", "· cost", "Cost:", ", list price", ", billed"],      # `told`, and the spend row's note

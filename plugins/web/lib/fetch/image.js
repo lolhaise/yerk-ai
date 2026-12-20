@@ -150,8 +150,10 @@ async function bbRung({ rung, url, proxies, settings, apiKey, cap, signal, timeo
 const trail = (attempts) => attempts.map((a) => `${a.rung}:${a.outcome}`).join(",");
 
 // Success: { ok, rung, buf, type, ext, width, height, served, status, ms, attempts, paid, skipped }; failure: { ok: false,
-// wall, type, attempts, paid, ms, skipped }. `paid` is the Browserbase calls it paid for, as fetchRows books them.
-export async function runImage({ url, settings, creds = {}, cap = IMAGE_CAP, signal, deps = {}, told = false }) {
+// wall, type, attempts, paid, ms, skipped }. `paid` is the Browserbase calls it paid for, as fetchRows books them. `free`: a
+// room on free reads only (tools.mjs): the climb ends where L1 would start, with F1's wall, or local_skipped when F1 did not
+// run, and `free` on the failure.
+export async function runImage({ url, settings, creds = {}, cap = IMAGE_CAP, signal, deps = {}, told = false, free = false }) {
   const t0 = Date.now();
   const fetchImpl = deps.fetchImpl || fetch;
   const host = hostOf(url) || "invalid";
@@ -186,6 +188,7 @@ export async function runImage({ url, settings, creds = {}, cap = IMAGE_CAP, sig
     if (r.ok) return end(r);
     if (r.next === "stop") return end(null, r.wall);
   }
+  if (free) return { ...end(null, attempts.at(-1)?.wall || "local_skipped"), free: true };
   if (!creds.apiKey) return end(null, "no_key");
   for (const [rung, proxies, timeoutMs] of [["L1", false, settings.l1TimeoutMs], ["L2", true, settings.l2TimeoutMs]]) {
     if (proxies && !settings.l2Proxies) break;

@@ -438,6 +438,21 @@ def test_a_value_of_the_like_room_holding_its_own_folder_stops_the_tool_and_its_
     assert web["args"] == ["server.mjs", "--room", "tryout-on-yerk"] and web["env"] == {"YERK_ROOM": "tryout-on-yerk"}
 
 
+def test_a_room_made_like_a_room_on_free_reads_only_keeps_the_switch_beside_its_own_room(made):
+    """A customer's room is made ahead of time like one kept ready (this tool, on the owner's standing word for that `like`):
+    the web plug-in's table comes from that room with its args as written, so its `--free` (plugins/web: free reads only, no
+    rung or engine that books a spend row) is kept beside the new room's own --room; one made like a room without it gets
+    none (the test above)."""
+    y, home, fake, changes, voice = made
+    toml = y.private / "rooms.toml"
+    toml.write_text(toml.read_text() + '\n[rooms.her-room.mcp.web-ladder]\ntype = "stdio"\ncommand = "node"\n'
+                    'args = ["server.mjs", "--private", "/srv/p", "--state", "/srv/s", "--room", "her-room", "--free"]\n')
+    assert tool(y, voice=str(voice))["ok"]
+    made_web = rooms(y.private)["tryout-on-yerk"]["mcp"]["web-ladder"]
+    assert made_web["args"] == ["server.mjs", "--private", "/srv/p", "--state", "/srv/s", "--room", "tryout-on-yerk", "--free"]
+    assert rooms(y.private)["her-room"]["mcp"]["web-ladder"]["args"][-2:] == ["her-room", "--free"]          # the like room as it was
+
+
 def test_a_failure_after_the_channel_is_made_deletes_it_puts_back_what_was_written_and_frees_the_name(made, monkeypatch):
     """D5: rooms.toml's write fails after create_channel: the channel this call made is deleted by its id, rooms.toml is as
     it was, the layer it wrote is in the trash, and the line says nothing was made; a second call with the name makes it."""

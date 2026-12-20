@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // yerk-web, Yerk AI's web reach as one MCP server over stdio: web_fetch, web_search, web_research,
 // web_research_result and web_image (lib/tools.mjs). One process per Claude Code session that attaches it, started as
-//   node plugins/web/server.mjs --private <private folder> [--state <state folder>] [--room <room>]
+//   node plugins/web/server.mjs --private <private folder> [--state <state folder>] [--room <room>] [--free]
+// --free: the room reads the web the free way only, no rung or engine that books a spend row (lib/common.mjs where).
 // Nothing is written to stdout but the protocol, and nothing secret is ever written to stderr.
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";

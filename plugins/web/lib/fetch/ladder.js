@@ -47,7 +47,19 @@ const WALL_TEXT = {
   empty: ["Every rung loaded the page but found no readable text.", "maybe", "The content may be inside an image, a canvas or an app that needs interaction."],
   offsite_redirect: ["A browser rung was sent off to another site by the page's scripts or its ads, and what loaded there is not this page.", "maybe", "Retry (an ad redirect is random); if the site it landed on is the page you actually want, fetch that URL directly; else open the page in the owner's own browser."],
   own_browser_only: ["This site is on the install's own-browser list (ownBrowserHosts): no rung of this tool reads it, on this machine or at Browserbase.", "no", "In an owner room, open the page in the owner's own browser with the hands plug-in; in any other room, say that this site is not read from here. Do not call web_fetch, web_image or web_browser on this site again."],
+  local_skipped: ["No rung on this machine could run for this address just now.", "later", "Retry in a few minutes, or read another source."],
 };
+
+// Why no rung on this machine ran, in a room on free reads only (local_skipped, runFetchPlus `free`), by the ladder's own guard
+// that skipped them; `until` the end of a rest. The same words in every room: none of them names a price.
+const SKIPPED = {
+  off: () => ["This machine's own rungs are off on this install (localEnabled), so no rung could run.", "no", "Read another source."],
+  l3first: () => ["The install reads this site only in a Browserbase browser (l3FirstHosts), so no rung on this machine ran.", "no", "Read another source."],
+  rest: (until) => [`This site refused this machine's reads, so they rest from it${Number.isFinite(new Date(until ?? NaN).getTime()) ? ` until ${new Date(until).toISOString().slice(0, 16).replace("T", " ")} UTC` : " for now"}.`, "later", "Retry after that, or read another source."],
+  cap: () => ["This machine's reads are at their per-minute cap, shared by every room.", "yes", "Retry in a minute."],
+};
+export const SKIPPED_WHY = Object.keys(SKIPPED);
+export const skippedWall = (why, until) => SKIPPED[why]?.(until) ?? WALL_TEXT.local_skipped;
 
 // The same walls as a room that is not told what a call cost reads them (tools.mjs `told`), where WALL_TEXT names a price or a bill.
 const WALL_UNTOLD = {
@@ -294,8 +306,10 @@ function successPayload({ url, win, attempts, extractMode, startedAt }) {
   };
 }
 
-function failurePayload({ url, wall, attempts, extractMode, startedAt, host, partial, hopeless, told }) {
-  const [what, retry, next] = /^login(_required)?$/.test(wall) && isBookingsPage(url) ? BOOKINGS_SIGNIN : describeWall(wall, told); // a free rung names it login
+// `free`: the climb of a room on free reads only stopped where the rungs that book a spend row start (runFetchPlus); its
+// payload says so (`free`, tools.mjs adds the room's one line), and no Ceiling line speaks of rungs it never had.
+function failurePayload({ url, wall, attempts, extractMode, startedAt, host, partial, hopeless, told, free }) {
+  const [what, retry, next] = /^login(_required)?$/.test(wall) && isBookingsPage(url) ? BOOKINGS_SIGNIN : wall === "local_skipped" && free ? skippedWall(free.why, free.until) : describeWall(wall, told); // a free rung names it login
   const lastStatus = [...attempts].reverse().find((a) => typeof a.status === "number")?.status;
   const off = attempts.filter((a) => a.offsite);
   const lines = [
@@ -306,7 +320,7 @@ function failurePayload({ url, wall, attempts, extractMode, startedAt, host, par
     `Next move: ${next}`,
   ];
   if (off.length) lines.push(`Off-site landing: ${off.map((a) => `${a.rung} was sent to ${a.landed}`).join("; ")}. Refused: an ad or script redirect, not this page; none of its text is in this answer.`);
-  if (hopeless) lines.push(`Ceiling: two ${told ? "free rungs" : "rungs"} met the same ${hopeless.kind} wall, so the fetch rungs L1 and L2 were skipped and the call was capped at ${hopeless.seconds} s (hopelessMaxSeconds).`);
+  if (hopeless && !free) lines.push(`Ceiling: two ${told ? "free rungs" : "rungs"} met the same ${hopeless.kind} wall, so the fetch rungs L1 and L2 were skipped and the call was capped at ${hopeless.seconds} s (hopelessMaxSeconds).`);
   if (partial?.ex?.content) {
     lines.push("", "Partial text from the best rung (short, may be a stub):", "", String(partial.ex.content).slice(0, 4000));
   }
@@ -325,6 +339,7 @@ function failurePayload({ url, wall, attempts, extractMode, startedAt, host, par
     fetchedAt: new Date().toISOString(),
     warning: `fetch-plus wall=${wall} rungs=${trail(attempts) || "none"}`,
     paid: paidRungs(attempts),
+    ...(free ? { free: true } : {}),
   };
 }
 
@@ -453,9 +468,13 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
     rememberRead(settings, host, { win: result.ok ? result.rung : null, plan: memPlan, url });
     if (attempts.some((a) => /^L[12]$/.test(a.rung))) syncProjectUsage(settings, creds, fetchImpl);
   };
-  const fail = (wall) => {
+  // A room on free reads only (tools.mjs, common.mjs where's `free`): the climb runs as before up to the first rung that books
+  // a spend row (L1, L2, L3n, L3, whichever the ladder, site memory, bbFetchAfterLocal or the hopeless rule picked) and ends
+  // there with the wall the rungs on this machine met, `stop` on its payload; tools.mjs hands it no Browserbase key either.
+  const free = executionContext?.free === true;
+  const fail = (wall, stop) => {
     finish({ ok: false, status: attempts.at(-1)?.status }, wall);
-    return failurePayload({ url, wall, attempts, extractMode, startedAt, host, partial, told: executionContext?.told === true, hopeless: hopeless ? { kind: hopeless, seconds: settings.hopelessMaxSeconds } : null });
+    return failurePayload({ url, wall, attempts, extractMode, startedAt, host, partial, told: executionContext?.told === true, hopeless: hopeless ? { kind: hopeless, seconds: settings.hopelessMaxSeconds } : null, free: stop });
   };
 
   let parsed;
@@ -472,7 +491,7 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
 
   creds = deps.credentials || {}; // the keys, read by tools.mjs from the private folder's secrets
   // The free rungs need no key; a missing key stops the ladder only where Browserbase starts.
-  if (!creds.apiKey && !settings.localEnabled) return fail("no_key");
+  if (!creds.apiKey && !settings.localEnabled) return free ? fail("local_skipped", { why: "off" }) : fail("no_key");
 
   // The caller's cap on the whole climb, when it is the tighter one (tools.mjs: 10 s inside the room's limit on this server).
   let total = Math.min(settings.totalMaxSeconds * 1000, executionContext?.capMs || Infinity);
@@ -583,6 +602,13 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
     if (f1?.verdict === "login") bbFrom = "L3";
   }
 
+  // Free reads only: every rung below books a spend row, so the climb ends here, whatever bbFrom says. The wall is the one
+  // this machine's rungs met, a local verdict by the name the ladder's table gives it (wallFromVerdict's).
+  if (free) {
+    const named = { challenge: "captcha_unsolved", login: "login_required", geo: "geo_blocked", thin: "empty" };
+    if (attempts.length) return fail(named[pickWall(attempts)] ?? pickWall(attempts), { why: "" });
+    return fail("local_skipped", { why: l3First ? "l3first" : cool?.skip ? "rest" : capped && capped !== "off" ? "cap" : "", until: cool?.until });
+  }
   if (!creds.apiKey) return fail("no_key");
   if (!l3First && bbFrom === "L1") {
   // L1
