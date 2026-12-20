@@ -328,6 +328,7 @@ function failurePayload({ url, wall, attempts, extractMode, startedAt, host, par
 }
 
 function pickWall(attempts) {
+  if (attempts.some((a) => a.wall === "own_browser_only")) return "own_browser_only"; // a hop or a landing on the install's list ended it
   const last = attempts[attempts.length - 1];
   const l3 = attempts.find((a) => a.rung === "L3") || attempts.find((a) => a.rung === "L3n");
   // The ladder stopped because Browserbase refused (auth, quota, unreachable): name that,
@@ -385,6 +386,14 @@ function refuseOffsite(r, to) {
     landed = `${u.origin}${u.pathname}`; // no query string: an ad landing's tracking is not worth repeating
   } catch {}
   return { rung: r.rung, ok: false, wall: "offsite_redirect", verdict: "offsite", outcome: `offsite:${to}`, offsite: to, landed: landed.slice(0, 120), status: r.status, ms: r.ms, phases: r.phases, ctxNote: r.ctxNote, proxies: r.proxies, proxyRetry: r.proxyRetry, pictures: r.pictures, driver: r.driver, ...(r.billed ? { billed: true, seconds: r.seconds, bytes: r.bytes } : {}), ...(r.first ? { first: r.first } : {}) };
+}
+
+// A browser rung (F2, F3, L3n, L3) that landed on a host of the install's own-browser list (util.js ownBrowserHost): that
+// one request was made, and nothing after it is. Its text is dropped and the climb ends own_browser_only; a session's
+// spend fields are kept, as refuseOffsite keeps them. L1 and L2 cannot report where they landed (fetchRung), so a URL
+// off the list that redirects to a listed host is followed unseen there.
+function refuseOwn(r) {
+  return { rung: r.rung, ok: false, wall: "own_browser_only", verdict: "own_browser", outcome: "landed:own_browser_only", next: "stop", status: r.status, ms: r.ms, phases: r.phases, ctxNote: r.ctxNote, proxies: r.proxies, proxyRetry: r.proxyRetry, pictures: r.pictures, driver: r.driver, ...(r.billed ? { billed: true, seconds: r.seconds, bytes: r.bytes } : {}), ...(r.first ? { first: r.first } : {}) };
 }
 
 // ---- entry -----------------------------------------------------------------------
@@ -481,7 +490,9 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
     const d = registrableDomain(hostOf(u || ""));
     if (d) allowed.add(d);
   };
+  // A landing on a host of the install's own-browser list ENDS the climb there (refuseOwn), whatever the rung read.
   const guard = (r) => {
+    if (ownBrowserHost(settings, hostOf(r?.finalUrl || r?.partial?.finalUrl || ""))) return refuseOwn(r);
     const to = r?.ok ? offsiteLanding({ url, finalUrl: r.finalUrl, allowed, settings }) : null;
     return to ? refuseOffsite(r, to) : r;
   };

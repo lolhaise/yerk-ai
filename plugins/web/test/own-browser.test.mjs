@@ -13,7 +13,7 @@ import { browse, closeBrowser, scan } from "../lib/browser.mjs";
 import { MONEY } from "../lib/common.mjs";
 import { runImage } from "../lib/fetch/image.js";
 import { describeWall, runFetchPlus, WALLS } from "../lib/fetch/ladder.js";
-import { _test as local } from "../lib/fetch/local.js";
+import { judgeRendered, _test as local } from "../lib/fetch/local.js";
 import { DEFAULTS, flushPending, ownBrowserHost, resolveSettings } from "../lib/fetch/util.js";
 import { keeperOf, spawned } from "../lib/sites.mjs";
 import { webFetch, webImage } from "../lib/tools.mjs";
@@ -527,4 +527,151 @@ test("the room's browser starts its wall with the list it read: a listed host is
     await closeBrowser();
     pub.close();
   }
+});
+
+// ---- D3: where a climb lands ----------------------------------------------------------------------------------------------
+const THIN = '<!doctype html><html><head><title>A made-up app</title></head><body><main><p>Loading the app, a moment.</p></main><script>/* the app */</script></body></html>';
+const LANDED_TEXT = `The listed site's own page, which says quokka. ${WORDS}`;
+const redirect = (to, status = 302) => new Response(null, { status, headers: { location: to } });
+// The plain fetch's seam as a small web: a URL answers a redirect (a string) or a page.
+const web = (pages) => (u) => (typeof pages[u] === "string" ? redirect(pages[u]) : pages[u] ? pages[u]() : html("<p>not here</p>", 404));
+
+test("the plain fetch: a redirect to a listed host is refused before its request, the call ends own_browser_only, no browser and no Browserbase after it", async () => {
+  const r = rig({ f1: web({ "https://short.example/r/1": "https://hop.example/via", "https://hop.example/via": "https://www.listed.example/jobs/9", "https://www.listed.example/jobs/9": () => html(ARTICLE) }), f2: OK_F2 });
+  const p = await r.read("https://short.example/r/1");
+  assert.deepEqual(r.seen.f1Urls, ["https://short.example/r/1", "https://hop.example/via"]);
+  assert.deepEqual([r.seen.f2, r.seen.f3, r.seen.bb], [0, 0, 0]);
+  assert.equal(p.extractor, "fetch-plus:failed:own_browser_only");
+  assert.equal(p.warning, "fetch-plus wall=own_browser_only rungs=F1:net:own_browser_only");
+  assert.ok(p.text.split("\n").includes(`Next move: ${NEXT}`), p.text);
+  // a trailing dot on the hop's host, the same
+  const dot = rig({ f1: web({ "https://short.example/r/2": "https://listed.example./x" }), f2: OK_F2 });
+  assert.equal((await dot.read("https://short.example/r/2")).extractor, "fetch-plus:failed:own_browser_only");
+  assert.deepEqual(dot.seen.f1Urls, ["https://short.example/r/2"]);
+  assert.deepEqual([dot.seen.f2, dot.seen.bb], [0, 0]);
+});
+
+test("a picture: a redirect to a listed host is refused before its request, and no Browserbase rung runs", async () => {
+  const r = rig({ f1: web({ "https://cdn.example/a.png": "https://img.listed.example/a.png", "https://img.listed.example/a.png": png }) });
+  const p = await r.image("https://cdn.example/a.png");
+  assert.deepEqual(r.seen.f1Urls, ["https://cdn.example/a.png"]);
+  assert.equal(r.seen.bb, 0);
+  assert.deepEqual([p.ok, p.wall, p.rungs], [false, "own_browser_only", "F1:net:own_browser_only"]);
+});
+
+test("a redirect between two sites off the list is followed as before, for a page and for a picture", async () => {
+  const r = rig({ f1: web({ "https://short.example/r/3": "https://news.example/story", "https://news.example/story": () => html(ARTICLE), "https://cdn.example/b.png": "https://img.notlisted.example/b.png", "https://img.notlisted.example/b.png": png }) });
+  const p = await r.read("https://short.example/r/3");
+  assert.equal(p.extractor, "fetch-plus:F1");
+  assert.equal(p.finalUrl, "https://news.example/story");
+  const i = await r.image("https://cdn.example/b.png");
+  assert.equal(i.ok, true);
+  assert.deepEqual(r.seen.f1Urls, ["https://short.example/r/3", "https://news.example/story", "https://cdn.example/b.png", "https://img.notlisted.example/b.png"]);
+});
+
+test("F2 that lands on a listed host: its text dropped, the call ends own_browser_only there, nothing after it; a failed verdict there ends it too", async () => {
+  const landed = (url) => ({ rung: "F2", ok: true, status: 200, finalUrl: "https://jobs.listed.example/landing", ctype: "text/html", ex: { title: "Landed", content: LANDED_TEXT }, ms: 3, outcome: "ok" });
+  const r = rig({ f1: () => html(THIN), f2: landed });
+  const p = await r.read("https://app.example/page");
+  assert.equal(p.extractor, "fetch-plus:failed:own_browser_only");
+  assert.doesNotMatch(JSON.stringify(p), /quokka/);
+  assert.deepEqual([r.seen.f1, r.seen.f2, r.seen.f3, r.seen.bb], [1, 1, 0, 0]);
+  assert.match(p.warning, /^fetch-plus wall=own_browser_only rungs=F1:thin:[\w:]+,F2:landed:own_browser_only$/);
+  // a challenge met on the listed landing (judgeRendered says where it landed): the same end, no solver and no Browserbase
+  const walled = rig({ f1: () => html(THIN), f2: () => ({ rung: "F2", ok: false, wall: "challenge", verdict: "challenge", outcome: "challenge:fixture", status: 403, ms: 3, next: "BB", finalUrl: "https://listed.example/check", partial: { status: 403, finalUrl: "https://listed.example/check", ex: { content: LANDED_TEXT } } }) });
+  const q = await walled.read("https://app.example/page");
+  assert.equal(q.extractor, "fetch-plus:failed:own_browser_only");
+  assert.doesNotMatch(JSON.stringify(q), /quokka/);
+  assert.deepEqual([walled.seen.f3, walled.seen.bb], [0, 0]);
+  const judged = await judgeRendered({ p: { status: 200, finalUrl: "https://listed.example/check", title: "Hold on", html: CF, innerText: "" }, url: "https://app.example/page", settings: resolveSettings({ stateDir: path.join(TMP, "judge") }), extractMode: "markdown", rung: "F2" });
+  assert.deepEqual([judged.ok, judged.finalUrl], [false, "https://listed.example/check"]);
+});
+
+test("F2 that lands off-site on a host off the list is refused as before and the climb goes on to the next rung", async () => {
+  const r = rig({ f1: () => html(THIN), f2: () => ({ rung: "F2", ok: true, status: 200, finalUrl: "https://ads.elsewhere.example/landing", ctype: "text/html", ex: { title: "Landed", content: LANDED_TEXT }, ms: 3, outcome: "ok" }) });
+  const p = await r.read("https://app.example/page");
+  assert.equal(p.extractor, "fetch-plus:L1");
+  assert.ok(r.seen.bb > 0);
+  assert.match(p.warning, /F2:offsite:elsewhere\.example/);
+});
+
+// The Browserbase session's seams, as test/fetch.test.mjs makes them: a stand-in playwright-core that loads what
+// `sessions(n)` answers, and the API's calls written down.
+const MOCK_PLAYWRIGHT = path.join(TMP, "mock-playwright-core.mjs");
+fs.writeFileSync(MOCK_PLAYWRIGHT, `export const chromium = {
+  async connectOverCDP(connectUrl) {
+    let land = { url: "about:blank", title: "", html: "", text: "" };
+    const page = {
+      route: async () => {},
+      on: () => {},
+      mainFrame: () => null,
+      url: () => land.url,
+      waitForLoadState: async () => {},
+      goto: async (url) => {
+        land = await globalThis.mockSessionPage(connectUrl, url);
+        return { status: () => land.status ?? 200 };
+      },
+      evaluate: async (js) => (String(js).includes("textLen") ? { title: land.title, head: land.html, textLen: land.text.length, text: land.text } : { html: land.html, title: land.title, url: land.url, text: land.text }),
+    };
+    const context = { pages: () => [page], newPage: async () => page };
+    return { contexts: () => [context], newContext: async () => context, close: async () => {} };
+  },
+};
+`);
+function sessionRig({ sessions, keeper = null, overrides = {} }) {
+  const state = path.join(TMP, `session-${++n}`);
+  fs.mkdirSync(state, { recursive: true });
+  const made = new Map();
+  globalThis.mockSessionPage = async (connectUrl) => made.get(connectUrl)();
+  const deps = {
+    keeper,
+    credentials: { apiKey: "made-up-key", projectId: "made-up-project" },
+    localFetchImpl: async () => html(THIN),
+    localBrowserRung: async () => ({ rung: "F2", ok: false, wall: "challenge", verdict: "challenge", outcome: "challenge:fixture", status: 403, ms: 3, next: "BB" }),
+    fetchImpl: async (url, init = {}) => {
+      const u = String(url);
+      if (u.endsWith("/v1/fetch")) return json({ statusCode: 200, headers: { "content-type": "text/html" }, content: THIN, contentType: "text/html" });
+      if (u.endsWith("/v1/sessions") && init.method === "POST") {
+        const id = `session-${made.size + 1}`;
+        const connectUrl = `wss://connect.example/${id}`;
+        const k = made.size;
+        made.set(connectUrl, () => sessions(k));
+        return json({ id, connectUrl }, 201);
+      }
+      if (/\/v1\/sessions\/[^/]+$/.test(u)) return json({ id: u.split("/").at(-1), status: "COMPLETED", proxyBytes: 0 });
+      return json({}, 404);
+    },
+    settingsOverrides: { stateDir: state, localEnabled: false, siteMemory: false, contextStrategy: "none", usageSyncMinutes: 0, _settleDelaysMs: [0], playwrightCorePath: MOCK_PLAYWRIGHT, ...overrides },
+  };
+  const read = (url) => {
+    local.resetGuards();
+    return runFetchPlus({ url, extractMode: "markdown" }, { config: { ownBrowserHosts: ["listed.example"] } }, {}, deps);
+  };
+  return { made, read };
+}
+const LANDING = { url: "https://www.listed.example/landing", title: "Landed", html: `<!doctype html><html><head><title>Landed</title></head><body><main><p>${LANDED_TEXT}</p></main></body></html>`, text: LANDED_TEXT };
+
+test("L3n that lands on a listed host: its text dropped, the call ends own_browser_only, no L3 after it, and the session is still booked", async () => {
+  const r = sessionRig({ sessions: () => LANDING });
+  const p = await r.read("https://app.example/page");
+  assert.equal(r.made.size, 1, "L3n only, no L3 after it");
+  assert.equal(p.extractor, "fetch-plus:failed:own_browser_only");
+  assert.doesNotMatch(JSON.stringify(p), /quokka/);
+  assert.match(p.warning, /rungs=L1:thin:[\w:]+,L2:thin:[\w:]+,L3n:landed:own_browser_only$/);
+  assert.deepEqual(p.paid.map((x) => x.rung), ["L1", "L2", "L3n"]);
+});
+
+test("a host the made-up keeper has paused, off the list, with bbFetchAfterLocal off: the session that lands on a listed host ends the call, no L3 after it", async () => {
+  const k = keeperWith({ paused: Date.now() + HOUR });
+  const r = sessionRig({ sessions: () => LANDING, keeper: k.keeper, overrides: { localEnabled: true, bbFetchAfterLocal: false } });
+  const p = await r.read("https://north.wrenboard.example/jobs/9");
+  assert.equal(r.made.size, 1);
+  assert.equal(p.extractor, "fetch-plus:failed:own_browser_only");
+  assert.doesNotMatch(JSON.stringify(p), /quokka/);
+  assert.equal(p.warning, "fetch-plus wall=own_browser_only rungs=L3n:landed:own_browser_only");
+  // the same session landing on the URL's own host is read as before
+  const own = sessionRig({ sessions: () => ({ ...LANDING, url: "https://north.wrenboard.example/jobs/9" }), keeper: k.keeper, overrides: { localEnabled: true, bbFetchAfterLocal: false } });
+  const q = await own.read("https://north.wrenboard.example/jobs/9");
+  assert.equal(q.extractor, "fetch-plus:L3n");
+  assert.match(q.text, /quokka/);
 });

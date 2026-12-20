@@ -100,7 +100,7 @@ async function f1Rung({ url, settings, cap, signal, fetchImpl }) {
   let buf;
   try {
     const sig = signal ? AbortSignal.any([signal, AbortSignal.timeout(settings.localFetchTimeoutMs)]) : AbortSignal.timeout(settings.localFetchTimeoutMs);
-    ({ res } = await fetchPublicOnly(url, { headers: imageHeaders(settings), signal: sig }, fetchImpl, settings.blockPrivateHosts));
+    ({ res } = await fetchPublicOnly(url, { headers: imageHeaders(settings), signal: sig }, fetchImpl, settings.blockPrivateHosts, { own: (h) => ownBrowserHost(settings, h) }));
     if (Number(res.headers.get("content-length")) > cap) {
       try {
         await res.body?.cancel();
@@ -112,7 +112,7 @@ async function f1Rung({ url, settings, cap, signal, fetchImpl }) {
     if (signal?.aborted) throw err;
     const wall = localNetWall(err);
     // A private target, a name that does not resolve and a picture past the cap are the same on every rung.
-    return { rung: "F1", ok: false, wall, outcome: `net:${wall}`, ms: Date.now() - t0, next: ["dns_error", "invalid_url", "too_large"].includes(wall) ? "stop" : "climb" };
+    return { rung: "F1", ok: false, wall, outcome: `net:${wall}`, ms: Date.now() - t0, next: ["dns_error", "invalid_url", "too_large", "own_browser_only"].includes(wall) ? "stop" : "climb" };
   }
   recordUsage(settings, { localFetchCalls: 1, localBytes: buf.length });
   return judge({ rung: "F1", status: res.status, ctype: res.headers.get("content-type"), buf, t0 });
