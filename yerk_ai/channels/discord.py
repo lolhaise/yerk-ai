@@ -81,7 +81,7 @@ from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
 from ..memory import ASSISTANT, heard_then
-from ..room import HARNESS, OWN, SEVERAL, Inbound, OtherAudience, Room
+from ..room import HARNESS, OWN, SEVERAL, TRUST, Inbound, OtherAudience, Room
 from . import page
 
 log = logging.getLogger("yerk.discord")
@@ -786,7 +786,7 @@ class DiscordChannel:
                 self.ledger.inbound_set(mid, note=note)
             senders = {s for _, s, _, _ in group}               # mixed: the least trusted, so no one's words ride as the owner's
             by = {author_of(m) for m, s, *_ in group if s != HARNESS}   # and from several people, no one person's (SEVERAL)
-            room.submit(Inbound(ids[0], next(s for s in ("person", "test-webhook", "owner", HARNESS) if s in senders), text,
+            room.submit(Inbound(ids[0], next(s for s in TRUST if s in senders), text,
                                 attempt=max(a for *_, a in group), files=[f for fs in staged for f in fs], then=then if note else None,
                                 cut=tuple(c for mid in ids for c in h.cut.get(mid, ())),
                                 alone=senders == {HARNESS}, by=by.pop() if len(by) == 1 else SEVERAL if by else ""))

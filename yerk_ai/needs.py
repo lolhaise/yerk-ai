@@ -218,7 +218,7 @@ def page(s: Settings, rows: list[dict[str, Any]], day: str) -> Path:
 
 
 def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, needed: str, shadow: str = "",
-         now: float | None = None, *, mine: Callable[[str], bool]) -> dict[str, Any]:
+         now: float | None = None, *, mine: Callable[[str], bool], sender: str = "") -> dict[str, Any]:
     """One filing, stamped with its side (`mine`: whether `room` is the owner's): folded into the open need of the same
     ability whose every filing is of its side (its count + 1), else a new need riding the first open one across the wall
     that rides none (`riding`: built once, live with it), else a new need; a new one numbered past every proposal of the
@@ -228,7 +228,7 @@ def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, 
     if not (a["asked"] and a["tried"] and a["needed"]):
         return {"ok": False, "error": "a need is three things, each as text: what was asked, what you tried, what you needed"}
     at = datetime.fromtimestamp(time.time() if now is None else now, timezone.utc).astimezone(s.tz)
-    a |= {"room": room, "at": f"{at:%Y-%m-%d %H:%M}", "mid": mid, "owner": bool(mine(room))}
+    a |= {"room": room, "at": f"{at:%Y-%m-%d %H:%M}", "mid": mid, "owner": bool(mine(room)), "sender": sender}
     with daily_lock(s.daily):                          # the memory writers' lock: curate's rewrite of the page waits on it too
         try:
             rows = load(state)

@@ -124,6 +124,7 @@ class Inbound:
 
 HARNESS = "yerk"                          # the sender of Yerk AI's own messages (a worker's relay)
 SEVERAL = "several"                       # Inbound.by of a hold merged from several people: no one person's
+TRUST = ("person", "test-webhook", "owner", HARNESS)   # a turn's role, least trusted first: a batch's and a filing's one order
 
 
 def key(m: Inbound) -> tuple[str, str]:
@@ -145,6 +146,14 @@ def folds_into(msg: Inbound, turn: list[Inbound]) -> bool:
     message in any turn, a person's too, since what needs the owner's own turn is refused in a mixed one (Room.owner_turn).
     A batch keeps joins: the owner's waiting message never starts as part of a person's turn."""
     return joins(msg, turn) or msg.sender == "owner"
+
+
+def turn_role(msgs: list[Inbound]) -> str:
+    """The role of a turn of `msgs`, as the channel set each sender: the first of TRUST any of them is, so a person's message
+    makes it the person's and a test webhook's the test sender's, the owner's folded in or not; "" when there is none. Never
+    read from what the room says (Yerkd.tool_need)."""
+    senders = {m.sender for m in msgs}
+    return next((s for s in TRUST if s in senders), "")
 RESERVE = 33000                           # Claude Code compacts at its window less this (2.1.304's output reserve and buffer)
 FILING = ("remember", "schedule", "hold", "settings", "people")   # Yerk AI's calls that file or set something, answering nothing
 STUB_CHARS = 200                          # the stub rule's size line (Room.stub_check)

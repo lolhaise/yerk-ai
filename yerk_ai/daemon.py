@@ -52,7 +52,7 @@ from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
 from .lifted.systemd_notify import notify
 from .meters import Meters
-from .room import HARNESS, MIDTURN, CardText, Channel, Fits, Inbound, OtherAudience, Room
+from .room import HARNESS, MIDTURN, CardText, Channel, Fits, Inbound, OtherAudience, Room, turn_role
 from .texting import check as tcheck, hands as thands, holds as tholds, intake as tintake, link as tlink, people as tpeople, \
     sender as tsender, writer as twriter
 from .texting import discord as tdiscord
@@ -2151,9 +2151,11 @@ class Yerkd:
                              decision="met, not filed", tool=NEED_TOOL, rule=met["name"], detail=f"{met['kind']}: {words.line(needed, 200)}")
             log.info("need: %s, met by the %s %s, not filed", room, met["kind"], met["name"])
             return {"ok": True, "filed": False, "line": words.NEED_MET.format(name=met["name"], use=met["use"])}
-        with self.rooms[room].lock:
+        with self.rooms[room].lock:                      # the turn's messages and their role in one read, as the channel set it
             mid = ",".join(m.id for m in self.rooms[room].inflight) or f"x{self.rooms[room].turn_key}"
-        r = await asyncio.to_thread(needs.file, self.memory, self.state, room, mid, asked, tried, needed, shadow, mine=self.owner)
+            role = turn_role(self.rooms[room].inflight)
+        r = await asyncio.to_thread(needs.file, self.memory, self.state, room, mid, asked, tried, needed, shadow, mine=self.owner,
+                                    sender=role)
         if not r["ok"]:                                  # a room with people reads no path of the box
             return r if self.owner(room) else {**r, "error": words.no_paths(str(r["error"]))}
         if r["rides"] and not r["again"] and not r["folded"]:   # across the wall: never built by itself, live with the one it rides
