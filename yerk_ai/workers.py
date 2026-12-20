@@ -1535,6 +1535,22 @@ def limit(folder: Path, end: dict[str, Any], failures: FailureTable, now: float)
     said = re.search(r"\bresets (?:at )?([^·\n]+)", text, re.I)
     return {"kind": f.kind or "rate_limit", "until": turn.resets or (reset_at(said[1].strip(), now) if said else None)}
 
+def rested(row: dict[str, Any], end: dict[str, Any], cooldowns: Cooldowns, failures: FailureTable, now: float) -> dict[str, Any] | None:
+    """A worker that died on its account's limit (limit): the account rests until the limit's reset, else by failures.toml's
+    [cooldown], keyed as a room's quota failure keys it (a rate limit to the model it ran on), never to an end before the rest
+    it has there already for that model (a room's or health's, to a weekly reset: kept); Pipeline.rested's. {account, until}
+    with limit's own read; None for any other end or a row with no account. It raises what the rest store raises (OSError,
+    ValueError) and logs nothing: its callers do."""
+    name = str(row.get("account") or "")
+    if not name or (hit := limit(Path(row["staging"]), end, failures, now)) is None:
+        return None
+    kind = str(hit["kind"])
+    model = str(row.get("model") or "") if kind == "rate_limit" else ""
+    longest = max((x for x in (hit["until"], cooldowns.until(name, now, model)) if x), default=None)
+    until = cooldowns.fail(name, kind, lambda k: failures.cooldown_seconds(kind, k), now, model=model, until=longest)
+    return {**hit, "account": name, "until": until}
+
+
 
 def footer(parts: Sequence[str]) -> list[str]:
     """A card's small lines: its parts joined by commas, a part that would pass phone width starting a line."""
