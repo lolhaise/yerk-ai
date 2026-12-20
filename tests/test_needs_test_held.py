@@ -8,13 +8,17 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import json
 
 import pytest
-from test_needs import ASK, ops
+from test_needs import ASK, listed, ops
+from test_needs_pipeline import pipe, row  # noqa: F401
 
-from yerk_ai import needs
+from yerk_ai import needs, words
 from yerk_ai.room import HARNESS, Inbound
 
+BUS = ("when does the next bus leave", "web_fetch of the timetable page: a script it cannot run", "run the scripts of a timetable page")
+TIDE = ("what time is high tide", "web_fetch of the harbour page: a login wall", "log in to a harbour page")   # none same as ASK
 IDS = itertools.count(1)                                 # each turn's messages ids of their own: a filing is never a retried one
 
 
@@ -27,6 +31,12 @@ def files(y, room: str, *senders: str, ask: tuple[str, ...] = ASK) -> dict:
     """`ask` filed through the need tool in a turn of `senders`' messages."""
     turn(y, room, *senders)
     return asyncio.run(y.tool_need(room, *ask))
+
+
+def held(y, day: str, n: int = 1) -> bool:
+    """Need n of `day` is held as a test sender's message filed it, with its why."""
+    r = row(y, day, n)
+    return (r["state"], r.get("held_by"), r.get("why")) == ("held", "test-webhook", words.NEED_TEST_WHY)
 
 
 # D1: one order for a turn's role
@@ -71,3 +81,82 @@ def test_the_filing_carries_its_role(tmp_path, senders, role):
     y, rec = ops(tmp_path)
     r = files(y, "example-room", *senders)
     assert r["ok"] and needs.find(needs.load(y.state), r["day"], r["n"])["asks"][-1]["sender"] == role
+
+
+# D2: held in the filing's own write, and its words (D5)
+def test_a_test_senders_turn_files_a_new_need_held_with_its_why_and_no_builder(pipe):  # noqa: F811
+    """[needs] auto on: a need only a test sender's turn filed starts no builder; it is held with its why, and the machine
+    room's line says so and names the two commands a person has."""
+    y, rec, hub, units, rooms = pipe
+    r = files(y, "example-room", "test-webhook")
+    assert held(y, r["day"]) and y.workers.launcher.calls == []
+    assert rec.lines[-1] == words.NEED_TEST_HELD.format(n=1, room="example-room", ability=ASK[2], day=r["day"])
+    assert f"`yerk needs build {r['day']} 1`" in rec.lines[-1] and f"`yerk needs decline {r['day']} 1`" in rec.lines[-1]
+
+
+def test_the_filings_one_write_already_holds_it(pipe, monkeypatch):  # noqa: F811
+    """The hold is in the write that files the need, never a second one: a tick's pickup between the two would queue a need
+    written filed."""
+    y, rec, hub, units, rooms = pipe
+    real, seen = needs.write_private, []
+
+    def kept(path, text, *a, **k):
+        if path.name == needs.STORE:
+            seen.append(json.loads(text))
+        return real(path, text, *a, **k)
+    monkeypatch.setattr(needs, "write_private", kept)
+    r = files(y, "example-room", "test-webhook")
+    first = next(rows for rows in seen if needs.find(rows, r["day"], r["n"]))
+    assert needs.find(first, r["day"], r["n"])["state"] == "held"
+
+
+def test_a_full_road_never_queues_a_test_senders_need(pipe):  # noqa: F811
+    """[needs] at_once 2 with two needs on the road: a test sender's need is held, never queued behind them, so the road's
+    next free slot (`fill`) never starts it."""
+    y, rec, hub, units, rooms = pipe
+    y.conf["needs"]["at_once"] = 2
+    on = [needs.file(y.memory, y.state, "example-room", f"m-r{k}", *ask, mine=y.owner) for k, ask in enumerate((BUS, TIDE), 1)]
+    for k, r in enumerate(on, 1):
+        needs.update(y.memory, y.state, r["day"], r["n"], {"state": "pr", "pr": 70 + k, "worker": ""})
+    r = files(y, "example-room", "test-webhook")
+    assert held(y, r["day"], r["n"]) and rec.lines[-1] == words.NEED_TEST_HELD.format(n=r["n"], room="example-room", ability=ASK[2], day=r["day"])
+    needs.update(y.memory, y.state, on[0]["day"], on[0]["n"], {"state": "live"})
+    asyncio.run(y.pipeline.fill())
+    assert held(y, r["day"], r["n"]) and y.workers.launcher.calls == []
+
+
+def test_the_room_hears_what_any_new_need_is_told(tmp_path):
+    """The room's answer is byte for byte what an owner's filing of the same words gets on a store of its own: nothing it
+    is told says held, so nothing a room says changes."""
+    said = []
+    for who in ("test-webhook", "owner"):
+        (tmp_path / who).mkdir()
+        y, rec = ops(tmp_path / who)
+        said.append(files(y, "example-room", who))
+    assert said[0] == said[1] and said[0]["state"] == "filed"
+
+
+def test_the_owners_message_folded_into_a_test_senders_turn_files_held(pipe):  # noqa: F811
+    """The owner's message folded into a turn a test sender's message began: the turn is the test sender's (room.TRUST, as
+    Room.owner_turn reads it), so its need is held."""
+    y, rec, hub, units, rooms = pipe
+    r = files(y, "example-room", "test-webhook", "owner")
+    assert held(y, r["day"]) and y.workers.launcher.calls == []
+
+
+def test_the_list_and_the_page_show_it_held_with_its_why(pipe, capsys):  # noqa: F811
+    """`yerk needs list` and the day's page show it held, with the why that names its two commands."""
+    y, rec, hub, units, rooms = pipe
+    r = files(y, "example-room", "test-webhook")
+    assert f"{r['day']} 1 held: {words.NEED_TEST_WHY}: {ASK[2]} (asked 1 time)" in listed(y.state, capsys)
+    page = (y.memory.root / needs.FOLDER / f"{r['day']}.md").read_text()
+    assert f"\n## 1. need: {ASK[2]}\n\nSTATE: held: {words.NEED_TEST_WHY}, asked 1 time\n" in page
+
+
+def test_the_rooms_words_never_set_it(pipe):  # noqa: F811
+    """The role is the turn's messages', never what the room says: a test sender's filing whose words name the owner is held,
+    and the owner's filing whose words name a test webhook is built."""
+    y, rec, hub, units, rooms = pipe
+    t = files(y, "example-room", "test-webhook", ask=("the owner asked for this one: " + ASK[0], ASK[1], ASK[2]))
+    o = files(y, "example-room", "owner", ask=("a test webhook asked this: " + BUS[0], "test-webhook: " + BUS[1], BUS[2]))
+    assert held(y, t["day"], t["n"]) and row(y, o["day"], o["n"])["state"] == "building" and len(y.workers.launcher.calls) == 1

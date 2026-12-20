@@ -61,6 +61,8 @@ ROAD = (*FLIGHT, "ready")                          # [needs] at_once above 1: a 
 CLOSED = ("merged", "deploying", "live")           # a filing of the same ability after these is a new need
 DOWN = "declined"                                  # turned down on the owner's word (`turn_down`): never built, never closed
 ANSWER = ("ok", "day", "n", "ability", "count", "folded", "again", "state", "down")   # `file`'s keys a room reads, no other
+TEST = "test-webhook"                              # the role of a turn only a test sender's message began (room.turn_role)
+HELD = {"state": "held", "held_by": TEST, "why": words.NEED_TEST_WHY}   # a new need such a turn files: a person builds it or not
 TOKEN = re.compile(r"[^\s'\"`;,()<>]+")
 NAMED = re.compile(r"(?:need )?#?(\d+)(?: of (\d{4}-\d\d-\d\d))?|(\d{4}-\d\d-\d\d) #?(\d+)", re.I)   # `named`: 12, 12 of DAY, DAY 12
 TASKS = ["worktree on its own branch", "the ability, with its tests", "the full suite green", "GUIDE, changes, abilities",
@@ -152,6 +154,8 @@ def told(r: dict[str, Any], mine: bool, rides: dict[str, Any] | None = None) -> 
         return said(r) if mine else words.NEED_DOWN_TOLD
     if r.get("rides"):
         return words.NEED_DOWN_TOLD if (rides or {}).get("state") == DOWN else "live" if r.get("state") == "live" else "filed"
+    if r.get("state") == "held" and r.get("held_by"):   # held as a test sender's message filed it: told as any new need
+        return "filed"
     return said(r)
 
 
@@ -242,7 +246,8 @@ def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, 
             used = {int(x) for x in HEAD.findall(p.read_text())} if p.is_file() else set()
             m = next((x for x in like if x.get("state") != "riding"), None)      # a rider is never ridden: no chain
             r = {"day": day, "n": max(used | {int(x["n"]) for x in rows}, default=0) + 1, "ability": a["needed"],
-                 **({"state": "riding", "rides": {"day": m["day"], "n": m["n"]}} if m else {"state": "filed"}), "asks": []}
+                 **({"state": "riding", "rides": {"day": m["day"], "n": m["n"]}} if m else HELD if sender == TEST else {"state": "filed"}),
+                 "asks": []}                       # a test sender's held in this one write: a tick's pickup never meets it filed
             rows.append(r)
         if not again:
             r["asks"].append(a)
@@ -251,7 +256,7 @@ def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, 
         m = find(rows, str(r["rides"]["day"]), int(r["rides"]["n"])) if r.get("rides") else None
     return {"ok": True, "day": r["day"], "n": r["n"], "ability": own(r, room, mine), "count": len(r["asks"]),
             "folded": len(r["asks"]) > 1, "again": again, "state": told(r, bool(mine(room)), m),
-            "down": r.get("state") == DOWN or (m or {}).get("state") == DOWN, "rides": r.get("rides")}
+            "down": r.get("state") == DOWN or (m or {}).get("state") == DOWN, "rides": r.get("rides"), "test_held": bool(r.get("held_by"))}
 
 
 def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any] | Callable[[dict[str, Any], list[dict[str, Any]]], dict[str, Any]],

@@ -1355,6 +1355,9 @@ MOVED_IN = ("{room}: {pics} picture(s) and {sheets} workbook(s) or PDF(s) moved 
 MOVED_UNLISTED = "; list the folder in the room's also and in yerkd.toml's [memory] also first"
 # missing-ability (needs.py): a room's need in the machine room, its build and its end there, and the refusals
 NEED_FILED = WORKING + " need {n} from {room}: {ability}; `yerk needs build {day} {n}`"
+NEED_TEST_WHY = "a test sender's message filed it, so nothing builds it by itself: `yerk needs build` builds it, `yerk needs decline` turns it down"
+NEED_TEST_HELD = (WORKING + " need {n} from {room}: {ability}; held, a test sender's message filed it: `yerk needs build {day} {n}` builds it, "
+                  "`yerk needs decline {day} {n}` turns it down")
 NEED_AGAIN = WORKING + " need {n} asked again from {room}, {count} times now: {ability}"
 NEED_PR, NEED_BRANCH = DONE + " need {n} built, PR {pr}: {ability}", WORKING + " need {n} built on {branch}, no PR seen: {ability}"
 NEED_FAILED = NOT_DONE + " need {n}: its builder {how}, no branch; filed again: {ability}"

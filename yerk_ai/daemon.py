@@ -2161,6 +2161,9 @@ class Yerkd:
         if r["rides"] and not r["again"] and not r["folded"]:   # across the wall: never built by itself, live with the one it rides
             await self.jobs.alert(None, words.NEED_RIDES.format(n=r["n"], room=room, ability=words.line(r["ability"], 80),
                                                                 m=needs.called(self.state, r["rides"])), 0, owners=True)
+        elif r["test_held"] and not r["again"] and not r["folded"]:   # a test sender's message filed it: held, never started
+            await self.jobs.alert(None, words.NEED_TEST_HELD.format(n=r["n"], room=room, ability=words.line(r["ability"], 80), day=r["day"]),
+                                  0, owners=True)
         elif not r["again"] and not r["folded"] and self.pipeline.auto():   # [needs] auto: built now, or queued
             await self.pipeline.filed(r, room)
         elif not r["again"]:                              # a retried call is said once; NEED_FILED's {n} is in its command too
