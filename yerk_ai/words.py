@@ -1412,9 +1412,21 @@ NEED_LIMIT = WORKING + " need {n}: {what} on PR {pr} hit the limit of account {a
 NEED_LIMIT_BUILD = WORKING + " need {n}: its builder hit the limit of account {account}, which resets {at}{goes}: {ability}"
 NEED_LIMIT_ON, NEED_LIMIT_WAITS = ", so it starts again on another account", ", and no account has room, so it waits until {until}"
 NEED_RESTS = "its account {account} rests until {at}, so it waits for an account with room"   # its launch held (Pipeline.launched)
+# a room's own worker that died on its account's limit in its first seconds (Yerkd.worker_limit): the account rests, the worker
+# starts once more where a start goes now, and its room hears one line; a room not the owner's hears no account and no model
+WORKER_LIMIT = WORKING + " worker {id} hit the {model} limit of account {account}, which resets {at}{goes}"
+WORKER_LIMIT_ON = ", so it starts again as {again} on account {to}"
+WORKER_LIMIT_FELL = "; no account has it until {back}, so it starts again as {again} on {fell} on account {to}"
+WORKER_LIMIT_NONE = "; no account has it until {back}, so it is not started again"
+WORKER_LIMIT_NOT = ", and it could not start again: {why}"
+WORKER_LIMIT_THERE = WORKING + " worker {id} hit a usage limit{goes}"
+WORKER_LIMIT_THERE_ON, WORKER_LIMIT_THERE_NONE = ", so it starts again as {again}", " and cannot start again before {back}"
+WORKER_AGAIN = "started again as {id}"                              # the dead worker's note, ahead of its line's
 WORKTREE_KEPT = "its worktree {name} stays: {why}"                  # a need worker's note, after its line's
 WORKTREE_CHANGES, WORKTREE_REFUSED = "it has changes", "git would not remove it"
-LINE_POSTED, LINE_NOT_POSTED = "{what}: its line went to the machine room", "{what}: its line could not be posted: {why}"
+LINE_WENT, LINE_NOT_POSTED = "{what}: its line went to {where}", "{what}: its line could not be posted: {why}"   # Yerkd.posted
+LINE_MACHINE, LINE_ITS_ROOM = "the machine room", "its room"
+LINE_POSTED = LINE_WENT.format(what="{what}", where=LINE_MACHINE)     # a need's note, as it was
 NEED_LINE_OWNERS = "a need's line goes to an owner's room alone, and this room is not one now"   # Yerkd.need_built
 LINE_NONE = "{what}: no line was made"                              # its need merged meanwhile, or another worker's
 NO_CHANNEL_HERE = "this daemon has no channel for {room}"            # a worker's line, its room's channel not here
