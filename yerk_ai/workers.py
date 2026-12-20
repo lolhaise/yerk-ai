@@ -204,6 +204,7 @@ YOUNG = 120.0                                  # seconds after its start a worke
 MEMORY_MAX = "4G"                              # a worker unit's memory ceiling (MemoryMax), no swap past it
 HOLD_MOST = 60.0                               # [workers] hold_most: minutes a worker waits in line while the PC is held
 NEED_MOST = 2                                  # a need's workers at once on one account above [needs] at_once 1 (Pipeline.pick, most)
+EARLY = 20.0                                   # seconds: a limit death this soon after its launch is a start that never ran (Yerkd.worker_limit)
 CGROUP, OWN_CGROUP = Path("/sys/fs/cgroup"), Path("/proc/self/cgroup")   # cgroup v2: where a unit's memory.events is
 SIZE, SUFFIXES = re.compile(r"([1-9][0-9]*)([KMGT]?)"), ("", "K", "M", "G", "T")   # a size as systemd reads it, base 1024
 HOMES = ("open", "needs", "hidden")            # [workers] home: the owner's home as a worker's unit sees it (Systemd.sandbox)
@@ -1521,26 +1522,35 @@ def limit(folder: Path, end: dict[str, Any], failures: FailureTable, now: float)
     """A worker that died on its account's limit: its stream (stdout.jsonl's last TAIL_MOST bytes, own_file) read with a room's
     own Turn and failure table, as a room's failed turn is (seen live: a rejected rate_limit_event, then an error result 'You've
     hit your weekly limit · resets 12am (zone)', exited 1). {kind, until}: the reset the event named, else the one its text
-    names (usage.reset_at), else None; None for any other end, a stop nobody asked for and a death for memory among them."""
+    names (usage.reset_at), else None; None for any other end, a stop nobody asked for and a death for memory among them.
+    With them, from the same read: `type`, the rejected event's rateLimitType ("" when none), and `tools`, the tool_use blocks
+    the run's messages hold (a run that did something before its limit)."""
     if end.get("exit") != "died" or cut_off(end) or for_memory(end):
         return None
-    turn = Turn(started=now)
+    turn, window, tools = Turn(started=now), "", 0
     for line in (own_file(folder, "stdout.jsonl", most=TAIL_MOST, tail=True) or b"").split(b"\n"):
         with contextlib.suppress(ValueError, RecursionError):
             if isinstance(ev := json.loads(line), dict):
                 turn.observe(now, ev)
+                info, msg = ev.get("rate_limit_info"), ev.get("message") if ev.get("type") == "assistant" else None
+                if ev.get("type") == "rate_limit_event" and isinstance(info, dict) and info.get("status") == "rejected":
+                    window = str(info.get("rateLimitType") or "")
+                if isinstance(msg, dict) and isinstance(blocks := msg.get("content"), list):
+                    tools += sum(1 for b in blocks if isinstance(b, dict) and b.get("type") == "tool_use")
     text = " ".join([turn.text, *turn.errors])
     if turn.outcome == "ok" or (f := failures.classify(turn.error_type, text, turn.flags)).cls != "quota":
         return None
     said = re.search(r"\bresets (?:at )?([^·\n]+)", text, re.I)
-    return {"kind": f.kind or "rate_limit", "until": turn.resets or (reset_at(said[1].strip(), now) if said else None)}
+    return {"kind": f.kind or "rate_limit", "until": turn.resets or (reset_at(said[1].strip(), now) if said else None),
+            "type": window, "tools": tools}
+
 
 def rested(row: dict[str, Any], end: dict[str, Any], cooldowns: Cooldowns, failures: FailureTable, now: float) -> dict[str, Any] | None:
     """A worker that died on its account's limit (limit): the account rests until the limit's reset, else by failures.toml's
     [cooldown], keyed as a room's quota failure keys it (a rate limit to the model it ran on), never to an end before the rest
-    it has there already for that model (a room's or health's, to a weekly reset: kept); Pipeline.rested's. {account, until}
-    with limit's own read; None for any other end or a row with no account. It raises what the rest store raises (OSError,
-    ValueError) and logs nothing: its callers do."""
+    it has there already for that model (a room's or health's, to a weekly reset: kept). Pipeline.rested's for a need's worker,
+    Yerkd.worker_limit's for any other. {account, until} with limit's own read (kind, type, tools); None for any other end or a
+    row with no account. It raises what the rest store raises (OSError, ValueError) and logs nothing: its callers do."""
     name = str(row.get("account") or "")
     if not name or (hit := limit(Path(row["staging"]), end, failures, now)) is None:
         return None
@@ -1549,7 +1559,6 @@ def rested(row: dict[str, Any], end: dict[str, Any], cooldowns: Cooldowns, failu
     longest = max((x for x in (hit["until"], cooldowns.until(name, now, model)) if x), default=None)
     until = cooldowns.fail(name, kind, lambda k: failures.cooldown_seconds(kind, k), now, model=model, until=longest)
     return {**hit, "account": name, "until": until}
-
 
 
 def footer(parts: Sequence[str]) -> list[str]:
@@ -1953,10 +1962,11 @@ class Workers:
             self.ledger.worker_set(row["id"], card=mid)
 
     # the tool and the command line
-    async def handle(self, caller: str, req: dict[str, Any], people: bool = False) -> dict[str, Any]:
+    async def handle(self, caller: str, req: dict[str, Any], people: bool = False, hand: bool = False) -> dict[str, Any]:
         """`people`: the caller is a room with people behind its own wall (the daemon's Yerkd.people, never the request's). It
         starts for itself only, one at a time, on the install's own account order and its own model within PEOPLE_CAP; it
-        lists, reads and stops its own workers only, another room's answered as an id that is no worker's."""
+        lists, reads and stops its own workers only, another room's answered as an id that is no worker's. `hand`: the command
+        line's start (/control), its worker.json marked so (`hand`), which a limit death never moves (Yerkd.worker_limit)."""
         action, wid = str(req.get("action", "")), str(req.get("id", ""))
         if people and action in ("stop", "report") and (self.ledger.worker_get(wid) or {}).get("room") != caller:
             return {"ok": False, "error": f"no worker {wid!r}"}
@@ -1974,7 +1984,8 @@ class Workers:
                                     str(req.get("brief_file") or ""), str(req.get("account") or ""),
                                     str(req.get("model") or ""), float(req.get("cap_minutes") or 0),
                                     list(req.get("tasks") or []), effort=str(req.get("effort") or ""),
-                                    addons=[str(a) for a in req.get("addons") or []], now=req.get("now") is True)
+                                    addons=[str(a) for a in req.get("addons") or []], now=req.get("now") is True,
+                                    more={"hand": True} if hand else None)
         if action == "stop":
             return await self.stop(str(req.get("id", "")))
         if action == "list":                             # its own room's session reads no line of a report withheld from it
@@ -2137,6 +2148,7 @@ class Workers:
                 "tools": [t for t in conf.get("tools") or [] if t in TOOLS] if people else self.conf.tools,
                 "permission_mode": self.conf.permission_mode, "prompt": str(prompt), "report": str(report),
                 "tasks": str(tasks_md), "cap": cap, "gate": {**walled_trash(gate, d), "people_paths": {}} if hide else gate, "audience": self.briefed(room),
+                "asked": {"account": account, "tasks": list(tasks or []), "addons": list(addons or []), "now": now},   # its caller's own (Yerkd.worker_limit)
                 "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
                                               else self.window(room) if self.window else 0, walled_shell(conf, own_token(acct), work) if people else None))}
         spec.update({k: v for k, v in (more or {}).items() if k not in spec})

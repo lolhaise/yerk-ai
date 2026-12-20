@@ -253,6 +253,8 @@ class Yerkd:
                               self.room_confs, self.conf, self.workers, people=self.people)   # a room with people: its walls
         self.workers.say = lambda line: self.jobs.alert(None, line, 0)  # a refused worker hold, to the machine room once
         self.workers.problem = self.worker_problem               # a problem a worker filed: one post there, a repeat counted on it
+        self.workers.hooks.insert(0, self.worker_limit)          # any worker's limit death rests its account: FIRST, before a job's
+                                                                 # own hook (Jobs.worker_done) ends the telling of a job's worker
         self.workers.hooks.append(self.pictures_done)            # a pictures backfill batch: its line, then the next batch
         self.workers.hooks.append(self.need_built)               # a need's builder, cold read or fix: its state and its line
         self.pipeline = pipeline.Pipeline(self)                  # a need from filed to live with no person (pipeline.py)
@@ -3445,14 +3447,14 @@ class Yerkd:
         log.info("%s", line)
         return True
 
-    async def posted(self, to: str, line: str, what: str) -> str:
+    async def posted(self, to: str, line: str, what: str, where: str = words.LINE_MACHINE) -> str:
         """A worker's end in one line in its room, never a relay turn; an error posting it is swallowed. The worker row's note
-        from what happened: the line went, or it could not be posted and why."""
+        from what happened: the line went (to `where`, as the note names the room), or it could not be posted and why."""
         why = words.NO_CHANNEL_HERE.format(room=to)
         if to in self.channels:
             try:
                 await self.channels[to].notify(to, line)
-                return words.LINE_POSTED.format(what=what)
+                return words.LINE_WENT.format(what=what, where=where)
             except Exception as e:
                 why = words.line(str(e) or type(e).__name__, 160)
         return words.LINE_NOT_POSTED.format(what=what, why=why)
@@ -3553,6 +3555,73 @@ class Yerkd:
                                       else words.NEED_BACK_THEN[not auto].format(day=got["day"], n=got["n"]))
         await self.jobs.alert(None, line, 0)
         return line
+
+    async def worker_limit(self, row: dict[str, Any], end: dict[str, Any]) -> bool:
+        """Any worker but a need's (need_built rests that, Pipeline.rested) that died on its account's limit (workers.limit): the
+        account rests for the model as a need's does (workers.rested), and for every model too on a week's limit (`seven_day`: the
+        account's whole week). A room's own worker (or a room with people's) dead within workers.EARLY of its launch with no tool
+        call, on no account its caller named ([workers] account, the start's own `asked`), not started by hand (`hand`) and no
+        retry itself (`again`), starts once more where a start goes now: another account free for its model, else its room's
+        rooms.toml model when another and free (room.py's _fall_back), a room with people its own model alone. Its room hears one
+        line (an owner room the model, the account and the reset; any other room neither, as MOVED_ON) and the start answered,
+        True: no relay. Every other end goes on to the next hook and the relay as before (False), with that line first when no
+        account was free or the start failed."""
+        if self.workers.needy(row):
+            return False
+        c, f, now, wid = self.workers.cooldowns, self.failures, self.workers.clock(), str(row["id"])
+
+        def kept() -> dict[str, Any] | None:
+            if (hit := workers.rested(row, end, c, f, now)) is not None and hit["type"] == "seven_day":   # the week is every
+                kind = str(hit["kind"])                                                               # model's: no start lands
+                c.fail(hit["account"], kind, lambda k: f.cooldown_seconds(kind, k), now, model="", until=hit["until"])   # there
+            return hit
+        try:
+            if (hit := await asyncio.to_thread(kept)) is None:
+                return False
+            log.info("workers: worker %s died on account %s's limit, resting it until %s", wid, hit["account"], words.day_clock(hit["until"], now))
+            spec, room, model = self.workers.launcher._spec(Path(row["staging"])), str(row["room"]), str(row.get("model") or "")
+            asked = spec.get("asked")                    # the start's own arguments; none: started before this was kept
+            if (workers.kind_of(row) not in ("room", "people room") or hit["tools"] or self.workers.conf.account or spec.get("again")
+                    or spec.get("hand") or not isinstance(asked, dict) or asked.get("account")
+                    or float(end["finished"]) - float(row["started"]) > workers.EARLY):
+                return False
+            people, usual = bool(spec.get("people")), "" if spec.get("people") else str(self.room_confs.get(room, {}).get("model") or "")
+            free = [m for m in (model, usual) if m and any(c.until(a.name, now, m) is None for a in self.workers.accounts)]
+            back = min(filter(None, (c.until(a.name, now, model) for a in self.workers.accounts)), default=hit["until"])
+        except (OSError, ValueError):                    # its rest cannot be read or kept: its end is told as before
+            log.exception("workers: worker %s: its account's rest could not be kept", wid)
+            return False
+        to = model if model in free else free[0] if free else ""
+        out: dict[str, Any] = {}
+        if to:
+            mark = lambda new: self.ledger.worker_set(wid, relay="skipped", relay_note=words.WORKER_AGAIN.format(id=new))  # noqa: E731
+            try:
+                brief = (Path(row["staging"]) / "BRIEF.md").read_text()
+                out = await self.workers.start(room, brief, model=to, cap_minutes=float(spec.get("cap") or 0) / 60,
+                                               tasks=[str(t) for t in asked.get("tasks") or []], effort=str(spec.get("effort") or ""),
+                                               addons=[str(a) for a in asked.get("addons") or []], now=asked.get("now") is True,
+                                               people=people, more={"again": wid}, made=mark)
+            except Exception as e:                       # a start that failed is never tried again: its line says why
+                log.exception("workers: worker %s: its start again failed", wid)
+                out = {"ok": False, "error": str(e) or type(e).__name__}
+        started, why = bool(out.get("ok")), words.line(str(out.get("held") or out.get("error") or out.get("line") or ""), 120)
+        waits, back_at = (f", {out['waiting']}" if out.get("waiting") else ""), words.short_when(back, now)
+        if not self.owner(room):                         # a room not the owner's hears no account and no model (as MOVED_ON)
+            goes = (words.WORKER_LIMIT_THERE_ON.format(again=out["id"]) + waits if started else
+                    words.WORKER_LIMIT_THERE_NONE.format(back=back_at) if not to else words.WORKER_LIMIT_NOT.format(why=why))
+            line = words.WORKER_LIMIT_THERE.format(id=wid, goes=goes)
+        else:
+            goes = (words.WORKER_LIMIT_ON.format(again=out["id"], to=out["account"]) + waits if started and to == model else
+                    words.WORKER_LIMIT_FELL.format(back=back_at, again=out["id"], fell=words.model_name(to), to=out["account"]) if started
+                    else words.WORKER_LIMIT_NONE.format(back=back_at) if not to else words.WORKER_LIMIT_NOT.format(why=why))
+            line = words.WORKER_LIMIT.format(id=wid, model=words.model_name(model), account=hit["account"],
+                                             at=words.short_when(hit["until"], now), goes=goes)
+        note = await self.posted(room, line, "worker limit", where=words.LINE_ITS_ROOM)
+        log.info("%s", line)
+        if not out.get("ok"):                            # no start: its relay as before, after its line
+            return False
+        self.ledger.worker_set(wid, relay="skipped", relay_note=f"{words.WORKER_AGAIN.format(id=out['id'])}; {note}")
+        return True
 
     async def need_built(self, row: dict[str, Any], end: dict[str, Any]) -> bool:
         """A need's builder ended (workers.hooks): the need's state from its report's first line (needs.ended) and one line to
@@ -4622,7 +4691,7 @@ class Yerkd:
             return {"ok": False, "error": "the worker secret reads memory only (recall, read_memory)"}
         if isinstance(payload.get("worker"), dict):
             req = dict(payload["worker"])
-            return await self.workers.handle(str(req.get("room") or ""), req)
+            return await self.workers.handle(str(req.get("room") or ""), req, hand=True)   # by hand: never moved (worker_limit)
         if isinstance(payload.get("job"), dict):
             req = dict(payload["job"])
             return await self.jobs.handle(str(req.get("room") or ""), req)
