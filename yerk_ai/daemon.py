@@ -52,7 +52,7 @@ from .lifted.classify import FailureTable
 from .lifted.loopguard import LoopGuard
 from .lifted.systemd_notify import notify
 from .meters import Meters
-from .room import HARNESS, MIDTURN, CardText, Channel, Fits, Inbound, OtherAudience, Room
+from .room import HARNESS, MIDTURN, CardText, Channel, Fits, Inbound, OtherAudience, Room, turn_role
 from .texting import check as tcheck, hands as thands, holds as tholds, intake as tintake, link as tlink, people as tpeople, \
     sender as tsender, writer as twriter
 from .texting import discord as tdiscord
@@ -2151,14 +2151,19 @@ class Yerkd:
                              decision="met, not filed", tool=NEED_TOOL, rule=met["name"], detail=f"{met['kind']}: {words.line(needed, 200)}")
             log.info("need: %s, met by the %s %s, not filed", room, met["kind"], met["name"])
             return {"ok": True, "filed": False, "line": words.NEED_MET.format(name=met["name"], use=met["use"])}
-        with self.rooms[room].lock:
+        with self.rooms[room].lock:                      # the turn's messages and their role in one read, as the channel set it
             mid = ",".join(m.id for m in self.rooms[room].inflight) or f"x{self.rooms[room].turn_key}"
-        r = await asyncio.to_thread(needs.file, self.memory, self.state, room, mid, asked, tried, needed, shadow, mine=self.owner)
+            role = turn_role(self.rooms[room].inflight)
+        r = await asyncio.to_thread(needs.file, self.memory, self.state, room, mid, asked, tried, needed, shadow, mine=self.owner,
+                                    sender=role)
         if not r["ok"]:                                  # a room with people reads no path of the box
             return r if self.owner(room) else {**r, "error": words.no_paths(str(r["error"]))}
         if r["rides"] and not r["again"] and not r["folded"]:   # across the wall: never built by itself, live with the one it rides
             await self.jobs.alert(None, words.NEED_RIDES.format(n=r["n"], room=room, ability=words.line(r["ability"], 80),
                                                                 m=needs.called(self.state, r["rides"])), 0, owners=True)
+        elif r["test_held"] and not r["again"] and not r["folded"]:   # a test sender's message filed it: held, never started
+            await self.jobs.alert(None, words.NEED_TEST_HELD.format(n=r["n"], room=room, ability=words.line(r["ability"], 80), day=r["day"]),
+                                  0, owners=True)
         elif not r["again"] and not r["folded"] and self.pipeline.auto():   # [needs] auto: built now, or queued
             await self.pipeline.filed(r, room)
         elif not r["again"]:                              # a retried call is said once; NEED_FILED's {n} is in its command too
@@ -3455,7 +3460,8 @@ class Yerkd:
     async def need_build(self, req: dict[str, Any], hand: bool = False) -> dict[str, Any]:
         """`yerk needs build DAY N`: the need's brief (needs.brief) to a builder worker on [needs] account, else [curate]
         account, else the workers' own pick, its card in the machine room. One builder a need: the need is claimed under the
-        lock, so only one filed, queued, held or stuck starts one (the pipeline's road from there, pipeline.py). A builder that
+        lock, so only one filed, queued, held or stuck starts one (the pipeline's road from there, pipeline.py); one held as a test
+        sender's message filed it (needs.HELD) only on the hand road, so no road of the pipeline's ever starts it. A builder that
         cannot start holds the need with why under [needs] auto, as a fix's or a read's does; on the hand road it is filed. The
         hand road (`hand`) is never held, so its builder starts past the machine's hold as a start given `now` does. Its claim of
         a turned-down rider whose need is on file takes it back to riding it instead (needs.back, need_back's rule): no builder.
@@ -3466,7 +3472,8 @@ class Yerkd:
             return {"ok": False, "waits": True, "error": words.NEED_NO_ACCOUNT, "day": day, "n": n}   # nothing claimed: it waits
         if needs.refused(got := await asyncio.to_thread(needs.update, self.memory, self.state, day, n, lambda r, rows: (
                          r.get("state") == needs.DOWN and needs.back(r, rows)) or {"state": "building", "worker": "", "fixes": 0},
-                         lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck", *(needs.DOWN,) * hand))):
+                         lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck", *(needs.DOWN,) * hand)
+                         and (hand or not (r.get("state") == "held" and r.get("held_by"))))):   # a test sender's: by hand alone
             return got                                   # the store cannot be read: nothing claimed, nothing started
         if got is None:
             row = needs.find(needs.load(self.state), day, n)

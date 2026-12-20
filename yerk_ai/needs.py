@@ -20,6 +20,7 @@ for every room, so every room shares the same one best way of doing each thing.
 - The pipeline (pipeline.py, [needs] auto): one need at a time from filed to live, the rest queued, or up to [needs] at_once
   built, checked and read cold side by side, each landed one at a time; its states are below (FLIGHT, ROAD, CLOSED) and each
   one's words are `said`'s.
+- A new need a test sender's message filed is held in its filing's own write (HELD): only `yerk needs build` starts its builder.
 - Plug-ins (need 36 of 2026-11-02): an add-on whose code is a git repository of its own (`plugins`, from the rooms' mcp
   tables) is named in the brief, and a fix living there is built there on a branch of the need's name; the build's end
   records it (`ahead`), the cold read and a fix worker are handed it, the merge fast-forwards the checkout the rooms run (`land`).
@@ -61,6 +62,8 @@ ROAD = (*FLIGHT, "ready")                          # [needs] at_once above 1: a 
 CLOSED = ("merged", "deploying", "live")           # a filing of the same ability after these is a new need
 DOWN = "declined"                                  # turned down on the owner's word (`turn_down`): never built, never closed
 ANSWER = ("ok", "day", "n", "ability", "count", "folded", "again", "state", "down")   # `file`'s keys a room reads, no other
+TEST = "test-webhook"                              # the role of a turn only a test sender's message began (room.turn_role)
+HELD = {"state": "held", "held_by": TEST, "why": words.NEED_TEST_WHY}   # a new need such a turn files: a person builds it or not
 TOKEN = re.compile(r"[^\s'\"`;,()<>]+")
 NAMED = re.compile(r"(?:need )?#?(\d+)(?: of (\d{4}-\d\d-\d\d))?|(\d{4}-\d\d-\d\d) #?(\d+)", re.I)   # `named`: 12, 12 of DAY, DAY 12
 TASKS = ["worktree on its own branch", "the ability, with its tests", "the full suite green", "GUIDE, changes, abilities",
@@ -152,6 +155,8 @@ def told(r: dict[str, Any], mine: bool, rides: dict[str, Any] | None = None) -> 
         return said(r) if mine else words.NEED_DOWN_TOLD
     if r.get("rides"):
         return words.NEED_DOWN_TOLD if (rides or {}).get("state") == DOWN else "live" if r.get("state") == "live" else "filed"
+    if r.get("state") == "held" and r.get("held_by"):   # held as a test sender's message filed it: told as any new need
+        return "filed"
     return said(r)
 
 
@@ -218,23 +223,26 @@ def page(s: Settings, rows: list[dict[str, Any]], day: str) -> Path:
 
 
 def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, needed: str, shadow: str = "",
-         now: float | None = None, *, mine: Callable[[str], bool]) -> dict[str, Any]:
+         now: float | None = None, *, mine: Callable[[str], bool], sender: str = "") -> dict[str, Any]:
     """One filing, stamped with its side (`mine`: whether `room` is the owner's): folded into the open need of the same
     ability whose every filing is of its side (its count + 1), else a new need riding the first open one across the wall
     that rides none (`riding`: built once, live with it), else a new need; a new one numbered past every proposal of the
     day and every need of any day, the page's block written. A retried call files once. The answer names the room's own
-    words alone (`own`, `told`); `rides` is for the daemon, never the room (ANSWER)."""
+    words alone (`own`, `told`); `rides` and `test_held` are for the daemon, never the room (ANSWER). `sender` is the turn's
+    role (room.turn_role), stamped on the filing: a new need a test sender's turn files is held in this one write (HELD), told
+    as any new need is, and any other turn's filing leaves such a need out, a need of its own built as if it were not there."""
     a: dict[str, Any] = {k: one_line(v).strip() for k, v in (("asked", asked), ("tried", tried), ("needed", needed), ("shadow", shadow))}
     if not (a["asked"] and a["tried"] and a["needed"]):
         return {"ok": False, "error": "a need is three things, each as text: what was asked, what you tried, what you needed"}
     at = datetime.fromtimestamp(time.time() if now is None else now, timezone.utc).astimezone(s.tz)
-    a |= {"room": room, "at": f"{at:%Y-%m-%d %H:%M}", "mid": mid, "owner": bool(mine(room))}
+    a |= {"room": room, "at": f"{at:%Y-%m-%d %H:%M}", "mid": mid, "owner": bool(mine(room)), "sender": sender}
     with daily_lock(s.daily):                          # the memory writers' lock: curate's rewrite of the page waits on it too
         try:
             rows = load(state)
         except Unreadable as e:
             return {"ok": False, "error": str(e)}
-        like = [x for x in rows if x.get("state") not in CLOSED and same(str(x["ability"]), a["needed"])]
+        like = [x for x in rows if x.get("state") not in CLOSED and same(str(x["ability"]), a["needed"])   # a test sender's
+                and (sender == TEST or not (x.get("state") == "held" and x.get("held_by")))]   # held need: only its own kind's
         r = next((x for x in like if {side(y) for y in x["asks"]} == {side(a)}), None)
         again = r is not None and any((x["room"], x["mid"], x["needed"]) == (room, mid, a["needed"]) for x in r["asks"])
         if r is None:
@@ -242,7 +250,8 @@ def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, 
             used = {int(x) for x in HEAD.findall(p.read_text())} if p.is_file() else set()
             m = next((x for x in like if x.get("state") != "riding"), None)      # a rider is never ridden: no chain
             r = {"day": day, "n": max(used | {int(x["n"]) for x in rows}, default=0) + 1, "ability": a["needed"],
-                 **({"state": "riding", "rides": {"day": m["day"], "n": m["n"]}} if m else {"state": "filed"}), "asks": []}
+                 **({"state": "riding", "rides": {"day": m["day"], "n": m["n"]}} if m else HELD if sender == TEST else {"state": "filed"}),
+                 "asks": []}                       # a test sender's held in this one write: a tick's pickup never meets it filed
             rows.append(r)
         if not again:
             r["asks"].append(a)
@@ -251,7 +260,7 @@ def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, 
         m = find(rows, str(r["rides"]["day"]), int(r["rides"]["n"])) if r.get("rides") else None
     return {"ok": True, "day": r["day"], "n": r["n"], "ability": own(r, room, mine), "count": len(r["asks"]),
             "folded": len(r["asks"]) > 1, "again": again, "state": told(r, bool(mine(room)), m),
-            "down": r.get("state") == DOWN or (m or {}).get("state") == DOWN, "rides": r.get("rides")}
+            "down": r.get("state") == DOWN or (m or {}).get("state") == DOWN, "rides": r.get("rides"), "test_held": bool(r.get("held_by"))}
 
 
 def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any] | Callable[[dict[str, Any], list[dict[str, Any]]], dict[str, Any]],
@@ -259,7 +268,9 @@ def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any] |
     """The need's record changed and its block written again, under the lock, so a check (`when`) and its change are one
     step; None when there is no such need or `when` does not hold; {"ok": False, "error"} when the store cannot be read.
     A need turned down (DOWN) changes only where a `when` holds for it, so a step that raced the turn-down builds nothing.
-    `changes` read off the need and the store (a function of both) is read under the same lock (Yerkd.need_back's rider)."""
+    `changes` read off the need and the store (a function of both) is read under the same lock (Yerkd.need_back's rider).
+    A change of state that sets no `held_by` of its own ends a test sender's mark (`file`'s HELD) in the same write, so the
+    mark lives as long as the hold its filing gave it and a later hold is never read as a test sender's."""
     with daily_lock(s.daily):
         try:
             rows = load(state)
@@ -268,6 +279,8 @@ def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any] |
         if (r := find(rows, day, n)) is None or not (when(r) if when is not None else r.get("state") != DOWN):
             return None
         r.update(c := changes(r, rows) if callable(changes) else changes)
+        if "state" in c and "held_by" not in c and r.get("held_by"):   # the mark lives as long as the hold its filing gave it
+            r["held_by"] = ""
         if (w := c.get("worker")) and w not in (r.get("workers") or []):   # every worker it has had: a hidden one's kin
             r["workers"] = [*(r.get("workers") or []), w]
         write_private(state / STORE, json.dumps(rows, indent=1, ensure_ascii=False))
