@@ -89,6 +89,22 @@ export function looksLikeJsShell({ visibleText = "", noscriptText = "", scriptCo
   return htmlLength > 50000 && visibleText.length < 300;
 }
 
+// A page whose own words say THE PAGE does not exist or is gone (2026-12-20): a site that answers 200 with a script shell
+// whose rendered text is one such sentence. English and French, straight and curly apostrophes; nothing that says something
+// else (no results, a region, a sign-in). The free browser's rungs read it as the answer (local.js judgeRendered).
+const A = "['\u2019]";
+const NOT_THERE = [
+  /\bpage not found\b/i,
+  new RegExp(`\\bthe page (?:you are looking for|you${A}re looking for|you requested|requested) (?:does not exist|doesn${A}t exist|could not be found|can${A}t be found|cannot be found|no longer exists|is no longer available|has been removed)\\b`, "i"),
+  /\b404\b[\s:.\-\u2013|]{0,4}(?:error[\s:.\-\u2013|]{0,4})?not found\b|\bnot found[\s:.\-\u2013|(]{0,4}(?:error )?404\b/i,
+  /\bpage introuvable\b/i,
+  new RegExp(`(?:^|[^\\p{L}])(?:cette page|la page que vous recherchez) (?:n${A}existe pas|n${A}existe plus|n${A}est plus disponible|est introuvable)(?![\\p{L}])`, "iu"),
+];
+export function saysNotThere(visibleText) {
+  const t = String(visibleText ?? "").replace(/\s+/g, " ");
+  return NOT_THERE.some((re) => re.test(t));
+}
+
 // "A body under N characters of visible text on a page that should have more."
 export function isThin({ articleChars = 0, visibleText = "", htmlLength = 0, scriptCount = 0, noscriptText = "", html = "" }, minVisibleChars, hardFloor = 0) {
   const chars = Math.max(articleChars, 0);

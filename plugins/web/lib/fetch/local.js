@@ -17,7 +17,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { takeWindow } from "../common.mjs";
 import { readAnswers, writtenQuestion } from "./commons.js";
-import { detectChallenge, judgePage } from "./detect.js";
+import { detectChallenge, judgePage, saysNotThere } from "./detect.js";
 import { DOCUMENT_CAP, documentKind, mayBeDocument } from "./document.js";
 import { collapse, extractHtml } from "./extract.js";
 import { isPrivateHost, ownBrowserHost, readJson, recordUsage, sleep, writeJsonAtomic } from "./util.js";
@@ -227,6 +227,12 @@ export async function judgeRendered({ p, url, settings, extractMode, rung }) {
   let verdict = judged.verdict;
   if (p.challengeWait?.timedOut && verdict === "thin") verdict = "challenge";
   if (verdict === "ok") return { rung, ok: true, status: p.status, finalUrl: p.finalUrl || url, ctype: "text/html", ex, outcome: "ok", verdict };
+  // A page that only says it is not there (detect.js saysNotThere): a 200 whose rendered words are the site's own "page not
+  // found" is thin for want of text, and every rung after this one hands back the same sentence. The site has answered, so
+  // the rung does, short, and the climb ends here. Thin only: a challenge, an empty render or a wait that timed out is not one.
+  if (verdict === "thin" && !p.challengeWait?.timedOut && String(ex.content ?? "").trim() && saysNotThere(collapse(p.innerText || "") || ex.visibleText || "")) {
+    return { rung, ok: true, status: p.status, finalUrl: p.finalUrl || url, ctype: "text/html", ex, outcome: "ok:not_there", short: true, verdict };
+  }
   return { rung, ok: false, wall: verdict, outcome: `${verdict}${judged.why ? `:${judged.why}` : ""}`, status: p.status, verdict, why: judged.why, ex, finalUrl: p.finalUrl || url }; // where it landed: the ladder's guard reads it
 }
 

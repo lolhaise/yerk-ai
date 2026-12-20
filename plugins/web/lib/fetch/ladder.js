@@ -270,7 +270,8 @@ function successPayload({ url, win, attempts, extractMode, startedAt }) {
   const climbed = attempts.length > 1;
   const warnings = [];
   if (climbed) warnings.push(`fetch-plus read this at ${win.rung} after ${trail(attempts.slice(0, -1))}`);
-  if (win.short) warnings.push("fetch-plus: the rendered page is short; it may be partial");
+  if (win.outcome === "ok:not_there") warnings.push("fetch-plus: the site answered that this page does not exist, in its own words below"); // local.js judgeRendered
+  else if (win.short) warnings.push("fetch-plus: the rendered page is short; it may be partial");
   if (isBookingsPage(url)) warnings.push(`fetch-plus read this Bookings page as a guest, in the anonymous view its share links open, with no sign-in${win.guest === "clicked" ? ", past its Continue as guest button" : ""}`); // the gate in runFetchPlus keeps its choice screen out of here
   // A written question (need 37): F1 asks for the answer the page loads after it opens (commons.js); no other rung can.
   if (win.answers) warnings.push(win.answers.note);
