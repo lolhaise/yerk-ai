@@ -1231,8 +1231,8 @@ def test_a_room_asked_whether_the_own_browser_list_names_a_site_hears_the_own_br
     what no list and an unread file say, the owner's rooms only and the folder's read still shut. It is built, in the
     browser's menu entry; an everyday line gets none."""
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
-    for ask in ("is the job board on the own-browser list yet?", "which sites does ownBrowserHosts name in the settings?",
-                "make sure both boards are kept off the paid browser"):
+    for ask in ("is listed.example on the own-browser list yet?", "which sites does ownBrowserHosts name in the settings?",
+                "is listed.example kept off the paid browser now?"):
         found = abilities.asked(ask, y.memory, TAB)
         assert [e["key"] for e in found] == ["own-browser-list"], (ask, [e["key"] for e in found])
     ab = TAB["own-browser-list"]
