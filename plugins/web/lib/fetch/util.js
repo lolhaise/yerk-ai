@@ -39,6 +39,7 @@ export const DEFAULTS = Object.freeze({
   minVisibleChars: 500,
   minVisibleCharsHard: 200,
   l3FirstHosts: [],
+  ownBrowserHosts: [], // sites this machine never reads (no rung of web_fetch or web_image, nor web_browser): read only in the owner's own browser
   totalMaxSeconds: 140, // F1 + F2 + L3 + one pictures-on L3 retry (was 110 before the free rungs)
   blockPrivateHosts: true,
   allowInsecureSsl: false,
@@ -148,6 +149,22 @@ function engineOf(named, cloakModule) {
   return e !== "auto" ? e : cloakModule && fs.existsSync(cloakModule) ? "cloak" : "chromium";
 }
 
+// A name of ownBrowserHosts as the list keeps it: trimmed, lowered, a leading `*.` or `.` and a trailing dot dropped.
+const siteName = (h) => h.trim().toLowerCase().replace(/^\*?\./, "").replace(/\.$/, "");
+
+// A host on the install's own-browser list (ownBrowserHosts): one of its names, or a host under one ("." + name), its own
+// trailing dot dropped first (a URL keeps it: https://listed.example./x is listed.example's). The keeper's match
+// (sites.mjs familyOf). Every door of this add-on asks it: the page and the picture before any rung, the plain fetch's
+// redirect hops, a browser rung's landing, and the room's own browser and its wall.
+export function ownBrowserHost(settings, host) {
+  const h = String(host ?? "").toLowerCase().replace(/\.$/, "");
+  if (!h || !Array.isArray(settings?.ownBrowserHosts)) return false;
+  return settings.ownBrowserHosts.some((n) => {
+    const name = typeof n === "string" ? siteName(n) : "";
+    return Boolean(name) && (h === name || h.endsWith("." + name));
+  });
+}
+
 export function pluginConfigOf(config) {
   return config && typeof config === "object" && !Array.isArray(config) ? config : {};
 }
@@ -188,6 +205,7 @@ export function resolveSettings(config, overrides = {}) {
     contextStrategy: oneOf(m.contextStrategy, ["site", "host", "none"], DEFAULTS.contextStrategy),
     contextGroups: groups,
     l3FirstHosts: Array.isArray(m.l3FirstHosts) ? m.l3FirstHosts.filter((h) => typeof h === "string" && h.trim()).map((h) => h.trim().toLowerCase().replace(/^\*?\./, "")) : DEFAULTS.l3FirstHosts,
+    ownBrowserHosts: Array.isArray(m.ownBrowserHosts) ? m.ownBrowserHosts.filter((h) => typeof h === "string" && h.trim()).map(siteName).filter(Boolean) : DEFAULTS.ownBrowserHosts,
     contextPersist: bool(m.contextPersist, DEFAULTS.contextPersist),
     contextWaitMs: intIn(m.contextWaitMs, 0, 60000, DEFAULTS.contextWaitMs),
     contextSettleMs: intIn(m.contextSettleMs, 0, 30000, DEFAULTS.contextSettleMs),

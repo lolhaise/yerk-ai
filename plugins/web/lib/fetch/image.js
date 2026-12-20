@@ -13,7 +13,7 @@ import { bbFetch } from "./browserbase.js";
 import { detectChallenge } from "./detect.js";
 import { describeWall, wallFromBbError } from "./ladder.js";
 import { browserHeaders, fetchPublicOnly, localCooldownFor, localNetWall, readCapped, takeLocalSlot } from "./local.js";
-import { appendCallLog, hostOf, isPrivateHost, recordUsage, syncProjectUsage } from "./util.js";
+import { appendCallLog, hostOf, isPrivateHost, ownBrowserHost, recordUsage, syncProjectUsage } from "./util.js";
 
 export const IMAGE_CAP = 15 * 1024 * 1024; // 15 MB; a call's max_bytes may only lower it
 export const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp" };
@@ -100,7 +100,7 @@ async function f1Rung({ url, settings, cap, signal, fetchImpl }) {
   let buf;
   try {
     const sig = signal ? AbortSignal.any([signal, AbortSignal.timeout(settings.localFetchTimeoutMs)]) : AbortSignal.timeout(settings.localFetchTimeoutMs);
-    ({ res } = await fetchPublicOnly(url, { headers: imageHeaders(settings), signal: sig }, fetchImpl, settings.blockPrivateHosts));
+    ({ res } = await fetchPublicOnly(url, { headers: imageHeaders(settings), signal: sig }, fetchImpl, settings.blockPrivateHosts, { own: (h) => ownBrowserHost(settings, h) }));
     if (Number(res.headers.get("content-length")) > cap) {
       try {
         await res.body?.cancel();
@@ -112,7 +112,7 @@ async function f1Rung({ url, settings, cap, signal, fetchImpl }) {
     if (signal?.aborted) throw err;
     const wall = localNetWall(err);
     // A private target, a name that does not resolve and a picture past the cap are the same on every rung.
-    return { rung: "F1", ok: false, wall, outcome: `net:${wall}`, ms: Date.now() - t0, next: ["dns_error", "invalid_url", "too_large"].includes(wall) ? "stop" : "climb" };
+    return { rung: "F1", ok: false, wall, outcome: `net:${wall}`, ms: Date.now() - t0, next: ["dns_error", "invalid_url", "too_large", "own_browser_only"].includes(wall) ? "stop" : "climb" };
   }
   recordUsage(settings, { localFetchCalls: 1, localBytes: buf.length });
   return judge({ rung: "F1", status: res.status, ctype: res.headers.get("content-type"), buf, t0 });
@@ -173,6 +173,7 @@ export async function runImage({ url, settings, creds = {}, cap = IMAGE_CAP, sig
     return end(null, "invalid_url");
   }
   if (!/^https?:$/.test(parsed.protocol) || (settings.blockPrivateHosts && isPrivateHost(parsed.hostname))) return end(null, "invalid_url");
+  if (ownBrowserHost(settings, parsed.hostname)) return end(null, "own_browser_only"); // the install's own-browser list (util.js): no rung, as web_fetch
 
   const hostLc = parsed.hostname.toLowerCase();
   const rest = settings.localEnabled ? localCooldownFor(settings, hostLc) : null;

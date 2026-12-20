@@ -22,7 +22,8 @@ import { createHash } from "node:crypto";
 import dns from "node:dns/promises";
 import fs from "node:fs";
 import path from "node:path";
-import { isPrivateHost } from "./fetch/util.js";
+import { describeWall } from "./fetch/ladder.js";
+import { isPrivateHost, ownBrowserHost } from "./fetch/util.js";
 import { inflightKeeper, tellKeeper } from "./sites.mjs";
 import { launchChrome } from "./chrome.mjs";
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
@@ -38,6 +39,17 @@ export const LOOPBACK = "<-loopback>";
 const READ_CHARS = 12000;
 const WAIT_MS = 30000;
 const GONE = "that page went on to a private address, which never opens here; the tab is closed";
+// The install's own-browser list (ownBrowserHosts, fetch/util.js ownBrowserHost): a site read only in the owner's own
+// browser never opens here, as no rung of web_fetch or web_image reads it; the words are that wall's (own_browser_only).
+// `what` is the room's own address on an open; on a tab that went on to one, the tab, never the page's own address.
+const OWN = (what) => `web_browser did not open ${what}: this site is on the install's own-browser list (ownBrowserHosts). ${describeWall("own_browser_only")[2]}`;
+const listedAt = (settings, url) => {
+  try {
+    return ownBrowserHost(settings, new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
 const MONEY_NO = "a card field or a payment never goes through this browser: money is the owner's, on their own screen";
 
 // What a control is, judged off its descriptor (scan's, below): a sending click, a payment, a password or a card field.
@@ -300,7 +312,7 @@ async function contextOf(work, settings, deps, root = work, room = "") {
     if (err?.code !== "EEXIST") throw err;
   }
   state.launching ??= (async () => {
-    const wall = await startWall(deps.judge ? { judge: deps.judge } : {});
+    const wall = await startWall({ ...(deps.judge ? { judge: deps.judge } : {}), own: (h) => ownBrowserHost(settings, h) }); // the list as this browser started
     let ctx;
     try {
       ctx = await (deps.launch || launch)(settings, profile, wall, { room, deps: deps.chrome });
@@ -319,7 +331,7 @@ async function contextOf(work, settings, deps, root = work, room = "") {
       try {
         h = new URL(route.request().url()).hostname;
       } catch {}
-      return h && isPrivateHost(h) ? route.abort("blockedbyclient") : route.continue();
+      return h && (isPrivateHost(h) || ownBrowserHost(settings, h)) ? route.abort("blockedbyclient") : route.continue();
     });
     ctx.on?.("page", adopt);
     ctx.on?.("close", () => {
@@ -401,22 +413,24 @@ function idleLater(settings) {
 }
 
 // The one guard every call on a tab passes, before it acts and before it answers: a tab whose address is private by name
-// or by what its host resolves to, or that shows the wall's refusal, is closed and the call refused.
-async function guard(id, page, deps) {
+// or by what its host resolves to, or on the install's own-browser list, or that shows the wall's refusal, is closed and
+// the call refused.
+async function guard(id, page, deps, settings) {
   let url = "";
   try {
     url = String(page.url() ?? "");
   } catch {}
-  let bad = false;
-  if (/^https?:/i.test(url)) bad = Boolean(await openable(url, deps.lookup));
-  else if (/^blob:/i.test(url)) bad = Boolean(await openable(url.slice(5), deps.lookup));
-  else bad = !(url === "" || url === "about:blank" || url.startsWith("chrome-error:"));
+  const listed = listedAt(settings, /^blob:/i.test(url) ? url.slice(5) : url);
+  let bad = listed;
+  if (!bad && /^https?:/i.test(url)) bad = Boolean(await openable(url, deps.lookup));
+  else if (!bad && /^blob:/i.test(url)) bad = Boolean(await openable(url.slice(5), deps.lookup));
+  else if (!bad) bad = !(url === "" || url === "about:blank" || url.startsWith("chrome-error:"));
   if (!bad) bad = (await page.evaluate(wallShown, WALL_REFUSAL).catch(() => false)) === true;
   if (!bad) return null;
   await page.close().catch(() => {});
   state.tabs.delete(id);
   state.checks.delete(id);
-  return { refused: GONE };
+  return { refused: listed ? OWN(`the page tab ${id} went on to (the tab is closed)`) : GONE };
 }
 
 // What a call answers with: its head, then the page as a record: what the call names on it, the address, the title, the text.
@@ -534,6 +548,7 @@ const failed = (err) => String(err?.message || err).split("\n")[0].slice(0, 160)
 
 async function open(args, { work, root, settings, deps, room }) {
   const url = String(args.url ?? "").trim();
+  if (listedAt(settings, url)) return { refused: OWN(url) }; // before the tab count, the browser's start and the keeper's tell
   const why = await openable(url, deps.lookup);
   if (why) return { refused: `web_browser did not open ${url}: ${why}.` };
   if (state.tabs.size >= MOST_TABS) return { refused: `this room has ${MOST_TABS} tabs open; close one first` };
@@ -567,9 +582,9 @@ async function open(args, { work, root, settings, deps, room }) {
   try {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: WAIT_MS });
   } catch (err) {
-    return (await guard(id, page, deps)) ?? `tab ${id} did not load ${url}: ${failed(err)}`;
+    return (await guard(id, page, deps, settings)) ?? `tab ${id} did not load ${url}: ${failed(err)}`;
   }
-  return (await guard(id, page, deps)) ?? show(id, page, `web_browser opened ${url} in tab ${id}`, args.max_chars);
+  return (await guard(id, page, deps, settings)) ?? show(id, page, `web_browser opened ${url} in tab ${id}`, args.max_chars);
 }
 
 // The actions on a tab. Each answers { refused } or { answer }, a function the dispatcher calls once the guard passed.
@@ -683,7 +698,7 @@ async function dispatch(a, args, o) {
     await ending;
     return `tab ${id} closed`;
   }
-  const before = await guard(id, page, o.deps);
+  const before = await guard(id, page, o.deps, o.settings);
   if (before) return before;
   let done;
   if (["read", "fields", "hand", "take"].includes(a)) done = await ACT[a](id, page, args, o);
@@ -696,7 +711,7 @@ async function dispatch(a, args, o) {
     else if (password(c)) done = { refused: "a password is never typed here: a sign-in goes by a code or a link the person reads in their own mail, or the person signs in with the site's own app" };
     else done = await ACT[a](id, page, args, o, c, controls);
   }
-  const after = await guard(id, page, o.deps);
+  const after = await guard(id, page, o.deps, o.settings);
   if (after) return after;
   inflightKeeper(keeper, urlOf(page)); // a click that went on to a family's host
   return done.answer ? done.answer() : done;
