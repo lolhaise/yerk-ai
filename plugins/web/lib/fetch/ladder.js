@@ -21,7 +21,7 @@ import { documentKind } from "./document.js";
 import { collapse, extractHtml, extractMarkdown, markdownToText } from "./extract.js";
 import { runSessionRung, wallFromNavError } from "./l3.js";
 import { closeLocalBrowser, localBrowserPresent, localBrowserRung, localBrowserState, localCooldownFor, localFetchRung, localTrawlRung, markLocalBlocked, rememberRead, siteMemoryPlan, takeLocalSlot } from "./local.js";
-import { appendCallLog, hostOf, isPrivateHost, recordUsage, resolveSettings, syncProjectUsage } from "./util.js";
+import { appendCallLog, hostOf, isPrivateHost, ownBrowserHost, recordUsage, resolveSettings, syncProjectUsage } from "./util.js";
 import { pausedFor, tellKeeper } from "../sites.mjs";
 
 const WALL_TEXT = {
@@ -46,6 +46,7 @@ const WALL_TEXT = {
   guest_choice: ["This Bookings page stayed on Microsoft's \"Sign in or continue as guest\" screen: its meeting types and open times show only after a click on Continue as guest, which only the machine's own browser (F2) makes, and no rung got past it.", "maybe", "Retry in a minute (the machine's browser may have been busy); if it stays, ask the page's owner for the open times in words."],
   empty: ["Every rung loaded the page but found no readable text.", "maybe", "The content may be inside an image, a canvas or an app that needs interaction."],
   offsite_redirect: ["A browser rung was sent off to another site by the page's scripts or its ads, and what loaded there is not this page.", "maybe", "Retry (an ad redirect is random); if the site it landed on is the page you actually want, fetch that URL directly; else open the page in the owner's own browser."],
+  own_browser_only: ["This site is on the install's own-browser list (ownBrowserHosts): no rung of this tool reads it, on this machine or at Browserbase.", "no", "In an owner room, open the page in the owner's own browser with the hands plug-in; in any other room, say that this site is not read from here. Do not call web_fetch, web_image or web_browser on this site again."],
 };
 
 // The same walls as a room that is not told what a call cost reads them (tools.mjs `told`), where WALL_TEXT names a price or a bill.
@@ -454,6 +455,10 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
     return fail("invalid_url");
   }
   if (!/^https?:$/.test(parsed.protocol) || (settings.blockPrivateHosts && isPrivateHost(parsed.hostname))) return fail("invalid_url");
+  // ownBrowserHosts (util.js ownBrowserHost): a site the install reads only in the owner's own browser gets no rung, free or
+  // Browserbase, before the key's check, site memory, the keeper's pause, the cooldown and the rate slot: nothing is asked
+  // of it, nothing of this machine's state changes, and the call log's row (an empty trail) is all it leaves.
+  if (ownBrowserHost(settings, parsed.hostname)) return fail("own_browser_only");
 
   creds = deps.credentials || {}; // the keys, read by tools.mjs from the private folder's secrets
   // The free rungs need no key; a missing key stops the ladder only where Browserbase starts.

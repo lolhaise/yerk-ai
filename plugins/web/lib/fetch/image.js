@@ -13,7 +13,7 @@ import { bbFetch } from "./browserbase.js";
 import { detectChallenge } from "./detect.js";
 import { describeWall, wallFromBbError } from "./ladder.js";
 import { browserHeaders, fetchPublicOnly, localCooldownFor, localNetWall, readCapped, takeLocalSlot } from "./local.js";
-import { appendCallLog, hostOf, isPrivateHost, recordUsage, syncProjectUsage } from "./util.js";
+import { appendCallLog, hostOf, isPrivateHost, ownBrowserHost, recordUsage, syncProjectUsage } from "./util.js";
 
 export const IMAGE_CAP = 15 * 1024 * 1024; // 15 MB; a call's max_bytes may only lower it
 export const IMAGE_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp" };
@@ -173,6 +173,7 @@ export async function runImage({ url, settings, creds = {}, cap = IMAGE_CAP, sig
     return end(null, "invalid_url");
   }
   if (!/^https?:$/.test(parsed.protocol) || (settings.blockPrivateHosts && isPrivateHost(parsed.hostname))) return end(null, "invalid_url");
+  if (ownBrowserHost(settings, parsed.hostname)) return end(null, "own_browser_only"); // the install's own-browser list (util.js): no rung, as web_fetch
 
   const hostLc = parsed.hostname.toLowerCase();
   const rest = settings.localEnabled ? localCooldownFor(settings, hostLc) : null;
