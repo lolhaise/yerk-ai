@@ -46,6 +46,7 @@ import stat
 import sys
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -427,6 +428,62 @@ def restart_hit(tool: str, ti: dict[str, Any], private: Path, cwd: str = "") -> 
         if hit:
             return f"a write to {hit}"
     return None
+
+
+AHEAD_GRACE, AHEAD_MOST = 1, 60    # minutes after now's minute: one is a second rounded up, past an hour a plan (ahead)
+AHEAD_READS = {"Bash": "command", "Write": "content", "Edit": "new_string", "mcp__yerk__remember": "text", "mcp__yerk__schedule": "what"}
+CODE_FILES = (".py", ".js", ".ts", ".sh", ".json", ".toml", ".yaml", ".yml", ".css", ".html", ".sql", ".jsonl", ".csv")
+_LINK = r"(?<!\S)\S+?://\S+"                          # \S+://\S+, read from a word's start in one step (a long word, no backtracking)
+NOT_TEXT = re.compile(_LINK + r"|`[^`\n]*`")          # a link, an inline code span: blanked before a time is read
+NOT_SHELL = re.compile(_LINK + r"|(?:^|(?<=[;&|(\s]))date[^\S\n][^\n]*", re.M)     # a link, and a shell line's words after `date `
+_AP = r"(am|pm|a\.m\.|p\.m\.)(?![a-z])"
+CLOCK_TIME = re.compile(r"(?:(?<=\d{4}-\d\d-\d\dT)|(?<![a-z0-9:./-]))(\d{1,2})(?::([0-5]\d)(:[0-5]\d)?(?!\d|:\d|\.\d)(?: ?"
+                        + _AP + r")?| ?" + _AP + ")", re.I)          # 11:40, 11:40:05, 11:40 AM, 11 AM; an ISO date's T reads as a space
+SPAN = re.compile(r"\b(?:took|lasted|elapsed|duration|runtime|for|in)\b.{0,15}$", re.I)          # a length of time follows
+ZONE = re.compile(r"[^\S\n]?(utc|gmt|z|pt|pst|pdt|mt|mst|mdt|ct|cst|cdt|bst|cet|cest|ist|jst|aest|[+-]\d\d:?\d\d)(?![a-z0-9])", re.I)
+MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+DAY = re.compile(r"(\d{4})-(\d\d)-(\d\d)|\b(" + "|".join(f"{m[:3]}(?:{m[3:]})?" for m in MONTHS) + r")\.?\s+(\d{1,2})\b", re.I)
+
+
+def clock_minutes(text: str, now: datetime, shell: bool = False) -> list[int]:
+    """Each clock time `text` writes for now's day, in order, as its minutes after now's minute (0 to 1439: one the clock has
+    passed comes round, so 0:05 at 23:59 is 6). A time is H:MM or HH:MM, with :SS, with AM or PM (a.m., p.m.), or H AM alone,
+    beside no letter, digit, `:`, `.`, `/` or `-` (11.28 is a version, 1:2:3:4 a ratio); an hour 1 to 11 with no AM or PM is
+    the nearer of h and h+12 to now. Left out: a link, an inline code span (a shell's backticks run a command), a shell
+    line's words after `date `, a length of time (0:12:30, or within 15 characters after took, for, in ...), a time another
+    zone than the room's follows, and one with another day's date beside it (25 characters before or 15 after, on its line;
+    today's is read). One pass blanks what is left out and one finds the times; each time's neighbours are a few characters."""
+    t = (NOT_SHELL if shell else NOT_TEXT).sub(lambda m: " " * len(m[0]), text)
+    nowm, off, today = now.hour * 60 + now.minute, now.strftime("%z"), (now.year, now.month, now.day)
+    own = {now.strftime("%Z").lower(), off, off[:3] + ":" + off[3:]}         # the room's own zone: its letters, its offset
+    out: list[int] = []
+    for m in CLOCK_TIME.finditer(t):
+        h, mi, ap = int(m[1]), int(m[2] or 0), (m[4] or m[5] or "").lower().replace(".", "")
+        if not (1 <= h <= 12 if ap else h <= 23) or m[3] and not h:
+            continue                                                         # no clock's hour; 0:12:30 is a length of time
+        before, after = t[max(0, m.start() - 25):m.start()].rsplit("\n", 1)[-1], t[m.end():m.end() + 15].split("\n", 1)[0]
+        if SPAN.search(before[-23:]) or (z := ZONE.match(after)) and z[1].lower() not in own:
+            continue
+        if (d := next(reversed([*DAY.finditer(before)]), None) or next(DAY.finditer(after), None)) and today != (     # the nearest
+                (int(d[1]), int(d[2]), int(d[3])) if d[1] else (now.year, [x[:3] for x in MONTHS].index(d[4][:3].lower()) + 1, int(d[5]))):
+            continue                                                         # another day's: a plan, or the past
+        hour = h % 12 + 12 * (ap == "pm") if ap else min(h, h + 12, key=lambda x: abs(x * 60 + mi - nowm)) if 1 <= h <= 11 else h
+        out.append((hour * 60 + mi - nowm) % 1440)
+    return out
+
+
+def ahead(tool: str, ti: dict[str, Any], now: datetime) -> list[int]:
+    """The minutes after now's minute of each clock time this call writes more than AHEAD_GRACE and at most AHEAD_MOST after
+    it, in order, [] for none: the clock note's check (daemon.pre_tool), never a refusal. A room's `[clock]` line is read once,
+    as its message came, and a turn runs on past it: a time set down then as passed was guessed. Only what the call writes
+    is read: a command (Monitor and PowerShell come as Bash), a Write's content, an Edit's new text less a time its old text
+    holds too, never a code file's (its times are literals), the memory tool's line and a job's text (their `due`, `until`
+    and `when` are plans by nature). `now`: the time in the room's own zone."""
+    key = AHEAD_READS.get(tool)
+    if not key or tool in ("Write", "Edit") and str(ti.get("file_path") or "").lower().endswith(CODE_FILES):
+        return []
+    kept = set(clock_minutes(str(ti.get("old_string") or ""), now)) if tool == "Edit" else set()
+    return [g for g in clock_minutes(str(ti.get(key) or ""), now, tool == "Bash") if AHEAD_GRACE < g <= AHEAD_MOST and g not in kept]
 
 
 def own_gate_hit(tool: str, ti: dict[str, Any], folder: Path, cwd: str) -> str | None:
