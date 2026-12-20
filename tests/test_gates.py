@@ -497,6 +497,16 @@ def test_a_time_past_midnight_written_before_it_is_ahead(tmp_path):
         assert gates.ahead("Write", ti, now) == [6] and pre_call(y, "Write", ti) == clock_note(now), said
 
 
+def test_a_zones_offset_after_a_time_is_no_time_of_its_own(tmp_path):
+    y, room, ch = setup(tmp_path)                    # "+05:30" and "+00:00" name a zone, never 5:30 or midnight
+    for at, text in (((17, 0, 0), "2026-12-05 21:30:00+05:30 the export ran"), ((23, 30, 0), "04:30:00+00:00 the export ran")):
+        now, _ = pinned(y, *at)
+        ti = {"file_path": str(tmp_path / "log.md"), "content": text}
+        assert gates.ahead("Write", ti, now) == [] and pre_call(y, "Write", ti) == {}, text
+    now, _ = pinned(y, 17, 0, 0)                     # the same time with a space before it is still read
+    assert gates.ahead("Write", {"file_path": str(tmp_path / "log.md"), "content": "at 17:30 the export ran"}, now) == [30]
+
+
 def test_a_restart_causing_write_is_refused_during_a_human_turn_or_a_rebuild_and_passes_otherwise(tmp_path):
     y, room, ch = setup(tmp_path)
     write = {"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_use_id": "w1",

@@ -437,7 +437,7 @@ _LINK = r"(?<!\S)\S+?://\S+"                          # \S+://\S+, read from a w
 NOT_TEXT = re.compile(_LINK + r"|`[^`\n]*`")          # a link, an inline code span: blanked before a time is read
 NOT_SHELL = re.compile(_LINK + r"|(?:^|(?<=[;&|(\s]))date[^\S\n][^\n]*", re.M)     # a link, and a shell line's words after `date `
 _AP = r"(am|pm|a\.m\.|p\.m\.)(?![a-z])"
-CLOCK_TIME = re.compile(r"(?:(?<=\d{4}-\d\d-\d\dT)|(?<![a-z0-9:./-]))(\d{1,2})(?::([0-5]\d)(:[0-5]\d)?(?!\d|:\d|\.\d)(?: ?"
+CLOCK_TIME = re.compile(r"(?:(?<=\d{4}-\d\d-\d\dT)|(?<![a-z0-9:./+-]))(\d{1,2})(?::([0-5]\d)(:[0-5]\d)?(?!\d|:\d|\.\d)(?: ?"
                         + _AP + r")?| ?" + _AP + ")", re.I)          # 11:40, 11:40:05, 11:40 AM, 11 AM; an ISO date's T reads as a space
 SPAN = re.compile(r"\b(?:took|lasted|elapsed|duration|runtime|for|in)\b.{0,15}$", re.I)          # a length of time follows
 ZONE = re.compile(r"[^\S\n]?(utc|gmt|z|pt|pst|pdt|mt|mst|mdt|ct|cst|cdt|bst|cet|cest|ist|jst|aest|[+-]\d\d:?\d\d)(?![a-z0-9])", re.I)
@@ -448,7 +448,8 @@ DAY = re.compile(r"(\d{4})-(\d\d)-(\d\d)|\b(" + "|".join(f"{m[:3]}(?:{m[3:]})?" 
 def clock_minutes(text: str, now: datetime, shell: bool = False) -> list[int]:
     """Each clock time `text` writes for now's day, in order, as its minutes after now's minute (0 to 1439: one the clock has
     passed comes round, so 0:05 at 23:59 is 6). A time is H:MM or HH:MM, with :SS, with AM or PM (a.m., p.m.), or H AM alone,
-    beside no letter, digit, `:`, `.`, `/` or `-` (11.28 is a version, 1:2:3:4 a ratio); an hour 1 to 11 with no AM or PM is
+    beside no letter, digit, `:`, `.`, `/`, `-` or `+` (11.28 is a version, 1:2:3:4 a ratio, +05:30 a zone's offset); an hour
+    1 to 11 with no AM or PM is
     the nearer of h and h+12 to now. Left out: a link, an inline code span (a shell's backticks run a command), a shell
     line's words after `date `, a length of time (0:12:30, or within 15 characters after took, for, in ...), a time another
     zone than the room's follows, and one with another day's date beside it (25 characters before or 15 after, on its line;

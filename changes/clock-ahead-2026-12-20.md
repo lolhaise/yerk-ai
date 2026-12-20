@@ -12,7 +12,8 @@
 - Only the text a call writes is read: a command, a Write's content, an Edit's new text less a time its old text holds, the
   memory tool's `text` and a job's `what`. Never a code file's (by its extension), a job's `when`, a memory line's `due` or
   `until`, a post, a question or a brief. A time inside a link or an inline code span, a shell line's words after `date `,
-  a length of time, another zone's time and one with another day's date beside it are left out; an hour 1 to 11 with no AM
+  a length of time, another zone's time, a zone's offset after a time (+05:30) and one with another day's date beside it
+  are left out; an hour 1 to 11 with no AM
   or PM is the nearer of the two to now, and 0:05 written at 23:59 is six minutes ahead. One minute ahead is a second
   rounded up and gets nothing; past an hour is a plan.
 - A call a gate has a word on (a hold, a refusal, a delete moved to the trash) gets that word alone. A command with no
@@ -21,7 +22,7 @@
   is answered with the time now.
 - What it costs: a call that writes no such time is answered as before and starts nothing; the text is read whole in a
   linear pass, a million characters in about a tenth of a second. The note is 266 characters on a Saturday.
-- The tests: 15 new in tests/test_gates.py (the work note, a block's heading, a plan, a link, a version number, the grace
+- The tests: 16 new in tests/test_gates.py (the work note, a block's heading, a plan, a link, a version number, the grace
   and the ceiling, a date beside a time, both notes at once, a hold's own word, the fields never read, the note's words,
-  the mechanics line, a long text with no time, the room's zone, midnight). 16 breaks of the change, 16 red.
+  the mechanics line, a long text with no time, the room's zone, midnight, a zone's offset). 16 breaks of the change, 16 red.
 - **Upgrading:** none: no install acts.
