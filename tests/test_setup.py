@@ -6,6 +6,7 @@ name is made up."""
 import builtins
 import io
 import json
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -866,7 +867,7 @@ def test_own_browser_says_the_lists_sites_by_name_alone_as_the_plug_in_reads_the
     assert not [w for w in (CANARY, "front.example.net", "first.example", "dailyUsd", str(priv), "web.json") if w in out]
 
 
-@pytest.mark.parametrize(("text", "exit", "line"), [
+OWN_CASES = [
     (None, 0, f"{words.NOTHING} own-browser list: no site; a site goes on it by name in ownBrowserHosts, in web.json's fetch section"),
     ('{"fetch": {"ownBrowserHosts": []}}', 0, f"{words.NOTHING} {words.SETUP_OWN_NONE}"),
     ('{"fetch": {"l3FirstHosts": ["first.example"]}}', 0, f"{words.NOTHING} {words.SETUP_OWN_NONE}"),
@@ -879,7 +880,10 @@ def test_own_browser_says_the_lists_sites_by_name_alone_as_the_plug_in_reads_the
      f"{words.NOT_DONE} own-browser list: not known, since web.json could not be read (not JSON); the web plug-in then runs on its defaults"),
     ('{"fetch": {"ownBrowserHosts": ["listed.example"], "l3MaxSeconds": NaN}}', 1,       # the plug-in's JSON.parse refuses NaN
      f"{words.NOT_DONE} " + words.SETUP_OWN_UNREAD.format(why=words.SETUP_OWN_NOT_JSON)),
-])
+]
+
+
+@pytest.mark.parametrize(("text", "exit", "line"), OWN_CASES)
 def test_own_browser_with_no_list_one_the_plug_in_reads_as_none_and_a_web_json_it_cannot_read(layer, capsys, text, exit, line):
     """No web.json, an empty list, none in the fetch section (one at the file's top level too) and a file or a section that is
     no object are no site, as the plug-in reads them; a list that is no list says so, since the plug-in reads it as none; a file
@@ -899,3 +903,36 @@ def test_own_browser_of_a_web_json_that_cannot_be_opened_and_with_an_entry_or_a_
                                                                        "could not be read (") and own.names == [] and own.unread
     assert cli.main(["setup", "own-browser", "browser", "--private", str(priv)]) == 2
     assert capsys.readouterr().err.splitlines() == [f"{words.NOT_DONE} {words.SETUP_WHAT}"]
+
+
+# the plug-in's own read of the same files: its common.mjs readSettings and section, then util.js resolveSettings, a folder an
+# argument, one JSON line each, {"names": the list it keeps, "unread": whether it ran on its defaults}
+PLUGIN_READ = """
+import { readSettings, section } from %(common)s;
+import { resolveSettings } from %(util)s;
+for (const at of process.argv.slice(1)) {
+  const { conf, note } = readSettings({ private: at });
+  console.log(JSON.stringify({ names: resolveSettings(section(conf, "fetch")).ownBrowserHosts, unread: Boolean(note) }));
+}
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="no node on this PATH")
+def test_own_browser_reads_each_web_json_as_the_web_plug_in_itself_does(tmp_path):
+    """The names are the plug-in's own: its own code, run by node on the same files, keeps the same list for each (a name it
+    keeps twice said once here) and runs on its defaults exactly where own_browser says the file could not be read."""
+    texts = [json.dumps(WEB), None, *(t for t, _, _ in OWN_CASES if t is not None)]
+    folders = []
+    for i, text in enumerate(texts):
+        (at := tmp_path / f"p{i}").mkdir()
+        if text is not None:
+            (at / "web.json").write_text(text)
+        folders.append(at)
+    lib = REPO / "plugins" / "web" / "lib"
+    js = PLUGIN_READ % {k: json.dumps((lib / f).as_uri()) for k, f in (("common", "common.mjs"), ("util", "fetch/util.js"))}
+    r = subprocess.run(["node", "--input-type=module", "-e", js, *map(str, folders)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    theirs = [json.loads(x) for x in r.stdout.splitlines()]
+    ours = [setup.own_browser(at) for at in folders]
+    assert [(list(dict.fromkeys(t["names"])), t["unread"]) for t in theirs] == [(o.names, bool(o.unread)) for o in ours]
+    assert ours[0].names == ["listed.example", "jobs.example"] and sum(bool(o.unread) for o in ours) == 2
