@@ -63,6 +63,20 @@ export const SAID = {
   oebb: { read: ["plain reads from this machine", "plain reads from this machine, free"] },
 };
 export const saidOf = (part, id, told) => SAID[part][id]?.[told ? 1 : 0] ?? id;
+
+// A room on free reads only (common.mjs where's `free`, --free in its own web-ladder table): the one line web_fetch and
+// web_image add where the climb stopped before the first rung that books a spend row, each twice as SAID's rows are (the
+// first names no figure and says no word of MONEY), and the one line web_research and web_research_result refuse with there.
+// test/free-reads.test.mjs reads each. Outside SAID, whose rows people-cost.test.mjs holds to today's.
+export const FREE = {
+  web_fetch: ["This room reads the web from this machine only, so this page was not opened any other way: leave it out and go on without it.",
+    "This room reads the web the free way only (--free in its web-ladder table), so no paid rung opened this page: leave it out and go on without it."],
+  web_image: ["This room reads the web from this machine only, so this picture was not fetched any other way: leave it out and go on without it.",
+    "This room reads the web the free way only (--free in its web-ladder table), so no paid rung fetched this picture: leave it out and go on without it."],
+  web_research: "web_research refused: it does not run in this room; use web_search, then web_fetch for a page it finds.",
+  web_research_result: "web_research_result refused: web_research does not run in this room; use web_search, then web_fetch for a page it finds.",
+};
+const freeLine = (tool, told) => FREE[tool][told ? 1 : 0];
 // Whether an engine sends a web_search filter as a field of its request, read off lib/search/engines.js at the function
 // named on each row. One it drops, or only words as a preference in its request, is not enforced, and the answer's first
 // line says so: the room checks the pages itself. freshness and date_after share one start date on exa, parallel-paid
@@ -271,11 +285,13 @@ export async function webFetch(args, { signal, deps = {}, at = AT } = {}) {
 
   const { conf, note } = readSettings(at);
   const { browserbaseApiKey, browserbaseProjectId, ...rest } = section(conf, "fetch"); // a key comes from secrets/ only
-  const key = readKey(at, "browserbase");
-  const project = readKey(at, "browserbaseProject");
+  // A room on free reads only reads no Browserbase key at all, so no rung that books a spend row could start even by a slip,
+  // and it is told of no missing key: the ladder ends before those rungs (runFetchPlus `free`).
+  const key = at.free ? { value: "" } : readKey(at, "browserbase");
+  const project = at.free ? { value: "" } : readKey(at, "browserbaseProject");
   const secrets = [key.value, project.value];
   const lines = [];
-  if (!key.value) lines.push(`No Browserbase key (${key.why}): ${saidOf("no_key", "web_fetch", at.told)}.`);
+  if (!key.value && !at.free) lines.push(`No Browserbase key (${key.why}): ${saidOf("no_key", "web_fetch", at.told)}.`);
   if (note) lines.push(note);
 
   // The room's own limit caps the climb, need 49's rule as web_research waits (research.mjs waitIn: 10 s inside the limit,
@@ -284,7 +300,7 @@ export async function webFetch(args, { signal, deps = {}, at = AT } = {}) {
   const capMs = at.limit ? Math.max(at.limit - 10000, at.limit / 2) : undefined;
   let p;
   try {
-    p = await runFetchPlus({ url, extractMode: "markdown" }, { config: { ...rest, ...dirsOf(at, "fetch") } }, { signal, capMs, told: at.told }, {
+    p = await runFetchPlus({ url, extractMode: "markdown" }, { config: { ...rest, ...dirsOf(at, "fetch") } }, { signal, capMs, told: at.told, ...(at.free ? { free: true } : {}) }, {
       ...deps,
       keeper: deps.keeper === undefined ? keeperOf(at) : deps.keeper,
       credentials: { apiKey: key.value || undefined, projectId: project.value || undefined },
@@ -302,6 +318,7 @@ export async function webFetch(args, { signal, deps = {}, at = AT } = {}) {
   const rungs = /rungs=(\S+)/.exec(p.warning || "")?.[1] || "none";
   // A picture is the one binary a room can take, through web_image, and a room's shell has no network: the wall says so.
   const picture = wall === "binary_content" && /:binary:image\//.test(rungs) ? " It is an image: use web_image(url), then Read the file it saves." : "";
+  if (wall && p.free) lines.unshift(freeLine("web_fetch", at.told)); // the climb ended where this room's free reads end
   const head = wall
     ? `web_fetch could not read ${url}: wall ${wall}, rungs ${rungs}.${picture}`
     : `web_fetch read ${p.finalUrl || url} at ${rung} (${saidOf("rung", rung, at.told)}): HTTP ${p.status}, ${body.length} characters${cut.truncated ? `, the first ${maxChars} below` : ""}.`;
@@ -429,19 +446,21 @@ export async function webSearch(args, { signal, at = AT } = {}) {
 
   const { conf, note } = readSettings(at);
   const { parallelApiKey, exaApiKey, ...rest } = section(conf, "search"); // a key comes from secrets/ only
-  const par = readKey(at, "parallel");
-  const exa = readKey(at, "exa");
+  // A room on free reads only reads neither key and is told of neither: it searches with the keyless engines alone
+  // (search/util.js FREE_ENGINES, runSearchPlus `free`).
+  const par = at.free ? { value: "" } : readKey(at, "parallel");
+  const exa = at.free ? { value: "" } : readKey(at, "exa");
   const secrets = [par.value, exa.value];
   const config = { ...rest, parallelApiKey: par.value, exaApiKey: exa.value, ...dirsOf(at, "search") };
   const settings = resolvePluginSettings(config);
   const lines = [];
-  if (!par.value && settings.searchOrder.includes("parallel-paid")) lines.push(`No Parallel key (${par.why}): ${saidOf("no_key", "web_search", at.told)}.`);
-  if (!exa.value && settings.searchOrder.includes("exa")) lines.push(`No Exa key (${exa.why}): Exa was skipped.`);
+  if (!par.value && !at.free && settings.searchOrder.includes("parallel-paid")) lines.push(`No Parallel key (${par.why}): ${saidOf("no_key", "web_search", at.told)}.`);
+  if (!exa.value && !at.free && settings.searchOrder.includes("exa")) lines.push(`No Exa key (${exa.why}): Exa was skipped.`);
   if (note) lines.push(note);
 
   let p;
   try {
-    p = await runSearchPlus({ query, count, ...filters }, { config, searchConfig: { cacheTtlMinutes: rest.cacheTtlMinutes } }, { signal });
+    p = await runSearchPlus({ query, count, ...filters }, { config, searchConfig: { cacheTtlMinutes: rest.cacheTtlMinutes } }, { signal, ...(at.free ? { free: true } : {}) });
   } catch (err) {
     return refuse(scrub(`web_search could not run: ${worded(err, at.told)}`, secrets));
   }
@@ -493,7 +512,9 @@ function researchReply(tool, r, at, effort) {
   return { content: [{ type: "text", text: [text, r.note].filter(Boolean).join("\n\n") }] };
 }
 
+// A room on free reads only: both refuse before anything else, its key never read and Exa never asked (FREE).
 export async function webResearch(args, { signal, at = AT, deps = {} } = {}) {
+  if (at.free) return refuse(FREE.web_research);
   const bad = badArgs("web_research", args, ["query", "effort", "schema", "system"]);
   if (bad) return refuse(bad);
   const query = typeof args.query === "string" ? args.query.trim() : "";
@@ -525,6 +546,7 @@ function keptList(at, now) {
 }
 
 export async function webResearchResult(args, { signal, at = AT, deps = {} } = {}) {
+  if (at.free) return refuse(FREE.web_research_result);
   const bad = badArgs("web_research_result", args, ["run_id"]);
   if (bad) return refuse(bad);
   if (args.run_id === undefined || args.run_id === null) return keptList(at, deps.clock?.() ?? new Date());
@@ -600,21 +622,22 @@ export async function webImage(args, { signal, deps = {}, at = AT, now = Date.no
 
   const { conf, note } = readSettings(at);
   const { browserbaseApiKey, browserbaseProjectId, ...rest } = section(conf, "fetch"); // a key comes from secrets/ only
-  const key = readKey(at, "browserbase");
-  const project = readKey(at, "browserbaseProject");
+  const key = at.free ? { value: "" } : readKey(at, "browserbase"); // free reads only: no key read, none missed (webFetch)
+  const project = at.free ? { value: "" } : readKey(at, "browserbaseProject");
   const secrets = [key.value, project.value];
   const lines = [];
-  if (!key.value) lines.push(`No Browserbase key (${key.why}): ${saidOf("no_key", "web_image", at.told)}.`);
+  if (!key.value && !at.free) lines.push(`No Browserbase key (${key.why}): ${saidOf("no_key", "web_image", at.told)}.`);
   if (note) lines.push(note);
 
   let p;
   try {
     const settings = resolveSettings({ ...rest, ...dirsOf(at, "fetch") }, deps.settingsOverrides);
-    p = await runImage({ url, settings, creds: { apiKey: key.value || undefined, projectId: project.value || undefined }, cap, signal, deps, told: at.told });
+    p = await runImage({ url, settings, creds: { apiKey: key.value || undefined, projectId: project.value || undefined }, cap, signal, deps, told: at.told, free: at.free === true });
   } catch (err) {
     return refuse(scrub(`web_image could not run: ${worded(err, at.told)}`, secrets));
   }
   await spend(at, "web_image", fetchRows(p.paid));
+  if (p.free) lines.unshift(freeLine("web_image", at.told)); // the climb ended where this room's free reads end
   if (p.skipped) lines.unshift(p.skipped);
   if (!p.ok) {
     const [what, next] = imageWall(p, cap, at.told);

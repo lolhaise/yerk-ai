@@ -10,6 +10,8 @@ import {
   cacheSet,
   cacheTtlMs,
   clip,
+  FREE_ENGINES,
+  DEFAULTS,
   normalizePublished,
   normalizeQuery,
   countExaCall,
@@ -173,11 +175,17 @@ function outputSize(rows) {
   return rows.reduce((n, r) => n + r.url.length + (r.title?.length ?? 0) + (r.snippet?.length ?? 0) + (r.siteName?.length ?? 0), 0);
 }
 
+// execCtx.free: a room on free reads only (tools.mjs): its order is the install's less every engine FREE_ENGINES does not name
+// (the default order's free ones when that leaves none), and no key is kept, so a keyed engine never runs, even by a slip.
 export async function runSearchPlus(args, ctx, execCtx) {
   const started = Date.now();
   const signal = execCtx?.signal;
   signal?.throwIfAborted?.();
-  const settings = resolvePluginSettings(ctx?.config);
+  const resolved = resolvePluginSettings(ctx?.config);
+  const own = resolved.searchOrder.filter((e) => FREE_ENGINES.includes(e));
+  const settings = execCtx?.free === true
+    ? { ...resolved, searchOrder: own.length ? own : DEFAULTS.searchOrder.filter((e) => FREE_ENGINES.includes(e)), exaApiKey: "", parallelApiKey: "" }
+    : resolved;
   const a = readArgs(args);
   const log = {
     ts: new Date().toISOString(),
