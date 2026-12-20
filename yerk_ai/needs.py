@@ -264,7 +264,9 @@ def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any] |
     """The need's record changed and its block written again, under the lock, so a check (`when`) and its change are one
     step; None when there is no such need or `when` does not hold; {"ok": False, "error"} when the store cannot be read.
     A need turned down (DOWN) changes only where a `when` holds for it, so a step that raced the turn-down builds nothing.
-    `changes` read off the need and the store (a function of both) is read under the same lock (Yerkd.need_back's rider)."""
+    `changes` read off the need and the store (a function of both) is read under the same lock (Yerkd.need_back's rider).
+    A change of state that sets no `held_by` of its own ends a test sender's mark (`file`'s HELD) in the same write, so the
+    mark lives as long as the hold its filing gave it and a later hold is never read as a test sender's."""
     with daily_lock(s.daily):
         try:
             rows = load(state)
@@ -273,6 +275,8 @@ def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any] |
         if (r := find(rows, day, n)) is None or not (when(r) if when is not None else r.get("state") != DOWN):
             return None
         r.update(c := changes(r, rows) if callable(changes) else changes)
+        if "state" in c and "held_by" not in c and r.get("held_by"):   # the mark lives as long as the hold its filing gave it
+            r["held_by"] = ""
         if (w := c.get("worker")) and w not in (r.get("workers") or []):   # every worker it has had: a hidden one's kin
             r["workers"] = [*(r.get("workers") or []), w]
         write_private(state / STORE, json.dumps(rows, indent=1, ensure_ascii=False))

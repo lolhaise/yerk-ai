@@ -3460,7 +3460,8 @@ class Yerkd:
     async def need_build(self, req: dict[str, Any], hand: bool = False) -> dict[str, Any]:
         """`yerk needs build DAY N`: the need's brief (needs.brief) to a builder worker on [needs] account, else [curate]
         account, else the workers' own pick, its card in the machine room. One builder a need: the need is claimed under the
-        lock, so only one filed, queued, held or stuck starts one (the pipeline's road from there, pipeline.py). A builder that
+        lock, so only one filed, queued, held or stuck starts one (the pipeline's road from there, pipeline.py); one held as a test
+        sender's message filed it (needs.HELD) only on the hand road, so no road of the pipeline's ever starts it. A builder that
         cannot start holds the need with why under [needs] auto, as a fix's or a read's does; on the hand road it is filed. The
         hand road (`hand`) is never held, so its builder starts past the machine's hold as a start given `now` does. Its claim of
         a turned-down rider whose need is on file takes it back to riding it instead (needs.back, need_back's rule): no builder.
@@ -3471,7 +3472,8 @@ class Yerkd:
             return {"ok": False, "waits": True, "error": words.NEED_NO_ACCOUNT, "day": day, "n": n}   # nothing claimed: it waits
         if needs.refused(got := await asyncio.to_thread(needs.update, self.memory, self.state, day, n, lambda r, rows: (
                          r.get("state") == needs.DOWN and needs.back(r, rows)) or {"state": "building", "worker": "", "fixes": 0},
-                         lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck", *(needs.DOWN,) * hand))):
+                         lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck", *(needs.DOWN,) * hand)
+                         and (hand or not (r.get("state") == "held" and r.get("held_by"))))):   # a test sender's: by hand alone
             return got                                   # the store cannot be read: nothing claimed, nothing started
         if got is None:
             row = needs.find(needs.load(self.state), day, n)

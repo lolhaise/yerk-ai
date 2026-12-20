@@ -12,6 +12,7 @@ import json
 
 import pytest
 from test_needs import ASK, listed, ops
+from test_needs_down import down, owner_says
 from test_needs_pipeline import pipe, row  # noqa: F401
 
 from yerk_ai import needs, words
@@ -19,6 +20,7 @@ from yerk_ai.room import HARNESS, Inbound
 
 BUS = ("when does the next bus leave", "web_fetch of the timetable page: a script it cannot run", "run the scripts of a timetable page")
 TIDE = ("what time is high tide", "web_fetch of the harbour page: a login wall", "log in to a harbour page")   # none same as ASK
+LEAF = ("which tree is this leaf from", "web_fetch of a guide: no way to look at the photo", "tell trees apart by their leaves")
 IDS = itertools.count(1)                                 # each turn's messages ids of their own: a filing is never a retried one
 
 
@@ -160,3 +162,62 @@ def test_the_rooms_words_never_set_it(pipe):  # noqa: F811
     t = files(y, "example-room", "test-webhook", ask=("the owner asked for this one: " + ASK[0], ASK[1], ASK[2]))
     o = files(y, "example-room", "owner", ask=("a test webhook asked this: " + BUS[0], "test-webhook: " + BUS[1], BUS[2]))
     assert held(y, t["day"], t["n"]) and row(y, o["day"], o["n"])["state"] == "building" and len(y.workers.launcher.calls) == 1
+
+
+# D3: the claim's guard, and the mark's end
+def test_no_tick_queue_fill_pickup_or_second_start_builds_it(pipe):  # noqa: F811
+    """No road of the pipeline's starts it: not the tick, the queue (`next`, `fill`), the pickup of a filed need, nor a failed
+    builder's second start (`again`), which reaches need_build's claim."""
+    y, rec, hub, units, rooms = pipe
+    r = files(y, "example-room", "test-webhook")
+    for step in (y.pipeline.tick, y.pipeline.next, y.pipeline.fill, y.pipeline.pickup, lambda: y.pipeline.again(r["day"], r["n"])):
+        asyncio.run(step())
+    assert held(y, r["day"]) and y.workers.launcher.calls == []
+
+
+def test_yerk_needs_build_builds_it_by_hand_and_clears_the_mark(pipe):  # noqa: F811
+    """`yerk needs build DAY N` (the hand road) builds it, and the claim's change of state ends its mark."""
+    y, rec, hub, units, rooms = pipe
+    r = files(y, "example-room", "test-webhook")
+    out = asyncio.run(y.need_build({"day": r["day"], "n": r["n"]}, hand=True))
+    got = row(y, r["day"])
+    assert out["ok"] and got["state"] == "building" and not got.get("held_by") and len(y.workers.launcher.calls) == 1
+
+
+def test_the_pipelines_own_start_refuses_it(pipe):  # noqa: F811
+    """need_build's claim off the hand road (every road of the pipeline's: its start, the queue, a second start) refuses a
+    need held as a test sender's message filed it: nothing claimed, nothing started, NEED_BUSY's answer."""
+    y, rec, hub, units, rooms = pipe
+    r = needs.file(y.memory, y.state, "example-room", "m-1", *ASK, mine=y.owner)
+    needs.update(y.memory, y.state, r["day"], r["n"], {"state": "held", "held_by": "test-webhook", "why": "a placeholder why"})
+    out = asyncio.run(y.need_build({"day": r["day"], "n": r["n"]}))
+    got = row(y, r["day"])
+    assert not out["ok"] and out["error"] == words.NEED_BUSY.format(n=needs.called(y.state, got), state=needs.said(got))
+    assert (got["state"], got["held_by"]) == ("held", "test-webhook") and y.workers.launcher.calls == []
+
+
+def test_a_turn_down_declines_it_and_nothing_was_ever_started(pipe):  # noqa: F811
+    """The owner's `turn_down` on it declines it, and from its filing on no builder ever started."""
+    y, rec, hub, units, rooms = pipe
+    r = files(y, "example-room", "test-webhook")
+    owner_says(y)
+    assert down(y, str(r["n"]))["ok"]
+    assert row(y, r["day"])["state"] == needs.DOWN and y.workers.launcher.calls == []
+
+
+def test_any_change_of_state_ends_the_mark(pipe):  # noqa: F811
+    """Built by hand, turned down, or held again by the pipeline (`stop`) with a why of its own: each leaves an ordinary need
+    with no mark, so a later hold is never read as a test sender's and the owner's filing of its ability folds into it. A
+    change that sets no state keeps the mark."""
+    y, rec, hub, units, rooms = pipe
+    built, turned, stopped, kept = (files(y, "example-room", "test-webhook", ask=a) for a in (ASK, BUS, TIDE, LEAF))
+    assert asyncio.run(y.need_build({"day": built["day"], "n": built["n"]}, hand=True))["ok"]
+    owner_says(y)
+    assert down(y, str(turned["n"]))["ok"]
+    asyncio.run(y.pipeline.stop(row(y, stopped["day"], stopped["n"]), "held", "a placeholder reason of its own"))
+    assert [row(y, r["day"], r["n"]).get("held_by") for r in (built, turned, stopped)] == ["", "", ""]
+    folded = files(y, "example-room", "owner", ask=TIDE)
+    assert (folded["n"], folded["folded"], folded["count"], row(y, stopped["day"], stopped["n"])["state"]) == (stopped["n"], True, 2, "held")
+    assert len(y.workers.launcher.calls) == 1
+    needs.update(y.memory, y.state, kept["day"], kept["n"], {"worker": ""})
+    assert row(y, kept["day"], kept["n"])["held_by"] == "test-webhook"
