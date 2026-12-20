@@ -456,6 +456,12 @@ def test_the_clock_note_opens_with_the_time_now_and_allows_a_plan(tmp_path):
     assert len(words.CLOCK_AHEAD.format(clock=clock_line(datetime(2026, 12, 9, 11, 26, tzinfo=TORONTO)))) < 300     # a Wednesday
 
 
+def test_mechanics_says_a_call_writing_a_later_time_is_answered_with_the_time_now():
+    assert Path(gates.__file__).with_name("mechanics.md").read_text().splitlines()[2] == (
+        "- Each room message has a `[clock]` line (work out relative times from it; it is the time the message came, and a call that "
+        "writes a later time is answered with the time now) and a `[message]` line (room, sender, privacy class).")
+
+
 def test_a_call_with_no_time_is_answered_as_before_and_starts_nothing(tmp_path, monkeypatch):
     y, room, ch = setup(tmp_path)
     now, reads = pinned(y, 11, 26, 58)
