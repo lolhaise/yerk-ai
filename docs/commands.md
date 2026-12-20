@@ -298,9 +298,9 @@ every ability and its state on this install, one line each
 
 ### yerk setup ACTION [WHAT] [URL]
 
-an install checked (check: a line a part, ok or missing with the step that fixes it), everything Yerk can do listed with its state (list: abilities.toml's [menu]), one turned on or off (on NAME, off NAME: off puts every file back as it was), and the browser tried on a page
+an install checked (check: a line a part, ok or missing with the step that fixes it), everything Yerk can do listed with its state (list: abilities.toml's [menu]), the sites on the web settings' own-browser list by name (own-browser), one turned on or off (on NAME, off NAME: off puts every file back as it was), and the browser tried on a page
 
-- `ACTION`: one of check, list, on, off, probe
+- `ACTION`: one of check, list, own-browser, on, off, probe
 - `[WHAT]`: on, off: an entry of yerk setup list, such as browser; probe: browser
 - `[URL]`: probe: the page it opens, a public http or https address
 - `--dry-run`: on, off: say each step it would take, write and run nothing

@@ -317,7 +317,7 @@ def test_on_and_off_on_the_fake_example_layer_are_refused_and_write_nothing(tmp_
     assert cli.main(["setup", "on", "browser", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path / "state"), "--dry-run"]) == 2
     assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} {words.NO_LAYER}"] * 3
     assert cli.main(["setup", "probe", "browser", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path / "state")]) == 2
-    assert capsys.readouterr().err.splitlines() == [f"{words.NOT_DONE} yerk setup takes check, on browser, off browser or probe browser URL "
+    assert capsys.readouterr().err.splitlines() == [f"{words.NOT_DONE} yerk setup takes check, own-browser, on browser, off browser or probe browser URL "
                                                     "(a public http or https page: web_browser opens no other)"]
     assert (EXAMPLE_PRIVATE / "rooms.toml").read_bytes() == before
 
@@ -636,7 +636,7 @@ def test_yerk_setup_restart_waits_out_a_rebuild_alone_then_restarts_the_unit_it_
         slept.append(s)
         assert len(slept) < 9, "still waiting"                                       # never a loop without an end
     su = next(a for a in cli.parser()._actions if a.dest == "cmd").choices["setup"]
-    assert "{check,list,on,off,probe}" in su.format_usage() and "restart" in next(a for a in su._actions if a.dest == "action").choices
+    assert "{check,list,own-browser,on,off,probe}" in su.format_usage() and "restart" in next(a for a in su._actions if a.dest == "action").choices
     assert setup.restart(priv, state, sleep=nap) == 0
     assert quiet.restarts == ["yerkd-standin"] and len(asked) == 4 and slept == [5.0, 5.0]      # three looks, then its proof's
     assert lines(capsys) == [f"{words.DONE} restarted yerkd-standin: yerkd answers its status"]
@@ -842,3 +842,60 @@ def test_a_file_of_no_bytes_before_on_is_of_no_bytes_after_off_and_after_the_res
     assert setup.restart(priv, state, sleep=lambda s: None, sync=sync, proof=0) == 1
     assert (y.is_file(), y.read_bytes(), jobs.is_file(), jobs.read_bytes()) == (True, b"", True, b"")
     assert not (priv / "secrets" / "gmail.password").exists() and synced[-1] == priv
+
+
+# need-2026-12-20-207: the web settings' own-browser list read for a room by name alone; every name and value is made up
+CANARY = "made-up-" + "canary-key-0417"
+WEB = {"fetch": {"ownBrowserHosts": [" *.Listed.Example. ", ".jobs.example", "listed.example", 7, "  ", "*."],
+                 "browserbaseApiKey": CANARY, "browserHandPublic": "https://front.example.net", "l3FirstHosts": ["first.example"]},
+       "search": {"apiKey": CANARY}, "research": {"dailyUsd": 3}}
+LISTED = f"{words.DONE} own-browser list: listed.example, jobs.example; a name covers that site and every host under it"
+
+
+def test_own_browser_says_the_lists_sites_by_name_alone_as_the_plug_in_reads_them_and_nothing_else_of_web_json(layer, capsys):
+    """A room asked whether the web settings' own-browser list names a site could not read web.json, which sits in the private
+    folder. `yerk setup own-browser`, and the setup tool's op that says the same line, gives the names as the plug-in's util.js
+    keeps them (trimmed, lowered, a leading `*.` or `.` and a trailing dot dropped, a name that is no string or comes to
+    nothing left out), each once in the file's order, and no other key, setting or value of the file, nor its path."""
+    priv, _ = layer
+    (priv / "web.json").write_text(json.dumps(WEB))
+    assert setup.own_browser(priv) == setup.Own(["listed.example", "jobs.example"])
+    assert cli.main(["setup", "own-browser", "--private", str(priv)]) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines() == [LISTED]
+    assert not [w for w in (CANARY, "front.example.net", "first.example", "dailyUsd", str(priv), "web.json") if w in out]
+
+
+@pytest.mark.parametrize(("text", "exit", "line"), [
+    (None, 0, f"{words.NOTHING} own-browser list: no site; a site goes on it by name in ownBrowserHosts, in web.json's fetch section"),
+    ('{"fetch": {"ownBrowserHosts": []}}', 0, f"{words.NOTHING} {words.SETUP_OWN_NONE}"),
+    ('{"fetch": {"l3FirstHosts": ["first.example"]}}', 0, f"{words.NOTHING} {words.SETUP_OWN_NONE}"),
+    ('{"ownBrowserHosts": ["listed.example"]}', 0, f"{words.NOTHING} {words.SETUP_OWN_NONE}"),     # not in fetch: the plug-in reads none
+    ('{"fetch": [{"ownBrowserHosts": ["listed.example"]}]}', 0, f"{words.NOTHING} {words.SETUP_OWN_NONE}"),
+    ('["listed.example"]', 0, f"{words.NOTHING} {words.SETUP_OWN_NONE}"),
+    ('{"fetch": {"ownBrowserHosts": "listed.example"}}', 0,
+     f"{words.WORKING} own-browser list: no site, since ownBrowserHosts in web.json's fetch section is not a list of names"),
+    ('{"fetch": {"ownBrowserHosts": ["listed.example"]', 1,
+     f"{words.NOT_DONE} own-browser list: not known, since web.json could not be read (not JSON); the web plug-in then runs on its defaults"),
+    ('{"fetch": {"ownBrowserHosts": ["listed.example"], "l3MaxSeconds": NaN}}', 1,       # the plug-in's JSON.parse refuses NaN
+     f"{words.NOT_DONE} " + words.SETUP_OWN_UNREAD.format(why=words.SETUP_OWN_NOT_JSON)),
+])
+def test_own_browser_with_no_list_one_the_plug_in_reads_as_none_and_a_web_json_it_cannot_read(layer, capsys, text, exit, line):
+    """No web.json, an empty list, none in the fetch section (one at the file's top level too) and a file or a section that is
+    no object are no site, as the plug-in reads them; a list that is no list says so, since the plug-in reads it as none; a file
+    the plug-in cannot parse is said as not known, the plug-in on its defaults, and exits 1. No site is ever said for them."""
+    priv, _ = layer
+    if text is not None:
+        (priv / "web.json").write_text(text)
+    assert setup.own_browser(priv).names == []
+    assert cli.main(["setup", "own-browser", "--private", str(priv)]) == exit
+    assert capsys.readouterr().out.splitlines() == [line]
+
+
+def test_own_browser_of_a_web_json_that_cannot_be_opened_and_with_an_entry_or_a_page_after_it(layer, capsys):
+    priv, _ = layer
+    (priv / "web.json").mkdir()                       # opened, and no file: the plug-in's read fails the same way
+    assert setup.own_line(own := setup.own_browser(priv)).startswith(f"{words.NOT_DONE} own-browser list: not known, since web.json "
+                                                                       "could not be read (") and own.names == [] and own.unread
+    assert cli.main(["setup", "own-browser", "browser", "--private", str(priv)]) == 2
+    assert capsys.readouterr().err.splitlines() == [f"{words.NOT_DONE} {words.SETUP_WHAT}"]

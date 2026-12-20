@@ -1224,6 +1224,31 @@ def test_a_room_whose_sites_json_page_met_page_not_found_hears_the_site_data_way
     assert not abilities.asked("the page took a while to load on my phone", y.memory, TAB)
 
 
+def test_a_room_asked_whether_the_own_browser_list_names_a_site_hears_the_own_browser_list_way(tmp_path):
+    """need-2026-12-20-207: a room asked whether the web settings' own-browser list names the sites read only in the owner's own
+    browser had its look for web.json refused, since the file sits in the private folder. Asked that way, a room gets
+    own-browser-list whole under the recall cap: the setup tool's op own-browser, the names alone as the plug-in reads them,
+    what no list and an unread file say, the owner's rooms only and the folder's read still shut. It is built, in the
+    browser's menu entry; an everyday line gets none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("is the job board on the own-browser list yet?", "which sites does ownBrowserHosts name in the settings?",
+                "make sure both boards are kept off the paid browser"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["own-browser-list"], (ask, [e["key"] for e in found])
+    ab = TAB["own-browser-list"]
+    assert ab["state"] == "built" and "why_not" not in ab and ab["tier"] == "free"
+    text = found[0]["text"]
+    assert text.startswith(f"own-browser-list, a Yerk AI ability ({abilities.state('own-browser-list', ab, TAB, y.memory)[1]}): Says "
+                           "which sites the web settings' own-browser list names, when an owner's room asks: the `setup` tool's op "
+                           "own-browser")
+    assert "Names alone; No site; Not known; The owner's rooms only" in text and "no read of the private folder" in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    assert not life(text_of(ab)) and not [w for w in DEV if w in text_of(ab)]
+    menu = tomllib.loads(table("abilities.toml").read_text())["menu"]
+    assert [n for n, e in menu.items() if "own-browser-list" in e["abilities"]] == ["browser"]
+    assert not abilities.asked("the browser on my phone is slow today", y.memory, TAB)
+
+
 def test_the_guide_counts_the_manifest_as_it_stands():
     """docs/GUIDE.md says abilities.toml holds every ability, with no figure there, since each change that added one wrote that figure
     again and met the next change on it: `yerk abilities` counts them. Its words on the described ones keep theirs, their tiers and the
