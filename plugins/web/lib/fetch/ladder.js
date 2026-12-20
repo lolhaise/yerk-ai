@@ -47,7 +47,7 @@ const WALL_TEXT = {
   empty: ["Every rung loaded the page but found no readable text.", "maybe", "The content may be inside an image, a canvas or an app that needs interaction."],
   offsite_redirect: ["A browser rung was sent off to another site by the page's scripts or its ads, and what loaded there is not this page.", "maybe", "Retry (an ad redirect is random); if the site it landed on is the page you actually want, fetch that URL directly; else open the page in the owner's own browser."],
   own_browser_only: ["This site is on the install's own-browser list (ownBrowserHosts): no rung of this tool reads it, on this machine or at Browserbase.", "no", "In an owner room, open the page in the owner's own browser with the hands plug-in; in any other room, say that this site is not read from here. Do not call web_fetch, web_image or web_browser on this site again."],
-  local_skipped: ["No rung on this machine could run for this page just now.", "later", "Retry in a few minutes, or read another source."],
+  local_skipped: ["No rung on this machine could run for this address just now.", "later", "Retry in a few minutes, or read another source."],
 };
 
 // Why no rung on this machine ran, in a room on free reads only (local_skipped, runFetchPlus `free`), by the ladder's own guard

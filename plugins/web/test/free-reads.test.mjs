@@ -122,10 +122,10 @@ test("web_fetch with the switch on: a page only a paid rung could read comes bac
   nothingPaid(r, "web_fetch");
   const lines = t.split("\n");
   assert.match(lines[0], /^web_fetch could not read https:\/\/walled\.example\/listing: wall captcha_unsolved, rungs F1:challenge[^,]*,F2:challenge:cloudflare(,F3:[^.]*)?\.$/);
-  assert.equal(lines[1], FREE.web_fetch[0]);
+  assert.equal(lines[1], FREE.web_fetch);
   assert.match(t, /fetch-plus could not read this page\. wall=captcha_unsolved host=walled\.example rungs=F1:challenge/);
   assert.doesNotMatch(t, /Browserbase key|secrets\/browserbase|Ceiling:|\bL[123]n?\b:/);
-  assert.equal(t.split(FREE.web_fetch[0]).length, 2, "the room's line once");
+  assert.equal(t.split(FREE.web_fetch).length, 2, "the room's line once");
   assert.doesNotMatch(t, MONEY);
   assert.equal(out.isError, undefined);
 });
@@ -156,7 +156,7 @@ test("web_fetch with the switch on never starts a paid rung on any path: site me
       continue;
     }
     nothingPaid(r, what);
-    assert.equal(t.split("\n")[1], FREE.web_fetch[0], what);
+    assert.equal(t.split("\n")[1], FREE.web_fetch, what);
     assert.doesNotMatch(t, MONEY, what);
     assert.doesNotMatch(t, /Browserbase key|Ceiling:/, what);
     if (why) {
@@ -170,19 +170,19 @@ test("web_fetch with the switch on reads at a rung on this machine exactly as be
   const r = room();
   const read = textOf(await callTool("web_fetch", { url: "https://park.example/ponds" }, { at: r.at, deps: rig({ localFetchImpl: async () => html(PAGE) }) }));
   assert.match(read.split("\n")[0], /^web_fetch read https:\/\/park\.example\/ponds at F1 \(a plain fetch from this machine\): HTTP 200, \d+ characters\.$/);
-  assert.ok(!read.includes(FREE.web_fetch[0]));
+  assert.ok(!read.includes(FREE.web_fetch));
   assert.doesNotMatch(read, /Browserbase key/);
   const gone = textOf(await callTool("web_fetch", { url: "https://park.example/gone" }, { at: r.at, deps: rig({ localFetchImpl: async () => html("<html><head><title>404 Not Found</title></head><body><h1>Not Found</h1></body></html>", 404) }) }));
   assert.match(gone.split("\n")[0], /wall http_404, rungs F1:/);
-  assert.ok(!gone.includes(FREE.web_fetch[0]));
+  assert.ok(!gone.includes(FREE.web_fetch));
   nothingPaid(r, "web_fetch read here");
 });
 
-test("web_fetch with the switch on in a room told what a call cost: the same wall, its line says so in its own words", async () => {
+test("web_fetch with the switch on in a room told what a call cost: the same wall and the same one line, nothing paid", async () => {
   const r = room({ told: true });
   const t = textOf(await callTool("web_fetch", { url: "https://walled.example/listing" }, { at: r.at, deps: rig() }));
   nothingPaid(r, "web_fetch told");
-  assert.equal(t.split("\n")[1], FREE.web_fetch[1]);
+  assert.equal(t.split("\n")[1], FREE.web_fetch);
 });
 
 test("web_image with the switch on: a picture only Browserbase could fetch comes back as this machine's wall plus the room's one line; no key hint, nothing paid, nothing booked", async () => {
@@ -191,7 +191,7 @@ test("web_image with the switch on: a picture only Browserbase could fetch comes
   nothingPaid(r, "web_image");
   const lines = t.split("\n");
   assert.match(lines[0], /^web_image could not save https:\/\/park\.example\/pond\.png: wall \S+, rungs F1:[^,]*\.$/);
-  assert.equal(lines[1], FREE.web_image[0]);
+  assert.equal(lines[1], FREE.web_image);
   assert.doesNotMatch(t, /Browserbase key|secrets\/browserbase/);
   assert.doesNotMatch(t, MONEY);
   // this machine's read at its cap: nothing ran, the skip is named, and still nothing paid
@@ -202,7 +202,7 @@ test("web_image with the switch on: a picture only Browserbase could fetch comes
   const t2 = textOf(await callTool("web_image", { url: "https://park.example/second.png" }, { at: c.at, deps: capped }));
   nothingPaid(c, "web_image at its cap");
   assert.match(t2, /^web_image could not save https:\/\/park\.example\/second\.png: wall local_skipped, rungs none\.\nF1 skipped: this machine's plain reads are at their per-minute cap, shared by every room\.\n/);
-  assert.ok(t2.includes(FREE.web_image[0]));
+  assert.ok(t2.includes(FREE.web_image));
 });
 
 test("web_search with the switch on searches with the keyless engines alone: Exa and Parallel's paid API are never asked, keys or not, and no key line is said", async () => {
@@ -261,7 +261,7 @@ test("with the switch off nothing changes: the same rigs ask Browserbase, Exa, P
   const f = textOf(await callTool("web_fetch", { url: "https://walled.example/listing" }, { at: r.at, deps: rig({ localBrowserRung: shell }) }));
   assert.match(f.split("\n")[0], /^web_fetch read https:\/\/walled\.example\/listing at L1 \(Browserbase Fetch\): HTTP 200, /);
   assert.ok(paid.some((p) => p.startsWith("browserbase ")), paid.join(" "));
-  assert.ok(!f.includes(FREE.web_fetch[0]));
+  assert.ok(!f.includes(FREE.web_fetch));
   paid = [];
   const i = textOf(await callTool("web_image", { url: "https://park.example/pond.png" }, { at: r.at, deps: rig() }));
   assert.ok(paid.some((p) => p.startsWith("browserbase ")), i);
@@ -280,12 +280,8 @@ test("with the switch off nothing changes: the same rigs ask Browserbase, Exa, P
   assert.deepEqual(paid, ["api.parallel.ai/v1/search"]);
 });
 
-test("the switch's words: the room's line in a room with people and every reason no rung on this machine ran name no figure and say no word of price, cost or money; each wall says the same in both kinds of room", () => {
-  for (const tool of ["web_fetch", "web_image"]) {
-    assert.doesNotMatch(FREE[tool][0], MONEY, tool);
-    assert.match(FREE[tool][1], /--free/);
-  }
-  for (const tool of ["web_research", "web_research_result"]) assert.doesNotMatch(FREE[tool], MONEY, tool);
+test("the switch's words: the room's line in every room and every reason no rung on this machine ran name no figure and say no word of price, cost or money; each wall says the same in both kinds of room", () => {
+  for (const tool of ["web_fetch", "web_image", "web_research", "web_research_result"]) assert.doesNotMatch(FREE[tool], MONEY, tool);
   assert.deepEqual(SKIPPED_WHY, ["off", "l3first", "rest", "cap"]);
   for (const why of [...SKIPPED_WHY, "", "another"]) assert.doesNotMatch(skippedWall(why, Date.UTC(2026, 11, 20, 18, 30)).join(" "), MONEY, why);
   assert.equal(skippedWall("rest", Date.UTC(2026, 11, 20, 18, 30))[0], "This site refused this machine's reads, so they rest from it until 2026-12-20 18:30 UTC.");

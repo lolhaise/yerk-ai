@@ -65,18 +65,15 @@ export const SAID = {
 export const saidOf = (part, id, told) => SAID[part][id]?.[told ? 1 : 0] ?? id;
 
 // A room on free reads only (common.mjs where's `free`, --free in its own web-ladder table): the one line web_fetch and
-// web_image add where the climb stopped before the first rung that books a spend row, each twice as SAID's rows are (the
-// first names no figure and says no word of MONEY), and the one line web_research and web_research_result refuse with there.
-// test/free-reads.test.mjs reads each. Outside SAID, whose rows people-cost.test.mjs holds to today's.
+// web_image add where the climb stopped before the first rung that books a spend row, and the one line web_research and
+// web_research_result refuse with there. The same words in every room, none of them a figure or a word of MONEY, so a room
+// with people and a room told what a call cost read them alike. test/free-reads.test.mjs reads each.
 export const FREE = {
-  web_fetch: ["This room reads the web from this machine only, so this page was not opened any other way: leave it out and go on without it.",
-    "This room reads the web the free way only (--free in its web-ladder table), so no paid rung opened this page: leave it out and go on without it."],
-  web_image: ["This room reads the web from this machine only, so this picture was not fetched any other way: leave it out and go on without it.",
-    "This room reads the web the free way only (--free in its web-ladder table), so no paid rung fetched this picture: leave it out and go on without it."],
+  web_fetch: "This room reads the web from this machine only, so this page was not opened any other way: leave it out and go on without it.",
+  web_image: "This room reads the web from this machine only, so this picture was not fetched any other way: leave it out and go on without it.",
   web_research: "web_research refused: it does not run in this room; use web_search, then web_fetch for a page it finds.",
   web_research_result: "web_research_result refused: web_research does not run in this room; use web_search, then web_fetch for a page it finds.",
 };
-const freeLine = (tool, told) => FREE[tool][told ? 1 : 0];
 // Whether an engine sends a web_search filter as a field of its request, read off lib/search/engines.js at the function
 // named on each row. One it drops, or only words as a preference in its request, is not enforced, and the answer's first
 // line says so: the room checks the pages itself. freshness and date_after share one start date on exa, parallel-paid
@@ -318,7 +315,7 @@ export async function webFetch(args, { signal, deps = {}, at = AT } = {}) {
   const rungs = /rungs=(\S+)/.exec(p.warning || "")?.[1] || "none";
   // A picture is the one binary a room can take, through web_image, and a room's shell has no network: the wall says so.
   const picture = wall === "binary_content" && /:binary:image\//.test(rungs) ? " It is an image: use web_image(url), then Read the file it saves." : "";
-  if (wall && p.free) lines.unshift(freeLine("web_fetch", at.told)); // the climb ended where this room's free reads end
+  if (wall && p.free) lines.unshift(FREE.web_fetch); // the climb ended where this room's free reads end
   const head = wall
     ? `web_fetch could not read ${url}: wall ${wall}, rungs ${rungs}.${picture}`
     : `web_fetch read ${p.finalUrl || url} at ${rung} (${saidOf("rung", rung, at.told)}): HTTP ${p.status}, ${body.length} characters${cut.truncated ? `, the first ${maxChars} below` : ""}.`;
@@ -637,7 +634,7 @@ export async function webImage(args, { signal, deps = {}, at = AT, now = Date.no
     return refuse(scrub(`web_image could not run: ${worded(err, at.told)}`, secrets));
   }
   await spend(at, "web_image", fetchRows(p.paid));
-  if (p.free) lines.unshift(freeLine("web_image", at.told)); // the climb ended where this room's free reads end
+  if (p.free) lines.unshift(FREE.web_image); // the climb ended where this room's free reads end
   if (p.skipped) lines.unshift(p.skipped);
   if (!p.ok) {
     const [what, next] = imageWall(p, cap, at.told);
