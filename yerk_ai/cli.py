@@ -968,9 +968,14 @@ class Hidden(list[str]):
 
 
 def cmd_setup(a: argparse.Namespace) -> int:
-    """`yerk setup check`, `list`, `on NAME`, `off NAME` and `probe browser [URL]` (setup.py), each line a part, an entry or
-    a step; `restart` is the restart's own run."""
+    """`yerk setup check`, `list`, `own-browser`, `on NAME`, `off NAME` and `probe browser [URL]` (setup.py), each line a part,
+    an entry, the own-browser list's sites or a step; `restart` is the restart's own run."""
     from . import setup, words
+    if a.action == setup.OWN:                   # the list's names alone: it takes no entry and no page
+        if not (a.what or a.url):
+            return setup.own_list(private_dir(a.private))
+        print(f"{words.NOT_DONE} {words.SETUP_WHAT}", file=sys.stderr)
+        return 2
     if a.action in ("on", "off") and a.what and not a.url:
         priv, state = private_dir(a.private, quiet=True), state_dir(a.state)
         return setup.switch(a.what, a.action == "on", priv, state, dry=a.dry_run, room=a.room or "", restart=not a.no_restart)
@@ -1287,9 +1292,10 @@ def parser() -> argparse.ArgumentParser:
     tx.add_argument("--of", help="replay --sender: only the cuts this finished run's file marks released by the check")
     ab = sub.add_parser("abilities", help="every ability and its state on this install, one line each")
     su = sub.add_parser("setup", help="an install checked (check: a line a part, ok or missing with the step that fixes it), "
-                        "everything Yerk can do listed with its state (list: abilities.toml's [menu]), one turned on or off "
+                        "everything Yerk can do listed with its state (list: abilities.toml's [menu]), the sites on the web "
+                        "settings' own-browser list by name (own-browser), one turned on or off "
                         "(on NAME, off NAME: off puts every file back as it was), and the browser tried on a page")
-    su.add_argument("action", choices=Hidden(["check", "list", "on", "off", "probe"], ("restart",)))
+    su.add_argument("action", choices=Hidden(["check", "list", "own-browser", "on", "off", "probe"], ("restart",)))
     su.add_argument("what", nargs="?", default="", help="on, off: an entry of yerk setup list, such as browser; probe: browser")
     su.add_argument("url", nargs="?", default="", help="probe: the page it opens, a public http or https address")
     su.add_argument("--dry-run", action="store_true", help="on, off: say each step it would take, write and run nothing")

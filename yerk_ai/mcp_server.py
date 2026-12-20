@@ -472,8 +472,9 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
     async def setup(op: str = "list", name: str = "", *, ctx: Context) -> str:
         """What this install of Yerk can do, and the owner's switch for each: op list says every entry of its menu, a line
         each, state first; op on or off with an entry's `name` turns it on or off as `yerk setup on NAME` does, a job's room
-        this one. An entry that asks for a key is refused: the owner types a key on the /setup card, never in a room. The
-        owner's own rooms only. Say its lines."""
+        this one. An entry that asks for a key is refused: the owner types a key on the /setup card, never in a room. op
+        own-browser names the sites on the web settings' own-browser list, the names alone. The owner's own rooms only.
+        Say its lines."""
         return json_out(await daemon.tool_setup(caller_room(ctx), op, name))
 
     @mcp.tool()

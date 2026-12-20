@@ -7,9 +7,11 @@ tool the owner rooms' alone. Every key is a made-up canary; nothing reaches Disc
 import asyncio
 import json
 import logging
+import re
 import shutil
 import sqlite3
 import time
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import discord
@@ -200,3 +202,28 @@ def test_the_setup_tool_lists_in_an_owner_room_refuses_a_key_and_a_room_with_peo
     assert via_server(y, monkeypatch, ROOM, op="list") == {"ok": False, "error": "setup answers in the owner's own rooms only"}
     allow = y.spec_for(ROOM).settings["permissions"]["allow"]
     assert SETUP_TOOL not in allow and "mcp__yerk__saved" in allow
+
+
+def test_the_setup_tool_names_the_own_browser_lists_sites_alone_in_an_owner_room_whose_read_of_the_private_folder_stays_shut(y, monkeypatch):
+    """need-2026-12-20-207: a room asked whether the web settings' own-browser list names a site had its look for web.json in the
+    private folder refused, rightly, since that folder holds the install's keys. That wall stays: the room's settings still
+    open no read of the private folder. The setup tool's op own-browser reads the list for it, in the daemon, and answers the
+    names alone (setup.own_browser): no key, no other setting and no value of the file reach the room. A room with people is
+    refused it, as every op of the tool."""
+    from test_setup import CANARY, LISTED, WEB
+    (y.private / "web.json").write_text(json.dumps(WEB))
+    got = via_server(y, monkeypatch, ROOM, op="own-browser")
+    assert got == {"ok": True, "sites": ["listed.example", "jobs.example"], "lines": [LISTED]}
+    assert CANARY not in json.dumps(got) and "front.example.net" not in json.dumps(got) and str(y.private) not in json.dumps(got)
+    assert via_server(y, monkeypatch, ROOM, op=" Own-Browser ", name="research")["sites"] == ["listed.example", "jobs.example"]
+    y.room_confs[ROOM]["layer"] = "layers/own"         # an owner room on a layer of its own, as the room that met the wall runs
+    shutil.copytree(y.private / "rooms", y.private / "layers" / "own" / "rooms")
+    spec, web = y.spec_for(ROOM), (y.private / "web.json").resolve()
+    opened = [Path(m[1]) for r in spec.settings["permissions"]["allow"] if (m := re.fullmatch(r"Read\(/(/.+?)(?:/\*\*)?\)", r))]
+    assert opened and f"Read(/{y.private.resolve() / 'layers' / 'own'}/**)" in spec.settings["permissions"]["allow"]
+    assert not [p for p in opened if web.is_relative_to(p)] and not [d for d in spec.add_dirs if web.is_relative_to(Path(d).resolve())]
+    (y.private / "web.json").unlink()
+    assert via_server(y, monkeypatch, ROOM, op="own-browser") == {"ok": True, "sites": [], "lines": [f"{words.NOTHING} {words.SETUP_OWN_NONE}"]}
+    y.room_confs[ROOM]["privacy"] = "family"                          # a room with people
+    (y.private / "web.json").write_text(json.dumps(WEB))
+    assert via_server(y, monkeypatch, ROOM, op="own-browser") == {"ok": False, "error": words.SETUP_OWNER_ONLY}

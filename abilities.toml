@@ -2551,6 +2551,24 @@ key = "each key in its own file in the private folder's secrets/, 0600: exa.key 
 free_path = "a plain read and the machine's own browsers for pages, You.com's and Parallel's keyless engines for search; research needs its key"
 asked_as = ["web reach", "blocked page", "bot wall", "captcha page", "page will not load", "search api", "paid search", "search provider", "deep research", "research agent", "web research", "exa agent", "verify and enrich"]
 
+# need-2026-12-20-207: a room asked whether the web settings' own-browser list names the sites the owner reads only in their
+# own browser had its look for web.json refused: the file sits in the private folder, which a room on a layer of its own never
+# reads, since that folder holds the install's keys.
+[abilities.own-browser-list]
+state = "built"
+what = "Says which sites the web settings' own-browser list names, when an owner's room asks: the `setup` tool's op own-browser, or `yerk setup own-browser` in a terminal, reads ownBrowserHosts in the fetch section of the private web.json in the daemon and answers its names alone, as the web plug-in reads them, so the room checks the list with no read of the private folder; no other setting, key or value of the file reaches the room."
+how = [
+  "Names alone: each once, in the file's order, trimmed and lowered with a leading `*.` or `.` and a trailing dot dropped, as the plug-in's util.js keeps them; a name covers that site and every host under it; nothing else of web.json, nor its path, is said.",
+  "No site: no web.json, no fetch section, no ownBrowserHosts there or an empty one, each with where a site goes on the list; a value there that is no list says so, since the plug-in reads it as none.",
+  "Not known: a web.json the plug-in cannot parse (NaN or Infinity too, which its JSON refuses) or cannot open, the plug-in then on its defaults with no list; the command exits 1.",
+  "The owner's rooms only, as every op of the tool; the room's read of the private folder stays shut.",
+]
+tier = "free"
+needs = "nothing to set: a site goes on the list by name in ownBrowserHosts, in the fetch section of the private web.json"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["own-browser list", "own browser list", "ownbrowserhosts", "kept off the paid browser", "sites read only in my own browser"]
+
 # need-2026-12-07-158: a sealed room with people had the web plug-in's read, search and research and no browser it could
 # drive, since the owner's browser plug-in serves owner rooms only (its profile holds the owner's sign-ins), so a form on
 # the person's own accounts could not be filled in or sent.
@@ -3099,6 +3117,7 @@ abilities = [
   "commons-answers",
   "oebb-trains",
   "worker-web",
+  "own-browser-list",
 ]
 needs = ["node", "chromium"]
 server = "web"

@@ -748,7 +748,8 @@ class Yerkd:
     async def tool_setup(self, room: str, op: str = "list", name: str = "") -> dict[str, Any]:
         """The `setup` tool (D9): the menu's list, or one entry on or off as `yerk setup` does with this room as its --room;
         the owner's rooms only (spec_for leaves it off every other room's allow too), and never an on that would ask for a
-        key: a key is never typed in a room, /setup's card asks it."""
+        key: a key is never typed in a room, /setup's card asks it. op own-browser (need 207): the sites on the web plug-in's
+        own-browser list by name alone (setup.own_browser), since a room reads no file of the private folder."""
         if not self.owner(room):
             log.warning("setup: room %s is not an owner room; its setup call was refused", room)
             return {"ok": False, "error": words.SETUP_OWNER_ONLY}
@@ -756,6 +757,9 @@ class Yerkd:
             lines: list[str] = []
             await asyncio.to_thread(setup.listing, self.private, self.state, lines.append)
             return {"ok": True, "lines": lines}
+        if op == setup.OWN:                     # the list's names alone, read here, so the room opens no file of the private folder
+            own = await asyncio.to_thread(setup.own_browser, self.private)
+            return {"ok": True, "sites": own.names, "lines": [setup.own_line(own)]}
         if op not in ("on", "off") or not name:
             return {"ok": False, "error": words.SETUP_OPS}
         if op == "on" and self.setup_asks(name):

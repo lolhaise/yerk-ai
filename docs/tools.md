@@ -305,8 +305,9 @@ its answer stays there for the owner, so your turn goes on.
 ```text
 What this install of Yerk can do, and the owner's switch for each: op list says every entry of its menu, a line
 each, state first; op on or off with an entry's `name` turns it on or off as `yerk setup on NAME` does, a job's room
-this one. An entry that asks for a key is refused: the owner types a key on the /setup card, never in a room. The
-owner's own rooms only. Say its lines.
+this one. An entry that asks for a key is refused: the owner types a key on the /setup card, never in a room. op
+own-browser names the sites on the web settings' own-browser list, the names alone. The owner's own rooms only.
+Say its lines.
 ```
 
 - `op`: string, default "list"

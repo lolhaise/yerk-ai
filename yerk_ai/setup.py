@@ -596,6 +596,61 @@ def listing(private: Path, folder: Path, say: Say = print) -> int:
     return 0
 
 
+OWN, OWN_HOSTS = "own-browser", "ownBrowserHosts"     # the op that says the list, and its key in web.json's fetch section
+
+
+class Own(NamedTuple):
+    names: list[str]             # the sites, in the file's order, each once
+    unread: str = ""             # why web.json could not be read, so the plug-in runs on its defaults; "" when it was
+    not_list: bool = False       # ownBrowserHosts is there and no list, which the plug-in reads as none
+
+
+def site_name(name: str) -> str:
+    """A name of the own-browser list as the web plug-in keeps it (util.js siteName): trimmed, lowered, a leading `*.` or `.`
+    and a trailing dot dropped."""
+    n = name.strip().lower()
+    n = n[2:] if n.startswith("*.") else n[1:] if n.startswith(".") else n
+    return n[:-1] if n.endswith(".") else n
+
+
+def own_browser(private: Path) -> Own:
+    """The sites on the web plug-in's own-browser list, by name alone: ownBrowserHosts in the fetch section of the private
+    web.json as the plug-in reads it (common.mjs readSettings and section, util.js resolveSettings), a name that is not a
+    string or comes to nothing left out and one said twice kept once; nothing else of the file, a key, a setting or a value,
+    is read out. No web.json, no fetch section and no list are an empty list, as the plug-in reads them."""
+    def strict(word: str) -> Any:                       # NaN and Infinity, which Python's JSON takes and the plug-in's refuses
+        raise ValueError(word)
+    try:
+        conf = json.loads((private / "web.json").read_text(encoding="utf-8", errors="replace"), parse_constant=strict)
+    except FileNotFoundError:
+        return Own([])
+    except OSError as e:
+        return Own([], e.strerror or type(e).__name__)
+    except ValueError:
+        return Own([], words.SETUP_OWN_NOT_JSON)
+    fetch = conf.get("fetch") if isinstance(conf, dict) else None
+    hosts = fetch.get(OWN_HOSTS) if isinstance(fetch, dict) else None
+    if hosts is None or isinstance(hosts, list):
+        return Own(list(dict.fromkeys(n for h in hosts or [] if isinstance(h, str) and (n := site_name(h)))))
+    return Own([], not_list=True)
+
+
+def own_line(own: Own) -> str:
+    """The one line `yerk setup own-browser` and the `setup` tool say of the list, state first."""
+    W = words
+    if own.unread:
+        return f"{W.NOT_DONE} " + W.SETUP_OWN_UNREAD.format(why=own.unread)
+    if own.not_list:
+        return f"{W.WORKING} {W.SETUP_OWN_NOT_LIST}"
+    return f"{W.DONE} " + W.SETUP_OWN.format(names=", ".join(own.names)) if own.names else f"{W.NOTHING} {W.SETUP_OWN_NONE}"
+
+
+def own_list(private: Path, say: Say = print) -> int:
+    """`yerk setup own-browser`: the own-browser list's line; 0, or 1 when web.json could not be read."""
+    say(own_line(own := own_browser(private)))
+    return int(bool(own.unread))
+
+
 def journal(folder: Path) -> dict[str, Any]:
     """setup.json: each entry's files its on wrote, by path under the private folder, and the config files its on made where
     none was (`made`, which off takes out whole again); never a value."""

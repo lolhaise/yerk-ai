@@ -1607,7 +1607,7 @@ SETUP_STEP = {"node": ("checked", "check", "Node 22.13 or newer{v}"),
               "off": ("took", "take", "[defaults.mcp.{name}] and its allow lines out of rooms.toml"),
               "unallow": ("took", "take", "{n} allow line(s) for [defaults.mcp.{name}] out of rooms.toml")}
 SETUP_NOT_ON, SETUP_FAILED = "the browser is not on: {why}", "{step} failed: {said}"
-SETUP_WHAT = "yerk setup takes check, on browser, off browser or probe browser URL (a public http or https page: web_browser opens no other)"
+SETUP_WHAT = "yerk setup takes check, own-browser, on browser, off browser or probe browser URL (a public http or https page: web_browser opens no other)"
 SETUP_TAKEN = "[defaults.mcp.{name}] runs something else: give it another name and turn it on again"
 SETUP_IS_ON = "the browser is on: rooms.toml's [defaults.mcp.{name}] runs it with web_browser allowed; nothing written"
 SETUP_IS_OFF = "the browser is off: rooms.toml holds no lines yerk setup wrote; nothing written"
@@ -1737,7 +1737,14 @@ SETUP_MODAL = "{name}: sent through Discord to your bot"        # a modal's titl
 SETUP_VIA = ("what you typed went through Discord to this install's bot and into its file; `yerk setup on {name}` in a "
              "terminal asks it with nothing sent through Discord")
 SETUP_OWNER_ONLY = "setup answers in the owner's own rooms only"
-SETUP_OPS = "op is list, on or off; on and off take an entry of the list by its name"
+SETUP_OPS = "op is list, own-browser, on or off; on and off take an entry of the list by its name"
+# `yerk setup own-browser` and the `setup` tool's op own-browser (setup.own_line): the sites on the web plug-in's own-browser
+# list, by name alone, as the plug-in reads them from the private web.json; never another setting of the file, nor its path
+SETUP_OWN = "own-browser list: {names}; a name covers that site and every host under it"
+SETUP_OWN_NONE = "own-browser list: no site; a site goes on it by name in ownBrowserHosts, in web.json's fetch section"
+SETUP_OWN_NOT_LIST = "own-browser list: no site, since ownBrowserHosts in web.json's fetch section is not a list of names"
+SETUP_OWN_UNREAD = "own-browser list: not known, since web.json could not be read ({why}); the web plug-in then runs on its defaults"
+SETUP_OWN_NOT_JSON = "not JSON"
 USAGE_OWNER_ONLY = "usage answers in the owner's own rooms only, since it shows every room and every account"
 USAGE_NO_ROOM = "no room is named {name}; the rooms: {rooms}"
 USAGE_NONE_YET = "no turn has its use recorded yet: the first is counted from the next reply on"
