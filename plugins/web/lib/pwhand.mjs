@@ -22,6 +22,7 @@
 // The tick (browser.mjs tickOnce), with `tick` on: the server's reply to a call of the room's (any but browser_hand and
 // browser_close; an error goes on untouched; none while a hand holds the tab) is held while this proxy's own calls look
 // for a robot check's box on the page (CODE.look) and, on a load not tapped yet, tap it once (CODE.tap) and look again;
+// a box off the screen on a load not tapped yet is scrolled into it first by the look made once more (CODE.look(true));
 // then the reply goes on with the tick's line first, or as it came when the look found no box to tap.
 import { challenge, TICK_MS, tickFrame, tickLook, tickOnce, tickShown } from "./browser.mjs";
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
@@ -96,17 +97,18 @@ export const CODE = {
   empty: () => shape(`let n = 0; for (const f of page.frames()) n += await f.evaluate(() => { let k = 0; const s = window[Symbol.for("yerk.typed")]; for (const [e, a] of s ?? []) { const field = e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement; if (field) Object.getOwnPropertyDescriptor((e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement).prototype, "value").set.call(e, ""); else e.textContent = ""; if (!e.isConnected) continue; e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); e.dispatchEvent(new Event("change", { bubbles: true })); if (field) a === null ? e.removeAttribute("autocomplete") : e.setAttribute("autocomplete", a); e.removeAttribute("data-ac-kept"); k++; } s?.clear(); return k; }); ${SWEEP} return m + ":" + n + ":" + w + ":" + u + ":" + b + ":" + m;`),
   // the tab sent to about:blank, its old document gone at the commit, when the emptying cannot run
   blank: () => shape(`await page.goto("about:blank", { waitUntil: "commit", timeout: 10000 }); ${OK}`),
-  // the tick's look (browser.mjs tickLook, its in-page functions its arguments): the load's key as a URI component (no
-  // colon in it), the box's centre or "-:-", then passed and a picture round as 1 or 0
-  look: () => shape(`const r = await (${tickLook})(page, ${tickFrame}, ${tickShown}, ${challenge}); return m + ":" + [encodeURIComponent(r.key), r.box ? r.box.x : "-", r.box ? r.box.y : "-", r.passed ? 1 : 0, r.round ? 1 : 0].join(":") + ":" + m;`),
+  // the tick's look (browser.mjs tickLook, its in-page functions its arguments, then its scroll as the literal true when
+  // `scroll` is true, else false): the load's key as a URI component (no colon in it), the box's centre or "-:-", then
+  // passed, a picture round and away (a box off the screen) as 1 or 0
+  look: (scroll) => shape(`const r = await (${tickLook})(page, ${tickFrame}, ${tickShown}, ${challenge}, ${scroll === true ? "true" : "false"}); return m + ":" + [encodeURIComponent(r.key), r.box ? r.box.x : "-", r.box ? r.box.y : "-", r.passed ? 1 : 0, r.round ? 1 : 0, r.away ? 1 : 0].join(":") + ":" + m;`),
 };
 // The look's answer as CODE.look gives it, as tickOnce reads it; any other answer throws.
 export function looked(text) {
-  const [key, x, y, passed, round, ...more] = String(text).split(":");
+  const [key, x, y, passed, round, away, ...more] = String(text).split(":");
   const number = (v) => /^-?[0-9]+(?:\.[0-9]+)?(?:e[-+]?[0-9]+)?$/i.test(v);
   const none = x === "-" && y === "-";
-  if (more.length || !key || !(none || (number(x) && number(y))) || ![passed, round].every((v) => v === "0" || v === "1")) throw new Error("the look gave no answer");
-  return { key, box: none ? null : { x: Number(x), y: Number(y) }, passed: passed === "1", round: round === "1" };
+  if (more.length || !key || !(none || (number(x) && number(y))) || ![passed, round, away].every((v) => v === "0" || v === "1")) throw new Error("the look gave no answer");
+  return { key, box: none ? null : { x: Number(x), y: Number(y) }, passed: passed === "1", round: round === "1", away: away === "1" };
 }
 const OWN = "yerk-hand-"; // the ids of the proxy's own calls
 const EMPTIED = (k) => `what the person typed and the page did not take was emptied: ${k} field(s)`;
@@ -393,7 +395,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
   // on with the line first, the note of a hand's end after it; with no box tapped, as it came.
   async function held(msg, line, name) {
     ticking++;
-    const look = async () => looked(marked(await run(CODE.look())));
+    const look = async (scroll) => looked(marked(await run(CODE.look(scroll === true))));
     const tap = async (x, y) => void marked(await run(CODE.tap(x, y)));
     const t = await tickOnce({ look, tap, tapped, ms: TICK_MS, ...deps.tick }).catch(() => null);
     ticking--;

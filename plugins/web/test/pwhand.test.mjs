@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
 import { test } from "node:test";
-import { ASKED_MS, CODE, DRIVE, HAND, HAND_TOOL, marked, mcpPage, proxy } from "../lib/pwhand.mjs";
+import { ASKED_MS, CODE, DRIVE, HAND, HAND_TOOL, looked, marked, mcpPage, proxy } from "../lib/pwhand.mjs";
 import * as browserLib from "../lib/browser.mjs";
 
 const MARK = ["YERK", "HAND"].join("");
@@ -14,7 +14,8 @@ const JPEG = Buffer.from("a frame's bytes");
 // as 1280 by 720, the emptying with `count` fields and, when the code sweeps (it names DOM.getDocument), `swept` fields
 // more, `unreached` frames and `flag(got)` (1: the tab is at about:blank); `drives` false answers that tool as unknown,
 // as a server without it does; `fail(code)` answers it as a page that threw, and `hold(code)` keeps the answer in
-// got.held until the test sends it; the tick's look (CODE.look) is answered with `look(got)`. Every other line is kept,
+// got.held until the test sends it; the tick's look (CODE.look, the scrolling one too) is answered with `look(got)`, the
+// look's own code last in got.codes. Every other line is kept,
 // and got.order has every message in the order it came, a code as its text; got.raw has each line the client got as it came.
 function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = () => 0, fail = () => false, hold = () => false, look = () => "-" } = {}) {
   const got = { codes: [], lines: [], toClient: [], raw: [], order: [], held: [] };
@@ -31,7 +32,7 @@ function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = ()
     got.order.push(code);
     got.codes.push(code);
     const emptied = code.includes("DOM.getDocument") ? `${count}:${swept}:${unreached}:${flag(got)}` : `${count}`;
-    const out = code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : code === CODE.look?.() ? `${MARK}:${look(got)}:${MARK}` : `${MARK}:ok:${MARK}`;
+    const out = code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : code === CODE.look?.() || code === CODE.look?.(true) ? `${MARK}:${look(got)}:${MARK}` : `${MARK}:ok:${MARK}`;
     const result = drives && !fail(code)
       ? { content: [{ type: "text", text: `### Ran Playwright code\n${code}\n### Result\n${JSON.stringify(out)}` }] }
       : { content: [{ type: "text", text: drives ? "### Error\nError: the page threw" : `Tool "${DRIVE}" not found` }], isError: true };
@@ -829,11 +830,13 @@ const PASSED = "Yerk ticked the robot check's box on this page once, one real cl
 const ROUND = "Yerk ticked the robot check's box on this page once, one real click, and a picture round showed. Try it yourself on this tab: look at the pictures with a screenshot, click the squares it asks for, press Verify. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice; never hand it to a person, the owner included.";
 const NEITHER = "Yerk ticked the robot check's box on this page once, one real click, and in 8 seconds it neither passed nor showed a picture round. Read the page again; if the check still stands, say it as a miss with what you saw. Never hand it to a person, the owner included.";
 const MISSED = (why) => `Yerk found a robot check's box on this page and could not click it: ${why}. Say it as a miss with that reason; never hand it to a person, the owner included.`;
-// The look's answer as CODE.look gives it: the load's key, the box's centre ("-" for none), passed and a picture round.
-const LOOK = (key, box = null, passed = 0, round = 0) => [key, ...(box ?? ["-", "-"]), passed, round].join(":");
+// The look's answer as CODE.look gives it: the load's key, the box's centre ("-" for none), passed, a picture round, and
+// whether a box shown and not ticked lies outside the window.
+const LOOK = (key, box = null, passed = 0, round = 0, away = 0) => [key, ...(box ?? ["-", "-"]), passed, round, away].join(":");
 const isLook = (c) => c === CODE.look?.();
+const isScrolling = (c) => c === CODE.look?.(true) && !isLook(c); // the look that scrolls a box outside the window into it
 const isTap = (c) => c.includes("page.mouse.click(");
-const kinds = (got) => got.codes.map((c) => (isLook(c) ? "look" : c));
+const kinds = (got) => got.codes.map((c) => (isLook(c) ? "look" : isScrolling(c) ? "scrolling look" : c));
 const FAST = { wait: 40, every: 5 }; // the look after the tap in 40 ms, every 5 ms (8 s and 250 ms in a room)
 const PAGE = "### Page state\n- Page URL: https://jobs.example.org/apply";
 const BOX = [152, 241.5];
@@ -909,6 +912,38 @@ test("T6 the tick: a second reply on the same load taps no more; a new load is t
   assert.equal(got.codes.filter(isTap).length, 2);
 });
 
+// The tick's scroll: a look that says a box shown and not ticked lies outside the window (away), on a load not tapped yet,
+// is made again once as the scrolling look (CODE.look(true)), and its centre is tapped once. A load tapped already gets
+// the plain look alone, so a room working on down a page is never pulled back to its box.
+const AWAY = (key) => LOOK(key, null, 0, 0, 1);
+const scrolledTo = (box) => (g) => (isScrolling(g.codes.at(-1)) ? LOOK("load-1", box) : AWAY("load-1"));
+
+test("tick scroll T3: a look that says the box is away, on a load not tapped: the proxy's own scrolling look, then one tap at its centre, the passed line first", async () => {
+  const { p, got } = wired({ tick: true, ticks: FAST, look: (g) => (g.codes.some(isTap) ? LOOK("load-1", null, 1) : scrolledTo(BOX)(g)) });
+  const reply = await tickedOn(p, got, 1);
+  assert.deepEqual(reply, { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: PASSED }, { type: "text", text: PAGE }] } });
+  assert.deepEqual(kinds(got), ["look", "scrolling look", CODE.tap(152, 241.5), "look"]);
+  assert.equal(got.toClient.length, 1);
+  // the flag is a literal of the shape's own, and the answer's sixth field is read as strictly as the rest
+  assert.ok(CODE.look().includes(", false); return m + ") && CODE.look(true).includes(", true); return m + "), CODE.look(true));
+  assert.equal(CODE.look("true"), CODE.look());
+  assert.deepEqual(looked(AWAY("k")), { key: "k", box: null, passed: false, round: false, away: true });
+  assert.deepEqual(looked(LOOK("k", BOX)), { key: "k", box: { x: 152, y: 241.5 }, passed: false, round: false, away: false });
+  for (const bad of ["k:-:-:0:0", "k:-:-:0:0:2", "k:-:-:0:0:", "k:-:-:0:0:1:0", "k:-:-:0:0:yes"]) assert.throws(() => looked(bad), /^Error: the look gave no answer$/);
+});
+
+test("tick scroll T4: the same on a load already tapped: no scrolling look, and the reply goes on as it came", async () => {
+  const { p, got } = wired({ tick: true, ticks: FAST, look: scrolledTo(BOX) });
+  assert.equal((await tickedOn(p, got, 1)).result.content[0].text, NEITHER);
+  assert.deepEqual(kinds(got).slice(0, 3), ["look", "scrolling look", CODE.tap(152, 241.5)]);
+  const before = got.codes.length;
+  const again = await tickedOn(p, got, 2, "browser_snapshot");
+  assert.deepEqual(again.result.content, [{ type: "text", text: PAGE }]);
+  assert.deepEqual(kinds(got).slice(before), ["look"]);
+  assert.equal(got.codes.filter(isScrolling).length, 1);
+  assert.equal(got.codes.filter(isTap).length, 1);
+});
+
 test("T7 the tick: a page with no box: the reply goes on as main sends it, the very line, after one look", async () => {
   const { p, got } = wired({ tick: true, ticks: FAST, look: () => LOOK("load-1") });
   await p.client(call(1, "browser_navigate", { url: "https://jobs.example.org/apply" }));
@@ -949,7 +984,7 @@ rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.
   if (m.method === "tools/list") return out({ tools: [{ name: "browser_click" }, { name: "${DRIVE}" }] });
   if (m.params.name !== "${DRIVE}") return out({ content: [{ type: "text", text: "clicked " + m.params.arguments.target }] });
   const tap = m.params.arguments.code.includes("page.mouse.click(");
-  const said = tap ? "ok" : tapped ? "load-1:-:-:1:0" : "load-1:20:30:0:0";
+  const said = tap ? "ok" : tapped ? "load-1:-:-:1:0:0" : "load-1:20:30:0:0:0";
   tapped ||= tap;
   out({ content: [{ type: "text", text: "### Result\\n" + JSON.stringify(M + ":" + said + ":" + M) }] }); });`;
   const priv = mkdtempSync(join(tmpdir(), "pwhand-"));

@@ -25,10 +25,14 @@ const GONE = /that page went on to a private address, which never opens here; th
 // or, with `around`, straight to its port as Chromium does for loopback unless told otherwise.
 // The tick's frames (browser.mjs tickLook): the page's own, its load the count of its loads and its address, and with
 // `box` a robot check's box frame, its element at box.at on the page ([x, y, width, height]) and its box at box.in in it,
-// checked when box.checked; each mouse click is written down in `taps` and handed to `on.tap(x, y, view)`.
+// checked when box.checked; each mouse click is written down in `taps` and handed to `on.tap(x, y, view)`. A scroll of the
+// box's frame element into view (scrollIntoView, its options written down in `scrolls`) puts the element's middle at the
+// window's (1280 by 720, a page no wider than the window, so it moves up or down alone); its window draws a frame at once.
+const drawn = { requestAnimationFrame: (f) => void setImmediate(f), setTimeout, clearTimeout };
 function fakeBrowser(controls, { text = "Apply for the role", title = "A job form", on = {}, around = false, box = null, tick = null } = {}) {
   const calls = [];
   const taps = [];
+  const scrolls = [];
   const launched = [];
   let wallPort = 0;
   const viaProxy = (url) => new Promise((resolve) => {
@@ -47,7 +51,7 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
     const main = (page.main ??= { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: `${page.loads} ${page.at}`, width: 1280, height: 720, answered: Boolean(view.answered), box: null } : page.evaluate(fn)) });
     if (!view.box) return [main];
     const { at, in: inner, checked } = view.box;
-    const element = { boundingBox: async () => ({ x: at[0], y: at[1], width: at[2], height: at[3] }), evaluate: async (fn) => fn === browserLib.tickShown };
+    const element = { boundingBox: async () => ({ x: at[0], y: at[1], width: at[2], height: at[3] }), evaluate: async (fn) => fn === browserLib.tickShown || fn({ scrollIntoView: (o) => void (scrolls.push(o), (at[1] = 360 - at[3] / 2)), ownerDocument: { defaultView: drawn } }) };
     const frame = { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: "1 a box frame", width: at[2], height: at[3], answered: false, box: { checked: Boolean(checked), x: inner[0], y: inner[1], width: inner[2], height: inner[3] } } : null), frameElement: async () => element };
     return [main, frame];
   };
@@ -122,7 +126,7 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
     handlers.page?.(p);
     return p;
   };
-  return { calls, taps, launched, ctx, pages, closed, popup, view, deps: { launch, lookup: PUBLIC, ...(tick ? { tick } : {}) } };
+  return { calls, taps, scrolls, launched, ctx, pages, closed, popup, view, deps: { launch, lookup: PUBLIC, ...(tick ? { tick } : {}) } };
 }
 
 const F = (i, kind, type, label, extra = {}) => ({ i, kind, tag: kind === "field" ? (type === "select" ? "select" : "input") : kind === "link" ? "a" : "button", type, label, name: "", id: "", autocomplete: "", required: false, value: "", ...extra });
@@ -1280,4 +1284,31 @@ test("T9 the tick in web_browser: a box on the page it opens is clicked once at 
   assert.match(clicked.split("\n")[1], new RegExp(`^web_browser clicked in tab ${moved.tab}$`));
   assert.match(outside(await moved.call({ action: "read" })), new RegExp(`^web_browser read tab ${moved.tab}\n`));
   assert.equal(moved.taps.length, 2);
+});
+
+// The tick's scroll (browser.mjs tickLook with scroll, tickOnce): a box shown and not ticked whose centre lies below the
+// window is no box to tap where it is; on a load not tapped yet its frame element is scrolled to the window's middle once,
+// then tapped once at its new centre. A load tapped already is never scrolled again.
+const BELOW = () => ({ at: [40, 1500, 304, 78], in: [20, 25, 28, 28] }); // its centre at (74, 1539), the window 720 high
+
+test("tick scroll T1: a box below the window: its frame element scrolled to the window's middle once, then one tap at its new centre, and the passed line first", async (t) => {
+  t.after(() => closeBrowser());
+  const b = await opened(room(), structuredClone(FORM), { box: BELOW(), tick: { wait: 40, every: 5 }, on: { tap: (_x, _y, v) => (v.box.checked = true) } });
+  assert.deepEqual(b.scrolls, [{ block: "center", inline: "center" }]);
+  assert.deepEqual(b.view.box.at, [40, 321, 304, 78]);
+  assert.deepEqual(b.taps, [[74, 360]]);
+  assert.equal(b.out.split("\n")[0], TICK_PASSED);
+  assert.match(b.out.split("\n")[1], new RegExp(`^web_browser opened https://jobs\\.example\\.org/apply in tab ${b.tab}$`));
+});
+
+test("tick scroll T2: the same load answered again after that tap, the box still not ticked and the room gone on down the page past it: no scroll and no tap", async (t) => {
+  t.after(() => closeBrowser());
+  const b = await opened(room(), structuredClone(FORM), { box: BELOW(), tick: { wait: 40, every: 5 } });
+  assert.deepEqual([b.scrolls.length, b.taps], [1, [[74, 360]]]);
+  assert.equal(b.out.split("\n")[0], TICK_NEITHER);
+  b.view.box.at[1] = -600; // above the window now, its centre at (74, -561), and still not ticked
+  const read = await b.call({ action: "read" });
+  assert.match(read, new RegExp(`^web_browser read tab ${b.tab}\n`));
+  assert.deepEqual([b.scrolls.length, b.taps], [1, [[74, 360]]]);
+  assert.deepEqual(b.view.box, { at: [40, -600, 304, 78], in: [20, 25, 28, 28] });
 });
