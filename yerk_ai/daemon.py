@@ -253,6 +253,7 @@ class Yerkd:
         self.jobs = jobs.Jobs(private, state, self.ledger, dict(self.conf.get("jobs", {})), self.rooms, self.channels,
                               self.room_confs, self.conf, self.workers, people=self.people)   # a room with people: its walls
         self.workers.say = lambda line: self.jobs.alert(None, line, 0)  # a refused worker hold, to the machine room once
+        self.workers.week = lambda a, now: self.jobs.week(a, now)  # a worker moved off its full account: the week a job's line reads
         self.workers.problem = self.worker_problem               # a problem a worker filed: one post there, a repeat counted on it
         self.workers.hooks.insert(0, self.worker_limit)          # any worker's limit death rests its account: FIRST, before a job's
                                                                  # own hook (Jobs.worker_done) ends the telling of a job's worker

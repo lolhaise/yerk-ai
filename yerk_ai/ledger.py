@@ -156,7 +156,7 @@ HEALTH = ("at", "account", "config_dir", "ok", "failure", "source", "login", "id
 
 WORKERS = ("room", "account", "unit", "model", "session_id", "brief", "staging", "report", "tasks", "cap", "card",
            "started", "finished", "exit", "exit_detail", "result", "stop_requested", "relay", "relay_note",
-           "relay_chars", "job", "queued", "waiting", "past", "tokens_in", "tokens_cached", "tokens_out", "usd")
+           "relay_chars", "job", "queued", "waiting", "past", "tokens_in", "tokens_cached", "tokens_out", "usd", "moved")
 JOB_RUNS = ("job", "kind", "room", "unit", "planned", "fired", "ended", "exit", "result", "delivery", "message_ids",
             "worker", "chars", "folder", "note", "told", "made", "deliver", "generation", "cap", "tz", "week_under", "card")
 ADDED["job_runs"] = {"told": "REAL"}     # when the run's room was asked its told turn (a note, a watch's finding: its wakes)
@@ -172,6 +172,7 @@ ADDED["workers"] = {**ADDED["workers"], "queued": "REAL", "waiting": "INTEGER"} 
 ADDED["workers"] = {**ADDED["workers"], "tokens_in": "INTEGER", "tokens_cached": "INTEGER", "tokens_out": "INTEGER",
                     "usd": "REAL"}   # the run's use of its account, its last result's (workers.run_use)
 ADDED["workers"] = {**ADDED["workers"], "past": "TEXT"}   # past the machine's hold: "ask" given `now`, "now" started so, "most" held past hold_most
+ADDED["workers"] = {**ADDED["workers"], "moved": "TEXT"}   # its account was full: where it started instead and why, its card's line (Workers.move)
 ADDED["texting"] = {"shown": "TEXT", "why": "TEXT"}   # a held card as last shown (texting/holds.py); the writer's whole reason, never on a card
 ADDED["texting"] = {**ADDED["texting"], "shown_at": "REAL"}   # when its card first showed this draft: his said send counts only after it
 ADDED["inbound"] = {**ADDED["inbound"], "digest": "TEXT"}   # a text's words, hashed: the sender's recheck (texting/)

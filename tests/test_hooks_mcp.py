@@ -161,7 +161,7 @@ def test_the_preloaded_tools_with_slim_schemas(tmp_path):
     assert list(tools["recall"].inputSchema["properties"]) == ["query", "k", "since", "until"]
     assert list(tools["read_memory"].inputSchema["properties"]) == ["path", "from_line", "lines"]
     assert list(tools["worker"].inputSchema["properties"]) == ["action", "brief", "id", "room", "tasks", "cap_minutes",
-                                                              "account", "model", "effort", "addons", "now"]
+                                                              "account", "model", "effort", "addons", "now", "stay"]
     said = " ".join(str(tools["worker"].description).split())   # lines joined: Python 3.12 keeps a docstring's indent, 3.13 strips it
     assert "the room hears the result, or nothing if its last message is exactly NO_REPLY" in said
     assert "`addons` (your own add-on tools it gets too" in said and "a step needing `confirmed` it leaves ready for you" in said
