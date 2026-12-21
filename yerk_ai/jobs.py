@@ -1586,6 +1586,7 @@ class Jobs:
         out = await self.workers.start(room, brief_for(job, self.ledger.job_run_nth(run_id), float(run["fired"])), account=account,
                                        cap_minutes=job.cap, job=name, effort=job.effort, addons=list(job.addons), model=model,
                                        people=walled,            # its room's own walls, model, cap and worker_addons
+                                       stay=bool(job.week_under),   # its line read its account's week: never moved off it
                                        made=lambda wid: self.ledger.job_run_set(run_id, worker=wid))   # before any launch reads it
         if out.get("held"):                                      # its line read again at its own launch held it (launch_line)
             return {"ok": True, "run": run_id, "held": True}

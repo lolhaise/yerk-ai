@@ -39,9 +39,14 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   done mark and "finished clean" over the report's first line, or "finished clean, nothing to add" when
   that line is the token too, no rows, the footer as ever; and no relay turn, whoever started it (the
   tool, `yerk worker start` in a script), the ledger saying why. A job's worker names its job in its footer.
-- One heavy worker per account ([workers] per_account, default 1): a worker whose account is busy
-  waits in line, its card saying "waiting for an account" and its place; the daemon starts it when
-  the account frees. A worker that moves account mid-run is not built.
+- One heavy worker per account ([workers] per_account, default 1): a worker of no need whose account is busy starts on the
+  first other account in accounts.toml's order with room for it, not resting for its model and its week under WEEK_CEILING,
+  its answer and card saying where and why (move); with none it waits in line,
+  its card saying "waiting for an account" and its place, and the daemon starts it when the account frees, or on another
+  that frees first, the oldest first (next_in_line). One started with `stay` (a job's with a line on its week too, Jobs.fire)
+  waits for its own; one given `now` never waits
+  in a line: with no account free it starts past per_account on the one with the fewest running. A worker that moves
+  account mid-run is not built.
 - The machine's hold ([workers] hold, else [needs] hold; hold.py): while it holds, a start waits in the same line, its card
   saying it waits for room on the PC, and the loop starts the first on each account with room within a round of the
   hold's end (look). One given `now` starts past it, one in line [workers] hold_most minutes starts anyway, and a running
@@ -203,6 +208,7 @@ PUMP_EVERY = 5.0                               # seconds between looks for an id
 YOUNG = 120.0                                  # seconds after its start a worker missing from the unit list is not lost yet
 MEMORY_MAX = "4G"                              # a worker unit's memory ceiling (MemoryMax), no swap past it
 HOLD_MOST = 60.0                               # [workers] hold_most: minutes a worker waits in line while the PC is held
+WEEK_CEILING = 97.0                            # a worker moved off its full account goes only to one whose week reads under this
 NEED_MOST = 2                                  # a need's workers at once on one account above [needs] at_once 1 (Pipeline.pick, most)
 EARLY = 20.0                                   # seconds: a limit death this soon after its launch is a start that never ran (Yerkd.worker_limit)
 CGROUP, OWN_CGROUP = Path("/sys/fs/cgroup"), Path("/proc/self/cgroup")   # cgroup v2: where a unit's memory.events is
@@ -1611,6 +1617,8 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
                 if look.times == "relative" else f"ended {words.clock(float(end['finished']), now)}, "
                                                   f"after {words.span(ran)}")
     lines = [words.line(f"{mark} {words.WORKER_HEAD.format(state=state)}")]
+    if end is None and row.get("moved") and privacy == "owner":      # its account was full: where it started and why (Workers.move)
+        lines += words.wrap(str(row["moved"]))
     if end is None and (note := past_note(row)):
         lines += words.wrap(note)
     if end is not None and (note := oom_note(end)):
@@ -1727,6 +1735,7 @@ class Workers:
         self.private, self.hidden, self.clock = private, tuple(hidden), time.time
         self.say: Callable[[str], Awaitable[Any]] | None = None
         self.most: Callable[[], int] | None = None      # a need's workers at once on one account, the pipeline's (Pipeline.most); unset: per_account
+        self.week: Callable[[Account, float], dict[str, Any] | None] | None = None   # an account's week as a job's line reads it (Jobs.week); unset: none moves
         self.told: set[str] = set()
         # a problem a worker filed, told (the daemon's, as `say` is): the ledger's rows it counts with, itself last, to where its
         # post is, "" where there is no room to say it in; an error is a post the room refused. `teller`, the one task that tells
@@ -1985,7 +1994,7 @@ class Workers:
                                     str(req.get("model") or ""), float(req.get("cap_minutes") or 0),
                                     list(req.get("tasks") or []), effort=str(req.get("effort") or ""),
                                     addons=[str(a) for a in req.get("addons") or []], now=req.get("now") is True,
-                                    more={"hand": True} if hand else None)
+                                    stay=req.get("stay") is True, more={"hand": True} if hand else None)
         if action == "stop":
             return await self.stop(str(req.get("id", "")))
         if action == "list":                             # its own room's session reads no line of a report withheld from it
@@ -2051,12 +2060,14 @@ class Workers:
     async def start(self, room: str, brief: str = "", brief_file: str = "", account: str = "", model: str = "",
                     cap_minutes: float = 0.0, tasks: list[str] | None = None, job: str = "",
                     more: dict[str, Any] | None = None, effort: str = "", addons: list[str] | None = None,
-                    now: bool = False, people: bool = False, made: Callable[[str], Any] | None = None) -> dict[str, Any]:
+                    now: bool = False, people: bool = False, made: Callable[[str], Any] | None = None,
+                    stay: bool = False) -> dict[str, Any]:
         """`more`: keys the daemon's own callers add to worker.json (never the tool's or the command line's), none replacing one.
         `made`: told the worker's id once its row is in the ledger, before any launch of it reads it (a job's run names it then).
         A start whose own launch a launch hook held answers `held` (its words), never an error: nothing failed.
-        `now`: a run the owner asked for while the PC is held starts past the hold ([workers] hold), its account's line still
-        its own.
+        `now`: a run the owner asked for now never waits: past the hold ([workers] hold), and past its account's line, on another
+        account with room (move) or, with none, past per_account on the one with the fewest running (fewest), its card saying so.
+        `stay`: it must have its own account: never moved, it waits in that account's line (given `now`, starts there past it).
         `addons`: the room's own add-on tools the worker gets (room_addons), refused whole when one is not given; the room's
         worker_addons come with every start, whoever calls it (with_defaults).
         `people`: a room with people behind its own wall started it (handle): its room's own model, tools and worker_addons
@@ -2148,7 +2159,8 @@ class Workers:
                 "tools": [t for t in conf.get("tools") or [] if t in TOOLS] if people else self.conf.tools,
                 "permission_mode": self.conf.permission_mode, "prompt": str(prompt), "report": str(report),
                 "tasks": str(tasks_md), "cap": cap, "gate": {**walled_trash(gate, d), "people_paths": {}} if hide else gate, "audience": self.briefed(room),
-                "asked": {"account": account, "tasks": list(tasks or []), "addons": list(addons or []), "now": now},   # its caller's own (Yerkd.worker_limit)
+                "asked": {"account": account, "tasks": list(tasks or []), "addons": list(addons or []), "now": now,
+                          **({"stay": True} if stay else {})},   # its caller's own (Yerkd.worker_limit)
                 "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
                                               else self.window(room) if self.window else 0, walled_shell(conf, own_token(acct), work) if people else None))}
         spec.update({k: v for k, v in (more or {}).items() if k not in spec})
@@ -2174,14 +2186,16 @@ class Workers:
         finally:
             if people:
                 self.starting.pop(room, None)
-        held, at = on and not now, round(time.time(), 3)    # `now`: past the hold, never past its account's line
+        held, at = on and not now, round(time.time(), 3)    # `now`: past the hold, and past its account's line (room_for)
         need = bool((more or {}).get("need"))             # a need's worker: counted apart from [workers] per_account (busy)
-        busy = self.busy(acct.name, need)
         row: dict[str, Any] = {"id": wid, "room": room, "account": acct.name, "unit": f"{UNIT}{wid}", "model": model,
                "session_id": sid, "brief": brief_file or str(d / "BRIEF.md"), "staging": str(d),
                "report": str(report), "tasks": str(tasks_md), "cap": cap, "started": at,
                "job": job or None}
-        if held or busy >= self.limit(need):               # held, or its account full for its kind: this one waits, one line,
+        full = not held and self.busy(acct.name, need) >= self.limit(need)   # its account full for its kind: another with room
+        if full and not need and (to := self.room_for(row, acct, now, stay)) is not None:  # takes it, and given `now` one always
+            acct, full = to, False                          # does; a need's worker the pipeline places (Pipeline.pick), as before
+        if held or full:                                    # held, or its account full for its kind: this one waits, one line,
             last = max((float(r.get("queued") or 0) for r in self.live.values() if r.get("waiting")), default=0.0)
             row.update(queued=max(at, round(last + 0.001, 3)), waiting=1)   # strictly after the last: two in one ms keep their order
         if now:                                             # "now" on its card once it starts while held, else "ask"
@@ -2196,6 +2210,7 @@ class Workers:
         out = {"ok": True, "id": wid, "unit": row["unit"], "room": room, "account": acct.name, "model": model, "effort": effort,
                "staging": str(d), "report": str(report), "tasks": str(tasks_md), "cap_minutes": cap / 60,
                **({"addons": given[1]} if given[1] else {}),
+               **({"moved": row["moved"]} if row.get("moved") and not people else {}),   # where it went and why; a room with people: no account named
                **({"unseen": unseen, "unseen_note": words.WORKER_UNSEEN.format(
                    paths=words.few(unseen), work=self.state / "rooms" / (bind or room) / "work")}
                   if unseen else {})}
@@ -2218,6 +2233,59 @@ class Workers:
     def limit(self, need: bool) -> int:
         """Workers of one kind at once on one account: [workers] per_account, a need's apart (`most`, else per_account too)."""
         return (self.most() if need and self.most else 0) or self.conf.per_account
+
+    def room_for(self, row: dict[str, Any], own: Account, now: bool = False, stay: bool = False) -> Account | None:
+        """A start of no need whose own account `own` is full (start): the first other account with room for it (free), the
+        row moved there (move); with none, given `now`, the one with the fewest running (fewest), past the line, `own` when it
+        must stay (`stay`) or none fits; else None: it waits in its own account's line."""
+        if not stay and (to := self.free(row)) is not None:
+            self.move(row, to, words.WORKER_MOVED)
+            return to
+        if now:
+            self.move(row, to := own if stay else self.fewest(row) or own, words.WORKER_PAST_LINE)
+            return to
+        return None
+
+    def free(self, row: dict[str, Any]) -> Account | None:
+        """The first other account in accounts.toml's order a worker of no need whose own is full may start on: full for none
+        of its kind (busy, limit: a need's workers counted apart) and under (under); None for none."""
+        return next((a for a in self.accounts if a.name != row["account"] and self.busy(a.name) < self.limit(False)
+                     and self.under(a, row)), None)
+
+    def under(self, a: Account, row: dict[str, Any]) -> bool:
+        """Account `a` may take a worker moved off its own: not resting for its model (the rest accounts_for reads) and its
+        week read under WEEK_CEILING by the reader a job's line reads (`week`, Jobs.week); no reader, no reading: no."""
+        if self.cooldowns.until(a.name, None, str(row["model"])) is not None or self.week is None:
+            return False
+        return (wk := self.week(a, time.time())) is not None and float(wk["pct"]) < WEEK_CEILING
+
+    def fewest(self, row: dict[str, Any]) -> Account | None:
+        """Given `now` with no account free: the one under (under) with the fewest workers running, the first in accounts.toml's
+        order of those; None for none."""
+        return min((a for a in self.accounts if self.under(a, row)), default=None, key=lambda a: (
+            sum(1 for r in self.live.values() if r["account"] == a.name and not r.get("waiting")), self.accounts.index(a)))
+
+    def move(self, row: dict[str, Any], to: Account, line: str) -> None:
+        """A worker not launched yet, its own account full for its kind, set to start on `to` (start, next_in_line): its row
+        and its spec (worker.json; a people room's token file and its shell's deny of it, as start writes them) name `to`, and
+        `moved` is its card's line, where it went and why, the ledger's too once the row is there (a worker in line)."""
+        was, d = str(row["account"]), Path(row["staging"])
+        by = " and ".join(str(r["id"]) for r in self.live.values() if r["account"] == was and not r.get("waiting") and not self.needy(r))
+        row.update(account=to.name, moved=line.format(was=was, by=by or "others", to=to.name))
+        spec = {**self.launcher._spec(d), "account": to.name}
+        if spec.get("people"):
+            spec["token_file"] = token = own_token(to)
+            shell = json.loads((d / "settings.json").read_text())
+            shell["sandbox"]["filesystem"]["denyRead"] = [token] if token else []
+            (d / "settings.json").write_text(json.dumps(shell, indent=1))
+        (d / "worker.json").write_text(json.dumps(spec, indent=1))
+        if row.get("waiting"):
+            self.ledger.worker_set(str(row["id"]), account=to.name, moved=row["moved"])
+        log.info("worker %s: %s", row["id"], row["moved"])
+
+    def stays(self, row: dict[str, Any]) -> bool:
+        """Started with `stay` (its spec's asked): it waits for its own account, never moved."""
+        return bool((self.launcher._spec(Path(row["staging"])).get("asked") or {}).get("stay"))
 
     def needy(self, r: dict[str, Any]) -> bool:
         """A need's worker: its worker.json has `need` (its builder, a cold read, a fix or a fold)."""
@@ -2323,21 +2391,31 @@ class Workers:
         is held (`held`) only one past the hold starts (`passes`); the rest keep their place, each card saying what it waits for."""
         on = await self.held()
         for acct in {str(r["account"]) for r in self.live.values() if r.get("waiting")}:
-            line = self.in_line(acct)
-            for r in [r for r in line if not on or self.passes(r)]:     # held: only one past the hold goes
+            for r in [r for r in self.in_line(acct) if not on or self.passes(r)]:     # held: only one past the hold goes
                 if self.busy(acct, need := self.needy(r)) >= self.limit(need):
                     continue                                    # full for its kind: the next of the other kind may go
-                line.remove(r)
-                if on:                                          # given now, else held past [workers] hold_most
-                    r["past"] = "now" if r.get("past") in ("ask", "now") else "most"
-                    if r["past"] == "most":
-                        log.info("worker %s: held past [workers] hold_most (%g min), it starts anyway", r["id"], self.conf.hold_most)
-                await self._launch(r)
-            for i, r in enumerate(line, 1):
+                await self._launch(self.passed(r, on))
+        for r in sorted((r for r in self.live.values() if r.get("waiting") and (not on or self.passes(r))),
+                        key=lambda r: (float(r.get("queued") or 0), r["id"])):   # its own still full: one that freed, oldest first
+            if r.get("waiting") and not self.stays(r) and not self.needy(r) and self.busy(str(r["account"])) >= self.limit(False) \
+                    and (to := self.free(r)) is not None:
+                self.move(r, to, words.WORKER_MOVED)
+                await self._launch(self.passed(r, on))
+        for acct in {str(r["account"]) for r in self.live.values() if r.get("waiting")}:
+            for i, r in enumerate(self.in_line(acct), 1):
                 h = on and not self.passes(r)                   # what its card says it waits for: the PC, or its account
                 if r.get("line") != i or bool(r.get("held")) != h:
                     r.update(line=i, held=h)
                     await self._show(r)
+
+    def passed(self, r: dict[str, Any], on: bool) -> dict[str, Any]:
+        """A worker in line about to launch while the machine is held (`on`): its card's word, given now, else held past
+        [workers] hold_most."""
+        if on:
+            r["past"] = "now" if r.get("past") in ("ask", "now") else "most"
+            if r["past"] == "most":
+                log.info("worker %s: held past [workers] hold_most (%g min), it starts anyway", r["id"], self.conf.hold_most)
+        return r
 
     def passes(self, row: dict[str, Any]) -> bool:
         """A worker in line that starts while the machine is held: one given `now`, or one in line [workers] hold_most

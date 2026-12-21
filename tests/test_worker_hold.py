@@ -283,7 +283,7 @@ def test_a_start_given_now_with_no_hold_says_nothing_of_one(setup, pc):  # noqa:
     assert "waiting" not in out and W.PAST_NOW not in shown and row["past"] == "ask"
 
 
-def test_a_start_given_now_still_waits_for_its_account_then_starts_past_the_hold_before_one_held(setup, pc):  # noqa: F811
+def test_a_start_given_now_passes_its_accounts_line_too_at_once_past_the_hold_while_one_held_waits(setup, pc):  # noqa: F811
     s = setup
     busy(pc)
 
@@ -292,14 +292,14 @@ def test_a_start_given_now_still_waits_for_its_account_then_starts_past_the_hold
         w.begin(asyncio.get_running_loop())
         a = await w.start("r", 'FAKE sleep=0.4 report="A"', account="one", now=True)
         held = await w.start("r", 'FAKE report="Held"', account="one")
-        b = await w.start("r", 'FAKE report="B"', account="one", now=True)       # behind a held one, for its account only
-        assert held["waiting"] == W.WAITING_PC and b["waiting"] == W.WAITING_ACCOUNT and (held["line"], b["line"]) == (1, 2)
-        assert card(s, b["id"]).splitlines()[:2] == [f"{W.WORKING} worker waiting for an account",
-                                                     f"{W.WAITING} 2nd in line for account one"]
-        await ended(s.ledger, a["id"], relay=False)                             # its account frees while held
+        b = await w.start("r", 'FAKE report="B"', account="one", now=True)       # its account full, no week read: there, past the line
+        assert held["waiting"] == W.WAITING_PC and held["line"] == 1 and "waiting" not in b and b["account"] == "one"
+        assert b["moved"] == W.WORKER_PAST_LINE.format(was="one", by=a["id"], to="one")
+        assert card(s, b["id"]).splitlines()[1:1 + len(W.wrap(b["moved"]))] == W.wrap(b["moved"])
+        await ended(s.ledger, a["id"], relay=False)
         rb = await ended(s.ledger, b["id"], relay=False)
-        return a, held, b, rb, card(s, b["id"])
-    a, held, b, rb, shown = asyncio.run(go())
+        return a, held, b, rb
+    a, held, b, rb = asyncio.run(go())
     assert [c["unit"] for c in s.units.calls] == [f"yerk-worker-{a['id']}", f"yerk-worker-{b['id']}"]
     assert rb["past"] == "now" and s.ledger.worker_get(held["id"])["waiting"] == 1     # the held one still waits
 
