@@ -5,6 +5,7 @@ import http from "node:http";
 import net from "node:net";
 import { test } from "node:test";
 import { ASKED_MS, CODE, DRIVE, HAND, HAND_TOOL, marked, mcpPage, proxy } from "../lib/pwhand.mjs";
+import * as browserLib from "../lib/browser.mjs";
 
 const MARK = ["YERK", "HAND"].join("");
 const JPEG = Buffer.from("a frame's bytes");
@@ -13,10 +14,10 @@ const JPEG = Buffer.from("a frame's bytes");
 // as 1280 by 720, the emptying with `count` fields and, when the code sweeps (it names DOM.getDocument), `swept` fields
 // more, `unreached` frames and `flag(got)` (1: the tab is at about:blank); `drives` false answers that tool as unknown,
 // as a server without it does; `fail(code)` answers it as a page that threw, and `hold(code)` keeps the answer in
-// got.held until the test sends it. Every other line is kept, and got.order has every message in the order it came, a
-// code as its text.
-function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = () => 0, fail = () => false, hold = () => false } = {}) {
-  const got = { codes: [], lines: [], toClient: [], order: [], held: [] };
+// got.held until the test sends it; the tick's look (CODE.look) is answered with `look(got)`. Every other line is kept,
+// and got.order has every message in the order it came, a code as its text; got.raw has each line the client got as it came.
+function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = () => 0, fail = () => false, hold = () => false, look = () => "-" } = {}) {
+  const got = { codes: [], lines: [], toClient: [], raw: [], order: [], held: [] };
   let p;
   const toServer = (line) => {
     let msg;
@@ -30,7 +31,7 @@ function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = ()
     got.order.push(code);
     got.codes.push(code);
     const emptied = code.includes("DOM.getDocument") ? `${count}:${swept}:${unreached}:${flag(got)}` : `${count}`;
-    const out = code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : `${MARK}:ok:${MARK}`;
+    const out = code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : code === CODE.look?.() ? `${MARK}:${look(got)}:${MARK}` : `${MARK}:ok:${MARK}`;
     const result = drives && !fail(code)
       ? { content: [{ type: "text", text: `### Ran Playwright code\n${code}\n### Result\n${JSON.stringify(out)}` }] }
       : { content: [{ type: "text", text: drives ? "### Error\nError: the page threw" : `Tool "${DRIVE}" not found` }], isError: true };
@@ -38,14 +39,14 @@ function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = ()
     if (hold(code)) return got.held.push({ id: msg.id, code, send });
     setImmediate(send);
   };
-  const toClient = (line) => got.toClient.push(JSON.parse(line));
+  const toClient = (line) => (got.raw.push(line), got.toClient.push(JSON.parse(line)));
   return { got, toServer, toClient, bind: (x) => (p = x) };
 }
 
-function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, swept, unreached, flag, fail, hold, now } = {}) {
-  const s = standIn({ drives, count, swept, unreached, flag, fail, hold });
-  const deps = { tailnet: async () => "", ...(startHand ? { startHand } : {}), ...(page ? { page } : {}), ...(callMs ? { callMs } : {}), ...(now ? { now } : {}) };
-  const p = proxy({ toClient: s.toClient, toServer: s.toServer, settings, worker, deps });
+function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, swept, unreached, flag, fail, hold, now, hand, tick, look, ticks } = {}) {
+  const s = standIn({ drives, count, swept, unreached, flag, fail, hold, look });
+  const deps = { tailnet: async () => "", ...(startHand ? { startHand } : {}), ...(page ? { page } : {}), ...(callMs ? { callMs } : {}), ...(now ? { now } : {}), ...(ticks ? { tick: ticks } : {}) };
+  const p = proxy({ toClient: s.toClient, toServer: s.toServer, settings, worker, deps, ...(hand === undefined ? {} : { hand }), ...(tick === undefined ? {} : { tick }) });
   s.bind(p);
   return { p, got: s.got };
 }
@@ -820,4 +821,150 @@ rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.
   } finally {
     p.kill();
   }
+});
+
+// The tick: a robot check's box on the page a reply of the room's call comes from is clicked once by this proxy itself, one
+// tap at its centre through its own calls, and the reply goes on with the line first. The four lines, pinned whole.
+const PASSED = "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.";
+const ROUND = "Yerk ticked the robot check's box on this page once, one real click, and a picture round showed. Try it yourself on this tab: look at the pictures with a screenshot, click the squares it asks for, press Verify. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice; never hand it to a person, the owner included.";
+const NEITHER = "Yerk ticked the robot check's box on this page once, one real click, and in 8 seconds it neither passed nor showed a picture round. Read the page again; if the check still stands, say it as a miss with what you saw. Never hand it to a person, the owner included.";
+const MISSED = (why) => `Yerk found a robot check's box on this page and could not click it: ${why}. Say it as a miss with that reason; never hand it to a person, the owner included.`;
+// The look's answer as CODE.look gives it: the load's key, the box's centre ("-" for none), passed and a picture round.
+const LOOK = (key, box = null, passed = 0, round = 0) => [key, ...(box ?? ["-", "-"]), passed, round].join(":");
+const isLook = (c) => c === CODE.look?.();
+const isTap = (c) => c.includes("page.mouse.click(");
+const kinds = (got) => got.codes.map((c) => (isLook(c) ? "look" : c));
+const FAST = { wait: 40, every: 5 }; // the look after the tap in 40 ms, every 5 ms (8 s and 250 ms in a room)
+const PAGE = "### Page state\n- Page URL: https://jobs.example.org/apply";
+const BOX = [152, 241.5];
+const tickedOn = async (p, got, id, name = "browser_navigate") => {
+  await p.client(call(id, name, { url: "https://jobs.example.org/apply" }));
+  answerWith(p, id, PAGE);
+  await until(() => got.toClient.some((m) => m.id === id));
+  return got.toClient.find((m) => m.id === id);
+};
+
+test("T2 the tick: a reply to browser_navigate on a page with a box: the look and one tap reach the server as the proxy's own calls, never the client, and the reply comes with the passed line first", async () => {
+  const { p, got } = wired({ tick: true, ticks: FAST, look: (g) => (g.codes.some(isTap) ? LOOK("load-1", null, 1) : LOOK("load-1", BOX)) });
+  const reply = await tickedOn(p, got, 1);
+  assert.deepEqual(reply, { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: PASSED }, { type: "text", text: PAGE }] } });
+  assert.deepEqual(kinds(got), ["look", CODE.tap(152, 241.5), "look"]);
+  assert.match(CODE.tap(152, 241.5), /await page\.mouse\.click\(152, 241\.5\);/);
+  assert.deepEqual(got.lines.map((m) => [m.id, m.params?.name]), [[1, "browser_navigate"]]); // the room's call alone went as the room's
+  assert.equal(got.toClient.length, 1); // none of the proxy's own answers reached the client
+});
+
+test("T3 the tick: a picture round after the tap is the picture-round line first", async () => {
+  const { p, got } = wired({ tick: true, ticks: FAST, look: (g) => LOOK("load-1", BOX, 0, g.codes.some(isTap) ? 1 : 0) });
+  const reply = await tickedOn(p, got, 1, "browser_click");
+  assert.deepEqual(reply.result.content, [{ type: "text", text: ROUND }, { type: "text", text: PAGE }]);
+  assert.deepEqual(kinds(got), ["look", CODE.tap(152, 241.5), "look"]);
+});
+
+test("T4 the tick: neither passed nor a picture round in the look's time is the neither line first, the look made again and the tap once", async () => {
+  const { p, got } = wired({ tick: true, ticks: FAST, look: () => LOOK("load-1", BOX) });
+  const reply = await tickedOn(p, got, 1);
+  assert.deepEqual(reply.result.content, [{ type: "text", text: NEITHER }, { type: "text", text: PAGE }]);
+  assert.equal(got.codes.filter(isTap).length, 1);
+  assert.ok(got.codes.filter(isLook).length >= 3, kinds(got).join(" "));
+  assert.deepEqual(kinds(got).slice(0, 2), ["look", CODE.tap(152, 241.5)]);
+});
+
+test("T5 the tick: a refused tap is the could-not line with its reason; a server that never answers holds the reply no longer than the tick's time", async () => {
+  assert.equal(browserLib.TICK_MS, 15000);
+  assert.equal(browserLib.TICK_WAIT_MS, 8000);
+  assert.equal(browserLib.TICK_EVERY_MS, 250);
+  const refused = wired({ tick: true, ticks: FAST, look: () => LOOK("load-1", BOX), fail: isTap });
+  const reply = await tickedOn(refused.p, refused.got, 1);
+  assert.deepEqual(reply.result.content, [{ type: "text", text: MISSED("Error: the page threw") }, { type: "text", text: PAGE }]);
+  assert.deepEqual(kinds(refused.got), ["look", CODE.tap(152, 241.5)]);
+  // the tap never answered: the could-not line once the tick's time is up (300 ms here, 15 s in a room)
+  const silent = wired({ tick: true, ticks: { ...FAST, ms: 300 }, look: () => LOOK("load-1", BOX), hold: isTap });
+  const t0 = Date.now();
+  const late = await tickedOn(silent.p, silent.got, 1);
+  assert.ok(Date.now() - t0 < 1500, `held ${Date.now() - t0} ms`);
+  assert.deepEqual(late.result.content, [{ type: "text", text: MISSED("the browser did not answer in 0.3 s") }, { type: "text", text: PAGE }]);
+  assert.equal(silent.got.held.length, 1);
+  // the look itself never answered: no box is known, and the reply goes on as it came once the time is up
+  const mute = wired({ tick: true, ticks: { ...FAST, ms: 300 }, hold: isLook });
+  const t1 = Date.now();
+  const plain = await tickedOn(mute.p, mute.got, 1);
+  assert.ok(Date.now() - t1 < 1500, `held ${Date.now() - t1} ms`);
+  assert.deepEqual(plain.result.content, [{ type: "text", text: PAGE }]);
+  assert.deepEqual(kinds(mute.got), ["look"]);
+  // the proxy goes on: the next call passes
+  await mute.p.client(call(2, "browser_snapshot"));
+  assert.ok(mute.got.lines.some((m) => m.id === 2));
+});
+
+test("T6 the tick: a second reply on the same load taps no more; a new load is tapped once", async () => {
+  let key = "load-1";
+  const { p, got } = wired({ tick: true, ticks: FAST, look: () => LOOK(key, BOX) });
+  assert.equal((await tickedOn(p, got, 1)).result.content[0].text, NEITHER);
+  const again = await tickedOn(p, got, 2, "browser_snapshot");
+  assert.deepEqual(again.result.content, [{ type: "text", text: PAGE }]);
+  assert.equal(got.codes.filter(isTap).length, 1);
+  key = "load-2";
+  assert.equal((await tickedOn(p, got, 3, "browser_click")).result.content[0].text, NEITHER);
+  assert.equal(got.codes.filter(isTap).length, 2);
+});
+
+test("T7 the tick: a page with no box: the reply goes on as main sends it, the very line, after one look", async () => {
+  const { p, got } = wired({ tick: true, ticks: FAST, look: () => LOOK("load-1") });
+  await p.client(call(1, "browser_navigate", { url: "https://jobs.example.org/apply" }));
+  const line = '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"the page"}]}}';
+  p.server(line);
+  await until(() => got.raw.length > 0);
+  assert.deepEqual(got.raw, [line]);
+  assert.deepEqual(kinds(got), ["look"]);
+});
+
+test("T8 --no-hand: the tool list has no browser_hand, a browser_hand call is the server's own answer, and an error reply gets no look", async () => {
+  const { p, got } = wired({ hand: false, tick: true, ticks: FAST, look: () => LOOK("load-1", BOX) });
+  await p.client(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "browser_click" }, { name: DRIVE }] } }));
+  assert.deepEqual(got.toClient[0].result.tools.map((t) => t.name), ["browser_click", DRIVE]);
+  await p.client(call(2, HAND, { action: "hand" }));
+  assert.deepEqual(got.lines.map((m) => m.id), [1, 2]); // it went to the server as any call
+  const unknown = { content: [{ type: "text", text: `### Error\nTool "${HAND}" not found` }], isError: true };
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 2, result: unknown }));
+  await p.client(call(3, "browser_click", { target: "Send" }));
+  const threw = { content: [{ type: "text", text: "### Error\nError: the element is not there" }], isError: true };
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 3, result: threw }));
+  await p.client(call(4, "browser_click", { target: "Send" }));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 4, error: { code: -32603, message: "the server failed" } }));
+  assert.deepEqual(got.toClient.slice(1), [{ jsonrpc: "2.0", id: 2, result: unknown }, { jsonrpc: "2.0", id: 3, result: threw }, { jsonrpc: "2.0", id: 4, error: { code: -32603, message: "the server failed" } }]);
+  assert.deepEqual(got.codes, []); // no look, no hand drawn
+  assert.equal(p.live(), false);
+});
+
+test("T8 hand-proxy.mjs --no-hand: its server's tools as they came, and a call's reply on a page with a box comes with the passed line first", async () => {
+  const { spawn } = await import("node:child_process");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const server = `const rl = require("node:readline").createInterface({ input: process.stdin });
+const M = ["YERK", "HAND"].join(""); let tapped = false;
+rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
+  if (m.method === "tools/list") return out({ tools: [{ name: "browser_click" }, { name: "${DRIVE}" }] });
+  if (m.params.name !== "${DRIVE}") return out({ content: [{ type: "text", text: "clicked " + m.params.arguments.target }] });
+  const tap = m.params.arguments.code.includes("page.mouse.click(");
+  const said = tap ? "ok" : tapped ? "load-1:-:-:1:0" : "load-1:20:30:0:0";
+  tapped ||= tap;
+  out({ content: [{ type: "text", text: "### Result\\n" + JSON.stringify(M + ":" + said + ":" + M) }] }); });`;
+  const priv = mkdtempSync(join(tmpdir(), "pwhand-"));
+  const p = spawn(process.execPath, [new URL("../hand-proxy.mjs", import.meta.url).pathname, "--private", priv, "--no-hand", "--", process.execPath, "-e", server], { stdio: ["pipe", "pipe", "pipe"] });
+  const lines = [];
+  let buf = "";
+  p.stdout.on("data", (b) => {
+    buf += b;
+    for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) lines.push(JSON.parse(buf.slice(0, i)));
+  });
+  p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n${call(2, "browser_click", { target: "Next" })}\n`);
+  await until(() => lines.length >= 2, 5000).catch(() => {});
+  const code = new Promise((r) => p.on("exit", r));
+  p.stdin.end();
+  assert.deepEqual(lines.find((m) => m.id === 1)?.result.tools.map((t) => t.name), ["browser_click", DRIVE]);
+  assert.deepEqual(lines.find((m) => m.id === 2)?.result.content, [{ type: "text", text: PASSED }, { type: "text", text: "clicked Next" }]);
+  assert.equal(await code, 0);
 });

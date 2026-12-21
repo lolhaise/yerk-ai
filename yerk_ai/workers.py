@@ -464,7 +464,7 @@ def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Pat
         tools += [t for t in hit if t not in tools]
     out: dict[str, Any] = {}
     for name in dict.fromkeys(ADDON.match(t).group(1) for t in tools):  # type: ignore[union-attr]
-        table = {k: v for k, v in servers[name].items() if k not in ("hand", logins.MARK)}    # never handed, no mark (mcp_server.handed)
+        table = {k: v for k, v in servers[name].items() if k not in ("hand", "tick", logins.MARK)}    # bare, no mark (mcp_server.handed)
         if any(CREDENTIAL.search(str(k)) for part in ("env", "headers") for k in dict(table.get(part) or {})):
             return f"the add-on {name} is not given to a worker: its rooms.toml table passes a credential, which a worker's shell could read"
         env = {**dict(table.get("env") or {}), "YERK_WORKER": wid, "YERK_WORK_DIR": str(folder), **({"YERK_ROOM": room} if room else {}),

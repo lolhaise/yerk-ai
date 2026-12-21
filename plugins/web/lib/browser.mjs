@@ -200,6 +200,99 @@ export function challenge() {
   }
   return "";
 }
+
+// The tick: a robot check's box on a page is clicked once by the tool itself, one real click at its centre, and the page
+// read after it, on web_browser's own pages (show) and on a Playwright MCP server's behind hand-proxy.mjs (pwhand.mjs, which
+// runs tickLook's source with these functions through the server's browser_run_code_unsafe). TICK_MS bounds the tick's
+// calls for one answer in all, TICK_WAIT_MS the look after the tap, made every TICK_EVERY_MS. TICKED: the line the
+// answer opens with, by how it went.
+export const TICK_MS = 15000;
+export const TICK_WAIT_MS = 8000;
+export const TICK_EVERY_MS = 250;
+export const TICKED = {
+  passed: "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.",
+  round: "Yerk ticked the robot check's box on this page once, one real click, and a picture round showed. Try it yourself on this tab: look at the pictures with a screenshot, click the squares it asks for, press Verify. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice; never hand it to a person, the owner included.",
+  neither: "Yerk ticked the robot check's box on this page once, one real click, and in 8 seconds it neither passed nor showed a picture round. Read the page again; if the check still stands, say it as a miss with what you saw. Never hand it to a person, the owner included.",
+  missed: (why) => `Yerk found a robot check's box on this page and could not click it: ${why}. Say it as a miss with that reason; never hand it to a person, the owner included.`,
+};
+// The look's in-page function, run in each frame of a page (tickLook): the frame's load (its performance.timeOrigin and
+// its address) and its window's size; when the frame is a robot check's box, reCAPTCHA's (google.com or recaptcha.net,
+// path /recaptcha/api2/anchor or /recaptcha/enterprise/anchor) or hCaptcha's (a host ending hcaptcha.com, frame=checkbox
+// in its hash), its box element (#recaptcha-anchor, hCaptcha's #checkbox), checked when its aria-checked is "true", with
+// its rectangle in the frame; and whether an answer field of the frame (g-recaptcha-response, h-captcha-response) holds a
+// value.
+export function tickFrame() {
+  const u = new URL(location.href);
+  const google = /(?:^|\.)(?:google\.com|recaptcha\.net)$/.test(u.hostname) && /^\/recaptcha\/(?:api2|enterprise)\/anchor$/.test(u.pathname);
+  const h = /(?:^|\.)hcaptcha\.com$/.test(u.hostname) && new URLSearchParams(u.hash.slice(1)).get("frame") === "checkbox";
+  const el = google ? document.querySelector("#recaptcha-anchor") : h ? document.querySelector("#checkbox") : null;
+  const r = el?.getBoundingClientRect();
+  const answered = [...document.querySelectorAll('[name="g-recaptcha-response"], [name="h-captcha-response"]')].some((f) => String(f.value ?? "").trim() !== "");
+  return { load: `${performance.timeOrigin} ${location.href}`, width: innerWidth, height: innerHeight, answered, box: el ? { checked: el.getAttribute("aria-checked") === "true", x: r.left, y: r.top, width: r.width, height: r.height } : null };
+}
+// Runs on a box frame's own element, in its parent's document (tickLook): whether its style shows it.
+export const tickShown = (e) => {
+  const st = getComputedStyle(e);
+  return st.visibility !== "hidden" && st.display !== "none" && Number(st.opacity) > 0;
+};
+// The look, on a Playwright page, with the three in-page functions as its arguments, so its source names nothing outside
+// itself: the page load's key (the main frame's timeOrigin and address); the first box not checked whose frame element
+// is shown and whose centre, in page coordinates (the frame element's rectangle plus the box's own), is on the screen;
+// passed when a box is checked or an answer field holds a value; and a picture round by challenge's rule.
+export async function tickLook(page, frame, shown, round) {
+  const main = page.mainFrame();
+  const top = await main.evaluate(frame);
+  let box = null;
+  let passed = Boolean(top.answered);
+  for (const f of page.frames()) {
+    if (f === main) continue;
+    const got = await f.evaluate(frame).catch(() => null);
+    if (got?.answered || got?.box?.checked) passed = true;
+    if (box || !got?.box || got.box.checked) continue;
+    const el = await f.frameElement().catch(() => null);
+    const r = el ? await el.boundingBox().catch(() => null) : null;
+    const seen = r && r.width > 0 && r.height > 0 && (await el.evaluate(shown).catch(() => false));
+    await el?.dispose?.().catch(() => {});
+    if (!seen) continue;
+    const x = r.x + got.box.x + got.box.width / 2;
+    const y = r.y + got.box.y + got.box.height / 2;
+    if (x >= 0 && y >= 0 && x < top.width && y < top.height) box = { x, y };
+  }
+  return { key: String(top.load), box, passed, round: Boolean(await page.evaluate(round).catch(() => "")) };
+}
+// p's answer, or a refusal once `until` (a time) has come.
+function within(p, until, late) {
+  let timer;
+  const out = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(late)), Math.max(0, until - Date.now()));
+  });
+  return Promise.race([Promise.resolve().then(p), out]).finally(() => clearTimeout(timer));
+}
+// The tick for one answer: look() gives tickLook's answer, tap(x, y) clicks. A box on a load not in `tapped` is tapped
+// once, its load kept in `tapped` first, then looked at every `every` ms for `wait` ms at most until it passed or a
+// picture round shows; all of it in `ms` at most. Answers { outcome, line } (passed, round, neither, or missed when the tap
+// was refused or the time ran out, with the first line of why), or null when the look found no box to tap or none ran.
+export async function tickOnce({ look, tap, tapped, ms = TICK_MS, wait = TICK_WAIT_MS, every = TICK_EVERY_MS }) {
+  const end = Date.now() + ms;
+  const late = `the browser did not answer in ${ms / 1000} s`;
+  const first = await within(look, end, late).catch(() => null);
+  if (!first?.box || tapped.has(first.key)) return null;
+  tapped.add(first.key);
+  try {
+    await within(() => tap(first.box.x, first.box.y), end, late);
+  } catch (err) {
+    const why = String(err?.message ?? err ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "it failed";
+    return { outcome: "missed", line: TICKED.missed(why.replace(/\.+$/, "").slice(0, 200)) };
+  }
+  const stop = Math.min(Date.now() + wait, end);
+  while (Date.now() < stop) {
+    await new Promise((r) => setTimeout(r, Math.max(0, Math.min(every, stop - Date.now()))));
+    const got = await within(look, stop, late).catch(() => null);
+    if (got?.passed) return { outcome: "passed", line: TICKED.passed };
+    if (got?.round) return { outcome: "round", line: TICKED.round };
+  }
+  return { outcome: "neither", line: TICKED.neither };
+}
 const checkOn = async (page) => {
   const c = await page.evaluate(challenge).catch(() => "");
   if (!CHECKS.includes(c)) return "";
@@ -257,8 +350,8 @@ function changed(then, now) {
 }
 
 // The room's tabs and its one browser, this process's, behind its wall. `checks` keeps, per tab, the form checks it gave
-// with the scan each was taken from; `notes` go out with the next answer.
-const state = { context: null, wall: null, launching: null, closing: null, tabs: new Map(), checks: new Map(), blank: [], next: 1, opening: 0, active: 0, idleTimer: null, closed: "", notes: [], hand: null };
+// with the scan each was taken from; `notes` go out with the next answer; `ticked`, per tab's page, the loads the tick tapped.
+const state = { context: null, wall: null, launching: null, closing: null, tabs: new Map(), checks: new Map(), blank: [], next: 1, opening: 0, active: 0, idleTimer: null, closed: "", notes: [], hand: null, ticked: new WeakMap() };
 
 // The engine on the wall: playwright-core's own proxy option, or CloakBrowser's (a proxy without credentials it hands to
 // Playwright as the same option). Loopback named, service workers blocked, WebRTC kept off any road around the proxy.
@@ -435,15 +528,28 @@ async function guard(id, page, deps, settings) {
 
 // What a call answers with: its head, then the page as a record: what the call names on it, the address, the title, the text.
 // A robot check drawn in front of the page is named after the head (head may be a function of it), with the way past it.
-async function show(id, page, head, maxChars = READ_CHARS, named = "") {
-  const check = await checkOn(page);
+// `ticked`: the tick's outcome on this answer (tickOnce), its line first; a tick that passed names no check, and a picture
+// round it made has its line in place of the way past it.
+async function show(id, page, head, maxChars = READ_CHARS, named = "", ticked = null) {
+  const check = ticked?.outcome === "passed" ? "" : await checkOn(page);
   const body = await page.evaluate(pageText).catch(() => "");
   const title = await page.title().catch(() => "");
   const { text, truncated } = truncateSanitized(String(body ?? ""), maxChars);
   const more = truncated ? ` (the first ${maxChars} characters; read with a larger max_chars for more)` : "";
   const held = state.hand?.id === id ? " (this tab is on the person's screen now: take it back first)" : "";
-  const note = check ? [`a robot check stands in front of tab ${id}: ${check}. Try it yourself on this tab${held}: one real click on its box, then read the page for its hidden answer (a reCAPTCHA's response field holds a value) and press the send again; a picture round that follows is tried on this tab too. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice, and go on with other work; never hand it to a person, the owner included.`] : [];
-  return [`${typeof head === "function" ? head(check) : head}${more}`, ...note, record([named, `address: ${page.url()}`, `title: ${title}`, "", text].filter((x, i) => i || x).join("\n"), true)].join("\n");
+  const note = check && ticked?.outcome !== "round" ? [`a robot check stands in front of tab ${id}: ${check}. Try it yourself on this tab${held}: one real click on its box, then read the page for its hidden answer (a reCAPTCHA's response field holds a value) and press the send again; a picture round that follows is tried on this tab too. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice, and go on with other work; never hand it to a person, the owner included.`] : [];
+  return [...(ticked ? [ticked.line] : []), `${typeof head === "function" ? head(check) : head}${more}`, ...note, record([named, `address: ${page.url()}`, `title: ${title}`, "", text].filter((x, i) => i || x).join("\n"), true)].join("\n");
+}
+
+// The tick on tab `id` before its answer (tickOnce): the look, and on a load of this tab's page not tapped yet
+// (state.ticked) its box tapped once by page.mouse.click; never on a tab on the person's screen. The guard runs again
+// after a tap, before `answer(ticked)` reads the page.
+async function tickTab(id, page, deps, settings, answer) {
+  if (state.hand?.id === id) return answer(null);
+  if (!state.ticked.has(page)) state.ticked.set(page, new Set());
+  const look = () => tickLook(page, tickFrame, tickShown, challenge);
+  const t = await tickOnce({ look, tap: (x, y) => page.mouse.click(x, y), tapped: state.ticked.get(page), ...deps?.tick }).catch(() => null);
+  return (t && (await guard(id, page, deps, settings))) ?? answer(t);
 }
 
 // The hand (hand.mjs): one tab at a time on the person's own screen, held in one slot a process, state.hand, claimed in
@@ -584,13 +690,13 @@ async function open(args, { work, root, settings, deps, room }) {
   } catch (err) {
     return (await guard(id, page, deps, settings)) ?? `tab ${id} did not load ${url}: ${failed(err)}`;
   }
-  return (await guard(id, page, deps, settings)) ?? show(id, page, `web_browser opened ${url} in tab ${id}`, args.max_chars);
+  return (await guard(id, page, deps, settings)) ?? tickTab(id, page, deps, settings, (t) => show(id, page, `web_browser opened ${url} in tab ${id}`, args.max_chars, "", t));
 }
 
 // The actions on a tab. Each answers { refused } or { answer }, a function the dispatcher calls once the guard passed.
 const ACT = {
   async read(id, page, args) {
-    return { answer: () => show(id, page, `web_browser read tab ${id}`, args.max_chars) };
+    return { answer: (t) => show(id, page, `web_browser read tab ${id}`, args.max_chars, "", t) };
   },
   async fields(id, page) {
     const controls = await page.evaluate(scan);
@@ -659,7 +765,7 @@ const ACT = {
     await page.waitForLoadState?.("domcontentloaded", { timeout: WAIT_MS }).catch(() => {});
     if (sending) await awaitCheck(page, c.i, at, settings);
     const head = (check) => `web_browser clicked in tab ${id}${!sending ? "" : check ? ", the form's send, and a robot check stood up in front of it: the form has not gone" : ", which sent the form"}`;
-    return { answer: () => show(id, page, head, args.max_chars, `clicked: "${c.label}"`) };
+    return { answer: (t) => show(id, page, head, args.max_chars, `clicked: "${c.label}"`, t) };
   },
 };
 
@@ -714,5 +820,6 @@ async function dispatch(a, args, o) {
   const after = await guard(id, page, o.deps, o.settings);
   if (after) return after;
   inflightKeeper(keeper, urlOf(page)); // a click that went on to a family's host
+  if (done.answer && (a === "read" || a === "click")) return tickTab(id, page, o.deps, o.settings, done.answer);
   return done.answer ? done.answer() : done;
 }

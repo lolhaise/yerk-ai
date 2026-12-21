@@ -15,6 +15,8 @@ import { after, before, test } from "node:test";
 import vm from "node:vm";
 import { browse, challenge, closeBrowser, launch, scan } from "../lib/browser.mjs";
 import { CODE, marked } from "../lib/pwhand.mjs";
+import * as browserLib from "../lib/browser.mjs";
+import * as pwLib from "../lib/pwhand.mjs";
 import { localBrowserPresent } from "../lib/fetch/local.js";
 import { resolveSettings } from "../lib/fetch/util.js";
 import { judgeHost } from "../lib/wall.mjs";
@@ -515,5 +517,30 @@ for (const { engine, settings, opts } of ENGINES) {
     const { got } = await asServer(page, CODE.empty());
     assert.deepEqual(await page.evaluate(readField, "otp"), ["", "text", "one-time-code", 0]);
     assert.equal(got, "1:0:0:0");
+  }));
+
+  // T10, the tick's look on a real page: a made-up host's form whose reCAPTCHA box frame is served at reCAPTCHA's own path
+  // through page.route (every other request refused, so nothing leaves this machine), a box that checks itself on a click.
+  test(`${engine}: T10: the tick's look finds a reCAPTCHA box's centre on a real page, the proxy's look reads the same, one click there checks it, and the look then says passed`, opts, () => run(async (page) => {
+    const { tickFrame, tickLook, tickOnce, tickShown } = browserLib;
+    await page.route("**/*", (r) => r.abort());
+    await page.route("https://jobs.test/apply", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><p>Apply</p><textarea name="g-recaptcha-response" style="display:none"></textarea><iframe src="${RC}/anchor?k=x&size=normal" width="304" height="78" style="position:absolute;left:40px;top:100px;border:0"></iframe><iframe src="${RC}/anchor?k=y&size=normal" width="304" height="78" style="position:absolute;left:40px;top:300px;border:0;visibility:hidden"></iframe></body>` }));
+    await page.route(`${RC}/anchor**`, (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><span id="recaptcha-anchor" role="checkbox" aria-checked="false" tabindex="0" style="position:absolute;left:12px;top:24px;width:28px;height:28px;background:#ddd" onclick="this.setAttribute('aria-checked','true')"></span></body>` }));
+    await page.goto("https://jobs.test/apply");
+    await page.waitForFunction(() => document.querySelectorAll("iframe").length === 2);
+    await Promise.all(page.frames().filter((f) => f !== page.mainFrame()).map((f) => f.waitForSelector("#recaptcha-anchor")));
+    const origin = await page.evaluate(() => performance.timeOrigin);
+    const look = () => tickLook(page, tickFrame, tickShown, challenge);
+    assert.deepEqual(await look(), { key: `${origin} https://jobs.test/apply`, box: { x: 66, y: 138 }, passed: false, round: false });
+    const { got } = await asServer(page, pwLib.CODE.look());
+    assert.deepEqual(pwLib.looked(got), { key: encodeURIComponent(`${origin} https://jobs.test/apply`), box: { x: 66, y: 138 }, passed: false, round: false });
+    const tapped = new Set();
+    const t = await tickOnce({ look, tap: (x, y) => page.mouse.click(x, y), tapped });
+    assert.equal(t.line, "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.");
+    assert.deepEqual([...tapped], [`${origin} https://jobs.test/apply`]);
+    const shown = page.frames().find((f) => f.url().includes("k=x"));
+    assert.equal(await shown.evaluate(() => document.getElementById("recaptcha-anchor").getAttribute("aria-checked")), "true");
+    assert.deepEqual(await look(), { key: `${origin} https://jobs.test/apply`, box: null, passed: true, round: false });
+    assert.equal(await tickOnce({ look, tap: (x, y) => page.mouse.click(x, y), tapped }), null);
   }));
 }
