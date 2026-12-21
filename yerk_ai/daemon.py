@@ -637,6 +637,16 @@ class Yerkd:
         else:
             asyncio.run(post(machine))
 
+    def alerted(self, room: str, text: str) -> None:
+        """One line by the jobs' alert route (Jobs.alert: the machine room, else [jobs] ops_room, else `room`), the owner's
+        alone, never a room with people, from a room's thread where its turn is recorded: on the daemon's loop while it runs,
+        else here (a test). Each call is one line, none folded into another; Jobs.alert logs one that cannot go."""
+        said = self.jobs.alert(None, text, 0, room, owners=True)
+        if (loop := self.workers.loop) is not None and loop.is_running():
+            asyncio.run_coroutine_threadsafe(said, loop)
+        else:
+            asyncio.run(said)
+
     async def science_start(self) -> None:
         """The rooms' data-science Python (science.py) built in a thread of its own unless [science] build = false, after the
         connect, so a failure is said in the machine room; a shell finds it at its next command, a trusted wall as science_build says."""
@@ -1194,6 +1204,7 @@ class Yerkd:
                     copy=(int(s.get("copy_tail", 12000)), int(s.get("copy_room", 30000))), midturn=midturn,
                     focus=focus if isinstance(focus, str) else "", pack=lambda: self.first_pack(name))   # built at its write
         room.cite = self.day_cite                                # a long tail names its oldest exchanges by their lines
+        room.told = self.alerted                                 # a restore Claude Code said on a turn's stderr, to the machine room
         self.rooms[name], self.channels[name] = room, channel
         if paged:
             self.page.add_room(room)

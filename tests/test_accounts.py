@@ -24,7 +24,8 @@ def test_env_pins_the_config_dir_and_drops_inherited_logins():
     env = account_env(A[1], {"PATH": "/bin", "CLAUDE_CONFIG_DIR": "/x/one", "CLAUDECODE": "1", "ANTHROPIC_X": "y",
                              TOKEN_ENV: "inherited"})
     assert env == {"PATH": "/bin", "CLAUDE_CONFIG_DIR": "/x/two", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
-                   "CLAUDE_CODE_ENTRYPOINT": "yerk", "CLAUDE_CODE_DISABLE_ARTIFACT": "1", "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1"}
+                   "CLAUDE_CODE_ENTRYPOINT": "yerk", "CLAUDE_CODE_DISABLE_ARTIFACT": "1", "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1",
+                   "CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP": "1"}
 
 
 def test_an_inherited_entrypoint_or_artifact_setting_is_replaced_not_kept(monkeypatch):
@@ -50,6 +51,25 @@ def test_every_account_kind_lets_a_resume_go_on_with_a_session_another_account_b
         assert env["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"] == "1"
         assert env["CLAUDE_CONFIG_DIR"] == str(acct.config_dir)
         assert env.get(TOKEN_ENV) == ("fake-token-for-tests" if kind == "one_year_token" else None)
+
+
+@pytest.mark.parametrize("kind", ["one_year_token", "folder_login", "folder_named_alone"])
+def test_every_account_kind_puts_back_a_damaged_settings_file_from_its_backup_and_keeps_the_five_it_set(tmp_path, monkeypatch, kind):
+    """Claude Code 2.1.348 and later put back a damaged .claude.json from its newest good backup under
+    CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP=1, read from the process environment alone (a settings file's env block is not
+    read for it); without it a -p start exits 1, and every room on the account shares the file. Every account kind's
+    environment carries it, an inherited value replaced, beside the five it set, the token handled as before."""
+    acct = {"one_year_token": Account("one", tmp_path / "cfg1", 1, tmp_path / "secrets" / "claude-one.token"),
+            "folder_login": Account("two", tmp_path / "cfg2", 2, tmp_path / "secrets" / "claude-two.token"),
+            "folder_named_alone": from_dir(tmp_path / ".claude-three")}[kind]
+    if kind == "one_year_token":
+        store_token(acct, "fake-token-for-tests\n")
+    monkeypatch.setenv("CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP", "0")   # the daemon's own environment, which a room's starts from
+    for env in (account_env(acct, {"PATH": "/bin", "CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP": "0"}), account_env(acct)):
+        assert {k: v for k, v in env.items() if k.startswith(("CLAUDE", "ANTHROPIC"))} == {
+            "CLAUDE_CONFIG_DIR": str(acct.config_dir), "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_ENTRYPOINT": "yerk",
+            "CLAUDE_CODE_DISABLE_ARTIFACT": "1", "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1", "CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP": "1",
+            **({TOKEN_ENV: "fake-token-for-tests"} if kind == "one_year_token" else {})}
 
 
 def test_a_stored_token_goes_to_the_child_and_its_file_is_private(tmp_path):

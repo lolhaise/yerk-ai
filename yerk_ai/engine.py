@@ -21,6 +21,7 @@ import logging
 import math
 import os
 import queue
+import re
 import secrets
 import subprocess
 import tempfile
@@ -61,6 +62,14 @@ KEEP_ALIVE = "keep_alive"
 
 CRASHED = "error_during_execution"   # a crash's result subtype: its usage, total and modelUsage may be zeroed, so no known use
 COUNT_MOST = 2**53                  # the largest token count a result's figure is taken at (SQLite's integers end at 2**63)
+# the two lines Claude Code 2.1.348 on writes on stderr at a -p start whose own settings file in the config folder is
+# damaged, under CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP (account_env): put back from its newest good backup, or not and run
+# on a backup (the docs' error reference: "Restored <path> from <backup>", "Claude Code couldn't restore <path>, so this
+# run uses a backup").
+# Read on every line of a process's stderr a turn's row has not read yet, whatever the turn's outcome (RoomProcess.record)
+RESTORES = ((re.compile(r"^\W*Restored \S.* from \S"), words.CONFIG_RESTORED),
+            (re.compile(r"^\W*Claude Code couldn['\u2019]t restore \S.*, so this run uses a backup"), words.CONFIG_ON_BACKUP))
+STDERR_READ = 1 << 20               # the most of a process's unread stderr one row reads; its start, where a restore is said
 
 
 def count_of(v: Any) -> int | None:
@@ -456,8 +465,10 @@ class RoomProcess:
 
     def __init__(self, spec: RoomSpec, account: Account, state: Path, *, ledger: Ledger | None = None,
                  failures: FailureTable | None = None, log: Path | None = None,
-                 meters: Callable[[str, dict[str, Any]], None] | None = None, evidence: Any = None):
+                 meters: Callable[[str, dict[str, Any]], None] | None = None, evidence: Any = None,
+                 told: Callable[[str, str], None] | None = None):
         self.spec, self.account, self.state = spec, account, state
+        self.told = told                       # (room, line): a line for the machine room by the jobs' alert route (Yerkd.alerted)
         self.projects = account.config_dir / "projects" / project_dir(spec.cwd.resolve())   # its own sessions
         self.evidence = evidence               # the room's evidence ledger: every tool call and what it read
         self.ledger, self.failures, self.log_path, self.meters = ledger, failures, log, meters
@@ -476,6 +487,7 @@ class RoomProcess:
         self.settings_path = self.room_dir / "settings.json"   # what it is launched with; a copy's is a file of its own (_open)
         self.stderr_path = self.room_dir / "stderr.log"
         self.stderr_from = 0                   # stderr.log's size when this process started: its own lines come after
+        self.stderr_seen = 0                   # where the last turn's row read its restore lines to (restores)
         self._log: IO[str] | None = None
         self._log_lock = threading.Lock()
         self._stdin_lock = threading.Lock()
@@ -573,7 +585,7 @@ class RoomProcess:
                     log.warning("room %s: no stream log this process: %s", self.spec.room, e)
                 self._note({"argv": self.argv(), "account": self.account.name, "session_id": self.session_id})
             err = open(self.stderr_path, "ab")
-            self.stderr_from = err.seek(0, os.SEEK_END)   # the file keeps every process's lines; a turn is read by its own
+            self.stderr_from = self.stderr_seen = err.seek(0, os.SEEK_END)   # the file keeps every process's lines; a turn reads its own
             self.proc = subprocess.Popen(self.argv(), cwd=self.spec.cwd, env={**account_env(self.account), **self.spec.env, "CLAUDE_CODE_MCP_ALLOWLIST_ENV": "1"},
                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)   # a stdio server: a baseline env, not ours
         err.close()
@@ -772,18 +784,41 @@ class RoomProcess:
             words.RESTART_ENDED if why == "the process ended" else words.RESTART_UNASKED)
 
     def record(self, turn: Turn, inbound: list[str] | None = None, **extra: Any) -> int:
-        """One ledger row for the turn; `extra` carries the room's hop, recap and out_of columns."""
-        if not self.ledger:
-            return 0
-        f = turn.failure
-        return self.ledger.record(
-            room=self.spec.room, account=self.account.name, config_dir=str(self.account.config_dir),
-            session_id=self.session_id, started=turn.started, first_visible=turn.first_visible,
-            ended=turn.ended, outcome=turn.outcome, failure=f.cls if f else None,
-            action=f.action if f else None, output_chars=len(turn.text), models=",".join(turn.models),
-            fallback_model=turn.fallback_model, accepted=len(turn.accepted), model=self.spec.model,
-            inbound=",".join(inbound) if inbound else None, source=f.source if f else None, context=turn.context or None,
-            keep_alive=turn.keep_alive or None, **used(turn.result), usd=turn.usd, spent=turn.spent, **extra)
+        """One ledger row for the turn; `extra` carries the room's hop, recap, out_of and note columns. Whatever the turn's
+        outcome, each restore line Claude Code wrote on this process's stderr since the last row (restores) is said: in the
+        row's note, after the room's own, and as one line of its own to the machine room (told), none folded into another."""
+        said, f, row = self.restores(), turn.failure, 0
+        if self.ledger:
+            note = "; ".join(x for x in (extra.pop("note", None), *said) if x) or None
+            row = self.ledger.record(
+                room=self.spec.room, account=self.account.name, config_dir=str(self.account.config_dir),
+                session_id=self.session_id, started=turn.started, first_visible=turn.first_visible,
+                ended=turn.ended, outcome=turn.outcome, failure=f.cls if f else None,
+                action=f.action if f else None, output_chars=len(turn.text), models=",".join(turn.models),
+                fallback_model=turn.fallback_model, accepted=len(turn.accepted), model=self.spec.model,
+                inbound=",".join(inbound) if inbound else None, source=f.source if f else None, context=turn.context or None,
+                keep_alive=turn.keep_alive or None, **used(turn.result), usd=turn.usd, spent=turn.spent, **extra, note=note)
+        for line in said:
+            try:
+                if self.told:
+                    self.told(self.spec.room, line)
+            except Exception:                    # the row stands; the log has the line that did not go
+                log.exception("room %s: not said in the machine room: %s", self.spec.room, line)
+        return row
+
+    def restores(self) -> list[str]:
+        """Each restore line (RESTORES) in this process's stderr after where the last row read it to, in Yerk's words by the
+        account's name: one a line, a turn that failed or not. Claude Code says one at its start, before any turn; a
+        process's turn that has no row (its /fast on) leaves it for the next row. The read moves on to the file's end."""
+        try:
+            with open(self.stderr_path, "rb") as f:
+                end, start = f.seek(0, os.SEEK_END), max(self.stderr_seen, self.stderr_from)
+                f.seek(start)
+                got = f.read(min(max(end - start, 0), STDERR_READ)).decode(errors="replace")
+        except OSError:
+            return []
+        self.stderr_seen = max(end, start)
+        return [said.format(name=self.account.name) for line in got.splitlines() for pattern, said in RESTORES if pattern.search(line)]
 
     def stderr_tail(self, n: int = 2000) -> str:
         """The last `n` bytes of stderr this process wrote: an earlier process's line (a session missing on a resume days
