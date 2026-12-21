@@ -1,6 +1,6 @@
 // web_browser's hand (need 169): one tab of the room's own browser put on the person's own screen, a live view served by
-// this process, so the person passes a robot check in front of a form the room filled and presses its send themselves. The
-// browser never solves a check or passes itself off as a person: the view only shows the tab as it is drawn now and passes
+// this process, so the person does a step only they can do on a form the room filled and presses its send themselves (a
+// robot check is the room's to try, never handed). The view only shows the tab as it is drawn now and passes
 // the person's own taps, typing and scrolling to it, through the browser's own input. One hand at a time, for one tab,
 // browserHandMinutes at most (15 unless set); it ends on the room's take, the person's Done, the tab's or the browser's
 // close, or its time, and a view still open then says it ended.

@@ -2,8 +2,8 @@
 // browser_fill_form and the rest, as Microsoft's @playwright/mcp names them) runs it behind this proxy, which passes every
 // message between the room's Claude Code and that server through as it came, a result of the server's without the
 // characters a screen does not show (hidden.mjs), and adds one tool, browser_hand: the server's
-// current tab put on the person's own screen as the live view web_browser's hand serves (hand.mjs), so the person passes a
-// robot check in front of a form the room filled there and presses its send themselves. The browser never solves a check.
+// current tab put on the person's own screen as the live view web_browser's hand serves (hand.mjs), so the person does a
+// step only they can do on a form the room filled there and presses its send themselves; a robot check is the room's to try.
 // The view draws and drives the tab through the server's own browser_run_code_unsafe, with code this proxy writes from
 // fixed shapes (a frame, a tap at a point, text typed, one named key, a scroll, and at the end the emptying or the blank),
 // the person's text and the point as data in them, never code of the room's; that tool stays out of the room's allow. One
@@ -28,7 +28,7 @@ export const ASKED_MS = 600000; // a call of the room's with no answer in this l
 export const HAND_TOOL = {
   name: HAND,
   description:
-    "Hands this browser's current tab to the person's own screen when a robot check (a picture puzzle) stands in front of a form's send: a live view of the tab at a link you give the person in this room, which passes their own taps, typing, a few named keys and scrolling to it, so they pass the check and press the send themselves; the browser never solves a check. action hand (the default) starts it, take ends it; one tab at a time, 15 minutes at most, and it ends on the person's Done too. Until the tab is back this browser's every other tool waits, its reads too. What the person typed and the page did not take is emptied when the tab comes back, so the person presses the form's own send before Done; after, browser_snapshot says whether the form went, never taken as sent before that. A hand's end empties every password field on the page, the room's own included, so a room that filled one fills it again after it reads the page. Never from a worker.",
+    "Hands this browser's current tab to the person's own screen for a step on a form only that person can do, such as a code sent to their phone or a payment they confirm: a live view of the tab at a link you give the person in this room, which passes their own taps, typing, a few named keys and scrolling to it, so they do that step and press the send themselves. action hand (the default) starts it, take ends it; one tab at a time, 15 minutes at most, and it ends on the person's Done too. Until the tab is back this browser's every other tool waits, its reads too. What the person typed and the page did not take is emptied when the tab comes back, so the person presses the form's own send before Done; after, browser_snapshot says whether the form went, never taken as sent before that. A hand's end empties every password field on the page, the room's own included, so a room that filled one fills it again after it reads the page. Never from a worker.",
   inputSchema: { type: "object", properties: { action: { type: "string", enum: ["hand", "take"] } }, additionalProperties: false },
 };
 export const TAKEN = "the room took it back";
@@ -263,7 +263,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
     return said([
       `the browser's tab is on the person's screen for ${left} min at most. Give the person whose form it is this link, in this room, to open ${where}:`,
       hand.link,
-      "It shows the tab live and passes their own taps, typing and scrolling to it, so they pass its robot check and press its send themselves; Done there hands it back. What they typed and the page did not take is emptied when the tab comes back, so they press the form's own send before Done. Until then this browser's every other tool waits, its reads too (browser_hand with action take ends it now); browser_snapshot after says whether it went, never taken as sent before that.",
+      "It shows the tab live and passes their own taps, typing and scrolling to it, so they do the step only they can do and press its send themselves; Done there hands it back. What they typed and the page did not take is emptied when the tab comes back, so they press the form's own send before Done. Until then this browser's every other tool waits, its reads too (browser_hand with action take ends it now); browser_snapshot after says whether it went, never taken as sent before that.",
     ].join("\n"));
   }
 

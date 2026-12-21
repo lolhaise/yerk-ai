@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 from starlette.testclient import TestClient
 
-from yerk_ai import abilities, addons, cli, hooks, mcp_server, words
+from yerk_ai import abilities, addons, cli, config, context, hooks, mcp_server, words
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, table
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
@@ -589,8 +589,8 @@ def test_a_room_whose_form_send_met_a_robot_check_hears_the_form_checks_way(tmp_
     site's send and a "verification failed" line on another's, both on a full page, which the browser's bot-check rule never
     named; it left both checks alone. Asked that way, a room gets form-checks whole under the recall cap (it rides on the
     hands browser plug-in, whose test/run.mjs has the rule and a click meeting each case): the check named on a full page,
-    the browser never solving or spoofing one, the person's step on the same tab through hold, and a read for the
-    confirmation after. A store's bot-check ask still gets store-stock alone, an ask to do the check oneself still gets
+    the room trying it itself on the same tab (the owner's standing order since), a check still there after a real try
+    said as a miss, never handed, and a read for the confirmation after. A store's bot-check ask still gets store-stock alone, an ask to do the check oneself still gets
     tab-hold, a mail flagged as possible spam gets the email entry alone (the spam words reach form-checks only on a form's
     send), and an everyday line about robots gets none."""
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
@@ -602,9 +602,10 @@ def test_a_room_whose_form_send_met_a_robot_check_hears_the_form_checks_way(tmp_
     text = found[0]["text"]
     assert text.startswith(f"form-checks, a Yerk AI ability ({words.ability('described')[1]}): Sends a filled form, such as a "
                            "job application, when the site puts a robot check (a reCAPTCHA) in front of its send")
-    for want in ("The check named on a full page too; The note after the click; The person's step on the same tab; A page "
-                 "that refuses the person there too", "the browser never solves a check or passes itself off as a person",
-                 "never solving the check, retrying the send or improvising a way of its own"):
+    for want in ("The check named on a full page too; The note after the click; A check still there after a real try; Never "
+                 "handed", "and the room tries it itself on the same tab, the form as filled",
+                 "names it and tries it itself on that tab, a real click on its box, saying a miss as a miss and never handing "
+                 "the check to a person"):
         assert want in text, want
     assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
     told = abilities.explain("form-checks", TAB["form-checks"], TAB, y.memory)
@@ -613,10 +614,11 @@ def test_a_room_whose_form_send_met_a_robot_check_hears_the_form_checks_way(tmp_
                                     "after a click on a form's send only, when the click brought them",
                                     "the widget's own box, its badge and the words that a page is protected by reCAPTCHA "
                                     "name nothing", "nor do a check's words that stood on the page before the click")), named
-    step = next(x for x in told if x.startswith("- The person's step on the same tab"))
-    assert all(w in step for w in ("on the owner's word, hold puts that tab on the owner's screen with the form as filled",
+    step = next(x for x in told if x.startswith("- A check still there after a real try"))
+    assert all(w in step for w in ("the room says it missed it and what it tried, a miss and never a choice",
                                    "never taken as sent before that")), step
-    assert next(x for x in told if x.startswith("- The note after the click")).endswith("so the room stops sending.")
+    assert next(x for x in told if x.startswith("- The note after the click")).endswith(
+        "a picture round that follows is tried in the same tab.")
     assert [e["key"] for e in abilities.asked("is it in stock? there's a captcha on the store site", y.memory, TAB)] == ["store-stock"]
     assert [e["key"] for e in abilities.asked("my email got flagged as possible spam", y.memory, TAB)] == ["email"]
     assert [e["key"] for e in abilities.asked("let me do the captcha myself", y.memory, TAB)] == ["tab-hold"]
@@ -1025,20 +1027,67 @@ def test_an_ability_that_ships_says_built_and_one_that_ships_in_part_names_what_
 ASK_NOUNS = ("RONA", "cactus", "Scarborough", "Midland", "IKEA", "Home Depot")
 
 
+OLD_CHECK_WORDS = ("never solves", "neither solves", "nor spoofs", "passes itself off", "stops sending")
+
+
+def test_an_owner_room_and_a_room_with_people_are_told_to_try_a_robot_check_themselves_and_never_to_hand_it(tmp_path):
+    """The owner's standing order: a robot check in front of a form a room was asked to send is tried by the room itself,
+    in every room, a miss said as a miss and the check never handed to a person, the owner included. Two rooms left one
+    untried on main's words ("the owner passes it on the same tab ... since the browser never solves a check or passes
+    itself off as a person"). The start an owner room and a room with people are sent (context.session_start, the file
+    `yerk map` measures) holds none of the old phrases, and the form-checks line each is given when a message names a
+    check (the per-message recall part, with the cost an owner room is told and without it) is the order, whole."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    conf = config.rooms(EXAMPLE_PRIVATE)["example-room"]
+    b = context.room_budgets(EXAMPLE_PRIVATE, tmp_path)
+    for room in (conf, {**conf, "people": [4242], "sealed": True, "privacy": "family"}):
+        start = context.appended_file(context.session_start(EXAMPLE_PRIVATE, room, b, room_name="example-room"))
+        assert start.strip() and not [w for w in OLD_CHECK_WORDS if w in start]
+    what = ("Sends a filled form, such as a job application, when the site puts a robot check (a reCAPTCHA) in front of its "
+            "send: the browser names the check after the click that met it, and the room tries it itself on the same tab, the "
+            "form as filled: one real click on its box, then a read of the page for its hidden answer (a reCAPTCHA's response "
+            "field holds a value) and the send pressed, a picture round that follows tried in the same tab; a check still "
+            "there after a real try is said as a miss, with what was tried, never a choice, and is never handed to a person, "
+            "the owner included.")
+    assert TAB["form-checks"]["what"] == what
+    head = (f"form-checks, a Yerk AI ability ({words.ability('described')[1]}): {what} {abilities.HOW['described']} The check "
+            "named on a full page too; The note after the click; A check still there after a real try; Never handed. Needs: "
+            "the browser ability's plug-in at a version that names a check in front of a form.")
+    tail = (" Cost: none. Free path: this is the free path. Why it is not built: It rides on the browser ability, plug-in "
+            "actions an install attaches, not code in this repo; an install whose browser plug-in names a check in front of a "
+            "form has the way, and a room whose form send meets a robot check names it and tries it itself on that tab, a real "
+            "click on its box, saying a miss as a miss and never handing the check to a person.")
+    for told_cost, whole in ((True, head + tail), (False, head)):
+        found = abilities.asked("it showed a picture challenge on submit, the i'm not a robot thing", y.memory, TAB, told_cost)
+        assert [(e["key"], e["text"]) for e in found] == [("form-checks", whole)]
+    told = abilities.explain("form-checks", TAB["form-checks"], TAB, y.memory)
+    assert "- The note after the click: what the check guards has not gone through, and the room tries the check itself on " \
+           "that tab: one real click on its box, then a read of the page for its hidden answer (a reCAPTCHA's response field " \
+           "holds a value) and the send pressed again; a picture round that follows is tried in the same tab." in told
+    assert "- Never handed: a robot check is never put on a person's screen or given to them by a link, the owner included, " \
+           "in any room; form-hand and hold stay for a step only a person can do, such as a code sent to their phone or a " \
+           "payment they confirm." in told
+    for name in ("form-checks", "store-stock", "form-hand", "browser-hand", "hand-anywhere", "room-chrome"):
+        said = " ".join(abilities.explain(name, TAB[name], TAB, y.memory))
+        assert not [w for w in OLD_CHECK_WORDS if w in said], name
+        assert not re.search(r"robot check[^.;]*hand(ed|s)? (it )?to the person|so they pass (the|its) (robot )?check", said), name
+
+
 def test_store_stock_names_the_bot_check_and_web_fetch_for_what_it_is_and_prices_it_as_the_web_ability_does(tmp_path, capsys):
     """Need 97 (2026-11-14): a room asked to check a store's live stock met a retailer's product page empty behind a captcha
     frame in the automated browser and, handed an opaque empty page, improvised off a photo of the stock box. The ability
     (it rides on the hands browser plug-in, whose test/run.mjs has the note) names the bot-check and the ways that still
     read the count, web_fetch or the owner's own screen. PR 81's cold read: the first cut called the check a wall never
     worked around while it sent the room to web_fetch, whose ladder is a stealth browser and captcha solvers, and put
-    web_fetch's paid rungs under the daily cap only web_research has. So "never spoofs a browser or solves a check" is
-    hands' alone, web_fetch's ladder is named for what it is, and its cloud-browser rungs are priced as the web ability's
+    web_fetch's paid rungs under the daily cap only web_research has. The owner's standing order since: a bot-check is
+    the room's to try itself on that tab, never handed to a person; web_fetch's ladder is named for what it is, and its cloud-browser rungs are priced as the web ability's
     own price line prices them; a message that asks whether a store has an item in stock surfaces it, and an everyday one
     (a store's parking too) does not."""
     ab = TAB["store-stock"]
     assert ab["state"] == "described" and ab["tier"] == "free" and "key" not in ab
     text = " ".join([ab["what"], *ab["how"], ab["why_not"], ab["free_path"]])
-    assert all(w in text for w in ("bot-check", "hands never spoofs a browser or solves a check", "web_fetch", "stealth browser",
+    assert all(w in text for w in ("bot-check", "the room tries it itself on that tab, one real click on its box, never handing "
+                                   "it to a person", "web_fetch", "stealth browser",
                                    "captcha solver", "names the wall", "their own screen", "live read"))
     held = [w for w in ("never worked around", "left alone", "rather than defeating", "honest way") if w in text]
     assert not held, ("the check is not called left alone while the room is sent to a ladder that solves one", held)
