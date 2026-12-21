@@ -2299,6 +2299,10 @@ RESTART_WHYS = (LOGIN_NO_READER, ROOM_NOT_RUNNING, RESTART_REFUSED, RESTART_SILE
 # to the machine room each time, by the account's name alone, never its path
 CONFIG_RESTORED = "Claude Code put back account {name}'s settings file from a backup"
 CONFIG_ON_BACKUP = "Claude Code couldn't put back account {name}'s settings file and ran on a backup"
+# an add-on Claude Code's init said failed or needs-auth, once a process start (engine.RoomProcess.lost): a room that answers the
+# owner alone has it on the turn's card (Room._lost); a room with people never there, the machine room by its name instead
+TOOLS_LOST = "{server} didn't connect at the start, so its tools are missing for now"
+TOOLS_LOST_ROOM = "{room}: " + TOOLS_LOST
 LOGIN_BROWSER_FOLDER = ("not saved: this room's browser file, browser.env in its secrets, is a folder, so its browser could take "
                         "no login from it, and none was written. The owner removes that folder (yerk doctor names it); then "
                         "make it again")
