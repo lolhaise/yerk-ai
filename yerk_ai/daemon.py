@@ -1205,6 +1205,7 @@ class Yerkd:
                     focus=focus if isinstance(focus, str) else "", pack=lambda: self.first_pack(name))   # built at its write
         room.cite = self.day_cite                                # a long tail names its oldest exchanges by their lines
         room.told = self.alerted                                 # a restore Claude Code said on a turn's stderr, to the machine room
+        room.stopping = self.stopping                            # a turn its own stop ends is a cut, never a failure
         self.rooms[name], self.channels[name] = room, channel
         if paged:
             self.page.add_room(room)
