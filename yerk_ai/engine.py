@@ -23,6 +23,7 @@ import os
 import queue
 import re
 import secrets
+import signal
 import subprocess
 import tempfile
 import threading
@@ -58,6 +59,9 @@ RECONNECT_WAIT = 60.0
 # line with no payload that "receivers must ignore" (the Agent SDK's types). Read as an event it would restart a hung turn's
 # silence window for good, so it is this exact type alone that is never one (RoomProcess._read)
 KEEP_ALIVE = "keep_alive"
+# seconds read_turn waits, once a turn's stream ended, for its process's own word on how it ended (its exit code or signal)
+EXIT_WAIT = 2.0
+CUT_BY_STOP = "cut by yerkd's stop"     # the note of a turn whose process ended while yerkd itself was stopping
 
 
 CRASHED = "error_during_execution"   # a crash's result subtype: its usage, total and modelUsage may be zeroed, so no known use
@@ -348,7 +352,7 @@ class Turn:
     subtype: str = ""
     is_error: bool = False
     error_type: str | None = None
-    outcome: str = "running"                                  # ok, error, empty, timeout, exited
+    outcome: str = "running"                                  # ok, error, empty, timeout, exited, cut (yerkd's own stop)
     models: list[str] = field(default_factory=list)          # the models that executed
     fallback_model: str | None = None
     flags: list[str] = field(default_factory=list)            # stream events the failure table reads
@@ -366,6 +370,7 @@ class Turn:
     keep_alive: int = 0                                       # the keep_alive lines that came while it was read (never events)
     usd: float | None = None                                  # its own dollars at API list prices (RoomProcess.spend)
     spent: float | None = None                                # its result's running total, the session's so far
+    exit_note: str = ""                                       # how its process ended, once its stream did (RoomProcess.exit_said)
 
     def observe(self, t: float, ev: dict[str, Any]) -> None:
         kind = ev.get("type")
@@ -466,8 +471,9 @@ class RoomProcess:
     def __init__(self, spec: RoomSpec, account: Account, state: Path, *, ledger: Ledger | None = None,
                  failures: FailureTable | None = None, log: Path | None = None,
                  meters: Callable[[str, dict[str, Any]], None] | None = None, evidence: Any = None,
-                 told: Callable[[str, str], None] | None = None):
+                 told: Callable[[str, str], None] | None = None, stopping: threading.Event | None = None):
         self.spec, self.account, self.state = spec, account, state
+        self.stopping = stopping               # set while yerkd itself stops (the daemon's): a process that ends then is cut, never failed
         self.told = told                       # (room, line): a line for the machine room by the jobs' alert route (Yerkd.alerted)
         self.projects = account.config_dir / "projects" / project_dir(spec.cwd.resolve())   # its own sessions
         self.evidence = evidence               # the room's evidence ledger: every tool call and what it read
@@ -683,7 +689,8 @@ class RoomProcess:
     def read_turn(self, started: float, timeout: float = 600.0, record: bool = True,
                   on_event: Callable[[Turn, dict[str, Any]], None] | None = None) -> Turn:
         """Consume events until the turn's result, `timeout` seconds of silence, the 8-hour ceiling, or the process exiting.
-        `on_event` sees every event after the turn has observed it (the progress card's feed)."""
+        `on_event` sees every event after the turn has observed it (the progress card's feed). An exited turn keeps how its
+        process ended (exit_said); one whose process ended while yerkd itself stops (`stopping`) is cut, never classed."""
         turn, kept = Turn(started=started), self.keep_alive
         deadline, ceiling = time.monotonic() + timeout, time.monotonic() + 8 * 3600     # silence ends a turn, never its length
         while turn.ended is None:
@@ -692,7 +699,9 @@ class RoomProcess:
                 break
             (t, ev), deadline = item, time.monotonic() + timeout     # every event restarts the silence window
             if ev is None:
-                turn.outcome = "exited"
+                turn.outcome, turn.exit_note = "exited", self.exit_said()
+                if self.stopping is not None and self.stopping.is_set():     # yerkd's own stop ended it: no failure, and its
+                    turn.outcome, turn.exit_note = "cut", f"{CUT_BY_STOP}; {turn.exit_note}"   # message runs again at the next start
                 break
             turn.observe(t, ev)
             if self.meters and ev.get("type") == "rate_limit_event" and turn.windows:
@@ -707,7 +716,7 @@ class RoomProcess:
             self.fast_state = str(turn.result["fast_mode_state"])
         if turn.outcome == "ok" and not turn.text.strip():
             turn.outcome = "empty"      # an empty reply is a failure to retry fresh, never a silence
-        if turn.outcome not in ("ok", "empty") and self.failures:
+        if turn.outcome not in ("ok", "empty", "cut") and self.failures:
             text = " ".join([turn.text, *turn.errors, self.stderr_tail()])
             turn.failure = self.failures.classify(turn.error_type, text, turn.flags)
         elif turn.outcome == "ok" and turn.fallback_model and self.failures:
@@ -786,10 +795,11 @@ class RoomProcess:
     def record(self, turn: Turn, inbound: list[str] | None = None, **extra: Any) -> int:
         """One ledger row for the turn; `extra` carries the room's hop, recap, out_of and note columns. Whatever the turn's
         outcome, each restore line Claude Code wrote on this process's stderr since the last row (restores) is said: in the
-        row's note, after the room's own, and as one line of its own to the machine room (told), none folded into another."""
+        row's note, after the room's own and how the process ended (an exited or cut turn's), and as one line of its own to the
+        machine room (told), none folded into another."""
         said, f, row = self.restores(), turn.failure, 0
         if self.ledger:
-            note = "; ".join(x for x in (extra.pop("note", None), *said) if x) or None
+            note = "; ".join(x for x in (extra.pop("note", None), turn.exit_note, *said) if x) or None
             row = self.ledger.record(
                 room=self.spec.room, account=self.account.name, config_dir=str(self.account.config_dir),
                 session_id=self.session_id, started=turn.started, first_visible=turn.first_visible,
@@ -805,6 +815,22 @@ class RoomProcess:
             except Exception:                    # the row stands; the log has the line that did not go
                 log.exception("room %s: not said in the machine room: %s", self.spec.room, line)
         return row
+
+    def exit_said(self) -> str:
+        """How the process ended, by its own exit read once its stream ended (EXIT_WAIT at most): "exited: code N", or "exited:
+        signal NAME" for a negative code (the signal that ended this direct child), "exited: still running" if it has not ended."""
+        if self.proc is None:
+            return ""
+        try:
+            rc = self.proc.wait(EXIT_WAIT)
+        except subprocess.TimeoutExpired:
+            return "exited: still running"
+        if rc >= 0:
+            return f"exited: code {rc}"
+        try:
+            return f"exited: signal {signal.Signals(-rc).name}"
+        except ValueError:                     # no signal this system names
+            return f"exited: signal {-rc}"
 
     def restores(self) -> list[str]:
         """Each restore line (RESTORES) in this process's stderr after where the last row read it to, in Yerk's words by the

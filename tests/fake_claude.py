@@ -45,6 +45,10 @@ message and a success result echoing the text. Variations:
   answered in the same result (a fold on the line's arrival, never on a clock). It is read through stdin's own buffer, so a
   line that landed together with the first is seen too; SLOW's select watches the descriptor and misses that one
 - a line containing HANG: no answer for 60 s (a turn only /stop ends)
+- a line containing EXIT:N: replayed, then the process exits with code N, nothing more said (a Claude Code that ends
+  mid-turn); KILL:NAME: replayed, then the process ends itself by the signal NAME (KILL:SIGKILL)
+- a line containing CLOSE_STDOUT: replayed, then its stdout closed and the process up until stdin closes (a stream that
+  ended while its process did not)
 - a line containing MERGE: replayed, then up to 0.5 s for more lines (0.2 s more once one comes, unread), then answered
   as usual; every line then waiting on stdin is replayed as ONE user message, their texts joined with newlines (one
   replay event, one uuid), and answered once with "echo: " plus that text: the stream Claude Code 2.1.316 gave for the
@@ -95,7 +99,9 @@ Records argv, the config folder, the working folder and the environment's names 
 """
 import json
 import os
+import re
 import select
+import signal
 import sys
 import time
 import uuid
@@ -431,6 +437,14 @@ while True:
             pass
         break
     replay(msg)
+    if end := re.search(r"\b(EXIT|KILL):(\w+)", text):     # mid-turn, nothing said after its replay: ended with that code,
+        if end[1] == "EXIT":                                # or by that signal sent to itself
+            sys.exit(int(end[2]))
+        os.kill(os.getpid(), signal.Signals[end[2]])
+    if "CLOSE_STDOUT" in text:                              # the stream ends; the process stays until stdin closes
+        os.close(1)
+        sys.stdin.read()
+        os._exit(0)
     if text.strip().startswith("/fast"):
         fast_command(text)
         continue
