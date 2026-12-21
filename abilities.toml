@@ -514,18 +514,18 @@ asked_as = ["i'll pay on that page myself", "let me do the captcha myself", "i'l
 # person the two applications to finish by hand.
 [abilities.form-checks]
 state = "described"
-what = "Sends a filled form, such as a job application, when the site puts a robot check (a reCAPTCHA) in front of its send: the browser names the check after the click that met it, and the owner passes it on the same tab, the form as filled, through tab-hold, since the browser never solves a check or passes itself off as a person."
+what = "Sends a filled form, such as a job application, when the site puts a robot check (a reCAPTCHA) in front of its send: the browser names the check after the click that met it, and the room tries it itself on the same tab, the form as filled: one real click on its box, then a read of the page for its hidden answer (a reCAPTCHA's response field holds a value) and the send pressed, a picture round that follows tried in the same tab; a check still there after a real try is said as a miss, with what was tried, never a choice, and is never handed to a person, the owner included."
 how = [
   "The check named on a full page too: a check's own frame drawn at least 200 by 200 in front of the page (its picture challenge; a reCAPTCHA by its host and path, or hCaptcha, Cloudflare's or Arkose's), on open, on read and after a click; and the page's own words that its check refused this browser (reCAPTCHA verification failed, an invalid captcha, flagged as possible spam) after a click on a form's send only, when the click brought them; the widget's own box, its badge and the words that a page is protected by reCAPTCHA name nothing, nor do a check's words that stood on the page before the click (a form's please complete the captcha below, a help page on the error, a spam folder).",
-  "The note after the click: what the check guards has not gone through, the browser neither solves a check nor spoofs one, and another send from it meets the same check, so the room stops sending.",
-  "The person's step on the same tab: on the owner's word, hold puts that tab on the owner's screen with the form as filled, the owner passes the check and sends it, and release gives the tab back; a read then says whether it went (its confirmation), never taken as sent before that.",
-  "A page that refuses the person there too: theirs to send from their own browser, the room giving what it filled; a room whose browser has no hold to give, such as a person's room's own, hands the tab to the person's own screen instead (form-hand), never retrying it.",
+  "The note after the click: what the check guards has not gone through, and the room tries the check itself on that tab: one real click on its box, then a read of the page for its hidden answer (a reCAPTCHA's response field holds a value) and the send pressed again; a picture round that follows is tried in the same tab.",
+  "A check still there after a real try: the room says it missed it and what it tried, a miss and never a choice, and goes on with its other work; a read says whether the form went (its confirmation), never taken as sent before that.",
+  "Never handed: a robot check is never put on a person's screen or given to them by a link, the owner included, in any room; form-hand and hold stay for a step only a person can do, such as a code sent to their phone or a payment they confirm.",
 ]
 tier = "free"
-needs = "the browser ability's plug-in at a version that names a check in front of a form, and tab-hold on the computer its profile runs on"
+needs = "the browser ability's plug-in at a version that names a check in front of a form"
 price = "none"
 free_path = "this is the free path"
-why_not = "It rides on the browser ability and tab-hold, plug-in actions an install attaches, not code in this repo; an install whose browser plug-in names a check in front of a form has the way, and a room whose form send meets a robot check names it and asks the owner to take that tab, never solving the check, retrying the send or improvising a way of its own."
+why_not = "It rides on the browser ability, plug-in actions an install attaches, not code in this repo; an install whose browser plug-in names a check in front of a form has the way, and a room whose form send meets a robot check names it and tries it itself on that tab, a real click on its box, saying a miss as a miss and never handing the check to a person."
 asked_as = ["recaptcha", "captcha on the application", "captcha on submit", "robot check on the form", "recaptcha verification failed",
             "captcha verification failed", "picture challenge", "i'm not a robot", "submit past the captcha", "captcha in front of the submit",
             "application blocked by a captcha", "application was flagged as possible spam",
@@ -540,7 +540,7 @@ state = "described"
 what = "Reads a store's live in-stock count for an item; when a retailer puts a captcha or bot-check in front of the automated browser, that browser names the check instead of handing back an opaque empty page, and the count is read through the web plug-in's web_fetch, whose ladder brings its own stealth browser and captcha solvers, or on the owner's own screen."
 how = [
   "A page whose stock panel loads is read and answered as any page is: the automated browser (the hands plug-in's browser) reads the panel on the retailer's product page, and only a page the retailer walls needs the rest.",
-  "The browser names a bot-check, and hands never spoofs a browser or solves a check itself: a dedicated captcha host, such as DataDome's, in a frame on sight; another challenge host or a challenge phrase only when the page's own content never arrived.",
+  "The browser names a bot-check, and the room tries it itself on that tab, one real click on its box, never handing it to a person: a dedicated captcha host, such as DataDome's, in a frame on sight; another challenge host or a challenge phrase only when the page's own content never arrived.",
   "Then web_fetch reads the page, its ladder built for such pages: a plain read, the machine's own stealth browser and captcha solver where they are installed, then the paid cloud browser with its proxies and captcha solving, and it names the wall (such as captcha_unsolved) when the page stays shut.",
   "Or the owner reads it on their own screen: they open the page in their own browser and give the count, which is used and said to be theirs, never passed off as a live read.",
   "A stock panel left on its loading placeholders is no count either: it is said unread, and read the same other ways.",
@@ -2600,7 +2600,7 @@ how = [
   "Reached on the PC's own loopback: at browserChromeHost where the box shares it (WSL's mirrored networking), or, with browserChromeBridge naming the PC's powershell.exe, each connection through a PowerShell started over WSL's interop and piped to that port (NAT networking), so no relay, no firewall rule and no port on any network is needed.",
   "Every connection it makes goes through the room's wall, the same proxy in the plug-in's process the headless one uses, loopback named, so a private address stays refused; its downloads are denied, so a page saves nothing on the PC's own disk.",
   "The room's own Chrome left running by a process that ended is closed before a start, so each start is on the live wall; one a live process of the room holds is that process's, and the start is refused.",
-  "Every other wall of the room's browser stands: a send waits for confirmed and heard, a password, a card and a payment are refused, a robot check is named and handed to the person (form-hand); a real Chrome does not pass a check for them.",
+  "Every other wall of the room's browser stands: a send waits for confirmed and heard, a password, a card and a payment are refused, and a robot check is named and tried by the room itself, one real click on its box, never handed to a person; a real Chrome does not pass a check by itself.",
 ]
 tier = "free"
 needs = "room-browser, Google Chrome installed on the owner's PC, and browserEngine, browserChromePath and browserChromeProfiles in web.json's fetch section, with browserChromeBridge naming the PC's powershell.exe where the box runs WSL's NAT networking"
@@ -2614,7 +2614,7 @@ asked_as = ["a real chrome profile for each room", "a chrome profile for each pe
 # owner's screen, and the person was on a device of their own, so each filled form was redone there by hand.
 [abilities.form-hand]
 state = "built"
-what = "Hands a form the room filled to the person's own screen: when a robot check stands in front of its send, the web plug-in's web_browser names it after the click, and hand puts that tab on the person's phone or computer as a live view, a link the room gives them, so they pass the check and press the send themselves; the browser never solves a check or passes itself off as a person."
+what = "Hands a form the room filled to the person's own screen for a step only that person can do, such as a code sent to their phone or a payment they confirm: hand puts that tab on the person's phone or computer as a live view, a link the room gives them, so they do that step and press the send themselves; never for a robot check, which the room tries itself (form-checks)."
 how = [
   "The check named: a check's own frame drawn at least 200 by 200 in front of the page (a reCAPTCHA's picture challenge, hCaptcha's, Cloudflare's or Arkose's), after a click and on read; a click on the send that met one says the form has not gone.",
   "hand serves one tab as a live page from the plug-in's own process: the tab as it is drawn, refreshed under a second, and the person's own taps, typing, a few named keys and scrolling passed to it through the browser's own input; never an address, a script or another tab.",
@@ -2632,7 +2632,7 @@ asked_as = ["a live view of the browser", "show me the browser on my phone", "le
 # at the send, and that server had no way to put its tab on the person's screen, as web_browser's hand does.
 [abilities.browser-hand]
 state = "built"
-what = "Hands a form the room filled with a Playwright MCP server's browser_ tools to the person's own screen: with hand = true in that server's rooms.toml table, Yerk runs it behind the web plug-in's hand proxy, which adds browser_hand, so when a robot check stands in front of the send the room gives the person a link to that tab live, the view form-hand serves, and they pass the check and press the send themselves; the browser never solves a check."
+what = "Hands a form the room filled with a Playwright MCP server's browser_ tools to the person's own screen: with hand = true in that server's rooms.toml table, Yerk runs it behind the web plug-in's hand proxy, which adds browser_hand, so for a step only the person can do (a code sent to their phone, a payment they confirm) the room gives the person a link to that tab live, the view form-hand serves, and they do that step and press the send themselves; never for a robot check, which the room tries itself."
 how = [
   "The proxy passes every message between the room and the server through as it came and answers browser_hand itself: action hand starts the view on the server's current tab, take ends it.",
   "The view draws and drives the tab through the server's own browser_run_code_unsafe, with code of fixed shapes (a frame, a tap at a point, text typed, a named key, a scroll, and at the end the emptying or the blank), the person's input as literals in them; that tool stays out of the room's allow.",
@@ -2653,7 +2653,7 @@ asked_as = ["hand the browser tab to the person", "captcha in the browser_ tools
 # port that moves inside its range.
 [abilities.hand-anywhere]
 state = "built"
-what = "A handed tab's live view a person on any network opens, a phone or a laptop at their own home: with browserHandPublic in web.json's fetch section, the https address of the owner's own front (a Cloudflare tunnel's host name or a reverse proxy) that forwards to the view, the link form-hand and browser-hand give is on that front, so the person does the page's step themselves, a robot check or a sign-in, with no tailnet or network of the owner's; the browser never solves a check."
+what = "A handed tab's live view a person on any network opens, a phone or a laptop at their own home: with browserHandPublic in web.json's fetch section, the https address of the owner's own front (a Cloudflare tunnel's host name or a reverse proxy) that forwards to the view, the link form-hand and browser-hand give is on that front, so the person does the page's step only they can do themselves, a code sent to their phone or a payment they confirm, with no tailnet or network of the owner's; a robot check is never handed, the room tries it itself."
 how = [
   "The link on the owner's front, its port in its path: https://FRONT/PORT/hand, the key in its fragment, so one address serves every room's view on browserHandPort's range (browserHandPortCount ports), the front forwarding /PORT/ to the view on that port, its path as it came and in Host the front's host or the view's own address.",
   "The view as before behind it: still on its one address (browserHandListen 127.0.0.1 keeps it on loopback, where a front on this machine reaches it), it answers under /PORT/ and takes the front's host in Host, its calls relative to its own page; its key, Done, minutes and every other limit stay form-hand's.",

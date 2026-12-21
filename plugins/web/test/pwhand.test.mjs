@@ -778,6 +778,17 @@ test("the words are true: none says the room reads while the tab is handed, and 
   assert.equal(take, "the tab is back: the person's view of it ended. Read it with browser_snapshot to see whether the form went, never taken as sent before that");
 });
 
+// The owner's standing order: a robot check is the room's to try, never handed to a person; the hand stays for a step only
+// the person can do. So neither the hand tool's description nor its answer names a robot check.
+test("the hand tool's description names no robot check: the hand is for a step on a form only the person can do", async () => {
+  assert.equal(HAND_TOOL.description, "Hands this browser's current tab to the person's own screen for a step on a form only that person can do, such as a code sent to their phone or a payment they confirm: a live view of the tab at a link you give the person in this room, which passes their own taps, typing, a few named keys and scrolling to it, so they do that step and press the send themselves. action hand (the default) starts it, take ends it; one tab at a time, 15 minutes at most, and it ends on the person's Done too. Until the tab is back this browser's every other tool waits, its reads too. What the person typed and the page did not take is emptied when the tab comes back, so the person presses the form's own send before Done; after, browser_snapshot says whether the form went, never taken as sent before that. A hand's end empties every password field on the page, the room's own included, so a room that filled one fills it again after it reads the page. Never from a worker.");
+  const { p, got } = wired({ count: 0 });
+  await p.client(call(1, HAND));
+  const handed = textOf(got.toClient.find((m) => m.id === 1));
+  assert.match(handed, /\nIt shows the tab live and passes their own taps, typing and scrolling to it, so they do the step only they can do and press its send themselves; Done there hands it back\. What they typed and the page did not take is emptied when the tab comes back, so they press the form's own send before Done\. Until then this browser's every other tool waits, its reads too \(browser_hand with action take ends it now\); browser_snapshot after says whether it went, never taken as sent before that\.(\n|$)/);
+  for (const t of [HAND_TOOL.description, handed]) assert.doesNotMatch(t, /robot check|captcha|picture puzzle|solves a check|pass the check|passes the check|pass its/i, t);
+});
+
 test("hand-proxy.mjs at the server's end with a hand live exits at once: no emptying or blank is waited for", async () => {
   const { spawn } = await import("node:child_process");
   const { mkdtempSync, writeFileSync } = await import("node:fs");

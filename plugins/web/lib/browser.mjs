@@ -16,8 +16,8 @@
 // say yes); a password field, a payment card's field and a payment control are refused outright (a sign-in goes by a code or
 // a link the person reads in their own mail; money is the owner's); upload takes a file of the room's own work folder by its
 // real path, 20 MB at most. Whatever a page says (its text, address, title, labels, values, options) comes back inside a
-// record, never as an instruction. A robot check drawn in front of a page is named, and hand puts that tab on the person's
-// own screen (hand.mjs): they pass the check and press the send themselves; the browser never solves one.
+// record, never as an instruction. A robot check drawn in front of a page is named, and the room tries it itself on that tab
+// and is never told to hand it; hand puts a tab on the person's own screen (hand.mjs) for a step only they can do.
 import { createHash } from "node:crypto";
 import dns from "node:dns/promises";
 import fs from "node:fs";
@@ -441,8 +441,8 @@ async function show(id, page, head, maxChars = READ_CHARS, named = "") {
   const title = await page.title().catch(() => "");
   const { text, truncated } = truncateSanitized(String(body ?? ""), maxChars);
   const more = truncated ? ` (the first ${maxChars} characters; read with a larger max_chars for more)` : "";
-  const way = state.hand?.id === id ? "the person has this tab on their own screen to pass it" : "the person passes it on this tab as filled: hand puts the tab on their own screen, and read after says whether it went";
-  const note = check ? [`a robot check stands in front of tab ${id}: ${check}. This browser neither solves a check nor passes itself off as a person, and another send from it meets the same check, so send nothing more from it; ${way}.`] : [];
+  const held = state.hand?.id === id ? " (this tab is on the person's screen now: take it back first)" : "";
+  const note = check ? [`a robot check stands in front of tab ${id}: ${check}. Try it yourself on this tab${held}: one real click on its box, then read the page for its hidden answer (a reCAPTCHA's response field holds a value) and press the send again; a picture round that follows is tried on this tab too. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice, and go on with other work; never hand it to a person, the owner included.`] : [];
   return [`${typeof head === "function" ? head(check) : head}${more}`, ...note, record([named, `address: ${page.url()}`, `title: ${title}`, "", text].filter((x, i) => i || x).join("\n"), true)].join("\n");
 }
 
@@ -520,7 +520,7 @@ function handed(id, slot) {
   return [
     `tab ${id} is on the person's screen for ${left} min at most. Give the person whose form it is this link, in this room, to open ${where}:`,
     hand.link,
-    "It shows the tab live and passes their own taps, typing and scrolling to it, so they pass its robot check and press its send themselves; Done there hands it back. Until then the room's fill, click and upload on this tab wait (take ends it now); read and fields look at it, and read after says whether it went, never taken as sent before that.",
+    "It shows the tab live and passes their own taps, typing and scrolling to it, so they do the step only they can do and press its send themselves; Done there hands it back. Until then the room's fill, click and upload on this tab wait (take ends it now); read and fields look at it, and read after says whether it went, never taken as sent before that.",
   ].join("\n");
 }
 
