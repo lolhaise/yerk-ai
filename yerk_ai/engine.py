@@ -62,6 +62,9 @@ KEEP_ALIVE = "keep_alive"
 # seconds read_turn waits, once a turn's stream ended, for its process's own word on how it ended (its exit code or signal)
 EXIT_WAIT = 2.0
 CUT_BY_STOP = "cut by yerkd's stop"     # the note of a turn whose process ended while yerkd itself was stopping
+LOST = ("failed", "needs-auth")          # an add-on's status in Claude Code's init that is named (RoomProcess.lost); never
+                                         # `pending`, which can still connect
+TOOLS_LOST = "tools lost at start: "     # the row's note of a turn that named an add-on its process started without
 
 
 CRASHED = "error_during_execution"   # a crash's result subtype: its usage, total and modelUsage may be zeroed, so no known use
@@ -371,6 +374,8 @@ class Turn:
     usd: float | None = None                                  # its own dollars at API list prices (RoomProcess.spend)
     spent: float | None = None                                # its result's running total, the session's so far
     exit_note: str = ""                                       # how its process ended, once its stream did (RoomProcess.exit_said)
+    down: dict[str, str] = field(default_factory=dict)        # each add-on its init said failed or needs-auth (LOST): its status
+    lost: list[str] = field(default_factory=list)             # those this turn named, once a process start (RoomProcess.lost)
 
     def observe(self, t: float, ev: dict[str, Any]) -> None:
         kind = ev.get("type")
@@ -397,6 +402,10 @@ class Turn:
         elif kind == "system" and ev.get("subtype") == "compact_boundary":
             self.compacted = dict(ev.get("compact_metadata") or {})
             self.context = int(self.compacted.get("post_tokens") or 0) or self.context
+        elif kind == "system" and ev.get("subtype") == "init":       # at each turn's start (2.1.347), each add-on's status
+            for s in ev.get("mcp_servers") or []:
+                if isinstance(s, dict) and s.get("status") in LOST:
+                    self.down.setdefault(str(s.get("name") or "an add-on"), str(s["status"]))
         elif kind == "system" and ev.get("subtype") == "model_refusal_fallback":
             self.fallback_model = ev.get("fallback_model") or "another model"
         elif kind == "system" and ev.get("subtype") == "notification" and str(ev.get("key") or "").endswith("-hook-error"):
@@ -503,6 +512,7 @@ class RoomProcess:
         self.fast_lost = False                 # its own /fast on ended with no result: a late one would answer the next line
         self.keep_alive = 0                    # the keep_alive lines _read dropped, this process's whole run
         self.spent: float | None = 0.0         # the session's running dollars at this process's newest result (spend)
+        self.named: set[str] = set()           # the add-ons this process start named as lost (lost), each once
 
     def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
@@ -796,10 +806,15 @@ class RoomProcess:
         """One ledger row for the turn; `extra` carries the room's hop, recap, out_of and note columns. Whatever the turn's
         outcome, each restore line Claude Code wrote on this process's stderr since the last row (restores) is said: in the
         row's note, after the room's own and how the process ended (an exited or cut turn's), and as one line of its own to the
-        machine room (told), none folded into another."""
+        machine room (told), none folded into another. An add-on the turn's init said failed or needs-auth is named once a process
+        start (lost): the row's note says it ("tools lost at start: <name> <status>"), and in a room with people, whose card never
+        says it, the machine room has a line of its own for each; a room that answers the owner alone had it on the turn's card."""
         said, f, row = self.restores(), turn.failure, 0
+        lost = self.lost(turn) if self.spec.audience != OWNER_AUDIENCE else []   # an owner room's card named its own (Room._lost)
+        flag = TOOLS_LOST + ", ".join(f"{n} {turn.down[n]}" for n in turn.lost) if turn.lost else None
+        said_too = [words.TOOLS_LOST_ROOM.format(room=self.spec.room, server=n) for n in lost]
         if self.ledger:
-            note = "; ".join(x for x in (extra.pop("note", None), turn.exit_note, *said) if x) or None
+            note = "; ".join(x for x in (extra.pop("note", None), turn.exit_note, flag, *said) if x) or None
             row = self.ledger.record(
                 room=self.spec.room, account=self.account.name, config_dir=str(self.account.config_dir),
                 session_id=self.session_id, started=turn.started, first_visible=turn.first_visible,
@@ -808,13 +823,23 @@ class RoomProcess:
                 fallback_model=turn.fallback_model, accepted=len(turn.accepted), model=self.spec.model,
                 inbound=",".join(inbound) if inbound else None, source=f.source if f else None, context=turn.context or None,
                 keep_alive=turn.keep_alive or None, **used(turn.result), usd=turn.usd, spent=turn.spent, **extra, note=note)
-        for line in said:
+        for line in [*said, *said_too]:
             try:
                 if self.told:
                     self.told(self.spec.room, line)
             except Exception:                    # the row stands; the log has the line that did not go
                 log.exception("room %s: not said in the machine room: %s", self.spec.room, line)
         return row
+
+    def lost(self, turn: Turn) -> list[str]:
+        """The add-ons the turn's init said failed or needs-auth (Turn.down) that this process start has not named yet, named now
+        (the turn's `lost`): Claude Code sends its init again at every turn's start, the same statuses each time (read in the
+        rooms' stream logs), so each is named once a process start, by the first turn that says it on its card or in its row's
+        record; a turn read and never recorded (its /fast on) or never carded names none."""
+        new = [n for n in turn.down if n not in self.named]
+        self.named.update(new)
+        turn.lost += new
+        return new
 
     def exit_said(self) -> str:
         """How the process ended, by its own exit read once its stream ended (EXIT_WAIT at most): "exited: code N", or "exited:

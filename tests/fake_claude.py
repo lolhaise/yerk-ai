@@ -60,6 +60,8 @@ message and a success result echoing the text. Variations:
   FAKE_CLAUDE_KEEP_ALIVE_AS (a JSON object) is streamed in its place
 - FAKE_CLAUDE_STDERR: its text, a line, on stderr as a stream-json or -p start begins, then the start goes on as usual (the line
   2.1.348 on writes once it put back a damaged .claude.json from its backup, or could not and runs on a backup)
+- FAKE_CLAUDE_MCP (a JSON list of {"name", "status"}): each add-on's status as Claude Code 2.1.347 streams it, the init's
+  `mcp_servers`, its init at each line's start before the replay (a /compact or /fast line's too) and none before the first
 - --resume with FAKE_CLAUDE_MISSING=1: "No conversation found" on stderr, exit 1
 - --resume when CLAUDE_CONFIG_DIR is in FAKE_CLAUDE_ELSEWHERE_DIRS: the stop Claude Code 2.1.341 and later makes on a -p resume
   of a session another account or API key began, on stderr, exit 1, whatever CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG says (a stop
@@ -409,7 +411,9 @@ if one_shot and argv[argv.index("-p") + 1].startswith("/fast"):
         (Path(cfg) / "projects" / "".join(c if c.isalnum() else "-" for c in os.getcwd())).mkdir(parents=True, exist_ok=True)
     if os.environ.get("FAKE_CLAUDE_FAST_EXIT"):
         sys.exit(int(os.environ["FAKE_CLAUDE_FAST_EXIT"]))
-out({"type": "system", "subtype": "init", "session_id": sid, "model": "fake", "tools": []})
+mcp = json.loads(os.environ.get("FAKE_CLAUDE_MCP") or "null")
+if one_shot or mcp is None:
+    out({"type": "system", "subtype": "init", "session_id": sid, "model": "fake", "tools": []})
 if one_shot:
     asked = argv[argv.index("-p") + 1]
     fast_command(asked) if asked.startswith("/fast") else answer(asked)
@@ -425,6 +429,8 @@ while True:
         control(line, msg)
         continue
     text = msg["message"]["content"]
+    if mcp is not None:                        # 2.1.347: an init at each line's start, every add-on's status in it
+        out({"type": "system", "subtype": "init", "session_id": sid, "model": "fake", "tools": [], "mcp_servers": mcp})
     if not text.split()[:1] == ["/compact"]:
         transcribed(json.dumps({"type": "user", "message": {"role": "user", "content": text}, "uuid": str(uuid.uuid4())}) + "\n")
     if os.environ.get("FAKE_CLAUDE_STDIN"):
