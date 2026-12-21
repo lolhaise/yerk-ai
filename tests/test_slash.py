@@ -26,7 +26,8 @@ from yerk_ai.room import NEW_RECAP, Inbound, Room
 
 FAKE = Path(__file__).with_name("fake_claude.py")
 ROOM, ROOM_CH, OTHER_CH, OWNER, STRANGER, PERSON = "example-room", 11, 22, 7, 8, 31    # PERSON: listed in the room's `people`
-MODELS = "models: opus (Opus 5.5), sonnet (Sonnet 5.5), haiku (Haiku 5.5), fable (Fable 5.2), fable51 (Fable 5.1)"   # bare /model's last line
+MODELS = ("models: opus (Opus 5.6), sonnet (Sonnet 5.6), haiku (Haiku 5.5), fable (Fable 5.2), "          # bare /model's last line
+          "opus55 (Opus 5.5), sonnet55 (Sonnet 5.5), fable51 (Fable 5.1)")
 
 
 @pytest.fixture(autouse=True)
@@ -204,8 +205,8 @@ def test_model_and_effort_land_between_turns_through_the_settings_tool(y, tmp_pa
     wait(lambda: room.reading)
     first = room.rp
     said = slash(dc, "model", model="sonnet")
-    assert said[0][0] == "message" and said[0][2] and said[0][1].startswith(f"{words.DONE} next reply: Sonnet 5.5")
-    assert slash(dc, "effort", effort="low")[0][1] == f"{words.DONE} next reply: Sonnet 5.5, low thinking"
+    assert said[0][0] == "message" and said[0][2] and said[0][1].startswith(f"{words.DONE} next reply: Sonnet 5.6")
+    assert slash(dc, "effort", effort="low")[0][1] == f"{words.DONE} next reply: Sonnet 5.6, low thinking"
     assert room.rp is first and first.alive()                # never inside the running turn
     wait(lambda: not room.busy)
     assert room.rp is None and chan.replies == ["echo: SLOW hello"]
@@ -213,8 +214,8 @@ def test_model_and_effort_land_between_turns_through_the_settings_tool(y, tmp_pa
     wait(lambda: not room.busy)
     a = starts(tmp_path)[-1]
     assert a[a.index("--resume") + 1] == first.session_id    # the same session, on the new settings
-    assert a[a.index("--model") + 1] == "claude-sonnet-5-5" and a[a.index("--effort") + 1] == "low"
-    assert slash(dc, "model") == [("message", f"{words.PLAIN} this room: Sonnet 5.5, low thinking\n{MODELS}", True)]   # one account: no list
+    assert a[a.index("--model") + 1] == "claude-sonnet-5-6" and a[a.index("--effort") + 1] == "low"
+    assert slash(dc, "model") == [("message", f"{words.PLAIN} this room: Sonnet 5.6, low thinking\n{MODELS}", True)]   # one account: no list
     room.rp.close()
 
 
@@ -268,7 +269,7 @@ def test_model_takes_an_account_a_model_or_both_by_name_or_digit_and_default_cle
     f = tmp_path / "rooms" / ROOM / "override.json"
     assert slash(dc, "model", model="three") == [("message", f"{words.DONE} next reply: Fable 5.1, default thinking, on account three", True)]
     assert json.loads(f.read_text()) == {"account": "three"}                               # the account alone
-    assert slash(dc, "model", model="2 sonnet")[0][1] == f"{words.DONE} next reply: Sonnet 5.5, default thinking, on account two"
+    assert slash(dc, "model", model="2 sonnet")[0][1] == f"{words.DONE} next reply: Sonnet 5.6, default thinking, on account two"
     assert slash(dc, "model", model="three/claude-opus-5-5")[0][1] == f"{words.DONE} next reply: Opus 5.5, default thinking, on account three"
     assert json.loads(f.read_text()) == {"model": "claude-opus-5-5", "account": "three"}
     assert slash(dc, "model", model="haiku")[0][1] == f"{words.DONE} next reply: Haiku 5.5, default thinking, on account three"   # the pin stays
@@ -309,7 +310,7 @@ def test_the_model_picker_offers_every_account_and_model_to_the_owner_alone(y, t
     assert [v for _, v in picks[2:]] == [*y.models, "default"] and picks[-1] == (words.PICK_DEFAULT, "default")
     assert suggest(dc, "2 fa") == [("two fable: Fable 5.2 on account two, free", "two fable"),
                                    (f"two fable51: Fable 5.1 on account two, resting until {words.short_when(until)}", "two fable51")]
-    assert ("two opus: Opus 5.5 on account two, free", "two opus") in suggest(dc, "two")       # a rest for fable is not one for opus
+    assert ("two opus: Opus 5.6 on account two, free", "two opus") in suggest(dc, "two")       # a rest for fable is not one for opus
     assert suggest(dc, "", user=STRANGER) == suggest(dc, "", user=PERSON) == suggest(dc, "", channel=OTHER_CH) == []
     dc.add_room(ROOM_CH, room, watch=33, people=frozenset({PERSON}))                       # 33: a channel the room watches
     assert suggest(dc, "", channel=33) == [] and slash(dc, "model", channel=33)[0][1].startswith(words.NOT_DONE)
@@ -480,7 +481,7 @@ def test_the_real_methods_keep_their_blocking_work_off_the_loop(y, monkeypatch):
     assert slash(dc, "stop") == [("defer", "", True), ("followup", f"{words.DONE} {words.STOP_DONE}", True)]
     said = slash(dc, "model", model="sonnet")
     assert [how for how, _, _ in said] == ["defer", "followup"] and all(e for _, _, e in said)
-    assert said[1][1].startswith(f"{words.DONE} next reply: Sonnet 5.5")
+    assert said[1][1].startswith(f"{words.DONE} next reply: Sonnet 5.6")
 
 
 def test_status_is_the_phone_width_card(y, monkeypatch):

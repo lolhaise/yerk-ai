@@ -151,7 +151,7 @@ SETUPS: dict[str, dict[str, Any]] = {
     "no context file": {"context": False},
     "default setting sources": {"drop": ["--setting-sources"], "settings": {"disableAllHooks": True}},
     "no --tools allowlist": {"drop": ["--tools"]},
-    "model opus-5-5": {"model": "claude-opus-5-5"},
+    "model opus-5-6": {"model": "claude-opus-5-6"},
     "no --replay-user-messages": {"drop": ["--replay-user-messages"]},
     "bare: no tools, no context": {"context": False, "tools": []},
 }
