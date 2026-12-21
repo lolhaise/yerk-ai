@@ -795,25 +795,27 @@ def room_config(url: str, room: str, path: Path, token: str = "", servers: dict[
     the token's binding), its `timeout` (10 min) letting a call that answers when done, as transcribe, past Claude Code's 60 s for HTTP;
     and the room's `mcp` servers from rooms.toml, never as yerk, each stdio one told its own `timeout` in YERK_TOOL_TIMEOUT (need 49)
     and, in TOLD_COST, whether its room is told what a call cost (`told`, the daemon's told_cost; None says nothing, which the web
-    plug-in reads as a room with people), and one whose table says `hand = true` run behind the hand proxy (handed), its settings
-    from `private`'s web.json."""
+    plug-in reads as a room with people), and one whose table says `hand = true` or `tick = true` run behind the hand proxy (handed),
+    its settings from `private`'s web.json."""
     from .config import write_private
     write_private(path, json.dumps({"mcpServers": room_servers(url, token, servers, private, told)}, indent=1))
     return path
 
 
 def handed(table: dict[str, Any], private: Path | None = None) -> dict[str, Any]:
-    """A room's server table as Claude Code is given it (need 190): one that says `hand = true`, a stdio Playwright MCP server (its
-    browser_ tools), runs behind the web plug-in's hand-proxy.mjs, which adds browser_hand, the tab put on the person's own screen as
-    web_browser's hand puts one; the key itself never reaches Claude Code, nor does logins.MARK, Yerk's own word that the server
-    reads the room's browser.env (logins.readers). Any other table is as it came, the keys taken out."""
+    """A room's server table as Claude Code is given it (need 190): one that says `hand = true` or `tick = true`, a stdio Playwright
+    MCP server (its browser_ tools), runs behind the web plug-in's hand-proxy.mjs, which clicks a robot check's box on a page it
+    answers from once itself (the tick) and, with `hand = true` alone, adds browser_hand, the tab put on the person's own screen as
+    web_browser's hand puts one (`--no-hand` when `hand` is not true); neither key ever reaches Claude Code, nor does logins.MARK,
+    Yerk's own word that the server reads the room's browser.env (logins.readers). Any other table is as it came, the keys taken out."""
     from .config import REPO
     from .logins import MARK
-    own = {k: v for k, v in table.items() if k not in ("hand", MARK)}
-    if table.get("hand") is not True or own.get("type", "stdio") != "stdio" or not own.get("command"):
+    own = {k: v for k, v in table.items() if k not in ("hand", "tick", MARK)}
+    hand = table.get("hand") is True
+    if not (hand or table.get("tick") is True) or own.get("type", "stdio") != "stdio" or not own.get("command"):
         return own
     args = [str(a) for a in own.get("args") or []] if isinstance(own.get("args", []), list) else []
-    proxy = [str(REPO / "plugins" / "web" / "hand-proxy.mjs"), *(["--private", str(private)] if private else []), "--"]
+    proxy = [str(REPO / "plugins" / "web" / "hand-proxy.mjs"), *(["--private", str(private)] if private else []), *([] if hand else ["--no-hand"]), "--"]
     return {**own, "command": "node", "args": [*proxy, str(own["command"]), *args]}
 
 

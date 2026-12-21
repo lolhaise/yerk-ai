@@ -350,3 +350,30 @@ def test_only_a_toml_true_on_a_stdio_table_turns_the_hand_proxy_on():
         far = {"type": kind, "url": "http://127.0.0.1:1/mcp", "command": "y", "hand": True}
         assert mcp_server.handed(far) == {"type": kind, "url": "http://127.0.0.1:1/mcp", "command": "y"}, kind
     assert mcp_server.handed({"command": "y", "hand": True})["command"] == "node"
+
+
+def test_t1_a_browser_table_with_tick_runs_behind_the_hand_proxy_with_no_hand_and_neither_key_reaches_claude_code(tmp_path):
+    """The tick: a stdio table that says tick = true runs behind hand-proxy.mjs with --no-hand, which clicks a robot check's box
+    on a page once itself and adds no browser_hand; hand = true alone wraps it as before, no --no-hand (it ticks too), both is
+    one wrap with none, and neither is the table as it came. Neither key reaches Claude Code, nor a worker's copy."""
+    from yerk_ai import mcp_server, workers
+    proxy = str(REPO / "plugins" / "web" / "hand-proxy.mjs")
+    priv = tmp_path / "private"
+    base = {"type": "stdio", "command": "/opt/a-browser/run", "args": ["a-person-room"], "timeout": 120000}
+
+    def wrapped(*more: str) -> dict:
+        return {**base, "command": "node", "args": [proxy, "--private", str(priv), *more, "--", "/opt/a-browser/run", "a-person-room"]}
+    assert mcp_server.handed({**base, "tick": True}, priv) == wrapped("--no-hand")
+    assert mcp_server.handed({**base, "hand": True}, priv) == wrapped()
+    assert mcp_server.handed({**base, "hand": True, "tick": True}, priv) == wrapped()
+    assert mcp_server.handed({**base, "hand": False, "tick": False}, priv) == base == mcp_server.handed(dict(base), priv)
+    assert mcp_server.handed({"command": "y", "tick": "true"}) == {"command": "y"}      # only a TOML true, as hand
+    far = {"type": "http", "url": "http://127.0.0.1:1/mcp"}
+    assert mcp_server.handed({**far, "tick": True}) == far
+    assert mcp_server.handed({**base, "tick": True})["args"] == [proxy, "--no-hand", "--", "/opt/a-browser/run", "a-person-room"]
+    made = mcp_server.room_config("http://127.0.0.1:1/mcp", "a-person-room", tmp_path / "m.json", "t", {"browser": {**base, "tick": True}}, priv)
+    got = json.loads(made.read_text())
+    assert "tick" not in got["mcpServers"]["browser"] and got["mcpServers"]["browser"]["args"][3] == "--no-hand"
+    conf = {"mcp": {"browser": {**base, "tick": True}}, "allow": ["mcp__browser__browser_click"]}
+    given = workers.room_addons(conf, ["mcp__browser__browser_click"], "abc123", tmp_path)
+    assert not isinstance(given, str) and "tick" not in given[0]["browser"] and given[0]["browser"]["command"] == "/opt/a-browser/run"

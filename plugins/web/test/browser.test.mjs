@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { browse, card, challenge, closeBrowser, formCheck, launch, LOOPBACK, MOST_TABS, money, openable, password, pick, present, scan, sends, uploadable } from "../lib/browser.mjs";
+import * as browserLib from "../lib/browser.mjs";
 import { callTool, TOOLS } from "../lib/tools.mjs";
 import { startHand } from "../lib/hand.mjs";
 import { judgeHost, REFUSAL, startWall } from "../lib/wall.mjs";
@@ -22,8 +23,12 @@ const GONE = /that page went on to a private address, which never opens here; th
 // `on.click(i)` may move the page (the guard's cases).
 // Like a browser on the wall's proxy, the stand-in sends an address on this machine to the wall as a proxy request,
 // or, with `around`, straight to its port as Chromium does for loopback unless told otherwise.
-function fakeBrowser(controls, { text = "Apply for the role", title = "A job form", on = {}, around = false } = {}) {
+// The tick's frames (browser.mjs tickLook): the page's own, its load the count of its loads and its address, and with
+// `box` a robot check's box frame, its element at box.at on the page ([x, y, width, height]) and its box at box.in in it,
+// checked when box.checked; each mouse click is written down in `taps` and handed to `on.tap(x, y, view)`.
+function fakeBrowser(controls, { text = "Apply for the role", title = "A job form", on = {}, around = false, box = null, tick = null } = {}) {
   const calls = [];
+  const taps = [];
   const launched = [];
   let wallPort = 0;
   const viaProxy = (url) => new Promise((resolve) => {
@@ -37,15 +42,28 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
   const handlers = {};
   const pages = [];
   const closed = [];
-  const view = { text, title };
+  const view = { text, title, box };
+  const framesOf = (page) => {
+    const main = (page.main ??= { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: `${page.loads} ${page.at}`, width: 1280, height: 720, answered: Boolean(view.answered), box: null } : page.evaluate(fn)) });
+    if (!view.box) return [main];
+    const { at, in: inner, checked } = view.box;
+    const element = { boundingBox: async () => ({ x: at[0], y: at[1], width: at[2], height: at[3] }), evaluate: async (fn) => fn === browserLib.tickShown };
+    const frame = { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: "1 a box frame", width: at[2], height: at[3], answered: false, box: { checked: Boolean(checked), x: inner[0], y: inner[1], width: inner[2], height: inner[3] } } : null), frameElement: async () => element };
+    return [main, frame];
+  };
   const makePage = () => {
     const page = {
       at: "",
+      loads: 0,
       shut: false,
       async goto(url) {
         this.at = url;
+        this.loads++;
         return wallPort && url.startsWith(`http://127.0.0.1:${wallPort}/`) ? viaProxy(url) : null;
       },
+      mainFrame() { return framesOf(page)[0]; },
+      frames() { return framesOf(page); },
+      mouse: { click: async (x, y) => void (taps.push([x, y]), on.tap?.(x, y, view, page)) },
       url() { return this.at; },
       async title() { return view.title; },
       async evaluate(fn, arg) {
@@ -104,7 +122,7 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
     handlers.page?.(p);
     return p;
   };
-  return { calls, launched, ctx, pages, closed, popup, view, deps: { launch, lookup: PUBLIC } };
+  return { calls, taps, launched, ctx, pages, closed, popup, view, deps: { launch, lookup: PUBLIC, ...(tick ? { tick } : {}) } };
 }
 
 const F = (i, kind, type, label, extra = {}) => ({ i, kind, tag: kind === "field" ? (type === "select" ? "select" : "input") : kind === "link" ? "a" : "button", type, label, name: "", id: "", autocomplete: "", required: false, value: "", ...extra });
@@ -1224,4 +1242,42 @@ test("browserHandPortCount: 1 to 64 ports from browserHandPort, 8 unless set, a 
   }
   assert.deepEqual(seen, [[41000, 41002], [65530, 65535], [65535, 65535], [0, 0], [0, 0]]);
   await closeBrowser();
+});
+
+// The tick in web_browser (browser.mjs tickOnce): a robot check's box on a page it opens, clicks or reads is clicked once a
+// load by the tool itself, page.mouse.click at its centre, and the answer says how it went first. The lines, pinned whole.
+const TICK_PASSED = "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.";
+const TICK_ROUND = "Yerk ticked the robot check's box on this page once, one real click, and a picture round showed. Try it yourself on this tab: look at the pictures with a screenshot, click the squares it asks for, press Verify. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice; never hand it to a person, the owner included.";
+const TICK_NEITHER = "Yerk ticked the robot check's box on this page once, one real click, and in 8 seconds it neither passed nor showed a picture round. Read the page again; if the check still stands, say it as a miss with what you saw. Never hand it to a person, the owner included.";
+const ITEM_30 = /a robot check stands in front of tab \d+: a reCAPTCHA picture challenge\. Try it yourself on this tab: one real click on its box, /;
+
+test("T9 the tick in web_browser: a box on the page it opens is clicked once at its centre and the answer says first how it went: passed (no check named), a picture round, once a load", async (t) => {
+  t.after(() => closeBrowser());
+  const fast = { wait: 40, every: 5 };
+  const box = () => ({ at: [40, 300, 304, 78], in: [20, 25, 28, 28] });
+  // passed: the box checks on its click; the answer names no check, even with a challenge's frame still drawn
+  const passed = await opened(room(), structuredClone(FORM), { box: box(), tick: fast, on: { tap: (_x, _y, v) => ((v.box.checked = true), (v.check = "a reCAPTCHA picture challenge")) } });
+  assert.deepEqual(passed.taps, [[74, 339]]);
+  assert.equal(passed.out.split("\n")[0], TICK_PASSED);
+  assert.match(passed.out.split("\n")[1], new RegExp(`^web_browser opened https://jobs\\.example\\.org/apply in tab ${passed.tab}$`));
+  assert.doesNotMatch(outside(passed.out), /robot check stands/);
+  // a picture round: its line first, and item 30's note left out for the round the tick made
+  const round = await opened(room(), structuredClone(FORM), { box: box(), tick: fast, on: { tap: (_x, _y, v) => (v.check = "a reCAPTCHA picture challenge") } });
+  assert.deepEqual(round.taps, [[74, 339]]);
+  assert.equal(round.out.split("\n")[0], TICK_ROUND);
+  assert.doesNotMatch(outside(round.out), /robot check stands/);
+  // once a load: a read of the same load taps no more, and the picture challenge it did not make there keeps item 30's note
+  const read = await round.call({ action: "read" });
+  assert.deepEqual(round.taps, [[74, 339]]);
+  assert.match(read, new RegExp(`^web_browser read tab ${round.tab}\n`));
+  assert.match(outside(read), ITEM_30);
+  // a click that goes on to a new load: one tap there, its line first
+  const moved = await opened(room(), structuredClone(FORM), { box: box(), tick: fast, on: { click: (i, page) => i === 6 && page.loads++ } });
+  assert.equal(moved.out.split("\n")[0], TICK_NEITHER);
+  const clicked = await moved.call({ action: "click", label: "Privacy" });
+  assert.deepEqual(moved.taps, [[74, 339], [74, 339]]);
+  assert.equal(clicked.split("\n")[0], TICK_NEITHER);
+  assert.match(clicked.split("\n")[1], new RegExp(`^web_browser clicked in tab ${moved.tab}$`));
+  assert.match(outside(await moved.call({ action: "read" })), new RegExp(`^web_browser read tab ${moved.tab}\n`));
+  assert.equal(moved.taps.length, 2);
 });

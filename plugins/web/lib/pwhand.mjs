@@ -17,7 +17,13 @@
 // and every copy of a marked field, whatever the page did to it or to the marks, through the browser's own protocol
 // (the sweep, at CODE below), or the tab sent to about:blank when that cannot run, before the tab is the room's again,
 // and the first answer after an end says why it ended and which of the two, with any frame the sweep could not reach by
-// its count. A worker never hands: it has no person to hand to.
+// its count. A worker never hands: it has no person to hand to. With `hand` false (hand-proxy.mjs --no-hand) there is no
+// browser_hand: the tool list is the server's own and a call of it goes to the server as any call.
+// The tick (browser.mjs tickOnce), with `tick` on: the server's reply to a call of the room's (any but browser_hand and
+// browser_close; an error goes on untouched; none while a hand holds the tab) is held while this proxy's own calls look
+// for a robot check's box on the page (CODE.look) and, on a load not tapped yet, tap it once (CODE.tap) and look again;
+// then the reply goes on with the tick's line first, or as it came when the look found no box to tap.
+import { challenge, TICK_MS, tickFrame, tickLook, tickOnce, tickShown } from "./browser.mjs";
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 import { hiddenOut } from "./hidden.mjs";
 
@@ -90,7 +96,18 @@ export const CODE = {
   empty: () => shape(`let n = 0; for (const f of page.frames()) n += await f.evaluate(() => { let k = 0; const s = window[Symbol.for("yerk.typed")]; for (const [e, a] of s ?? []) { const field = e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement; if (field) Object.getOwnPropertyDescriptor((e instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement).prototype, "value").set.call(e, ""); else e.textContent = ""; if (!e.isConnected) continue; e.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); e.dispatchEvent(new Event("change", { bubbles: true })); if (field) a === null ? e.removeAttribute("autocomplete") : e.setAttribute("autocomplete", a); e.removeAttribute("data-ac-kept"); k++; } s?.clear(); return k; }); ${SWEEP} return m + ":" + n + ":" + w + ":" + u + ":" + b + ":" + m;`),
   // the tab sent to about:blank, its old document gone at the commit, when the emptying cannot run
   blank: () => shape(`await page.goto("about:blank", { waitUntil: "commit", timeout: 10000 }); ${OK}`),
+  // the tick's look (browser.mjs tickLook, its in-page functions its arguments): the load's key as a URI component (no
+  // colon in it), the box's centre or "-:-", then passed and a picture round as 1 or 0
+  look: () => shape(`const r = await (${tickLook})(page, ${tickFrame}, ${tickShown}, ${challenge}); return m + ":" + [encodeURIComponent(r.key), r.box ? r.box.x : "-", r.box ? r.box.y : "-", r.passed ? 1 : 0, r.round ? 1 : 0].join(":") + ":" + m;`),
 };
+// The look's answer as CODE.look gives it, as tickOnce reads it; any other answer throws.
+export function looked(text) {
+  const [key, x, y, passed, round, ...more] = String(text).split(":");
+  const number = (v) => /^-?[0-9]+(?:\.[0-9]+)?(?:e[-+]?[0-9]+)?$/i.test(v);
+  const none = x === "-" && y === "-";
+  if (more.length || !key || !(none || (number(x) && number(y))) || ![passed, round].every((v) => v === "0" || v === "1")) throw new Error("the look gave no answer");
+  return { key, box: none ? null : { x: Number(x), y: Number(y) }, passed: passed === "1", round: round === "1" };
+}
 const OWN = "yerk-hand-"; // the ids of the proxy's own calls
 const EMPTIED = (k) => `what the person typed and the page did not take was emptied: ${k} field(s)`;
 const BLANKED = "what the person typed and the page did not take could not be emptied, so the page was blanked (the tab sent to about:blank)";
@@ -136,9 +153,11 @@ const said = (text, refused = false) => ({ content: [{ type: "text", text }], ..
 
 // The proxy: `toClient(line)` and `toServer(line)` write one message each; `client(line)` and `server(line)` take one
 // line from each side. Returns { client, server, end(why, { serverGone }), live() }, serverGone true when the server's
-// own process ended. A line that is no JSON goes on as it came.
-export function proxy({ toClient, toServer, settings = {}, worker = false, deps = {} }) {
+// own process ended. A line that is no JSON goes on as it came. `hand` false: no browser_hand; `tick` true: the tick.
+export function proxy({ toClient, toServer, settings = {}, worker = false, hand: hands = true, tick = false, deps = {} }) {
   const lists = new Set(); // the client's tools/list calls, whose answers get browser_hand
+  const tapped = new Set(); // the page loads the tick tapped on, by key
+  let ticking = 0; // replies held for the tick
   const mine = new Map(); // this proxy's own calls, by id: { resolve, reject, timer }
   const notes = new Map(); // a client call's id: the note put before its answer
   const asked = new Map(); // the room's calls on their way to the server, by id: the tool's name and when it was sent
@@ -286,7 +305,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
     if (slot?.ending) await slot.ending;
     if (slot?.shut) return said(`browser_hand: ${SHUT}`, true);
     // a call of the room's still running would end, and the server write its page, while the tab is the person's
-    if (!slot && running()) return said("browser_hand: another call of this browser's has not answered yet, and it would end while the tab is on the person's screen: ask again once it has answered", true);
+    if (!slot && (running() || ticking)) return said("browser_hand: another call of this browser's has not answered yet, and it would end while the tab is on the person's screen: ask again once it has answered", true);
     const s = slot ?? claim();
     const no = await s.starting;
     return no ? said(no, true) : handed(s);
@@ -311,10 +330,10 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
       return toServer(line);
     }
     const asks = msg && typeof msg === "object" && msg.id !== undefined && msg.id !== null;
-    if (asks && msg.method === "tools/list") lists.add(msg.id);
+    if (asks && msg.method === "tools/list" && hands) lists.add(msg.id);
     if (asks && msg.method === "tools/call") {
       const name = msg.params?.name;
-      if (name === HAND) {
+      if (name === HAND && hands) {
         // whatever the hand meets is its answer's refusal, never a fault that ends the proxy and the room's browser with it
         const out = await hand(msg.params?.arguments).catch((err) => said(`browser_hand: ${firstLine(err?.message || err) || "it failed"}`, true));
         return answer(msg.id, out);
@@ -359,6 +378,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
       msg.result.tools.push(HAND_TOOL);
       return toClient(JSON.stringify(msg));
     }
+    if (tick && name !== undefined && name !== HAND && name !== "browser_close" && !msg.error && !msg.result?.isError && Array.isArray(msg.result?.content)) return held(msg, line, name);
     if (reply && notes.has(msg.id)) {
       const note = notes.get(msg.id);
       notes.delete(msg.id);
@@ -366,6 +386,24 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, deps 
       return toClient(JSON.stringify(msg));
     }
     return toClient(line);
+  }
+
+  // The tick on a reply of the room's call: held while this proxy's own calls look and tap (their answers never reach the
+  // client; TICK_MS at most in all, a refusal or a time run out the could-not line, never an end of the proxy), then sent
+  // on with the line first, the note of a hand's end after it; with no box tapped, as it came.
+  async function held(msg, line, name) {
+    ticking++;
+    const look = async () => looked(marked(await run(CODE.look())));
+    const tap = async (x, y) => void marked(await run(CODE.tap(x, y)));
+    const t = await tickOnce({ look, tap, tapped, ms: TICK_MS, ...deps.tick }).catch(() => null);
+    ticking--;
+    const note = notes.get(msg.id);
+    notes.delete(msg.id);
+    if (slot) return answer(msg.id, waits(name));
+    if (!t && note === undefined) return toClient(line);
+    if (note !== undefined) msg.result.content.unshift({ type: "text", text: note });
+    if (t) msg.result.content.unshift({ type: "text", text: t.line });
+    return toClient(JSON.stringify(msg));
   }
 
   // The client or the server went away: a live hand ends as at any end, and this waits for it. When the server is gone
