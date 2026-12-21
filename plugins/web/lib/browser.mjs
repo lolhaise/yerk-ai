@@ -238,11 +238,14 @@ export const tickShown = (e) => {
 // The look, on a Playwright page, with the three in-page functions as its arguments, so its source names nothing outside
 // itself: the page load's key (the main frame's timeOrigin and address); the first box not checked whose frame element
 // is shown and whose centre, in page coordinates (the frame element's rectangle plus the box's own), is on the screen;
-// passed when a box is checked or an answer field holds a value; and a picture round by challenge's rule.
-export async function tickLook(page, frame, shown, round) {
+// passed when a box is checked or an answer field holds a value; a picture round by challenge's rule; and away when a
+// box shown and not checked has its centre off the screen, which is no box. With `scroll` true, such a box's frame
+// element is first scrolled to the window's middle and its rectangle read again, its centre then taken as any other.
+export async function tickLook(page, frame, shown, round, scroll = false) {
   const main = page.mainFrame();
   const top = await main.evaluate(frame);
   let box = null;
+  let away = false;
   let passed = Boolean(top.answered);
   for (const f of page.frames()) {
     if (f === main) continue;
@@ -250,15 +253,24 @@ export async function tickLook(page, frame, shown, round) {
     if (got?.answered || got?.box?.checked) passed = true;
     if (box || !got?.box || got.box.checked) continue;
     const el = await f.frameElement().catch(() => null);
-    const r = el ? await el.boundingBox().catch(() => null) : null;
+    let r = el ? await el.boundingBox().catch(() => null) : null;
     const seen = r && r.width > 0 && r.height > 0 && (await el.evaluate(shown).catch(() => false));
+    const centre = () => [r.x + got.box.x + got.box.width / 2, r.y + got.box.y + got.box.height / 2];
+    const on = ([x, y]) => x >= 0 && y >= 0 && x < top.width && y < top.height;
+    if (seen && scroll === true && !on(centre())) {
+      await el.evaluate((e) => e.scrollIntoView({ block: "center", inline: "center" })).catch(() => {});
+      // then two of its window's frames drawn (200 ms at most, a window that draws none): a click before them can miss a
+      // box in a frame of another site, the browser not knowing yet where that frame is now on the screen
+      await el.evaluate((e) => new Promise((done) => { const w = e.ownerDocument.defaultView; const t = w.setTimeout(done, 200); w.requestAnimationFrame(() => w.requestAnimationFrame(() => (w.clearTimeout(t), done()))); })).catch(() => {});
+      r = await el.boundingBox().catch(() => null);
+    }
     await el?.dispose?.().catch(() => {});
-    if (!seen) continue;
-    const x = r.x + got.box.x + got.box.width / 2;
-    const y = r.y + got.box.y + got.box.height / 2;
-    if (x >= 0 && y >= 0 && x < top.width && y < top.height) box = { x, y };
+    if (!seen || !(r?.width > 0 && r?.height > 0)) continue;
+    const [x, y] = centre();
+    if (on([x, y])) box = { x, y };
+    else away = true;
   }
-  return { key: String(top.load), box, passed, round: Boolean(await page.evaluate(round).catch(() => "")) };
+  return { key: String(top.load), box, passed, round: Boolean(await page.evaluate(round).catch(() => "")), away };
 }
 // p's answer, or a refusal once `until` (a time) has come.
 function within(p, until, late) {
@@ -268,14 +280,17 @@ function within(p, until, late) {
   });
   return Promise.race([Promise.resolve().then(p), out]).finally(() => clearTimeout(timer));
 }
-// The tick for one answer: look() gives tickLook's answer, tap(x, y) clicks. A box on a load not in `tapped` is tapped
+// The tick for one answer: look(scroll) gives tickLook's answer, tap(x, y) clicks. A box on a load not in `tapped` is tapped
 // once, its load kept in `tapped` first, then looked at every `every` ms for `wait` ms at most until it passed or a
-// picture round shows; all of it in `ms` at most. Answers { outcome, line } (passed, round, neither, or missed when the tap
-// was refused or the time ran out, with the first line of why), or null when the look found no box to tap or none ran.
+// picture round shows; all of it in `ms` at most. A first look that finds no box but one away, on a load not in `tapped`,
+// is made once more with scroll, and its box tapped as any; a load in `tapped` is never scrolled. Answers { outcome, line }
+// (passed, round, neither, or missed when the tap was refused or the time ran out, with the first line of why), or null
+// when the look found no box to tap or none ran.
 export async function tickOnce({ look, tap, tapped, ms = TICK_MS, wait = TICK_WAIT_MS, every = TICK_EVERY_MS }) {
   const end = Date.now() + ms;
   const late = `the browser did not answer in ${ms / 1000} s`;
-  const first = await within(look, end, late).catch(() => null);
+  let first = await within(() => look(false), end, late).catch(() => null);
+  if (first && !first.box && first.away && !tapped.has(first.key)) first = await within(() => look(true), end, late).catch(() => null);
   if (!first?.box || tapped.has(first.key)) return null;
   tapped.add(first.key);
   try {
@@ -287,7 +302,7 @@ export async function tickOnce({ look, tap, tapped, ms = TICK_MS, wait = TICK_WA
   const stop = Math.min(Date.now() + wait, end);
   while (Date.now() < stop) {
     await new Promise((r) => setTimeout(r, Math.max(0, Math.min(every, stop - Date.now()))));
-    const got = await within(look, stop, late).catch(() => null);
+    const got = await within(() => look(false), stop, late).catch(() => null);
     if (got?.passed) return { outcome: "passed", line: TICKED.passed };
     if (got?.round) return { outcome: "round", line: TICKED.round };
   }
@@ -542,12 +557,13 @@ async function show(id, page, head, maxChars = READ_CHARS, named = "", ticked = 
 }
 
 // The tick on tab `id` before its answer (tickOnce): the look, and on a load of this tab's page not tapped yet
-// (state.ticked) its box tapped once by page.mouse.click; never on a tab on the person's screen. The guard runs again
+// (state.ticked) its box tapped once by page.mouse.click, scrolled into the window first when it lies outside it (the
+// look's scroll, a literal true or false); never on a tab on the person's screen. The guard runs again
 // after a tap, before `answer(ticked)` reads the page.
 async function tickTab(id, page, deps, settings, answer) {
   if (state.hand?.id === id) return answer(null);
   if (!state.ticked.has(page)) state.ticked.set(page, new Set());
-  const look = () => tickLook(page, tickFrame, tickShown, challenge);
+  const look = (scroll) => tickLook(page, tickFrame, tickShown, challenge, scroll === true);
   const t = await tickOnce({ look, tap: (x, y) => page.mouse.click(x, y), tapped: state.ticked.get(page), ...deps?.tick }).catch(() => null);
   return (t && (await guard(id, page, deps, settings))) ?? answer(t);
 }
