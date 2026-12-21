@@ -77,7 +77,7 @@ from typing import Any, Callable, Protocol
 from . import hidden, memory, nolink, pictures, transcribe, watch, words
 from .accounts import Account, Cooldowns, pick
 from .card import Card
-from .config import STARTS, audience, fast_on, flag, override, owner_alone, pinned, room_id, write_private
+from .config import OWNER_AUDIENCE, STARTS, audience, fast_on, flag, override, owner_alone, pinned, room_id, write_private
 from .context import MOVE_KEPT_DAYS, PACK, PACK_KEPT, SEED_KEPT, carried, kept_pack, kept_seed, moved, packless, summary_of
 from .hooks import record
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Turn, answers, fast_reaches, made_for
@@ -1832,8 +1832,18 @@ class Room:
             except Exception:                     # a copy is never worth the turn it would be made in
                 log.exception("room %s: the copy mid-turn could not start", self.name)
         self.card_made.add(self.rp.spec.audience if self.rp else "")   # this turn's thread: the process whose stream it reads
-        if self.card.feed(ev):
+        if self.card.feed(ev) | self._lost(turn, ev):
             self._show()
+
+    def _lost(self, turn: Turn, ev: dict[str, Any]) -> bool:
+        """An add-on Claude Code's init said failed or needs-auth (Turn.down), named on this turn's card in a room that answers
+        the owner alone, once a process start (RoomProcess.lost): True when the card got a line. A room with people's card never
+        says it: its row's record says it in the machine room (RoomProcess.record)."""
+        if not (self.rp and ev.get("type") == "system" and ev.get("subtype") == "init" and self.rp.spec.audience == OWNER_AUDIENCE):
+            return False
+        said = self.rp.lost(turn)
+        self.card.notes += [words.TOOLS_LOST.format(server=s) for s in said]
+        return bool(said)
 
     def _taken(self, turn: Turn) -> None:
         """A replay came: each fold the result's replays carry, matched as covered_by walks them (one replay may carry several

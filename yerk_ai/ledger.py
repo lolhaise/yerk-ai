@@ -698,10 +698,11 @@ class Ledger:
         return {str(r["room"]): int(r["n"]) for r in rows}
 
     def turn_summary(self, since: float) -> tuple[dict[str, float], list[dict[str, Any]]]:
-        """(each room's last answered turn's end, the failed turns since `since` by room, outcome and class with a count)."""
+        """(each room's last answered turn's end, the failed turns since `since` by room, outcome and class with a count). A turn
+        yerkd's own stop cut (outcome `cut`, engine.read_turn) is no failed turn: its message runs again at the next start."""
         ok = self._select("SELECT room, max(ended) AS ended FROM turns WHERE outcome = 'ok' GROUP BY room", ())
-        failed = self._select("SELECT room, outcome, failure, count(*) AS n FROM turns WHERE started >= ? AND outcome NOT IN ('ok', 'compacted', 'dropped') "
-                              "GROUP BY room, outcome, failure ORDER BY room", (since,))
+        failed = self._select("SELECT room, outcome, failure, count(*) AS n FROM turns WHERE started >= ? "
+                              "AND outcome NOT IN ('ok', 'compacted', 'dropped', 'cut') GROUP BY room, outcome, failure ORDER BY room", (since,))
         return {str(r["room"]): float(r["ended"]) for r in ok if r["ended"] is not None}, failed
 
     def rows(self, limit: int = 20, table: str = "turns") -> list[dict[str, Any]]:

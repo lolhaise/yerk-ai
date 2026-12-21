@@ -19,6 +19,7 @@ import calendar
 import json
 import os
 import re
+import textwrap
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
@@ -150,6 +151,7 @@ class Card:
         self.by_id: dict[str, Row] = {}
         self.by_index: dict[int, Row] = {}
         self.partial: dict[int, str] = {}     # input_json_delta per block index
+        self.notes: list[str] = []            # the harness's own lines under the head (an add-on that did not connect: Room._lost)
 
     def feed(self, ev: dict[str, Any]) -> bool:
         """Take one stream event; True when the card's text changed."""
@@ -228,6 +230,7 @@ class Card:
         quiet = THINKS if self.thinking_at is not None and not self.thought else START   # 2026-11-05: 2 min 45 s of "working on it"
         top = quiet if quiet == THINKS and self.narration == self.said else self.narration or quiet   # 2026-12-04: 104 s of
         lines = [head or words.line(f"{RUNNING} {top}")]                              # thinking under its last sentence
+        lines += [x for n in self.notes for x in textwrap.wrap(n, words.PHONE, break_long_words=False, break_on_hyphens=False)]
         whole = self.thinking_at is None or len(self.thinking) >= THINKING_MAX   # never a fragment of a summary
         if self.thinking_on and self.thinking.strip() and whole:
             text = " ".join(self.thinking.split())[:THINKING_MAX]
