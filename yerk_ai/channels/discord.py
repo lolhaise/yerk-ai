@@ -544,11 +544,11 @@ class DiscordChannel:
         if (room := self.rooms.get(m.channel.id)) is not None:
             self.file(room.name, m)
             await self.take(room, m)
-        elif (room := self.rooms.get(getattr(m.channel, "parent_id", 0))) is not None:   # a thread under a room's channel
-            await self.in_thread(room, m)
+        elif (room := self.rooms.get(parent := getattr(m.channel, "parent_id", 0))) is not None and parent == self.names.get(room.name):
+            await self.in_thread(room, m)         # a thread under a room's OWN channel; under one it watches, nothing: never written to
 
     async def in_thread(self, room: Room, m: Any) -> None:
-        """A message in a thread under a channel of `room`, which reads no thread yet, is never lost in silence: the owner's or
+        """A message in a thread under `room`'s own channel, which reads no thread yet, is never lost in silence: the owner's or
         one of that channel's people's gets its inbound row in the room's name, filed and never run, and its line in the day's
         log as one in the room's own channel gets (never file's watched-channel road), and the thread is told so once in this
         process (THREAD_UNREAD, `told`; after a restart once more). No turn starts. A bot's, a webhook's, another assistant's

@@ -1416,3 +1416,21 @@ def test_a_message_in_the_rooms_own_channel_is_filed_and_taken_as_before(tmp_pat
         "5": ("owner", "received", OWNER_AUDIENCE), "7": ("owner", "received", OWNER_AUDIENCE)}
     assert own.reactions == [(5, "+", ACK), (7, "+", ACK)] and own.sent == []
     assert all(f" test-room owner: the words of message {n} [c:private] [m:{n}]\n" in day(tmp_path) for n in (5, 7))
+
+
+def test_a_thread_under_the_channel_the_room_watches_gets_no_row_and_no_line(tmp_path):
+    """A watched channel is read as the room's own and never written to, and a thread under it is not the room's at all: the
+    owner's and a listed person's messages there get no row, no line and nothing filed, while the owner's message in a thread
+    under the room's own channel still gets its row and its line."""
+    d, client, room, there, lone = threaded(tmp_path)
+    d.add_room(ROOM_CH, room, watch=OTHER_CH, people=frozenset({PERSON}))   # the room watches another channel, its person listed there
+    watched = Chan(46)
+    watched.parent_id = OTHER_CH
+    run(d.on_message(Msg(watched, 5, "the words of message 5")))
+    run(d.on_message(Msg(watched, 6, "the words of message 6", author=PERSON)))
+    assert d.ledger.rows(9, "inbound") == [] and watched.sent == [] and d.ledger.rows(9, "outbound") == [] and day(tmp_path) == ""
+    assert room.got == [] and client.chans[OTHER_CH].sent == client.chans[ROOM_CH].sent == []
+    run(d.on_message(Msg(there, 7, "the words of message 7")))
+    assert [(r["message_id"], r["channel"], r["state"]) for r in d.ledger.rows(9, "inbound")] == [("7", str(THREAD), "filed")]
+    assert [m.content for m in there.sent] == [words.THREAD_UNREAD] and watched.sent == [] and room.got == []
+    assert marks(day(tmp_path)) == ["7"]
