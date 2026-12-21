@@ -385,6 +385,7 @@ class Room:
         self.exited = threading.Event()           # clear while reap_idle or respec closes the process: _start waits for it,
         self.exited.set()                         # since the closing process holds its session's lock until it is gone
         self.cite: Callable[[str, float], str] | None = None   # a message's day-log cite (the daemon's), for a long tail
+        self.told: Callable[[str, str], None] | None = None   # a line for the machine room (the daemon's alerted), each process's
         self.pack = pack                          # a first message's recall pack, built at its write (the daemon's first_pack)
         self.packed: RoomProcess | None = None    # the process the pack was last written to: a rerun to it goes bare
         self.pack_msg: Inbound | None = None      # the message that carried it, until Claude Code takes it (_results)
@@ -534,7 +535,8 @@ class Room:
     def _made(self, spec: RoomSpec, account: Account, evidence: Evidence | None = None) -> RoomProcess:
         """Under the lock, a process of the room's, on its list from here until it is over (_up). Not started yet."""
         rp = RoomProcess(spec, account, self.state, ledger=self.ledger, failures=self.failures, evidence=evidence,
-                         log=self.log_dir / f"{self.name}.jsonl" if self.log_dir else None, meters=self.meters.seen if self.meters else None)
+                         log=self.log_dir / f"{self.name}.jsonl" if self.log_dir else None, meters=self.meters.seen if self.meters else None,
+                         told=self.told)
         self.procs = [*self._up(), rp]
         return rp
 

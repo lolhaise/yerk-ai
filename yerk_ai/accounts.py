@@ -168,13 +168,18 @@ def account_env(account: Account, base: Mapping[str, str] | None = None) -> dict
     default `sdk-cli`, which a plan's meters count heavier for the same work. Artifacts stay off:
     any name but `sdk-*` would turn them on, adding a Scratchpad line to every request. The account dialog stays off:
     from 2.1.341 a -p resume of a session another account began stops without it, and a hop resumes the room's session
-    on the next account; never the --allow-account-switch flag, which a Claude Code before 2.1.341 does not know."""
+    on the next account; never the --allow-account-switch flag, which a Claude Code before 2.1.341 does not know. A damaged
+    settings file of Claude Code's own in the config folder is put back from its newest good backup: from 2.1.348 a -p
+    start without the variable exits 1 on one, and every room and worker on the account shares that file; the variable
+    works only from the process environment, never a settings file's env block, and a Claude Code before 2.1.348 ignores
+    it. The restore's own stderr line is said once (engine.RoomProcess.record)."""
     env = {k: v for k, v in (os.environ if base is None else base).items() if not k.startswith(DROP_PREFIXES)}
     env["CLAUDE_CONFIG_DIR"] = str(account.config_dir)
     env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     env["CLAUDE_CODE_ENTRYPOINT"] = "yerk"
     env["CLAUDE_CODE_DISABLE_ARTIFACT"] = "1"
     env["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"] = "1"
+    env["CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP"] = "1"
     tok, _ = read_token(account)
     if tok:
         env[TOKEN_ENV] = tok

@@ -2295,6 +2295,10 @@ RESTART_REFUSED, RESTART_SILENT = "Claude Code answered that it could not start 
 RESTART_ENDED, RESTART_UNASKED = "this room's process ended while it was asked", "the ask could not reach this room's process"
 RESTART_FAILED = "starting it again failed"
 RESTART_WHYS = (LOGIN_NO_READER, ROOM_NOT_RUNNING, RESTART_REFUSED, RESTART_SILENT, RESTART_ENDED, RESTART_UNASKED, RESTART_FAILED)
+# a damaged settings file of Claude Code's own put back from its backup, or not (engine.RESTORES): the turn's row note and one line
+# to the machine room each time, by the account's name alone, never its path
+CONFIG_RESTORED = "Claude Code put back account {name}'s settings file from a backup"
+CONFIG_ON_BACKUP = "Claude Code couldn't put back account {name}'s settings file and ran on a backup"
 LOGIN_BROWSER_FOLDER = ("not saved: this room's browser file, browser.env in its secrets, is a folder, so its browser could take "
                         "no login from it, and none was written. The owner removes that folder (yerk doctor names it); then "
                         "make it again")

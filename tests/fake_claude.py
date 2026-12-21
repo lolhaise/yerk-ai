@@ -54,6 +54,8 @@ message and a success result echoing the text. Variations:
 - a line containing KEEP_ALIVE: what 2.1.333 on streams while a turn says nothing else, {"type": "keep_alive"} every 0.2 s
   for FAKE_CLAUDE_KEEP_ALIVE seconds (default 3), a control request meanwhile answered, then the plain echo;
   FAKE_CLAUDE_KEEP_ALIVE_AS (a JSON object) is streamed in its place
+- FAKE_CLAUDE_STDERR: its text, a line, on stderr as a stream-json or -p start begins, then the start goes on as usual (the line
+  2.1.348 on writes once it put back a damaged .claude.json from its backup, or could not and runs on a backup)
 - --resume with FAKE_CLAUDE_MISSING=1: "No conversation found" on stderr, exit 1
 - --resume when CLAUDE_CONFIG_DIR is in FAKE_CLAUDE_ELSEWHERE_DIRS: the stop Claude Code 2.1.341 and later makes on a -p resume
   of a session another account or API key began, on stderr, exit 1, whatever CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG says (a stop
@@ -174,6 +176,9 @@ if argv[argv.index("-p") + 1:argv.index("-p") + 2] == ["/usage"] if "-p" in argv
     print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "num_turns": 0, "total_cost_usd": 0,
                       "result": text}))
     sys.exit(0)
+if os.environ.get("FAKE_CLAUDE_STDERR"):
+    sys.stderr.write(os.environ["FAKE_CLAUDE_STDERR"] + "\n")
+    sys.stderr.flush()
 if "--resume" in argv and os.environ.get("FAKE_CLAUDE_MISSING") == "1":
     sys.stderr.write(f"No conversation found with session ID: {argv[argv.index('--resume') + 1]}\n")
     sys.exit(1)

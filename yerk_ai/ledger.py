@@ -691,9 +691,10 @@ class Ledger:
 
     def compactions(self, since: float) -> dict[str, int]:
         """Each room's compactions of its session ended since `since` (the room card's broom): a held or idle /compact and a
-        copy taken (outcome 'compacted'), and Claude Code's own inside a turn (that turn's note, COMPACTED_IN_TURN)."""
-        rows = self._select("SELECT room, count(*) AS n FROM turns WHERE ended >= ? AND (outcome = 'compacted' OR note = ?) "
-                            "GROUP BY room", (since, COMPACTED_IN_TURN))
+        copy taken (outcome 'compacted'), and Claude Code's own inside a turn (that turn's note, COMPACTED_IN_TURN, a restore's
+        after it when its process said one: engine.RoomProcess.record)."""
+        rows = self._select("SELECT room, count(*) AS n FROM turns WHERE ended >= ? AND (outcome = 'compacted' OR note = ? "
+                            "OR note LIKE ?) GROUP BY room", (since, COMPACTED_IN_TURN, f"{COMPACTED_IN_TURN}; %"))
         return {str(r["room"]): int(r["n"]) for r in rows}
 
     def turn_summary(self, since: float) -> tuple[dict[str, float], list[dict[str, Any]]]:
