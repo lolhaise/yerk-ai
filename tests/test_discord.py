@@ -1300,3 +1300,119 @@ def test_a_watched_channel_is_named_from_the_clients_cache(dc):
     client.chans[OTHER_CH].name = "watched"
     assert d.channel_name(f"discord:{OTHER_CH}") == "watched"
     assert [d.channel_name(x) for x in (f"discord:{ROOM_CH}", "discord:999", "discord:", "imessage:1")] == ["", "", "", ""]
+
+
+THREAD, LONE, NO_ROOM, OTHER_AI, A_BOT = 44, 66, 33, 88, 77   # a thread under the room's channel, one under a channel no room has
+
+
+def threaded(tmp_path, people=frozenset({PERSON})):
+    """The room's own channel (a person listed) with a thread under it, a channel no room has with a thread of its own, the day's
+    log kept and another assistant known. A thread is a channel whose `parent_id` is the channel it was opened in."""
+    from datetime import timezone
+
+    from yerk_ai.memory import DailyLog
+    client = Client()
+    d = DiscordChannel("token", OWNER, [HOOK], Ledger(tmp_path / "l.sqlite"), client=client, state=tmp_path,
+                       capture=DailyLog(tmp_path / "daily", timezone.utc).capture, assistants=frozenset({OTHER_AI}))
+    room = Room(tmp_path)
+    d.add_room(ROOM_CH, room, people=people)
+    there, lone = Chan(THREAD), Chan(LONE)
+    there.parent_id, lone.parent_id = ROOM_CH, NO_ROOM
+    return d, client, room, there, lone
+
+
+def day(tmp_path):
+    return "".join(p.read_text() for p in (tmp_path / "daily").glob("*.md"))
+
+
+def marks(text):
+    """The message ids a day's log files, in its order."""
+    from yerk_ai.memory import MARK
+    return MARK.findall(text)
+
+
+def test_a_message_in_a_thread_under_the_rooms_channel_gets_its_row_and_one_line_and_no_turn(tmp_path):
+    """No thread is read yet, and nothing is silent: the owner's message in a thread under the room's channel is ledgered in
+    the room's name, filed and never run, with a note saying why; it is in the day's log as one in the room's own channel is;
+    the thread gets one line saying so, with its outbound row, so the morning's dead turns never count it. No turn starts,
+    nothing is posted or reacted in the room's own channel."""
+    d, client, room, there, lone = threaded(tmp_path)
+    run(d.on_message(Msg(there, 5, "the words of message 5", name="owner_handle")))
+    row = d.ledger.inbound_get("5")
+    assert {k: row[k] for k in ("room", "channel", "sender", "state", "note", "audience")} == {
+        "room": "test-room", "channel": str(THREAD), "sender": "owner", "state": "filed",
+        "note": "came in a thread, not run: threads are not read yet", "audience": OWNER_AUDIENCE}
+    assert [m.content for m in there.sent] == ["I don't read threads yet. Ask in the channel itself and I'll answer there."]
+    assert there.sent[0].content == words.THREAD_UNREAD
+    [out] = d.ledger.rows(5, "outbound")
+    assert {k: out[k] for k in ("room", "channel", "kind", "message_id", "body", "inbound", "error")} == {
+        "room": "test-room", "channel": str(THREAD), "kind": "thread", "message_id": str(there.sent[0].id),
+        "body": words.THREAD_UNREAD, "inbound": "5", "error": None}
+    assert room.got == [] and client.chans[ROOM_CH].sent == client.chans[ROOM_CH].reactions == there.reactions == []
+    assert " test-room owner@owner_handle: the words of message 5 [c:private] [m:5]" in day(tmp_path)
+    assert d.ledger.dead_turns(0, row["received"] + 1) == []          # the line is a visible post for it: no dead turn
+
+
+def test_a_second_message_in_that_thread_gets_its_row_and_no_second_line(tmp_path):
+    """Said once a thread for the process's life: a second message there, the owner's or a listed person's, is ledgered and
+    filed with no second line; a message delivered twice is one row; another thread under the room's channel is told once
+    of its own."""
+    d, client, room, there, lone = threaded(tmp_path)
+    second = Chan(45)
+    second.parent_id = ROOM_CH
+    for m in (Msg(there, 5, "the words of message 5"), Msg(there, 6, "the words of message 6"),
+              Msg(there, 7, "the words of message 7", author=PERSON, name="person_handle"), Msg(there, 6, "the words of message 6"),
+              Msg(second, 8, "the words of message 8")):
+        run(d.on_message(m))
+    assert {r["message_id"]: (r["channel"], r["sender"], r["state"]) for r in d.ledger.rows(9, "inbound")} == {
+        "5": (str(THREAD), "owner", "filed"), "6": (str(THREAD), "owner", "filed"), "7": (str(THREAD), "person", "filed"),
+        "8": ("45", "owner", "filed")}
+    assert [m.content for m in there.sent] == [m.content for m in second.sent] == [words.THREAD_UNREAD]
+    assert [(r["channel"], r["inbound"]) for r in d.ledger.rows(9, "outbound")][::-1] == [(str(THREAD), "5"), ("45", "8")]
+    assert room.got == [] and client.chans[ROOM_CH].sent == []
+    assert marks(day(tmp_path)) == ["5", "6", "7", "8"] and " test-room person@person_handle: the words of message 7 " in day(tmp_path)
+
+
+def test_a_thread_under_a_channel_no_room_has_gets_no_row_and_no_line(tmp_path):
+    """A thread is a room's only when the channel it was opened in is the room's: the owner's and a listed person's messages in
+    a thread under any other channel are no room's, with no row, no line and nothing filed, as on main; the same message in a
+    thread under the room's channel is the room's."""
+    d, client, room, there, lone = threaded(tmp_path)
+    run(d.on_message(Msg(lone, 5, "the words of message 5")))
+    run(d.on_message(Msg(lone, 6, "the words of message 6", author=PERSON)))
+    assert d.ledger.rows(9, "inbound") == [] and lone.sent == [] and d.ledger.rows(9, "outbound") == [] and day(tmp_path) == ""
+    run(d.on_message(Msg(there, 7, "the words of message 7")))
+    assert [r["message_id"] for r in d.ledger.rows(9, "inbound")] == ["7"] and [m.content for m in there.sent] == [words.THREAD_UNREAD]
+    assert lone.sent == [] and room.got == [] and marks(day(tmp_path)) == ["7"]
+
+
+def test_a_bots_another_assistants_or_its_own_message_in_a_thread_gets_no_row_and_no_line(tmp_path):
+    """No thread starts a loop: in a thread under the room's channel, Yerk AI's own post (its line among them), another
+    assistant's, a bot's and a webhook's (a test sender's too) get no row, no line and no turn, even an assistant and a bot the
+    room lists among its people, as its own channel never answers another assistant; a stranger's gets none either. The owner's
+    message after them is the one that gets its row and the line."""
+    d, client, room, there, lone = threaded(tmp_path, people=frozenset({PERSON, OTHER_AI, A_BOT}))
+    bot = Msg(there, 3, "the words of message 3", author=A_BOT)
+    bot.author.bot = True
+    for m in (Msg(there, 1, "I don't read threads yet. Ask in the channel itself and I'll answer there.", author=BOT),
+              Msg(there, 2, "the words of message 2", author=OTHER_AI), bot,
+              Msg(there, 4, "the words of message 4", webhook_id=HOOK), Msg(there, 9, "the words of message 9", author=12345)):
+        run(d.on_message(m))
+    assert d.ledger.rows(9, "inbound") == [] and there.sent == [] and d.ledger.rows(9, "outbound") == [] and day(tmp_path) == ""
+    run(d.on_message(Msg(there, 5, "the words of message 5")))
+    assert [(r["message_id"], r["state"]) for r in d.ledger.rows(9, "inbound")] == [("5", "filed")]
+    assert [m.content for m in there.sent] == [words.THREAD_UNREAD] and room.got == [] and marks(day(tmp_path)) == ["5"]
+
+
+def test_a_message_in_the_rooms_own_channel_is_filed_and_taken_as_before(tmp_path):
+    """The guard: the room's own channel is the same with threads beside it. The owner's messages there are filed, ledgered
+    received, reacted to and run in order, with no line about threads, before and after one in a thread under it."""
+    d, client, room, there, lone = threaded(tmp_path)
+    own = client.chans[ROOM_CH]
+    for m in (Msg(own, 5, "the words of message 5"), Msg(there, 6, "the words of message 6"), Msg(own, 7, "the words of message 7")):
+        run(d.on_message(m))
+    assert [(m.id, m.sender, m.text) for m in room.got] == [("5", "owner", "the words of message 5"), ("7", "owner", "the words of message 7")]
+    assert {r["message_id"]: (r["sender"], r["state"], r["audience"]) for r in d.ledger.rows(9, "inbound") if r["channel"] == str(ROOM_CH)} == {
+        "5": ("owner", "received", OWNER_AUDIENCE), "7": ("owner", "received", OWNER_AUDIENCE)}
+    assert own.reactions == [(5, "+", ACK), (7, "+", ACK)] and own.sent == []
+    assert all(f" test-room owner: the words of message {n} [c:private] [m:{n}]\n" in day(tmp_path) for n in (5, 7))

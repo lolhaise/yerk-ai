@@ -612,6 +612,9 @@ NOT_READ_BACK = "not answered: sent before a restart\ncould not be read back; se
 # recover: written to others than the room answers now (discord.py _reopen); Yerk's own words alone, none of the message's
 NOT_RUN_OTHERS = "not answered: sent before a restart\nwho the room answers changed since"
 NOT_TAKEN = "not answered: it failed on the way in\nsend it again"   # take raised past the message's files (discord.py)
+# a message in a thread under a room's channel: no thread is read yet, so it is filed and never run, and the thread is told this
+# once (discord.py in_thread). The same line in a room with people: the thread's readers are the room's own
+THREAD_UNREAD = "I don't read threads yet. Ask in the channel itself and I'll answer there."
 # a reply a restart cut, taken up again (discord.py _reopen): what the session that was cut is told after the message, and no other
 # (cuts.py builds it). Claude Code puts "No response requested." into a session it resumes after a cut, as the model's own words
 REPLY_CUT = ("[your reply to this was cut by a restart {n} s ago. What you were writing is lost and nobody saw it; a line \"No response "
