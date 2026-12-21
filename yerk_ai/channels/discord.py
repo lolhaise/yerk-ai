@@ -371,6 +371,7 @@ class DiscordChannel:
         self.room_back: list[Callable[[str], Awaitable[None]]] = []   # each room's own, once its channel is recovered (daemon.rehand)
         self.typing: dict[str, asyncio.Task[None]] = {}   # room name -> its typing refresh, while nothing is visible
         self.retry: set[int] = set()              # channels read again in RETRY s: a message the ledger could not take
+        self.told: set[int] = set()               # threads told in this process that no thread is read (in_thread)
         if client is None:
             intents = discord.Intents.none()
             intents.guilds = intents.guild_messages = intents.message_content = True
@@ -543,6 +544,46 @@ class DiscordChannel:
         if (room := self.rooms.get(m.channel.id)) is not None:
             self.file(room.name, m)
             await self.take(room, m)
+        elif (room := self.rooms.get(parent := getattr(m.channel, "parent_id", 0))) is not None and parent == self.names.get(room.name):
+            await self.in_thread(room, m)         # a thread under a room's OWN channel; under one it watches, nothing: never written to
+
+    async def in_thread(self, room: Room, m: Any) -> None:
+        """A message in a thread under `room`'s own channel, which reads no thread yet, is never lost in silence: the owner's or
+        one of that channel's people's gets its inbound row in the room's name, filed and never run, and its line in the day's
+        log as one in the room's own channel gets (never file's watched-channel road), and the thread is told so once in this
+        process (THREAD_UNREAD, `told`; after a restart once more). No turn starts. A bot's, a webhook's, another assistant's
+        and Yerk AI's own, listed or not, and anyone else's: nothing, so no thread of theirs starts a loop."""
+        a, mid = m.author, str(m.id)
+        if getattr(m, "webhook_id", None) or getattr(a, "bot", False) or a.id in self.assistants or a.id == self._me():
+            return
+        sender = "owner" if self.owner is not None and a.id == self.owner else "person" if a.id in self.people.get(m.channel.parent_id, ()) else None
+        if sender is None or getattr(m, "type", discord.MessageType.default) not in SAID or not (m.content or getattr(m, "attachments", None)):
+            return                                # nobody the room answers, or no words typed (a rename, a pin: Discord's lines)
+        made = getattr(m, "created_at", None)
+        text = "\n".join(x for x in (self.reply_line(room.name, m), str(getattr(m, "clean_content", None) or m.content or "")) if x)
+        files = [(f.filename, file_type(f.filename, getattr(f, "content_type", None)), int(f.size or 0)) for f in getattr(m, "attachments", []) or []]
+        self._file(room.name, mid, sender, text, files, made, False, str(getattr(a, "name", "") or ""))
+        try:
+            if not self.ledger.inbound_add(mid, room.name, str(m.channel.id), sender, len(m.content or ""),
+                                           created=made.timestamp() if made is not None and hasattr(made, "timestamp") else None,
+                                           audience=audience(room.name, room.conf)):
+                return                            # delivered twice: ledgered and told the first time
+            self.ledger.inbound_set(mid, state="filed", note="came in a thread, not run: threads are not read yet")
+        except sqlite3.OperationalError as e:     # the ledger cannot be written: in the day's log already, and still told
+            log.error("room %s: message %s in thread %s not ledgered (%s)", room.name, mid, m.channel.id, e)
+        if m.channel.id in self.told:
+            return
+        self.told.add(m.channel.id)               # before the send: a message while it is on its way is not told again
+        try:
+            post = await m.channel.send(words.THREAD_UNREAD)
+        except Exception as e:                    # not told: the next message there tries again
+            self.told.discard(m.channel.id)
+            log.warning("room %s: thread %s not told it is not read: %s", room.name, m.channel.id, fault(e))
+            self.ledger.outbound(room=room.name, channel=str(m.channel.id), kind="thread", chars=len(words.THREAD_UNREAD), inbound=mid,
+                                 error=fault(e)[:300])
+            return
+        self.ledger.outbound(room=room.name, channel=str(m.channel.id), kind="thread", message_id=str(post.id),
+                             chars=len(words.THREAD_UNREAD), body=words.THREAD_UNREAD, inbound=mid)
 
     def file(self, room: str, m: Any, edited: bool = False) -> None:
         """Every message in a room's own channel into the day's log as it lands (L55), whoever sent it, taken or not;
