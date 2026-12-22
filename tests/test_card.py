@@ -293,7 +293,7 @@ def test_a_note_the_model_writes_in_a_thinking_block_is_the_first_line_of_an_own
 def test_a_note_in_a_thinking_block_never_shows_in_a_room_with_people():
     """A person reads that card, and a note was once seen repeating the room's own instructions: in any room that is not the
     owner's its text stays off every line, in both shapes of the card, while a text block's line shows as before."""
-    for conf in ({"people": [1]}, {"people": [1], "card": "steps"}, {"people": [1], "thinking_panel": True}, {}):
+    for conf in ({"people": [1]}, {"people": [1], "card": "steps"}, {"people": [1], "thinking_panel": True}, {"people": [1], "privacy": "owner"}, {}):
         card, heads, ends = noted({"privacy": "family", **conf})
         assert ends == [START] + [FIRST] * 10 + [LAST] and only(heads, FIRST, LAST), conf
         assert card.render() == "\n".join([f"{RUNNING} {LAST}", *(f"{OK} reading {x}" for x in "abcd")]), conf
