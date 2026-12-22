@@ -352,6 +352,29 @@ def test_only_a_toml_true_on_a_stdio_table_turns_the_hand_proxy_on():
     assert mcp_server.handed({"command": "y", "hand": True})["command"] == "node"
 
 
+def test_a_browser_table_behind_the_hand_proxy_has_the_mouse_and_yerk_explain_says_what_it_takes(tmp_path, capsys):
+    """Need 209's wall as a room met it: in a Playwright MCP server's browser a picture in another site's frame had to be dragged,
+    and browser_drag goes from one element to another, so there was nothing to drop on and no tool pressed, moved and let go at a
+    point. The hand proxy a table with hand = true or tick = true runs behind now serves browser_mouse on either (hand-proxy.mjs
+    turns it on with the tick; plugins/web/test/pwhand.test.mjs M1 to M8 has the tool, browser-engine.test.mjs a real page), a
+    table with neither key runs bare and has none, and the ability is in the menu's browser entry, explained from its file."""
+    from yerk_ai import mcp_server
+    web = REPO / "plugins" / "web"
+    base = {"type": "stdio", "command": "/opt/a-browser/run", "args": ["a-person-room"]}
+    for key in ("hand", "tick"):
+        assert mcp_server.handed({**base, key: True}, tmp_path)["args"][0] == str(web / "hand-proxy.mjs"), key
+    assert mcp_server.handed(dict(base), tmp_path) == base
+    lib, run = (web / "lib" / "pwhand.mjs").read_text(), (web / "hand-proxy.mjs").read_text()
+    assert 'export const POINT = "browser_mouse";' in lib and "name: POINT," in lib and "tick: true, point: true })" in run
+    entry = abilities.manifest()["browser-mouse"]
+    assert entry["state"] == "built" and entry["tier"] == "free" and "mcp__SERVER__browser_mouse in the room's allow" in entry["needs"]
+    assert "browser-mouse" in tomllib.loads((REPO / "abilities.toml").read_text())["menu"]["browser"]["abilities"]
+    assert cli.main(["explain", "browser-mouse", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == entry["what"] and "browser_mouse" in lines[1] and "browser_take_screenshot" in lines[1]
+    assert any("nothing in it reads the page or works out where to point" in x for x in lines)
+
+
 def test_t1_a_browser_table_with_tick_runs_behind_the_hand_proxy_with_no_hand_and_neither_key_reaches_claude_code(tmp_path):
     """The tick: a stdio table that says tick = true runs behind hand-proxy.mjs with --no-hand, which clicks a robot check's box
     on a page once itself and adds no browser_hand; hand = true alone wraps it as before, no --no-hand (it ticks too), both is
