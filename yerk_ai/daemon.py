@@ -3356,15 +3356,18 @@ class Yerkd:
         return {"ok": True, "day": str(on), "lines": [said(r) for r in self.ledger.texting_day(key, start.timestamp(),
                                                                                             (start + timedelta(days=1)).timestamp())]}
 
-    async def tool_texts(self, room: str, limit: int = 0) -> dict[str, Any]:
+    async def tool_texts(self, room: str, limit: int = 0, who: str = "", since: Any = "", until: Any = "") -> dict[str, Any]:
         """The `texts` tool: the owner's recent texts, read from the Mac's Messages database (inbox.read), from an owner's
         room only. With the Mac awake the copy on the box is refreshed first and the answer is live; with it asleep the
-        answer is the last copy and says that copy's time, so a stale answer is never passed off as a fresh one."""
+        answer is the last copy and says that copy's time, so a stale answer is never passed off as a fresh one. Narrowed
+        to one person (`who`) or to a time (`since`, `until`), it is texts_of's."""
         if not self.owner(room) or room not in self.rooms:
             return {"ok": False, "error": words.TEXTS_OWNER_ROOMS}
         if not (host := self.mac_host()):
             return {"ok": False, "error": words.TEXTS_NO_SETUP}
-        n = min(limit or inbox.SHOW, inbox.LIMIT)
+        n = max(1, min(limit or inbox.SHOW, inbox.LIMIT))
+        if str(who).strip() or since or until:
+            return await self.texts_of(room, host, n, str(who), since, until)
         fresh = await asyncio.to_thread(inbox.refresh, self.state, host)    # try the Mac now; it copies when awake
         copy = fresh or await asyncio.to_thread(inbox.read_copy, self.state)
         if copy is None:
@@ -3373,6 +3376,35 @@ class Yerkd:
         note = words.TEXTS_LIVE if awake else words.TEXTS_FROM_COPY.format(when=words.since(max(0.0, time.time() - at)))
         log.info("texts: %s, %s, %d message(s)", room, "live" if awake else "from the copy", len(copy["messages"]))
         return {"ok": True, "awake": awake, "at": at, "as_of": note, "messages": copy["messages"][:n]}
+
+    async def texts_of(self, room: str, host: str, n: int, who: str, since: Any, until: Any) -> dict[str, Any]:
+        """tool_texts narrowed to one person (`who`, a number or an address: inbox.person) or to a time (`since` and
+        `until`, in the owner's zone: inbox.moment): the newest `n` of those, read on the Mac for them alone (inbox.where),
+        since the newest of everyone together is a list one busy thread fills; one more is asked for, so `more` says an
+        older one matches too. With the Mac away they are cut out of the last copy (inbox.kept), and `as_of` says where
+        that copy ends when it may be too short to hold them (inbox.stops), so none found there is never told as none
+        sent. A `who` that is no number or address, or a time that is none, is refused before anything is read."""
+        key, span = inbox.person(who), list[float]()          # "" with no person named: a time alone narrows it
+        if who.strip() and not key:
+            return {"ok": False, "error": words.TEXT_NO_HANDLE.format(given=words.line(words.no_paths(who), 60))}
+        for given in (since, until):
+            try:
+                span.append(inbox.moment(given, self.memory.tz))
+            except (ValueError, OverflowError):
+                return {"ok": False, "error": words.TEXTS_NO_TIME.format(given=words.line(words.no_paths(str(given)), 40))}
+        start, end = span
+        got = await asyncio.to_thread(inbox.read, host, limit=n + 1, who=key, since=start, until=end)
+        if awake := bool(got.get("ok")):
+            found, at, note = got["messages"], time.time(), words.TEXTS_LIVE
+        elif (copy := await asyncio.to_thread(inbox.read_copy, self.state)) is None:
+            return {"ok": False, "awake": False, "error": words.TEXTS_NONE}
+        else:
+            found, at = inbox.kept(copy["messages"], key, start, end), float(copy.get("at") or 0.0)
+            note = words.TEXTS_FROM_COPY.format(when=words.since(max(0.0, time.time() - at)))
+            if oldest := inbox.stops(copy["messages"], start):
+                note += words.TEXTS_COPY_STOPS.format(n=inbox.LIMIT, when=words.since(max(0.0, time.time() - oldest)))
+        log.info("texts: %s, %s, narrowed, %d message(s)", room, "live" if awake else "from the copy", len(found[:n]))
+        return {"ok": True, "awake": awake, "at": at, "as_of": note, "messages": found[:n], **({"more": True} if len(found) > n else {})}
 
     def own_paths(self) -> list[Path]:
         """Yerk AI's own, which no delete touches: its code, its state and private folders, the memory, its backups, each account's folder, the

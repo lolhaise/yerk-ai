@@ -113,7 +113,7 @@ def test_the_preloaded_tools_with_slim_schemas(tmp_path):
                                                            "screen", "off"]
     assert list(tools["text"].inputSchema["properties"]) == ["to", "text"]
     assert list(tools["email"].inputSchema["properties"]) == ["to", "subject", "text", "files"]
-    assert list(tools["texts"].inputSchema["properties"]) == ["limit"]
+    assert list(tools["texts"].inputSchema["properties"]) == ["limit", "who", "since", "until"]   # need 211: one person's, from a time on
     assert list(tools["texting"].inputSchema["properties"]) == ["op", "person", "value", "said"]
     assert not any(x in tools["texting"].description for x in ("sheet", "release", "class", "decision", "log", "knows", "report"))
     assert list(tools["github_state"].inputSchema["properties"]) == ["branch_or_pr"]

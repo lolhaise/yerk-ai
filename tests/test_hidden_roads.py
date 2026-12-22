@@ -291,7 +291,7 @@ def test_a_tool_of_the_mcp_server_that_raises_is_answered_as_today_with_its_word
     y = daemon(tmp_path)
     monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: ROOM)
 
-    async def texts(room, limit):
+    async def texts(room, limit, *narrowed):
         raise RuntimeError(f"the Mac said: {PAGE}")
     monkeypatch.setattr(y, "tool_texts", texts)
     got = raised(mcp_server.build(y, y.port, y.hook), "texts", {"limit": 1})
@@ -303,7 +303,7 @@ def test_a_tool_of_the_mcp_server_that_raises_is_answered_as_today_with_its_word
     got = raised(mcp_server.worker_server(tmp_path, ROOM, ["recall"]), "recall", {"query": "tea"})
     assert got.isError and [c.text for c in got.content] == [f"Error executing tool recall: no room named here {FAMILY}"]
 
-    async def plain(room, limit):
+    async def plain(room, limit, *narrowed):
         raise RuntimeError(f"the Mac is asleep {FLAG}")
     monkeypatch.setattr(y, "tool_texts", plain)
     got = raised(mcp_server.build(y, y.port, y.hook), "texts", {"limit": 1})
