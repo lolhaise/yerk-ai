@@ -34,7 +34,9 @@ end, the folders a worker of the machine room (rooms.toml `role = "machine"`) le
 SMALL of disk or more, whatever its run built in it not counted, with no KEEP at its top and no `.git` anywhere in it (spent).
 Only where it ended clean (`done`): one that was cut may hold work no commit has, so it keeps everything its `workers` days.
 The floor keeps every script and every judge's test, which a later build reads, at next to no disk; the files at the top (the
-brief, the report, the tasks, the stream) are never touched."""
+brief, the report, the tasks, the stream) are never touched. A worker that stood on the workers' disk ([workers] scratch) has all of
+this read off its ground there (workers.ground), its .trash with what its run built, and at `workers` days, its KEEP folders in its
+record first, the ground is deleted where it stands, never through the trash, and only then does its record go."""
 from __future__ import annotations
 
 import contextlib
@@ -53,7 +55,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from . import nolink, status, words
+from . import nolink, status, words, workers
 from .accounts import load_accounts
 from .config import load_toml, write_private
 from .engine import project_dir
@@ -67,7 +69,7 @@ DAY = 86400.0
 DAYS = {"logs": 14, "assembled": 14, "transcripts": 30, "ledger": 90, "jobs": 14, "workers": 30, "pytest": 1, "built": 1,
         "scratch_workers": 3, "scratch": 2, "trash": 7, "scratch_trash": 1}
 BUILT = ("__pycache__", ".mypy_cache", ".ruff_cache", ".pytest_cache", "node_modules")   # built trees by name; an environment by pyvenv.cfg
-DELETED = ("built", "pytest", "scratch_workers")      # deleted where they stand, never through the trash; their bytes the disk freed
+DELETED = ("built", "pytest", "scratch_workers", "ground")      # deleted where they stand, never through the trash; their bytes the disk freed
 SMALL = 1 << 20                       # a folder under this much disk is no scratch_workers: a script, a judge's tests, next to no space
 CAP = {"scratch_mb": 500}             # past this a room's scratch loses its oldest files first
 TIMED = {"outbound": "sent", "hook_calls": "t", "tool_times": "t", "evidence": "t", "shadow": "t"}
@@ -158,10 +160,14 @@ def venv(path: str) -> bool:
     return False
 
 
-def rebuilt(folder: Path, due: set[str]) -> Iterator[tuple[str, Path]]:
+def rebuilt(folder: Path, due: set[str], trash: bool = False) -> Iterator[tuple[str, Path]]:
     """(kind, path) of each tree in a finished worker's folder that goes by days of its own, the kinds `due`: its pytest trees and
-    what its run built, found in one walk for both; none is walked into, and a link is never one."""
+    what its run built, found in one walk for both; none is walked into, and a link is never one. `trash`: the folder is a ground,
+    whose own .trash (what its deletes became) is one built tree, whole."""
     for at, ds, fs in os.walk(folder):
+        if trash and "built" in due and at == str(folder) and BIN in ds and not os.path.islink(own := os.path.join(at, BIN)):
+            ds.remove(BIN)
+            yield "built", Path(own)
         if "built" in due and at != str(folder) and "pyvenv.cfg" in fs and venv(at):
             ds.clear()                                            # an environment, its own caches with it
             yield "built", Path(at)
@@ -297,6 +303,24 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
         except OSError as e:
             stuck.append(e)
         return False
+
+    def left(folder: Path, at: Path) -> bool:
+        """Is nothing of the worker whose record is `folder` left at its ground `at`, so its record may go? One that is there is deleted
+        where it stands, never moved (from another disk that is a copy onto this one), its KEEP folders in the record first; where
+        one of those will not be copied, or a process holds any of it, both stay. One that is not there is gone, unless its disk is
+        only not mounted now, the setting naming it still: then the record waits for it."""
+        if not os.path.lexists(at):
+            return at.parent != disk or workers.mount(at) is not None
+        try:
+            if at.name != folder.name:                    # the daemon names each by its worker's id: anything else is no worker's
+                raise OSError(f"the ground of worker {folder.name} is not a folder of its own: {at}")
+            if not dry:
+                opened(at)                                # a folder in it left shut may hold a KEEP too, and it goes now
+                workers.keep_out(folder)
+        except (OSError, RecursionError) as e:
+            stuck.append(e if isinstance(e, OSError) else OSError(str(e)))
+            return False
+        return delete("ground", at, at.parent)
     try:
         conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
         days, ledger, busy = keep(conf), Ledger(state / "ledger.sqlite"), held(proc)
@@ -334,16 +358,18 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                     if sid not in bound and max(s.st_mtime for p in paths for s in tree(p)) < now - max(days["transcripts"], 1) * DAY:
                         for p in paths:
                             move("transcripts", p, f"projects/{d.name}/{p.relative_to(d)}")
-        root = worker_settings(state, dict(conf.get("workers", {}))).root.resolve()
+        ws = worker_settings(state, dict(conf.get("workers", {})))
+        root, disk = ws.root.resolve(), ws.scratch
         machine = set[str]()                              # the machine room's name; a rooms.toml gone or not read names none, so no
         with contextlib.suppress(OSError, ValueError, KeyError, AttributeError):    # worker's scratch goes and the rest of the sweep does
             machine = {str(n) for n, c in load_toml(private / "rooms.toml")["rooms"].items() if c.get("role") == "machine"}
         for w in ledger.workers(limit=10**6):
             folder = Path(str(w["staging"] or ""))
+            at = workers.ground(folder)                   # where it stood: its record, or a folder on the workers' disk
             if (w["finished"] and w["finished"] < now - days["workers"] * DAY and folder.is_absolute() and folder.is_dir()
                     and folder.parent.resolve() == root):
-                gone = [p / project_dir(folder.resolve()) for p in projects]  # its own Claude Code project folder goes with it
-                if move("workers", folder, f"workers/{folder.name}"):
+                gone = [p / project_dir(x.resolve()) for x in dict.fromkeys((folder, at)) for p in projects]  # its own Claude Code project folder goes with it
+                if (at == folder or left(folder, at)) and move("workers", folder, f"workers/{folder.name}"):
                     for d in filter(Path.is_dir, gone):
                         move("workers", d, f"projects/{d.name}")
             due = {k for k in ("pytest", "built", "scratch_workers") if w["finished"]
@@ -351,13 +377,13 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
             if w["exit"] != "done" or w["room"] not in machine:           # one that was cut keeps all: it may hold work no commit has
                 due.discard("scratch_workers")
             if due and folder.is_absolute() and folder.is_dir() and not folder.is_symlink() and folder.parent.resolve() == root:
-                trees, gone = list(rebuilt(folder, due)), list[Path]()    # its scratch first, each with the trees in it, counted once
-                if "scratch_workers" in due and not os.path.lexists(folder / ".git"):    # the folder a repository: its folders are its files
+                trees, gone = list(rebuilt(at, due, at != folder)), list[Path]()    # its scratch first, each with the trees in it, counted once
+                if "scratch_workers" in due and not os.path.lexists(at / ".git"):    # the folder a repository: its folders are its files
                     with contextlib.suppress(OSError):                    # one that will not be listed keeps all, and the sweep goes on
-                        gone = [p for p in sorted(folder.iterdir()) if spent(p, trees) and delete("scratch_workers", p, folder)]
+                        gone = [p for p in sorted(at.iterdir()) if spent(p, trees) and delete("scratch_workers", p, at)]
                 for kind, p in trees:                                     # the rest of the folder waits its days
                     if not any(p.is_relative_to(g) for g in gone):
-                        delete(kind, p, folder)
+                        delete(kind, p, at)
         runs = (state / "jobs").resolve()
         for j in ledger.job_runs(limit=10**6):           # ended and delivered past its days; one marked undelivered stays, and
             folder = Path(str(j["folder"] or ""))        # a watch's finding held (its output is what its room is told)
@@ -445,7 +471,7 @@ def note(work: Path, took: list[str], now: float, days: float) -> None:
 def main(private: Path, state: Path, dry: bool = False, now: float | None = None, proc: Path = PROC) -> int:
     """A line per kind that moved, every kind on a dry run; the run kept in <state>/retention.json (never a dry one)."""
     r = run(private, state, dry, now, proc)
-    for kind in DAYS if dry else r["kinds"]:                         # a dry run names every kind, zeros too
+    for kind in dict.fromkeys([*DAYS, *r["kinds"]]) if dry else r["kinds"]:     # a dry run names every kind, zeros too, and a ground when there is one
         n, nbytes = r["kinds"].get(kind, (0, 0))
         verb = ("would be " if dry else "") + ("deleted" if kind.endswith("trash") or kind in DELETED else "moved to the trash")
         print(f"{kind}: {n} {verb}, {words.size(nbytes)}")

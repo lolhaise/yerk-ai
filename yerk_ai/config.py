@@ -293,7 +293,12 @@ YERKD_WORDS = {
                 "hold_most": "minutes a worker waits in line while the PC is held; past them it starts anyway once its account "
                              "has room, its card saying so; 0 lets it wait with no limit (default 60)",
                 "compact_window": "tokens a worker's session keeps before Claude Code compacts it, kept within 100,000 to "
-                                  "1,000,000 as a room's is; 0 leaves it to the model (default: the window of the room it starts for)"},
+                                  "1,000,000 as a room's is; 0 leaves it to the model (default: the window of the room it starts for)",
+                "scratch": "a folder on a disk of its own for the work workers throw away: each new worker but a room with people's "
+                           "stands and writes in a folder of its own there, while its report, its tasks, its card and its record "
+                           "stay under root; an absolute path outside the state folder, or yerkd does not start. While that disk is "
+                           "not mounted or under 15 percent of it is free, a new worker works under root, and a problem says so. "
+                           "Taken out again, the workers there are still followed, read and swept (default none)"},
     "sites": {"room": "the room that owns the outside site families (yerk_ai/sites.py, `yerk sites`): their largest asks and each "
                       "pause reach it as the lines `yerk sites pending` prints, and it or the owner alone lifts a pause or seeds a "
                       "standing grant. No [sites] table: the keeper is off and every caller runs on its own rules alone (default none)",
