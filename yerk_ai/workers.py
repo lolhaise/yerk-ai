@@ -18,6 +18,8 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   private layer's secrets/ (its own account's token alone comes back, read-only) and every room's
   folder are not there at all (Systemd.sandbox), so a worker spends no money outside the daemon's
   tools, their gates and the ledger.
+- The workers' disk ([workers] scratch): with it set a worker stands and writes in <scratch>/<id>, its ground, and all of the
+  above stays in the staging folder, its record, its report and its tasks copied there as it writes them (ground, carry).
 - The card: one per worker, in the room that started it or the room named in the call: its state,
   the time so far against the cap ("3 min of 15", refreshed each minute), then one row per TASKS.md
   line, ticked as the worker ticks them. An inotify watch on the folder wakes the daemon when a file
@@ -254,6 +256,12 @@ ADDONS_WAIT = 10.0              # seconds its add-ons unit has to open its socke
 PEOPLE_ADDON = "YERK_PEOPLE_WORKER"   # 1 in the env of each add-on its add-ons unit serves (a people room's worker's alone): web_browser
                                     # then starts only with a room named, never on the worker's own folder
 UNIT_GIT = ".git-unit"          # a hidden worker's worktree's .git from its end on (needs.tidy): out here it names another's record
+# [workers] scratch (barred, carry): of its disk's blocks, the part that is free or no new worker stands there; the copies one carry makes of a file at most
+LEAST, CARRIES = 0.15, 20
+# told to a worker with a ground, after its report's line (Workers.start); {report}: its record's
+ON_DISK = ("- Your folder is on a disk for work that is thrown away: what must outlive it goes in the report, or in a folder of yours holding a "
+           "file named KEEP. If a write there says \"No space left on device\", empty a big file of yours with `truncate -s 0 FILE` (a deleted "
+           "one keeps its space for a day), or write the report to {report} and end.\n")
 
 
 @dataclass
@@ -278,6 +286,7 @@ class Settings:
     hold_key: str = "[needs] hold"      # the key the hold file came from, as the machine room's line names it
     hold: str = ""                      # the hold file a worker's start waits on: [workers] hold when set, else [needs] hold; "" none
     compact_window: int | None = None   # its autoCompactWindow in tokens, clamped; None (unset): the starting room's; 0: the model's
+    scratch: Path | None = None         # the folder on a disk of its own a new worker's ground is made in (ground); None: it stands in its record
 
 
 def settings(state: Path, conf: dict[str, Any], budgets: dict[str, Any] | None = None,
@@ -297,7 +306,19 @@ def settings(state: Path, conf: dict[str, Any], budgets: dict[str, Any] | None =
                     hold_key="[workers] hold" if own else "[needs] hold",
                     hold_minutes=hold.minutes(needs.get("hold_minutes"), hold.MINUTES),
                     hold_most=hold.minutes(conf.get("hold_most"), HOLD_MOST),
-                    compact_window=int(conf["compact_window"] or 0) if "compact_window" in conf else None)
+                    compact_window=int(conf["compact_window"] or 0) if "compact_window" in conf else None, scratch=scratch(conf, state))
+
+
+def scratch(conf: dict[str, Any], state: Path) -> Path | None:
+    """[workers] scratch, None when it is not set: an absolute folder (after ~), its links read, that is neither the state folder,
+    in it nor holding it; any other value stops yerkd at its start, as a home misspelt does, since a worker would then stand in
+    the current folder of whoever started yerkd, or among the rooms' own."""
+    if "scratch" not in conf:
+        return None
+    at, own = Path(os.path.expanduser(str(conf["scratch"]))), state.expanduser().resolve()
+    if not at.is_absolute() or (real := at.resolve()).is_relative_to(own) or own.is_relative_to(real):
+        raise SystemExit(f"yerkd.toml: [workers] scratch must be an absolute folder outside the state folder and not around it, not {conf['scratch']!r}")
+    return real
 
 
 def home(conf: dict[str, Any]) -> str:
@@ -629,8 +650,8 @@ class Systemd:
     as its memory ceiling with no swap past it, and outlives a kill for memory (OOMPolicy=continue)."""
 
     def __init__(self, state: Path | None = None, hidden: Sequence[Path] = (), memory_max: str = MEMORY_MAX, home: str = "open",
-                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None):
-        self.state, self.hidden, self.memory_max = state, tuple(hidden), memory_max
+                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None, scratch: Path | None = None):
+        self.state, self.hidden, self.memory_max, self.scratch = state, tuple(hidden), memory_max, scratch
         self.home, self.reach, self.hold = home, reach or (lambda: ()), hold or (lambda: "")
 
     def hides(self, spec: dict[str, Any]) -> bool:
@@ -657,7 +678,8 @@ class Systemd:
         worker's own token, bound back read-only for its first step) and every room's folder (its
         token, settings and override) not there at all. The worker secret stays readable: a worker's
         read-only memory tools reach the daemon with it. PrivateUsers is what lets a user manager set
-        up the mounts. A worker the home is hidden from (hides) gets `walled` instead."""
+        up the mounts. One with a ground has the workers' folder on that disk read-only too and its own ground writable, so none
+        writes another's. A worker the home is hidden from (hides) gets `walled` instead."""
         if self.state is None:
             return []
         if self.hides(spec := self._spec(folder)):
@@ -665,6 +687,8 @@ class Systemd:
         config = Path(env.get("CLAUDE_CONFIG_DIR") or folder)
         rw = [folder, *([config] if config != folder and config.is_relative_to(self.state) else [])]
         props = ["PrivateUsers=yes", f"ReadOnlyPaths={self.state}", *(f"ReadWritePaths={p}" for p in rw)]
+        if (at := ground(folder)) != folder:
+            props += [f"ReadOnlyPaths={at.parent}", f"ReadWritePaths={at}"]
         # its own gate (the spec the hook reads on every call, the hook, its tools) stays as the daemon wrote it: each file
         # read-only inside the writable folder, so no tool, shell shape or program of the worker's rewrites, moves or removes it
         props += [f"ReadOnlyPaths={folder / n}" for n in GATE_FILES if (folder / n).is_file()]
@@ -702,11 +726,11 @@ class Systemd:
 
     def walled(self, spec: dict[str, Any], folder: Path, env: dict[str, str]) -> list[str]:
         """A hidden home's unit: the home an empty read-only filesystem (systemd.exec's TemporaryFileSystem), the state folder
-        too where it lives outside it (_roots), with only what the worker's job reaches bound back (back); its own gate files
-        read-only, and a hidden path outside both (a private secrets/ elsewhere), as an open unit has them; then the DOORS
+        too where it lives outside it, and the workers' disk (_roots), with only what the worker's job reaches bound back
+        (back); its own gate files read-only, and a hidden path outside both (a private secrets/ elsewhere), as an open unit has them; then the DOORS
         that are there shut (the resolver's file back when it lives under one), its own folder of the cgroup tree back
         read-only (own_cgroup) and the WALLS."""
-        roots, token = self._roots(), env.get("YERK_TOKEN_FILE", "")
+        roots, token = self._roots(spec), env.get("YERK_TOKEN_FILE", "")
         props = ["PrivateUsers=yes", *(f"TemporaryFileSystem={r}:ro" for r in roots)]
         for p, how in self.back(spec, folder, env):
             if how == "hide":                 # its room's browser folder: a tmpfs of its own, no source to resolve (systemd lays
@@ -735,26 +759,28 @@ class Systemd:
         """What a hidden home binds back, as (path, "rw" | "ro" | "repo", "-" after one the daemon names that may be missing;
         "hide": a tmpfs over it, no bind), each once and only when it is there (or "-", "hide") and inside what is hidden
         (_roots): the worker's own folder read and write (its
-        Claude config folder in it: own), its account's token read-only, and for a worker that is not a need's its room's work
+        Claude config folder in it: own) and its ground, its account's token read-only, and for a worker that is not a need's its room's work
         folder as an open unit has it; of the state folder only `docs` (the public docs mirror), the same need's other workers'
-        folders (_kin) and, for a worker with yerk_tools, the two files its memory server reads (_server), all read-only; and
-        what `reach` names. Never ~/.ssh, ~/.netrc, an account's folder (its own too), the owner's uv cache, the private folder,
+        folders (_kin), each with its ground, and, for a worker with yerk_tools, the two files its memory server reads
+        (_server), all read-only; and what `reach` names. Never ~/.ssh, ~/.netrc, an account's folder (its own too), the owner's uv cache, the private folder,
         a workspace of the owner's, or the state's ledger, memory, texts, logs, web cache, trash, rooms or another need's or a
         room's worker. A people room's worker's (its spec says `people`): its own folder, its token, its room's work folder (its
         browser folder hidden, "hide": the web plug-in's form browser holds its profile by path in the worker's add-ons unit,
         outside this one, and nothing here reads it; a mount with no source, so no rename of the room's shell can turn it onto
         another folder, as a bind's source path, which systemd resolves and mounts later, could) and layer, Yerk's checkout (its .git
         shut: _gitless), the python the daemon runs, each python's site-packages, the trash a delete becomes and yerkd.json for
-        its memory server, the last six read-only; no repository's .git, uv cache, docs, kin, gate or worker secret."""
-        room, token, roots, state = self._bound(spec), env.get("YERK_TOKEN_FILE", ""), self._roots(), self.state or folder
+        its memory server, the last six read-only; no repository's .git, uv cache, docs, kin, gate or worker secret, and nothing of the
+        workers' disk, where none of its room's stands."""
+        room, token, roots, state = self._bound(spec), env.get("YERK_TOKEN_FILE", ""), self._roots(spec), self.state or folder
         work = [(state / "rooms" / room / "work", "rw-")] if room and "/" not in room and room not in (".", "..") and not spec.get("need") else []
         shut = [(state / "rooms" / room / "work" / "browser", "hide")] if work else []   # its form browser's profile (daemon wall)
         trash = shutil.which(t) if (t := str((dict(spec.get("gate") or {}).get("trash") or [""])[0])) else None
         people = [(folder, "rw"), *([(Path(token), "ro-")] if token else []), *work, *shut, *([(Path(str(spec["layer"])), "ro")] if spec.get("layer") else []),
                   (PACKAGE.parent, "ro"), *((p, "ro") for p in pythons()), *((p, "ro") for p in sites()), *([(Path(trash), "ro")] if trash else []),
                   *([(state / "yerkd.json", "ro")] if spec.get("yerk_tools") else [])]     # its memory server's port; never the worker secret
-        want = people if spec.get("people") else [(folder, "rw"), *([(Path(token), "ro-")] if token else []),
-                *work, (state / "docs", "ro"), *((folder.parent / w, "ro") for w in self._kin(spec) if w != folder.name),
+        own, kin = [Path(str(spec["ground"]))] if spec.get("ground") else [], [folder.parent / w for w in self._kin(spec) if w != folder.name]
+        want = people if spec.get("people") else [(folder, "rw"), *((p, "rw") for p in own), *([(Path(token), "ro-")] if token else []),
+                *work, (state / "docs", "ro"), *((p, "ro") for k in kin for p in dict.fromkeys((k, ground(k)))),
                 *(self._server() if spec.get("yerk_tools") else ()), *self.reach()]
         out: list[tuple[Path, str]] = []
         for p, how in want:
@@ -790,10 +816,12 @@ class Systemd:
             return []
         return [(self.state / "yerkd.json", "ro"), (Path(named), "ro")] if self.state and named else []
 
-    def _roots(self) -> list[Path]:
-        """What a hidden home hides whole: the home, and the state folder where it lives outside it."""
-        home = Path.home()
-        return [home, *([self.state] if self.state and not self.state.is_relative_to(home) else [])]
+    def _roots(self, spec: dict[str, Any] | None = None) -> list[Path]:
+        """What a hidden home hides whole: the home, the state folder where it lives outside it, and the whole disk workers' grounds are
+        on ([workers] scratch, while it is mounted; with the setting taken out since, the one the ground of `spec` is on)."""
+        home, state = Path.home(), [self.state] if self.state else []
+        disks = [d for p in (self.scratch, (spec or {}).get("ground")) if p and (d := mount(Path(p)))]
+        return [home, *(p for p in dict.fromkeys([*state, *disks]) if not p.is_relative_to(home))]
 
     def _fence(self, room: str, token: str) -> list[tuple[Path, Path | None]]:
         """Each hidden path with what comes back inside it, for a worker of `room` (_room's) whose own token file is `token`:
@@ -813,7 +841,7 @@ class Systemd:
         """A hidden home's fence, as _fence's for an open one: what is hidden whole (_roots) with all it binds back (back),
         each of the DOORS that is there with nothing (the cgroup tree with the unit's own folder), and a hidden path outside
         both with its token. The one reading the unit (walled) and the question (unseen) share for a hidden worker."""
-        roots, token, back = self._roots(), env.get("YERK_TOKEN_FILE", ""), self.back(spec, folder, env)
+        roots, token, back = self._roots(spec), env.get("YERK_TOKEN_FILE", ""), self.back(spec, folder, env)
         backs = tuple(p for p, how in back if how != "hide")       # a hidden one (its room's browser folder) is hidden here too
         out = [(r, backs) for r in roots] + [(p, ()) for p, how in back if how == "hide"]
         out += [(p, (own_cgroup(UNIT + folder.name),) if p == CGROUP else ()) for p, _ in DOORS if p.exists()] + [(g, ()) for g in self._gitless(spec)]
@@ -864,9 +892,14 @@ class Systemd:
 
     def start(self, unit: str, argv: list[str], env: dict[str, str], cwd: Path, out: Path, err: Path, cap: float, post: list[str]) -> None:
         """systemd-run for one worker: argv the unit's main process, or for a worker the home is hidden from (hides) the child of
-        INIT, process 1 of the unit's own process list (PrivatePIDs, WALLS), which reaps every orphan and ends as argv ends."""
-        cmd = ["systemd-run", "--user", "--unit", unit, "--collect", "--quiet", "--working-directory", str(cwd),
-               "--description", f"Yerk AI worker {unit.removeprefix(UNIT)}",
+        INIT, process 1 of the unit's own process list (PrivatePIDs, WALLS), which reaps every orphan and ends as argv ends.
+        `cwd` is its record; one with a ground (its spec says) stands there, and only while that disk is mounted, which systemd
+        asks too as the unit starts: else OSError in barred's words, never a start that would write on the root."""
+        at, disk = ground(cwd), None
+        if at != cwd and (disk := mount(at)) is None:
+            raise OSError(words.SCRATCH_GONE)
+        cmd = ["systemd-run", "--user", "--unit", unit, "--collect", "--quiet", "--working-directory", str(at),
+               *(["-p", f"AssertPathIsMountPoint={disk}"] if disk else []), "--description", f"Yerk AI worker {unit.removeprefix(UNIT)}",
                "-p", f"RuntimeMaxSec={max(1, int(cap))}", "-p", f"StandardOutput=append:{out}",
                "-p", f"StandardError=append:{err}", "-p", f"ExecStopPost={unit_line(*post)}",
                "-p", "KillMode=control-group", "-p", "TimeoutStopSec=20",
@@ -875,7 +908,7 @@ class Systemd:
                *[f"--setenv={k}={v}" for k, v in env.items()], "--", *(init(argv) if self.hides(self._spec(cwd)) else argv)]
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         if p.returncode:
-            raise OSError(f"systemd-run exited {p.returncode}: {p.stderr.strip()[:300]}")
+            raise OSError(words.SCRATCH_GONE if disk and mount(at) is None else f"systemd-run exited {p.returncode}: {p.stderr.strip()[:300]}")
 
     def serve(self, unit: str, argv: list[str], env: dict[str, str], cwd: Path, cap: float, sockets: Sequence[Path]) -> None:
         """systemd-run for a people room's worker's add-ons (serve_addons), a unit of its own so a daemon restart leaves them
@@ -1169,7 +1202,13 @@ def post(folder: Path) -> int:
     (oom_kills; left out when it cannot be read), in exit.json (written whole, then renamed). A hidden worker's command ran
     behind INIT (its spec says hidden: Workers._launch), which ends 137 where the kernel's KILL ended the command: with a kill
     for memory counted, that end is written as systemd tells it of a main process killed for memory (signal, killed KILL), so
-    every reader of the record (for_memory, oom_note, cut_off, the ledger's detail) reads it as an open unit's."""
+    every reader of the record (for_memory, oom_note, cut_off, the ledger's detail) reads it as an open unit's. First its report and
+    its tasks from its ground (carry), so its record has its last words with the daemon down too; whatever that meets is a line
+    in its log, and the exit is written all the same: with none the worker would be lost."""
+    try:
+        carry(folder)
+    except Exception as e:
+        print(f"its report and its tasks were not copied from its ground ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
     rec: dict[str, Any] = {"result": os.environ.get("SERVICE_RESULT", ""), "code": os.environ.get("EXIT_CODE", ""),
                            "status": os.environ.get("EXIT_STATUS", ""), "ended": round(time.time(), 3)}
     if (n := oom_kills()) is not None:
@@ -1271,6 +1310,88 @@ def own_file(folder: Path, *parts: str, most: int, tail: bool = False) -> bytes 
         return None
     finally:
         os.close(fd)
+
+
+# a worker's ground ([workers] scratch): the folder it stands and writes in, on a disk of its own, beside its record
+def mount(folder: Path) -> Path | None:
+    """The mount point `folder` is on, the nearest at or above it; None for the root's and for one the home folder lies under: what
+    is written there lands on the owner's own disk."""
+    at = next((p for p in (folder, *folder.parents) if os.path.ismount(p)), None)
+    return None if at is None or Path.home().resolve().is_relative_to(at) else at
+
+
+def ground(folder: Path) -> Path:
+    """Where the worker whose record is `folder` stands: the folder its worker.json names as `ground`, else `folder`. The daemon writes
+    that file and every unit has it read-only, so it is the one word on it: [workers] scratch is read at a start and for no worker
+    already made, so with it taken out again those on that disk are still followed, read and swept. Asked of a record, never of a
+    ground: a worker.json in there would be the worker's own. Read here, not through the launcher's class, as started_for reads it."""
+    try:
+        at = json.loads((folder / "worker.json").read_text()).get("ground")
+    except (OSError, ValueError, AttributeError):        # none, or no table: it stands in its record
+        return folder
+    return Path(at) if isinstance(at, str) and os.path.isabs(at) else folder
+
+
+def barred(scratch: Path) -> str:
+    """Why no new worker may stand on the disk `scratch` is on, in words, else "": it is not mounted, or less than LEAST of its blocks
+    are free to this user. That worker stands on the root, as with no such setting (Workers.start): none is stopped by this disk."""
+    try:
+        at = mount(scratch)
+        free = os.statvfs(at) if at else None
+    except OSError:                                      # gone between the two
+        free = None
+    return words.SCRATCH_GONE if free is None else words.SCRATCH_FULL if free.f_bavail < LEAST * free.f_blocks else ""
+
+
+def carry(folder: Path) -> None:
+    """A worker's report and tasks copied from its ground to its record `folder`, where the card, the relay and `worker report` read
+    them; nothing for one that stands in its record. A copy, since a worker edits the two any way it likes, and `sed -i` renames
+    a new file over a link and is refused by a bound one. Each is copied when it is there as a regular file (own_file), not empty (a
+    write that found no space), other than the record's and changed no earlier than it, by ctime, which a rename moves too: a report
+    written straight to the record, the disk full, is never lost to the older one; a record that is empty (a power cut can leave a
+    file just made so) always gives way. And again, CARRIES times at most, while the record's is this call's own copy and the
+    ground's another: a write that lands under a copy has the earlier time of the two."""
+    if (at := ground(folder)) == folder:
+        return
+    for name in (REPORT, TASKS):
+        mine: bytes | None = None
+        with contextlib.suppress(FileNotFoundError):     # one taken away between two reads: no file
+            for _ in range(CARRIES):
+                new, old = (own_file(p, name, most=TAIL_MOST) for p in (at, folder))
+                if not new or new == old or old and old != mine and \
+                        os.lstat(at / name).st_ctime_ns < os.lstat(folder / name).st_ctime_ns:
+                    break
+                with nolink.Folder(folder.parent, folder.name, make=False) as f:
+                    f.write(name, mine := new)
+
+
+def keep_out(folder: Path) -> None:
+    """Each top folder of a worker's ground that holds a file named KEEP, copied whole to its record `folder`, which outlives that disk's
+    clocks; one that is there already is left as it is. A real folder with a regular KEEP alone (retention.kept's rule), copied under
+    a name of its own and then renamed, so no half of one ever stands there; a link in it stays a link, never followed, and a FIFO, a
+    socket or a device is left out. One that will not be copied keeps no other from it: the first such error is raised at the end."""
+    from .retention import KEEP, opened                  # late: retention reads this module
+    if (at := ground(folder)) == folder:
+        return
+
+    def aside(d: str, names: list[str]) -> list[str]:
+        return [n for n in names if stat.S_IFMT(os.lstat(os.path.join(d, n)).st_mode) not in (stat.S_IFREG, stat.S_IFDIR, stat.S_IFLNK)]
+    bad: Exception | None = None
+    for sub in sorted(at.iterdir()):
+        to, tmp = folder / sub.name, folder / f".keep-{secrets.token_hex(4)}.tmp"
+        if sub.is_symlink() or not os.path.isfile(sub / KEEP) or os.path.islink(sub / KEEP) or to.is_dir() and not to.is_symlink():
+            continue
+        try:
+            shutil.copytree(sub, tmp, symlinks=True, ignore=aside)
+            if to.is_symlink():                          # a link at its name (the record's own `ground` too) is replaced, never followed
+                to.unlink()
+            tmp.rename(to)
+        except (OSError, RecursionError) as e:
+            bad = bad or e
+            opened(tmp)
+            shutil.rmtree(tmp, ignore_errors=True)
+    if bad is not None:
+        raise bad
 
 
 def cut(text: str, most: int) -> str:
@@ -1623,6 +1744,8 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
         lines += words.wrap(note)
     if end is not None and (note := oom_note(end)):
         lines.append(words.line(note))
+    if end is not None and end["exit"] == "did not start" and end.get("detail") == words.SCRATCH_GONE:   # its disk went while it waited in line
+        lines += words.wrap(words.SCRATCH_GONE)
     lines += words.wrap(said)
     current = next((i for i, (t, _) in enumerate(items) if not t), None)
     stuck = words.WORKING if end is None else words.NOT_DONE if mark == words.NOT_DONE else words.WAITING
@@ -1749,13 +1872,16 @@ class Workers:
         self.due: set[str] = set()
         self.seen: dict[str, bytes] = {}
         self.unread: dict[str, dict[str, Any]] = {}
+        # a worker's id to the lock its carries take in turn (_carry), and the ids of those with one waiting already
+        self.carries: dict[str, asyncio.Lock] = {}
+        self.behind: set[str] = set()
         self.rooms, self.channels, self.room_confs, self.models = rooms, channels, room_confs, models or {}
         self.window = window       # a room's compaction window by its name (the daemon's Yerkd.window): its workers' unless [workers] says
         # a unit sees the state folder read-only, its own folder writable and `hidden` not at all
         # (the daemon's: the install's secret, every room's folder, the private layer's secrets/); Systemd.sandbox;
         # and every unit gets [workers] memory_max as its memory ceiling; with [workers] home hidden, the home is not there
         # but what `reach` names (the daemon's: its repositories, the toolchains, the gate)
-        self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold)
+        self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold, conf.scratch)
         self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external (room_gate)
         self.key_file: Callable[[Path], bool] = lambda p: False      # is a path a key file (the daemon's, Yerkd.key_file): never a brief
         self.people_paths: dict[str, list[str]] = {}     # each room with people's own files, by its name: the daemon's (room_gate)
@@ -1841,6 +1967,11 @@ class Workers:
     def _changed(self, d: Path, name: str) -> None:
         if (row := self.live.get(d.name)) is None:
             return
+        if d != Path(row["staging"]):                    # its ground: its report and its tasks go to its record, whose own watch
+            if name in (REPORT, TASKS) and d.name not in self.behind:   # shows them; any other name in there says nothing, an
+                self.behind.add(d.name)                  # exit.json or a problems.jsonl the worker made least of all
+                self._spawn(self._carry(row))
+            return
         if name == TASKS:
             self._spawn(self._show(row))
         elif name == PROBLEMS and d.name not in self.due:   # one look waiting at most, whatever the worker's shell does
@@ -1848,6 +1979,43 @@ class Workers:
             self._spawn(self._problems(row))
         elif name == EXIT:
             self._spawn(self.complete(d.name))
+
+    def _follow(self, row: dict[str, Any]) -> None:
+        """The watch on a worker's record, and on its ground when it has one (_changed). A ground that is not there, its disk not
+        mounted, is one log line: the worker is followed by its record, and every worker after it as ever."""
+        if self.watch is None:
+            return
+        self.watch.add(d := Path(row["staging"]))
+        try:
+            if (at := ground(d)) != d:
+                self.watch.add(at)
+        except OSError as e:
+            log.warning("worker %s: its folder on the workers' disk is not watched (%s); its files there are looked at each minute", row["id"], e)
+
+    def _unfollow(self, row: dict[str, Any]) -> None:
+        if self.watch:
+            for p in dict.fromkeys((d := Path(row["staging"]), ground(d))):
+                self.watch.drop(p)
+
+    async def _carry(self, row: dict[str, Any]) -> bool:
+        """A worker's report and tasks from its ground to its record (carry), off the loop, one at a time for each worker; whether it
+        has a ground: for one with none nothing is waited for. An error is one log line and never a card's, a pass's or an end's."""
+        wid, d = str(row["id"]), Path(row["staging"])
+        if ground(d) == d:
+            self.behind.discard(wid)
+            return False
+        async with self.carries.setdefault(wid, asyncio.Lock()):
+            self.behind.discard(wid)                     # what changes from here on asks for the next one
+            try:
+                await asyncio.to_thread(carry, d)
+            except Exception as e:
+                self._once(f"carry {wid}", "worker %s: its report and its tasks were not copied from its ground (%s: %s)", wid, type(e).__name__, e)
+        return True
+
+    async def _card(self, row: dict[str, Any]) -> None:
+        """A running worker's card shown again, what its ground took since in its record first; not one that ended meanwhile."""
+        if not await self._carry(row) or str(row["id"]) in self.live:
+            await self._show(row)
 
     async def _problems(self, row: dict[str, Any]) -> None:
         """A look at a running worker's problems, as its folder's watch asks for one: file_problems, which waits for nothing."""
@@ -2070,6 +2238,8 @@ class Workers:
         `stay`: it must have its own account: never moved, it waits in that account's line (given `now`, starts there past it).
         `addons`: the room's own add-on tools the worker gets (room_addons), refused whole when one is not given; the room's
         worker_addons come with every start, whoever calls it (with_defaults).
+        With [workers] scratch it stands in a folder made for it on that disk, its ground, beside its record `d`; with the disk not
+        mounted or nearly full (barred), or no folder to be made there, on the root as without the setting.
         `people`: a room with people behind its own wall started it (handle): its room's own model, tools and worker_addons
         (a start's `addons` picks among them), its cap PEOPLE_CAP at most, its unit hidden with its room's layer, its memory
         server under a token of its own (token_room) and its add-ons served from outside its unit (serve_addons)."""
@@ -2106,35 +2276,55 @@ class Workers:
                 return {"ok": False, "line": words.WORKER_HERE_BROWSER}
         if people:                                          # its spec's from the start: its unit, its gate and its fence read them
             more = {**(more or {}), "people": True, "layer": str(layer), "token_file": own_token(acct), "gate": gate}
+        disk = None if people else self.conf.scratch        # [workers] scratch: a room with people's worker stands on the root as ever
+        off = barred(disk) if disk else ""                  # why this one may not stand there: it is then as on an install without it, and that is said
         wid = uuid.uuid4().hex[:6]
         while self.ledger.worker_get(wid):
             wid = uuid.uuid4().hex[:6]
         d = self.conf.root / wid
-        aside, work = d / "work" if people else d, self.state / "rooms" / room / "work"   # its add-ons' own folder (named its room); its room's work folder
-        given = served(with_defaults(conf, ({}, []), wid, aside, room)) if people else room_addons(conf, addons, wid, d) if addons else ({}, [])
+        stand = disk / wid if disk and not off else d       # its ground: where it stands and writes; `d` is its record
+        aside, work = d / "work" if people else stand, self.state / "rooms" / room / "work"   # its add-ons' own folder (named its room); its room's work folder
+        given = served(with_defaults(conf, ({}, []), wid, aside, room)) if people else room_addons(conf, addons, wid, stand) if addons else ({}, [])
         if isinstance(given, str):
             return {"ok": False, "error": given}
         if people and (bad := picked(conf, addons or [], given, wid, aside)):
             return {"ok": False, "line": words.WORKER_HERE_ADDON.format(addons=", ".join(given[1]) or "none", name=bad)}
-        given = given if people else with_defaults(conf, given, wid, d)
+        given, rows = given if people else with_defaults(conf, given, wid, stand), "".join(f"- [ ] {t}\n" for t in tasks or [])
         d.mkdir(mode=0o700, parents=True)
+        if stand != d:                                      # made whole with its brief and tasks, or this one stands on the root too
+            try:
+                stand.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                stand.mkdir(mode=0o700)
+                (stand / "BRIEF.md").write_text(brief)
+                if tasks:
+                    (stand / TASKS).write_text(rows)
+                (d / "ground").symlink_to(stand)            # for a person who opens the record; no code reads it
+            except OSError as e:
+                log.warning("worker %s: its folder on the workers' disk could not be made (%s)", wid, e)
+                stand, off = d, words.SCRATCH_SHUT
+                for t in given[0].values():                 # its add-ons work where it does (room_addons)
+                    t["env"]["YERK_WORK_DIR"] = str(d)
+        if off:                                             # said as a problem of its own (file_problems), before its server can add one
+            (d / PROBLEMS).write_text(json.dumps({"at": int(time.time()), "kind": "other", "what": words.SCRATCH_ROOT.format(why=off)}) + "\n")
+        own: dict[str, Any] = {"ground": str(stand)} if stand != d else {}   # in its spec and its start's answer
         cap = (min(cap_minutes if cap_minutes > 0 else PEOPLE_CAP, PEOPLE_CAP) if people else cap_minutes or self.conf.cap_minutes) * 60
         report, tasks_md = d / REPORT, d / TASKS
         bind, yerk = str((more or {}).get("bind") or ""), [t for t in WORKER_TOOLS if t in self.conf.yerk_tools]   # one list: words, worker.json, server
         hide = self.launcher.hides({**(more or {}), "room": room})            # [workers] home: as the unit will read it
-        if (unseen := self.launcher.unseen(room, bind, own_token(acct), named(brief), {**(more or {}), "yerk_tools": yerk}, d)):   # told,
+        if (unseen := self.launcher.unseen(room, bind, own_token(acct), named(brief), {**(more or {}), "yerk_tools": yerk, **own}, d)):   # told,
             log.info("worker %s: its brief names %d path(s) its unit hides", wid, len(unseen))   # never refused: a brief may quote what it never reads
         (d / "BRIEF.md").write_text(brief)
         if tasks:
-            tasks_md.write_text("".join(f"- [ ] {t}\n" for t in tasks))
+            tasks_md.write_text(rows)
         prompt = d / "PROMPT.md"
         prompt.write_text(
             f"You are a Yerk AI worker: a headless Claude Code run with one brief, started from room {room}.\n"
-            f"- Your folder is {d}. Write your files there unless the brief names another place.\n"
-            f"- Keep {tasks_md} as your checklist: one \"- [ ] step\" line per step, ticked \"- [x]\" the moment "
+            f"- Your folder is {stand}. Write your files there unless the brief names another place.\n"
+            f"- Keep {stand / TASKS} as your checklist: one \"- [ ] step\" line per step, ticked \"- [x]\" the moment "
             "it is done. The room's card shows these lines as you tick them.\n"
-            f"- Write your report to {report}. Its first line is the one-line result; the card shows it.\n"
-            "- Your last message is the deliverable: end with it, no tool call after it.\n"
+            f"- Write your report to {stand / REPORT}. Its first line is the one-line result; the card shows it.\n"
+            + (ON_DISK.format(report=report) if own else "")
+            + "- Your last message is the deliverable: end with it, no tool call after it.\n"
             "- You have no room session and no subagents. Of Yerk AI's tools you have mcp__yerk__problem, for a brief or a machine that looks broken, "
             + (f"and {' and '.join(f'mcp__yerk__{t}' for t in yerk)} and no other: {'they read' if yerk[1:] else 'it reads'} the memory of the "
                "room that started you, as the room does. Where the brief depends on what the owner or the room said, decided or keeps on "
@@ -2158,7 +2348,7 @@ class Workers:
                 "claude": shutil.which(claude_bin()) or claude_bin(),
                 "tools": [t for t in conf.get("tools") or [] if t in TOOLS] if people else self.conf.tools,
                 "permission_mode": self.conf.permission_mode, "prompt": str(prompt), "report": str(report),
-                "tasks": str(tasks_md), "cap": cap, "gate": {**walled_trash(gate, d), "people_paths": {}} if hide else gate, "audience": self.briefed(room),
+                "tasks": str(tasks_md), **own, "cap": cap, "gate": {**walled_trash(gate, d), "people_paths": {}} if hide else gate, "audience": self.briefed(room),
                 "asked": {"account": account, "tasks": list(tasks or []), "addons": list(addons or []), "now": now,
                           **({"stay": True} if stay else {})},   # its caller's own (Yerkd.worker_limit)
                 "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
@@ -2205,10 +2395,11 @@ class Workers:
             made(wid)
         row["card"], row["held"] = None, held               # `held`: its card says it waits for the PC (never in the ledger)
         self.live[wid] = row
-        if self.watch:
-            self.watch.add(d)
+        self._follow(row)
+        if off:
+            self._spawn(self._problems(row))                # why it works on the root, told now and not at its end
         out = {"ok": True, "id": wid, "unit": row["unit"], "room": room, "account": acct.name, "model": model, "effort": effort,
-               "staging": str(d), "report": str(report), "tasks": str(tasks_md), "cap_minutes": cap / 60,
+               "staging": str(d), **own, "report": str(report), "tasks": str(tasks_md), "cap_minutes": cap / 60,
                **({"addons": given[1]} if given[1] else {}),
                **({"moved": row["moved"]} if row.get("moved") and not people else {}),   # where it went and why; a room with people: no account named
                **({"unseen": unseen, "unseen_note": words.WORKER_UNSEEN.format(
@@ -2373,8 +2564,7 @@ class Workers:
         self.live.pop(wid, None)
         self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing
         self.heard_by.pop(wid, None)
-        if self.watch:
-            self.watch.drop(Path(row["staging"]))
+        self._unfollow(row)
         row.update(waiting=0, unlaunched=True)
         end = {**ending(row, {}, "did not start", words.NOT_LAUNCHED), "unlaunched": True}
         try:
@@ -2449,7 +2639,7 @@ class Workers:
     async def complete(self, wid: str, lost: bool = False, failed: str = "") -> None:
         """Settle the worker once: the last problems it filed, read into the ledger (file_problems, which waits for nothing), the
         ledger row, the card, then the telling half (tell: the hooks, then the relay or the skip), the next in line, its use
-        (keep_use) and the count of the tool's misses. A relay a restart cuts is told again by retell, which never runs this. A
+        (keep_use), its KEEP folders (keep_folders) and the count of the tool's misses. A relay a restart cuts is told again by retell, which never runs this. A
         ledger another process holds past its wait settles nothing (until 2026-12-17 the worker was then in no list until a
         restart): the row goes back among the live ones, out of any line it stood in, with why its start failed when it did, the
         error goes on, and the next minute's pass (reconcile) settles it as what it was."""
@@ -2469,16 +2659,21 @@ class Workers:
         finally:
             await self.next_in_line()                        # the account is free: the next in line starts
             await self.keep_use(wid, Path(row["staging"]))   # its use last: off the loop, in a write of its own
+            await self.keep_folders(wid, Path(row["staging"]))
             self.missed(row, end)
 
     async def _settle(self, wid: str, row: dict[str, Any] | None, lost: bool, failed: str) -> dict[str, Any] | None:
         """complete's ledger half, up to the write that says the row finished: how it ended, None for a row that is gone or
-        finished already. Cut short by the ledger, it is run again whole: nothing before that write is done once only."""
+        finished already. Cut short by the ledger, it is run again whole: nothing before that write is done once only. What its
+        ground holds of its report and its tasks goes to its record first of all (_carry), so a worker lost to a power cut is
+        settled from it; first, since that waits, and no two who complete one worker may both find it unfinished."""
+        if row is not None:
+            await self._carry(row)
         if row is None or (self.ledger.worker_get(wid) or {}).get("finished"):
             return None
         failed = failed or str(row.get("failed") or "")      # a start that failed, its first settle cut short
-        if self.watch:
-            self.watch.drop(Path(row["staging"]))
+        self._unfollow(row)
+        self.carries.pop(wid, None)
         self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing more
         self.heard_by.pop(wid, None)
         if (unit := self.launcher._spec(Path(row["staging"])).get("addons_unit")):
@@ -2526,6 +2721,15 @@ class Workers:
                 self.ledger.worker_set(wid, **use)
         except Exception as e:
             log.warning("worker %s: its use was not recorded (%s: %s)", wid, type(e).__name__, e)
+
+    async def keep_folders(self, wid: str, folder: Path) -> None:
+        """A settled worker's KEEP folders from its ground to its record (keep_out), off the loop; an error is one log line, and the
+        sweep tries again before the ground goes."""
+        try:
+            if ground(folder) != folder:
+                await asyncio.to_thread(keep_out, folder)
+        except Exception as e:
+            log.warning("worker %s: a folder it keeps was not copied from its ground (%s: %s)", wid, type(e).__name__, e)
 
     async def tell(self, row: dict[str, Any], end: dict[str, Any]) -> None:
         """The telling half of completion, run once at the settle and once more when a restart cut the relay (retell): the
@@ -2661,15 +2865,13 @@ class Workers:
             self.keep_token(row)
             if row.get("waiting"):                       # still in line (its account, or the PC): no unit yet, back in line
                 self.live[row["id"]] = row
-                if self.watch:
-                    self.watch.add(d)
+                self._follow(row)
                 log.info("worker %s: back in line for account %s", row["id"], row["account"])
                 continue
             if not exited(d) and (units is None or row["unit"] in units or not await self._gone(row)):
                 self.live[row["id"]] = row
-                if self.watch:
-                    self.watch.add(d)
-                await self._show(row)
+                self._follow(row)
+                await self._card(row)
                 log.info("worker %s: re-attached (unit %s still running)", row["id"], row["unit"])
                 self._spawn(self._problems(row))         # one it filed while the daemon was away
                 if exited(d):                            # it ended between the look and the watch
@@ -2732,7 +2934,7 @@ class Workers:
         if not self.live:
             return
         for row in list(self.live.values()):            # "3 min of 15" moves on; an unchanged card is not edited
-            await self._show(row)
+            await self._card(row)
         try:
             units = await asyncio.to_thread(self.launcher.running)
         except (OSError, subprocess.SubprocessError) as e:
@@ -2805,17 +3007,18 @@ def hid(folder: Path) -> bool:
     return Systemd._spec(folder).get("hidden") is True
 
 
-def linked(tree: Path) -> bool:
+def linked(tree: Path, record: Path | None = None) -> bool:
     """Is this a worktree its repository knows: its .git names a folder of that repository's .git/worktrees, which names it back
     and no other common folder? Git runs out here only on one that is. A hidden worker's never is (its unit's list of worktrees
     is its own), and a .git it wrote to name a repository of its making (in the workers' folders, the workers' uv cache or inside
-    a .git) would have git out here run what that repository's config names."""
+    a .git) would have git out here run what that repository's config names. `record`: its worker's, else the tree's folder is it: a
+    worker with a ground writes both, so in a tree in either the records' folder and the grounds' are refused alike."""
     if tree.is_symlink() or (admin := pointer(tree)) is None:      # a link to another's worktree is that one's, never this worker's
         return False
     try:
-        real = admin.resolve()                           # where it says, judged before any file there is read (no worker's folder)
+        real, record = admin.resolve(), record or tree.parent     # where it says, judged before any file there is read (no worker's folder)
         if not (real == admin and real.parts.count(".git") == 1 and real.parts[-3:-1] == (".git", "worktrees")
-                and not any(real.is_relative_to(d.resolve()) for d in (tree.parent.parent, uv_cache()))):
+                and not any(real.is_relative_to(d.resolve()) for d in (tree.parent.parent, record.parent, ground(record).parent, uv_cache()))):
             return False
         back = (admin / "gitdir").read_text().strip()
         return ((Path(back) if back.startswith("/") else Path(os.path.normpath(admin / back))) == tree.resolve() / ".git"
@@ -2824,14 +3027,15 @@ def linked(tree: Path) -> bool:
         return False
 
 
-def branch(tree: Path, now: float | None = None) -> dict[str, Any]:
+def branch(tree: Path, now: float | None = None, record: Path | None = None) -> dict[str, Any]:
     """A worktree's branch as git has it, so a room checks a worker's claim on its commits (need 134 of 2026-11-21: a plug-in
     worktree's .git is a pointer into the plug-in's own .git, which no room reads, and a commit there is compressed, so a
     relay read neither its head nor its commits): its repository's own checkout (`repo`) and the branch that is on (`base`),
     its branch (None when detached) and head, how many commits each side has that the other lacks, the newest COMMITS of
     those its base lacks (of its own history when that checkout is on no branch, and when its base holds its head, `on_base`:
     a branch landed since), each sha, subject and age, and how many of its files are not committed. Read only: no fetch, no ref, lock or
-    index written, no fsmonitor or signature program run (a clean filter its config names still can); a worktree git cannot read is git's first line of why."""
+    index written, no fsmonitor or signature program run (a clean filter its config names still can); a worktree git cannot read is git's first line of why.
+    `record`: its worker's, which alone says whether its unit hid the home (hid), when the tree is in its ground; else the tree's folder is it."""
     now = time.time() if now is None else now
 
     def git(*a: str) -> subprocess.CompletedProcess[str]:
@@ -2840,7 +3044,7 @@ def branch(tree: Path, now: float | None = None) -> dict[str, Any]:
                                    "-C", str(tree), *a], capture_output=True, text=True, timeout=20)
         except (OSError, subprocess.SubprocessError) as e:
             return subprocess.CompletedProcess([], 127, "", str(e))
-    if hid(tree.parent) or not linked(tree) and ((at := pointer(tree)) is None or at.parent.exists()):   # a pointer to nowhere: git says so itself
+    if hid(record or tree.parent) or not linked(tree, record) and ((at := pointer(tree)) is None or at.parent.exists()):   # a pointer to nowhere: git says so itself
         return {"worktree": str(tree), "error": words.BRANCH_UNREAD.format(why=words.BRANCH_UNKNOWN)}
     if (h := git("rev-parse", "--verify", "HEAD^{commit}")).returncode:
         return {"worktree": str(tree), "error": words.BRANCH_UNREAD.format(why=(h.stderr.strip().splitlines() or ["?"])[0][:160])}
@@ -2860,15 +3064,18 @@ def branch(tree: Path, now: float | None = None) -> dict[str, Any]:
 
 def report(ledger: Ledger, wid: str, limit: int = 6000) -> dict[str, Any]:
     """A worker's report: its path, first line and text (at most `limit` characters), its worktrees (each a folder of its
-    own holding a .git file, read through own_file: a link there names none) and each one's branch as git has it (branch)."""
+    own holding a .git file, read through own_file: a link there names none) and each one's branch as git has it (branch).
+    Its report is its record's; its worktrees are where it stands (ground), named too when that is another folder."""
     if (row := ledger.worker_get(wid)) is None:
         return {"ok": False, "error": f"no worker {wid!r}"}
     text = (own_file((at := Path(row["report"])).parent, at.name, most=4 * limit + 4) or b"").decode(errors="replace")
-    trees = [t for t in worktrees(Path(row["staging"])) if own_file(Path(row["staging"]), Path(t).name, ".git", most=0) is not None] if row["staging"] else []
+    record = Path(row["staging"]) if row["staging"] else None
+    stands = ground(record) if record else None
+    trees = [t for t in worktrees(stands) if own_file(stands, Path(t).name, ".git", most=0) is not None] if stands else []
     return {"ok": True, "id": wid, "state": row["exit"] or "running", "report": row["report"], "job": row.get("job") or "",
             "first_line": first_line(Path(row["report"])), "text": text[:limit], "trimmed": len(text) > limit,
-            "unit": row["unit"], "exit_detail": row["exit_detail"], "staging": row["staging"], "account": row["account"],
-            "model": row["model"], "worktrees": trees, "branches": [branch(Path(t)) for t in trees]}
+            "unit": row["unit"], "exit_detail": row["exit_detail"], "staging": row["staging"], **({"ground": str(stands)} if stands != record else {}),
+            "account": row["account"], "model": row["model"], "worktrees": trees, "branches": [branch(Path(t), record=record) for t in trees]}
 
 
 def status_lines(ledger: Ledger, units: set[str] | None, now: float | None = None, full: bool = False) -> list[str]:

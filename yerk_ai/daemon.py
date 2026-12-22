@@ -353,7 +353,8 @@ class Yerkd:
             people(name, conf)
         for n in (n for n in ([name] if part else confs) if part in ("", "wall") and trusted(confs[n])):
             walls.walled(n, confs, private, state, mem.scope.roots, {m: self.reads(m, c) for m, c in confs.items()}, self.accounts,
-                         build=confs is self.room_confs)     # whole at the start, as ever; a set looked at while yerkd runs, unlisted
+                         build=confs is self.room_confs,     # whole at the start, as ever; a set looked at while yerkd runs, unlisted
+                         scratch=workers.scratch(dict(self.conf.get("workers", {})), state))     # read here: the workers may not be there yet
 
     def room_set(self) -> None:
         """What a room's entries hold of the whole set of rooms, made again for each of them once the set gained or lost one: the
@@ -667,7 +668,8 @@ class Yerkd:
 
     def walled(self, name: str) -> list[Path]:
         """What a trusted room's shell never reads or writes, at each process start (walls.walled)."""
-        return walls.walled(name, self.room_confs, self.private, self.state, self.memory.scope.roots, self.read_dirs, self.accounts)
+        return walls.walled(name, self.room_confs, self.private, self.state, self.memory.scope.roots, self.read_dirs, self.accounts,
+                            scratch=self.workers.conf.scratch)
 
     def wall(self, name: str, tmp: Path | None = None) -> dict[str, Any]:
         """A trusted room's sandbox (walls.wall), from what this daemon reads of the room; `tmp`, the temp folder spec_for made it."""
@@ -1006,30 +1008,32 @@ class Yerkd:
         tops = [t for t in (Path(p["repo"]) for p in needs.plugins(self.room_confs, REPO).values()) if not home.is_relative_to(t)]
         return [f"Read(/{p}/**)" if p.is_dir() else f"Read(/{p})" for t in tops for p in ([t] if t.parent == kept else around(t, own))]
 
+    def worker_tops(self) -> list[Path]:
+        """The folders a rule may name every worker's own folder under: the workers' root and, with [workers] scratch, the one on
+        the workers' disk. None that is, holds or sits inside the private folder, holds the state folder or sits inside it anywhere
+        but its workers folder, where a pattern could reach a layer, a room's folder or the trash."""
+        private, state, conf = self.private.resolve(), self.state.resolve(), self.workers.conf
+        return [r for r in (p.resolve() for p in (conf.root, conf.scratch) if p) if not (
+            r.is_relative_to(private) or private.is_relative_to(r) or state.is_relative_to(r)
+            or (r.is_relative_to(state) and not r.is_relative_to(state / "workers")))]
+
     def worktree_reads(self) -> list[str]:
-        """Read rules opening each worker's git worktrees (workers.WORKTREES in its folder under the workers' root) to an owner
+        """Read rules opening each worker's git worktrees (workers.WORKTREES in its folder, under worker_tops) to an owner
         room's Read, Grep and Glob (need 110 of 2026-11-18: a room relaying a worker's result Grepped the worker's worktree for
         the change it claimed, the read was refused, and the claim went out on the report's word): a pattern each, so a worker
         started after the room's process is reached too, never the worker's own files (its report, brief and stream): a
-        sealed room's whole reach of the workers (worker_reads). None when the root is, holds or sits inside the private
-        folder, holds the state folder or sits inside it anywhere but its workers folder, where a pattern could reach a layer,
-        a room's folder or the trash. Rules, never an --add-dir; never_read's denies still beat them."""
-        root, private, state = self.workers.conf.root.resolve(), self.private.resolve(), self.state.resolve()
-        if root.is_relative_to(private) or private.is_relative_to(root) or state.is_relative_to(root) or (
-                root.is_relative_to(state) and not root.is_relative_to(state / "workers")):
-            return []
-        return [f"Read(/{root}/*/{w}/**)" for w in workers.WORKTREES]
+        sealed room's whole reach of the workers (worker_reads). Rules, never an --add-dir; never_read's denies still beat them."""
+        return [f"Read(/{r}/*/{w}/**)" for r in self.worker_tops() for w in workers.WORKTREES]
 
     def worker_reads(self, room: str) -> list[str]:
         """Read rules opening each worker's own folder whole to an owner room's Read, Grep and Glob, beyond its worktrees (need
         123 of 2026-11-19: a room relaying a worker's result had its Glob of the worker's folder and its Read of the patch the
         worker left there refused, since that worker made no worktree, and gave the patch on the report's word): one pattern
-        over the workers' root, which Claude Code reads as each worker's folder and all under it (its report, brief, tasks,
+        over each of worker_tops, which Claude Code reads as each worker's folder and all under it (its report, brief, tasks,
         stream, a patch, its worktrees), so a worker started after the room's process is reached too. A sealed room keeps to
-        the worktrees, since a worker's brief and stream carry the lines of the room that started it; none where
-        worktree_reads opens none. A rule, never an --add-dir; never_read's denies still beat it."""
-        rules = self.worktree_reads()
-        return rules if not rules or self.reader(room).sealed else [f"Read(/{self.workers.conf.root.resolve()}/*/**)"]
+        the worktrees, since a worker's brief and stream carry the lines of the room that started it. A rule, never an
+        --add-dir; never_read's denies still beat it."""
+        return self.worktree_reads() if self.reader(room).sealed else [f"Read(/{r}/*/**)" for r in self.worker_tops()]
 
     def docs_reads(self, room: str) -> list[str]:
         """Read rules opening what Yerk keeps on its harness to an owner room's Read, Grep and Glob (need 124 of 2026-11-19: a

@@ -32,6 +32,11 @@ sensitive = ["yerk_ai/texting/", "yerk_ai/emails.py", "yerk_ai/gates.py", "yerk_
              "yerk_ai/accounts.py", "yerk_ai/git_askpass.py", "yerk_ai/github.py", "yerk_ai/deploy.py", "yerk_ai/pipeline.py",
              "yerk_ai/needs.py", "yerk_ai/workers.py", ".github/", "pyproject.toml", "uv.lock", "units/", "plugin:hands"]
 
+# [workers]
+# A disk of its own for the work workers throw away (copies, worktrees, test runs): each new worker works in a folder of its
+# own there, and its report, its tasks and its record stay in the state folder. Without it a worker works in the state folder.
+# scratch = "/srv/plates/yerk"
+
 [imessage]
 # The `text` tool's way to the owner's Mac (docs/GUIDE.md: Texts in your name): ssh to `host`, then socat to the bridge's socket
 # there. Each text is held in the room for the owner's word first. No table: the Mac and socket an owner room's add-on

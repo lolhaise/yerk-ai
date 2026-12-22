@@ -166,6 +166,11 @@ def why(cls: str | None, outcome: str) -> str:
 # workers
 WORKER, WORKER_HEAD = "worker {id}", "worker {state}"       # the id rides in the footer: the head stays short
 WORKER_JOB = "job {name}"           # a scheduled job's worker: its footer's first part, so each card names its job (need 100)
+# [workers] scratch: why no new worker may stand on that disk (workers.barred; the last, its folder there could not be made), and the
+# problem's line that carries one (Workers.start); the first is a card's too, of a worker whose disk went while it waited in line
+SCRATCH_GONE, SCRATCH_FULL = "the disk workers work on is not mounted", "the disk workers work on is nearly full"
+SCRATCH_SHUT = "the disk workers work on takes no new folder"
+SCRATCH_ROOT = "{why}, so this worker works on the root disk"
 OUTCOME = {"done": (DONE, "finished clean"), "partly": (WORKING, "finished, {ticked} of {rows} ticked"),
            "no report": (WORKING, "finished, no report"), "timed out": (NOT_DONE, "stopped: timed out at {cap}"),
            "stopped": (NOT_DONE, "stopped by the owner"), "died": (NOT_DONE, "died: {why}"),

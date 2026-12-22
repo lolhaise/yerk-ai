@@ -152,7 +152,8 @@ def cmd_worker(a: argparse.Namespace) -> int:
             return 2
         print(json.dumps(r) if a.json else f"worker {r['id']} {r['state']}" + (f", job {r['job']}" if r["job"] else "")
               + f", account {r['account']}, model {r['model']}\n"
-              f"report: {r['report']}\nfolder: {r['staging']}\nunit: {r['unit']}, {r['exit_detail'] or 'still running'}"
+              f"report: {r['report']}\nfolder: {r['staging']}\n" + (f"ground: {r['ground']}\n" if r.get("ground") else "")
+              + f"unit: {r['unit']}, {r['exit_detail'] or 'still running'}"
               f"\n\n{r['text']}")
         return 0
     rows = workers.listing(ledger, a.limit)

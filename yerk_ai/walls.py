@@ -73,12 +73,13 @@ def site_packages() -> list[Path]:
 
 
 def walled(name: str, room_confs: dict[str, dict[str, Any]], private: Path, state: Path, roots: Iterable[Path],
-           read_dirs: dict[str, list[Path]], accounts: Iterable[Any], build: bool = True) -> list[Path]:
+           read_dirs: dict[str, list[Path]], accounts: Iterable[Any], build: bool = True, scratch: Path | None = None) -> list[Path]:
     """What a trusted room's shell never reads or writes, at each process start: the owner's home around the room's own
     folders (each entry of it that holds none of them whole, so a key, a token, a backup or a history file no list names
     is walled too), and wherever they are, every entry of the private and state folders but the room's own (the other
     layers, the memory folder, rooms.toml, imports and backups; every other room's folder, the ledger, the logs, the
-    index), every memory root, every other room's layer and `read` folders, projects/ under every account's config
+    index), the whole disk workers stand on (`scratch`, [workers] scratch: that folder alone while nothing is mounted there),
+    every memory root, every other room's layer and `read` folders, projects/ under every account's config
     folder (each room's transcripts), and each folder of the home that holds a memory root, a layer or a `read` folder
     (a link, by its target). One of those inside the room's own folders stops the start with one line; with `build` False that
     alone is asked and nothing listed, a listing of a home with hundreds of folders taking seconds (Yerkd.room_checks)."""
@@ -87,8 +88,9 @@ def walled(name: str, room_confs: dict[str, dict[str, Any]], private: Path, stat
     mine = None if nolink.linked(state / "rooms" / name, "work", "inbox") else inbox     # through a link: none (nolink)
     theirs = [*(r for r in roots if r != mine), *(context.layer_dir(private, c) for m, c in room_confs.items() if m != name),
               *(p for m, ps in read_dirs.items() if m != name for p in ps)]
+    from . import workers                              # late: workers imports this module
     known = [private.resolve(), state.resolve(), *theirs, *((state / "rooms" / m).resolve() for m in room_confs if m != name),
-             *(a.config_dir.expanduser().resolve() / "projects" for a in accounts)]
+             *(a.config_dir.expanduser().resolve() / "projects" for a in accounts), *([workers.mount(scratch) or scratch] if scratch else [])]
     if (inside := next((p for p in known if any(p.is_relative_to(o) for o in own)), None)) is not None:
         raise SystemExit(f'room {name}: shell = "trusted" cannot wall {inside}: it is inside the room\'s own folders')
     if not build:

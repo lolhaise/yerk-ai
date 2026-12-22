@@ -729,29 +729,32 @@ def is_go(prompt: str, sender: str, s: Settings) -> bool:
 
 def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) -> dict[str, Any]:
     """A worker's PreToolUse (workers.py writes the hook): the room's gates on what it would run, with
-    deletes held to the worker's own folder. A worker has nobody to say the word, so an external action,
-    a write to Yerk AI's config or a restart of it is refused, never held; so is a write to its own gate files (own_gate_hit)
+    deletes held to the worker's own folder. One that stands on the workers' disk (its spec's `ground`; `folder` is its record,
+    where its gate files are) has them held to its ground, and a plain one moved into the ground's own .trash as a room's is
+    (moved): it stays on that disk, never in the owner's Trash, and returns with the disk full. A worker has nobody to say the
+    word, so an external action, a write to Yerk AI's config or a restart of it is refused, never held; so is a write to its own gate files (own_gate_hit)
     or into a room with people's own files (people_hit, an owner room's worker's, unless its room's list drops people-files), an MCP tool it was not given (given) and an
     add-on call that carries the owner's word, `confirmed` (need 83)."""
     g = dict(spec.get("gate") or {})
     s = Settings(trash=tuple(g.get("trash") or find_trash()),
                  external={str(k): dict(v) for k, v in dict(g.get("external") or EXTERNAL).items()})
     tool, ti = str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})
-    v = None
-    if (name := own_gate_hit(tool, ti, folder, str(payload.get("cwd") or folder))):
+    stands = str(spec.get("ground") or folder)
+    v, cwd = None, str(payload.get("cwd") or stands)
+    if (name := own_gate_hit(tool, ti, folder, cwd)):
         v = Verdict("worker", "deny", f"Refused: {name} is this worker's own gate file, written by the daemon, and a worker never "
                                       "changes it. Read it if you need it; write your own files beside it.")
     if v is None and "people-files" in s.external and (
-            theirs := people_hit(tool, ti, dict(g.get("people_paths") or {}), str(payload.get("cwd") or folder))):
+            theirs := people_hit(tool, ti, dict(g.get("people_paths") or {}), cwd)):
         v = Verdict("people-files", "deny", words.PEOPLE_FILES.format(room=theirs))
-    if v is None and (seen := walled_hit(tool, ti, spec, str(payload.get("cwd") or folder))):
+    if v is None and (seen := walled_hit(tool, ti, spec, cwd)):
         v = Verdict("worker", "deny", f"Refused: {seen} holds this worker's login or its processes' environment, and a worker "
                                       "from a room with people never reads it. Go on with the brief without it.")
     if v is None and tool == "Bash":
-        v = check_shell(str(ti.get("command") or ""), str(payload.get("cwd") or folder), s, root=str(folder))
+        v = check_shell(str(ti.get("command") or ""), cwd, s, root=stands, work_trash=bool(spec.get("ground")))
         if v and v.new_input is not None:
             v.new_input = {**ti, **v.new_input}
-    if v is None and (what := restart_hit(tool, ti, Path(str(g.get("private") or "/nonexistent")), str(payload.get("cwd") or folder))):
+    if v is None and (what := restart_hit(tool, ti, Path(str(g.get("private") or "/nonexistent")), cwd)):
         v = Verdict("restart", "deny", f"Refused: {what} would change or restart Yerk AI, and a worker never does "
                                        "that. Say in your report what should change; the owner does it.")
     if v is None and (hit := external_hit(tool, ti, str(spec.get("room") or ""), s)):
