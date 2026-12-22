@@ -1418,7 +1418,7 @@ how = [
   "The copy: ffmpeg makes a small mp4 of the video in the call's own folder, at most 480 wide at 4 frames a second with mono sound, its bit rate set by its length so it stays under the 14 MB one request takes; a video past 10 minutes is not read, and the result's note says so.",
   "The read: the copy goes to Gemini in one request, sampled at 2 frames a second, with the saved transcript attached, since a read without its lines swaps who is speaking; it answers the moments in order, each with its time, and the whole in a sentence or two, at low thinking.",
   "Check: a moment whose time does not read or lies past the video's end is left out and counted in the read's head line.",
-  "Saved: the read is written beside the video as NAME.motion.txt, under a head line saying it is a read to check against the frames, and a video read before is never sent or paid again.",
+  "Saved: the read is written beside the video as NAME.motion.txt, under a head line saying it is a read to check against the frames, and a video read before is never sent or paid again; one read while its transcript was missing is made once more when the transcript is there.",
   "Its ledger row: each read is one spend row under watch for the tokens its answer says it used; a read that fails, a missing key or a copy that cannot be made leaves the frames and the transcript as they were, and the result's note says why.",
 ]
 tier = "key"

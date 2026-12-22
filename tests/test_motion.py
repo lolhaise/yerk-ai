@@ -5,6 +5,7 @@ result is what it was and nothing is sent; with `[video] motion = true` in yerkd
 gets `motion` and `motion_file`: the small copy and the transcript sent once, the read saved beside the video under its
 head line, a moment past the video's end left out and counted, one spend row for the tokens used, and a second call
 reading the file with nothing sent or paid. A video file sent to the room is read the same way, beside the file. A read
+made while the video's transcript was missing is made once more when the transcript is there, and never again. A read
 that fails, a missing key, a video too long and an answer that does not read each leave the frames and the transcript
 and say why in the note. A room with people never gets a read. `yerk setup on motion` writes the switch between its
 markers and `off motion` takes it out."""
@@ -133,6 +134,21 @@ def test_a_video_with_no_sound_is_read_with_no_transcript_and_its_head_line_says
     assert r["ok"] and r["transcript"] == "" and [a["lines"] for a in asks] == [""]
     assert r["motion"].splitlines()[0] == head("video.mp4", with_lines=False, left=4)
     assert r["note"] == words.WATCH_NO_SOUND
+
+
+@FFMPEG
+def test_a_read_made_while_the_transcript_was_missing_is_made_once_more_when_it_is_there(tmp_path, monkeypatch, clips):  # noqa: F811
+    y, work, asks, rows = moving(tmp_path, monkeypatch, clips, info=page())
+    hearing(monkeypatch, error="whisper-1 did not answer: HTTP 503 after 1 s")
+    first = ask(y, REEL)                                                  # its sound was not transcribed: read with no lines, and said so
+    assert first["ok"] and first["transcript"] == "" and first["motion"].splitlines()[0] == head("video.mp4", with_lines=False, left=4)
+    hearing(monkeypatch)
+    second = ask(y, REEL)                                                 # the transcript came: the read is made again with it, once
+    assert SAID in second["transcript"] and second["motion"].splitlines()[0] == head("video.mp4", left=4)
+    assert [a["lines"] for a in asks] == ["", second["transcript"]]
+    third = ask(y, REEL)
+    assert third["motion"] == second["motion"] and len(asks) == 2
+    assert [row["engine"] for row in rows].count("google/gemini-3.8-flash") == 2
 
 
 @FFMPEG

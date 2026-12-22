@@ -7,7 +7,8 @@ a small copy ffmpeg makes in the call's own folder (small): one container and on
 request's cap, at most MOST seconds long. Its answer is JSON in SCHEMA's shape, the whole in a sentence or two and the
 moments in order with their times; a moment whose time does not read or lies past the video's end is left out, counted
 (told). The read is saved beside the video as NAME.motion.txt under a head line that says it is a read to check against
-the frames, so a video read before is never sent or paid again. One spend row a read, the tokens its answer says it
+the frames, so a video read before is never sent or paid again (one read while it had no transcript is made once more
+when it has one). One spend row a read, the tokens its answer says it
 used at transcribe's prices for the model, else its estimate. A step that fails never stops the watch call: the frames
 and the transcript come as before, and the result's note says why there is no read.
 """
@@ -122,13 +123,14 @@ def read(video: Path, seconds: float, lines: str, at: nolink.Folder, tmp: nolink
     """The watch call's read of what moves in `video`, `seconds` long, with its transcript `lines` ("" for none), blocking
     (the call is off the loop): the result's two keys, `motion` (the read under its head line, at most
     transcribe.RESULT_CHARS, cut at a line) and `motion_file`, and the note when there is no read. The file beside the video
-    in its held folder `at` is read when it is there, O_NOFOLLOW through the folder's fd, so nothing is sent or paid twice;
-    else the copy (small, in `tmp`) goes to Gemini on the key at `key`, its first line read here and never logged or
+    in its held folder `at` is read when it is there, O_NOFOLLOW through the folder's fd, so nothing is sent or paid twice,
+    but a read made with no transcript once `lines` has one, since without them it guesses who speaks: that one is made
+    again, once; else the copy (small, in `tmp`) goes to Gemini on the key at `key`, its first line read here and never logged or
     returned, one spend row through `book`, and the read is written new in `at`. A video past MOST seconds, no key, a copy
     that cannot be made and an answer that fails or does not read each leave no file and say why."""
     name, none = f"{video.stem}.motion.txt", {"motion": "", "motion_file": ""}
     try:
-        if not at.is_file(name):
+        if not at.is_file(name) or (lines and words.MOTION_WITHOUT in at.read(name).partition("\n")[0]):   # or read with no lines
             if seconds > MOST:
                 return none, words.MOTION_NONE.format(why=words.MOTION_LONG.format(minutes=MOST // 60))
             if not (secret := transcribe.key(key)):
