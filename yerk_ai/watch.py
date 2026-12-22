@@ -14,6 +14,9 @@ the daemon's bot saves to the room's inbox as a file sent to it (the adapter's p
 shut to a logged-out reader, as yt-dlp is (an account that limits who sees it, an age check, a login-only post: "Instagram
 sent an empty media response"), comes back marked `shut`, and the daemon names the way: a room's own browser add-on reads
 it signed in and saves its video in the room's work folder (the hands plug-in's video action), then run_file on that path.
+With `see` (motion.read as the daemon binds it, where the owner's switch is on), a video with a picture is also read for
+what moves in it, picture and sound together, its transcript attached: the result's `motion` and `motion_file`, beside
+the video, and its note when there is no read; without it the result is as it was, with neither key.
 """
 from __future__ import annotations
 
@@ -33,7 +36,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import SplitResult, parse_qs, urlsplit
 
-from . import captions, nolink, transcribe, words
+from . import captions, motion, nolink, transcribe, words
 
 FOLDER = "videos"            # under a room's work folder: a folder a post
 WATCH_TIMEOUT = 300          # seconds one download may take before yt-dlp is killed with its process group
@@ -284,7 +287,8 @@ def captioned(exe: str, url: str, video: Path, tmp: Path) -> tuple[dict[str, Any
         (tmp / captions.INFO).unlink(missing_ok=True)
 
 
-def run(url: str, frames: int, root: Path, hear: Hear, home: Path | None = None) -> tuple[dict[str, Any], float]:
+def run(url: str, frames: int, root: Path, hear: Hear, home: Path | None = None,
+        see: motion.See | None = None) -> tuple[dict[str, Any], float]:
     """The tool's whole call, blocking (the daemon runs it off the loop): {"ok": False, "error"} on any stop, else the
     video, its length, its frames, its transcript, where that came from and whether it was pulled before; and the seconds
     its download took. With no transcript beside the video, the page's captions are tried first, and a download that
@@ -295,14 +299,15 @@ def run(url: str, frames: int, root: Path, hear: Hear, home: Path | None = None)
     post's folder through the two fds; ffprobe and the transcript are given its /proc path, and the answer names the real one."""
     holds: list[nolink.Folder] = []
     try:
-        r, took = pulled(url, frames, root, hear, home, holds)
+        r, took = pulled(url, frames, root, hear, home, holds, see)
         return (holds[0].named(r) if holds else r), took
     finally:
         for d in holds:
             d.close()
 
 
-def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, holds: list[nolink.Folder]) -> tuple[dict[str, Any], float]:
+def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, holds: list[nolink.Folder],
+           see: motion.See | None = None) -> tuple[dict[str, Any], float]:
     url, n, took, said = url.strip(), max(1, min(MOST, int(frames))), 0.0, ""
     info: dict[str, Any] = {}
     try:
@@ -332,6 +337,7 @@ def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, hol
             seconds, sound, picture = probe(video)
             shots, lost = stills(video, seconds, n, d, t) if picture else ([], words.WATCH_NO_PICTURE)
             text, file, why = heard(video, hear, d) if sound or regular(d, kept) else ("", "", words.WATCH_NO_SOUND)
+            moved, unseen = see(video, seconds, text, d, t) if see and picture else ({}, "")      # after the transcript: it goes with it
     except Shut as e:
         return {"ok": False, "error": str(e), "shut": True}, took
     except Failed as e:
@@ -340,11 +346,11 @@ def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, hol
         return {"ok": False, "error": words.WATCH_BROKE.format(why=getattr(e, "strerror", None) or words.WATCH_NO_WHY)}, took
     return {"ok": True, "slug": d.real.name, "folder": str(folder), "title": str(info.get("title") or ""), "video": str(video),
             "seconds": seconds, "frames": shots, "transcript": text, "transcript_file": file, "source": captions.source(text),
-            "reused": reused, "note": "; ".join(x for x in (lost, said if text else "", why) if x)}, took
+            "reused": reused, "note": "; ".join(x for x in (lost, said if text else "", why, unseen) if x), **moved}, took
 
 
 def run_file(video: Path, frames: int, root: Path, hear: Hear, home: Path | None = None,
-             at: nolink.Folder | None = None) -> tuple[dict[str, Any], float]:
+             at: nolink.Folder | None = None, see: motion.See | None = None) -> tuple[dict[str, Any], float]:
     """The tool's call on a video file in the room's own folders (`path`, checked by the daemon), blocking, in run's shape:
     nothing pulled, so no captions and no seconds of download; its frames in a folder of their own under `root`, file-<its
     name>-<10 hex of its path's sha1>, so two files of one name never share one, held from `home` as in folder_for (a link
@@ -365,10 +371,11 @@ def run_file(video: Path, frames: int, root: Path, hear: Hear, home: Path | None
             shots, lost = d.named(stills(src, seconds, n, d, t)) if picture else ([], words.WATCH_NO_PICTURE)
             kept = regular(v, f"{video.stem}.transcript.txt")
             text, file, why = v.named(heard(src, hear, v)) if sound or kept else ("", "", words.WATCH_NO_SOUND)
+            moved, unseen = v.named(see(src, seconds, text, v, t)) if see and picture else ({}, "")    # beside the file, as its transcript
     except Failed as e:
         return {"ok": False, "error": str(e)}, 0.0
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "error": words.WATCH_BROKE.format(why=getattr(e, "strerror", None) or words.WATCH_NO_WHY)}, 0.0
     return {"ok": True, "slug": folder.name, "folder": str(folder), "title": "", "video": str(video), "seconds": seconds,
             "frames": shots, "transcript": text, "transcript_file": file, "source": captions.source(text), "reused": False,
-            "note": "; ".join(x for x in (lost, why) if x)}, 0.0
+            "note": "; ".join(x for x in (lost, why, unseen) if x), **moved}, 0.0

@@ -37,7 +37,7 @@ from typing import Any, Awaitable, Callable, Coroutine
 from zoneinfo import ZoneInfo
 
 from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
-               handoff, hidden, mcp_server, memory, mentions, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+               handoff, hidden, mcp_server, memory, mentions, motion, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
                walls, watch, workers)
 from .walls import SANDBOX, WALL, around, site_packages  # noqa: F401  (moved: walls.py)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
@@ -1636,7 +1636,8 @@ class Yerkd:
         its sound transcribed as transcribe's is, on the same keys and gate, each paid call a spend row under `watch`; a post
         pulled before is neither pulled nor paid again. With `path`, a video file from the room's own folders (may_send's
         rule, as transcribe's) watched where it is (watch.run_file): nothing pulled, its frames and transcript the same way. A
-        Discord message's link (watch.message): its first video saved to the inbox by the room's adapter (pull), then as `path`."""
+        Discord message's link (watch.message): its first video saved to the inbox by the room's adapter (pull), then as `path`.
+        Where the owner's switch is on (moves), the video is also read for what moves in it (motion.read), a spend row under `watch`."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
         owner_yes = await asyncio.to_thread(self.said_yes, room, owner_yes, said)
@@ -1663,19 +1664,21 @@ class Yerkd:
                                   owner_yes, self.private / transcribe.META_KEY, self.private / transcribe.GEMINI_KEY, scratch=home, into=at,
                                   figures=told)
         home = self.state / "rooms" / room                 # its folders held from here, the room's own (nolink)
+        see = functools.partial(motion.read, key=self.private / transcribe.GEMINI_KEY, book=self.booker(room, "watch")) if self.moves(room) else None
         root = home / "work" / watch.FOLDER
         own = self.held_file(room, p) if p else None         # the file's folder held for the whole call, its kind read through it
         if p and own is None:
             return {"ok": False, "error": words.WATCH_NO_FILE.format(name=p.name)}
         with own or contextlib.nullcontext():
-            r, took = await (asyncio.to_thread(watch.run_file, p, frames, root, hear, home, own) if p else asyncio.to_thread(watch.run, url, frames, root, hear, home))
+            r, took = await (asyncio.to_thread(watch.run_file, p, frames, root, hear, home, own, see) if p else
+                             asyncio.to_thread(watch.run, url, frames, root, hear, home, see))
         r = {**r, "note": "; ".join(x for x in (r["note"], more) if x)} if more and r["ok"] else r
         if r.pop("shut", False):              # an Instagram post shut to a logged-out reader: the way, by the room's own tools
             r["error"] = words.WATCH_SHUT.format(why=r["error"], way=words.WATCH_SHUT_BROWSER if watch.browses(self.room_confs[room])
                                                  else words.WATCH_SHUT_NO_BROWSER)
         how = "a file of the room's" if p else "pulled before" if r.get("reused") else f"pulled in {took:.1f} s" if r.get("video") else "not pulled"
         said = (f"{r['slug']}, {r['seconds']} s, {len(r['frames'])} frame(s), {r['source'] or 'no'} transcript, {how}"
-                if r["ok"] else r["error"][:160])
+                + (", its movement read" if r.get("motion") else "") if r["ok"] else r["error"][:160])
         log.info("watch: %s, %s", room, said)
         return r
 
@@ -2221,6 +2224,13 @@ class Yerkd:
         keys): rooms.toml's `pictures`, true when unset for an owner room and false for a room with people. False keeps the
         tool off the room's allow and refuses it at the call; read from room_confs at each call."""
         return flag(self.room_confs.get(name, {}).get("pictures"), self.owner(name))
+
+    def moves(self, room: str) -> bool:
+        """Whether a watch call in `room` has Gemini read what moves in the video (motion.read: the video sent to Google, a
+        paid call on the owner's key): yerkd.toml's [video] motion, false when unset (`yerk setup on motion` writes it), and
+        then in an owner's room alone, never a room with people; read at each call."""
+        conf = self.conf.get("video")
+        return self.owner(room) and flag(conf.get("motion") if isinstance(conf, dict) else None)
 
     def text_refusal(self, room: str, to: str, text: str) -> str:
         """Why a text from `room` to `to` cannot go, "" when it can: asked at the gate, so the owner is never asked to approve

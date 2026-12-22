@@ -1407,6 +1407,31 @@ key = "the transcript runs on transcribe's keys, in the private folder's secrets
 free_path = "the frames come without a key; without one the room says the video's sound could not be transcribed"
 asked_as = ["the video posted in the channel", "the mp4 in discord", "the video attached to that message", "watch the videos in the channel", "the discord video"]
 
+# need-2026-12-21-208: a room answered off a short video's stills and gave the wrong joke, the look that carried it falling
+# between two of them, and on another the last still came before the ending; the video itself, read with its transcript,
+# gave both right. A paid read that sends the video out, so it is a switch, off until the owner turns it on.
+[abilities.motion]
+state = "built"
+what = "What moves in a video, as part of the watch tool: with the owner's switch on, the video itself goes to Gemini, its picture and sound read together with its transcript, and the result carries `motion`, what happens in order with its times and the whole in a sentence or two, so a look, a gesture or an ending that falls between two stills is seen. In the owner's own rooms alone, and off until `yerk setup on motion`."
+how = [
+  "The switch: `yerk setup on motion`, the /setup card or an owner room's setup tool writes [video] motion = true in yerkd.toml, and `off motion` takes it out; with it on, a watch call in an owner's room reads the video, and a room with people's never does.",
+  "The copy: ffmpeg makes a small mp4 of the video in the call's own folder, at most 480 wide at 4 frames a second with mono sound, its bit rate set by its length so it stays under the 14 MB one request takes; a video past 10 minutes is not read, and the result's note says so.",
+  "The read: the copy goes to Gemini in one request, sampled at 2 frames a second, with the saved transcript attached, since a read without its lines swaps who is speaking; it answers the moments in order, each with its time, and the whole in a sentence or two, at low thinking.",
+  "Check: a moment whose time does not read or lies past the video's end is left out and counted in the read's head line.",
+  "Saved: the read is written beside the video as NAME.motion.txt, under a head line saying it is a read to check against the frames, and a video read before is never sent or paid again; one read while its transcript was missing is made once more when the transcript is there.",
+  "Its ledger row: each read is one spend row under watch for the tokens its answer says it used; a read that fails, a missing key or a copy that cannot be made leaves the frames and the transcript as they were, and the result's note says why.",
+]
+tier = "key"
+keys = ["gemini"]
+provider = "Google's Gemini API"
+model = "gemini-3.8-flash"
+needs = "the watch ability with its switch on (`yerk setup on motion`), a Gemini API key at secrets/gemini.key in the private folder, and ffmpeg on the machine"
+programs = ["ffmpeg"]
+price = "US$0.75 a million tokens in and US$3.75 out to 2026-12-31, then US$1.50 and US$7.50 (its pricing page, read 2026-12-21); a second of video at 2 frames a second is 172 tokens, 70 a frame and 32 of sound (its media resolution page), so a 1-minute video is about 0.8 US cents in and its moments out about as much again: 1 to 2 US cents a minute of video now, twice that from 2027-01-01"
+key = "put the key on the first line of secrets/gemini.key in the private folder, 0600; the next call reads it, no restart"
+free_path = "none: with the switch off or no key, watch gives the stills and the transcript as before; with it on and no read, its note says why"
+asked_as = ["what moves in the video", "movement in a video", "movement in the video", "between the stills", "picture and sound together", "motion read"]
+
 # need-2026-11-06-69: a room asked to post again a file it had posted two weeks before found its outbox copy swept and the
 # trash emptied, a history listing that named the file with no address, and no network in its shell to fetch one.
 [abilities.attachments]
@@ -3242,6 +3267,17 @@ abilities = [
 ]
 needs = ["key:openai", "program:ffmpeg", "key:gemini", "program:yt-dlp", "program:ffprobe", "key:deepinfra|groq|openai"]
 ask = [{ field = "key", what = "an OpenAI key", secret = true, key = "openai" }]
+
+[menu.motion]
+what = "what moves in a video, its picture and sound read together by Gemini, in your own rooms"
+group = "media"
+default = "off"
+abilities = [
+  "motion",
+]
+needs = ["key:gemini", "program:ffmpeg"]
+[menu.motion.yerkd.video]
+motion = true
 
 [menu.voice-notes]
 what = "voice notes in a voice you pick"

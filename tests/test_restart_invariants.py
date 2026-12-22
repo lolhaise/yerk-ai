@@ -408,7 +408,7 @@ def paid(tmp_path, monkeypatch):
         return None
     monkeypatch.setattr(transcribe, "run", heard)
     monkeypatch.setattr(voice_note, "run", spoke)
-    monkeypatch.setattr(watch, "run", lambda url, frames, root, hear, home=None: (hear(root / "v.mp4", None), ({"ok": False, "error": "x"}, 0.0))[1])
+    monkeypatch.setattr(watch, "run", lambda url, frames, root, hear, home=None, see=None: (hear(root / "v.mp4", None), ({"ok": False, "error": "x"}, 0.0))[1])
     monkeypatch.setattr(transcripts, "estimate", lambda todo, name: 5.0)
     monkeypatch.setattr(transcripts, "engine", lambda *keys: ("groq", "placeholder"))
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path, only_account=Account("one", tmp_path / "cfg1"))
