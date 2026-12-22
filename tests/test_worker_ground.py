@@ -107,7 +107,11 @@ def test_an_install_that_does_not_set_it_starts_its_workers_as_it_did_to_the_let
     assert list(spec) == ["id", "room", "account", "model", "effort", "session_id", "claude", "tools", "permission_mode", "prompt", "report", "tasks", "cap",
                           "gate", "audience", "asked", "settings", "mcp_config"]
     assert list(out) == ["ok", "id", "unit", "room", "account", "model", "effort", "staging", "report", "tasks", "cap_minutes", "card"]
-    assert setup.ledger.problems() == [] and not {"ground", "scratch"} & set(re.findall(r"\w+", json.dumps([line, spec, out]) + prompt))
+    asked = [x.split("=")[1] if x.startswith("--setenv=") else x for x in line]          # an environment's names alone: its values, a PATH among them,
+    said = json.dumps([asked, spec, out]) + prompt                                       # and where this checkout and this test stand are the machine's words
+    for where in (setup.tmp, Path(__file__).resolve().parents[1]):
+        said = said.replace(str(where), "")
+    assert setup.ledger.problems() == [] and not {"ground", "scratch"} & set(re.findall(r"\w+", said))
 
 
 def test_an_install_that_does_not_set_it_walls_its_hidden_units_and_its_rooms_as_it_did(tmp_path, monkeypatch):
