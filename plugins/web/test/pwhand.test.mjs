@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
 import { test } from "node:test";
-import { ASKED_MS, CODE, DRIVE, HAND, HAND_TOOL, looked, marked, mcpPage, proxy } from "../lib/pwhand.mjs";
+import { ASKED_MS, CODE, DRIVE, HAND, HAND_TOOL, looked, marked, mcpPage, pictureSize, POINT, POINT_TOOL, proxy, SHOT, STEPS } from "../lib/pwhand.mjs";
 import * as browserLib from "../lib/browser.mjs";
 
 const MARK = ["YERK", "HAND"].join("");
@@ -15,9 +15,9 @@ const JPEG = Buffer.from("a frame's bytes");
 // more, `unreached` frames and `flag(got)` (1: the tab is at about:blank); `drives` false answers that tool as unknown,
 // as a server without it does; `fail(code)` answers it as a page that threw, and `hold(code)` keeps the answer in
 // got.held until the test sends it; the tick's look (CODE.look, the scrolling one too) is answered with `look(got)`, the
-// look's own code last in got.codes. Every other line is kept,
+// look's own code last in got.codes; the mouse's code (it names the picture's width, pw) with `point(code)`. Every other line is kept,
 // and got.order has every message in the order it came, a code as its text; got.raw has each line the client got as it came.
-function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = () => 0, fail = () => false, hold = () => false, look = () => "-" } = {}) {
+function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = () => 0, fail = () => false, hold = () => false, look = () => "-", point = () => "ok" } = {}) {
   const got = { codes: [], lines: [], toClient: [], raw: [], order: [], held: [] };
   let p;
   const toServer = (line) => {
@@ -32,7 +32,7 @@ function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = ()
     got.order.push(code);
     got.codes.push(code);
     const emptied = code.includes("DOM.getDocument") ? `${count}:${swept}:${unreached}:${flag(got)}` : `${count}`;
-    const out = code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : code === CODE.look?.() || code === CODE.look?.(true) ? `${MARK}:${look(got)}:${MARK}` : `${MARK}:ok:${MARK}`;
+    const out = code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : code === CODE.look?.() || code === CODE.look?.(true) ? `${MARK}:${look(got)}:${MARK}` : code.includes("const pw = ") ? `${MARK}:${point(code)}:${MARK}` : `${MARK}:ok:${MARK}`;
     const result = drives && !fail(code)
       ? { content: [{ type: "text", text: `### Ran Playwright code\n${code}\n### Result\n${JSON.stringify(out)}` }] }
       : { content: [{ type: "text", text: drives ? "### Error\nError: the page threw" : `Tool "${DRIVE}" not found` }], isError: true };
@@ -44,10 +44,10 @@ function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = ()
   return { got, toServer, toClient, bind: (x) => (p = x) };
 }
 
-function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, swept, unreached, flag, fail, hold, now, hand, tick, look, ticks } = {}) {
-  const s = standIn({ drives, count, swept, unreached, flag, fail, hold, look });
+function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, swept, unreached, flag, fail, hold, now, hand, tick, look, ticks, point, points } = {}) {
+  const s = standIn({ drives, count, swept, unreached, flag, fail, hold, look, point });
   const deps = { tailnet: async () => "", ...(startHand ? { startHand } : {}), ...(page ? { page } : {}), ...(callMs ? { callMs } : {}), ...(now ? { now } : {}), ...(ticks ? { tick: ticks } : {}) };
-  const p = proxy({ toClient: s.toClient, toServer: s.toServer, settings, worker, deps, ...(hand === undefined ? {} : { hand }), ...(tick === undefined ? {} : { tick }) });
+  const p = proxy({ toClient: s.toClient, toServer: s.toServer, settings, worker, deps, ...(hand === undefined ? {} : { hand }), ...(tick === undefined ? {} : { tick }), ...(points === undefined ? {} : { point: points }) });
   s.bind(p);
   return { p, got: s.got };
 }
@@ -414,7 +414,7 @@ rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.
   });
   p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n${call(2, "browser_click", { target: "Next" })}\n`);
   for (let i = 0; i < 100 && lines.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(lines.find((m) => m.id === 1).result.tools.map((t) => t.name), ["browser_click", DRIVE, HAND]);
+  assert.deepEqual(lines.find((m) => m.id === 1).result.tools.map((t) => t.name), ["browser_click", DRIVE, HAND, POINT]);
   assert.equal(textOf(lines.find((m) => m.id === 2)), "clicked Next");
   const code = new Promise((r) => p.on("exit", r));
   p.stdin.end();
@@ -973,7 +973,7 @@ test("T8 --no-hand: the tool list has no browser_hand, a browser_hand call is th
   assert.equal(p.live(), false);
 });
 
-test("T8 hand-proxy.mjs --no-hand: its server's tools as they came, and a call's reply on a page with a box comes with the passed line first", async () => {
+test("T8 hand-proxy.mjs --no-hand: its server's tools with browser_mouse and no browser_hand, and a call's reply on a page with a box comes with the passed line first", async () => {
   const { spawn } = await import("node:child_process");
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -999,7 +999,279 @@ rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.
   await until(() => lines.length >= 2, 5000).catch(() => {});
   const code = new Promise((r) => p.on("exit", r));
   p.stdin.end();
-  assert.deepEqual(lines.find((m) => m.id === 1)?.result.tools.map((t) => t.name), ["browser_click", DRIVE]);
+  assert.deepEqual(lines.find((m) => m.id === 1)?.result.tools.map((t) => t.name), ["browser_click", DRIVE, POINT]);
   assert.deepEqual(lines.find((m) => m.id === 2)?.result.content, [{ type: "text", text: PASSED }, { type: "text", text: "clicked Next" }]);
+  assert.equal(await code, 0);
+});
+
+// The mouse (browser_mouse): a made-up drawing board, a picture with no element in it to name. A PNG's first bytes and a
+// JPEG's, each of a size the test names, stand in for the server's pictures; the stand-in answers the mouse's code as a
+// window 800 by 600 that did what it was asked unless the test says otherwise.
+const png = (w, h) => {
+  const b = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).copy(b);
+  b.write("IHDR", 12, "latin1");
+  b.writeUInt32BE(w, 16);
+  b.writeUInt32BE(h, 20);
+  return b.toString("base64");
+};
+const jpeg = (w, h) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xdb, 0, 5, 1, 2, 3, 0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 3]), Buffer.alloc(8)]).toString("base64");
+const shotOf = (data, mimeType = "image/png") => ({ content: [{ type: "text", text: "### Result\nTook the viewport screenshot" }, { type: "image", data, mimeType }] });
+// what CODE.point's code answers on a window `vw` by `vh`, worked out from the numbers in the code itself
+const window_ = (vw, vh) => (code) => {
+  const n = (re) => re.exec(code).slice(1).map(Number);
+  const [pw, ph] = n(/const pw = (-?[0-9.]+), ph = (-?[0-9.]+);/);
+  const [x, y, tx, ty] = n(/const a = at\((-?[0-9.e+]+), (-?[0-9.e+]+)\), b = at\((-?[0-9.e+]+), (-?[0-9.e+]+)\);/);
+  if (pw && Math.abs(vw * ph - vh * pw) > 0.02 * vh * pw) return `moved:${vw}:${vh}`;
+  const at = (px, py) => (pw ? [Math.round((px * vw) / pw), Math.round((py * vh) / ph)] : [Math.round(px), Math.round(py)]);
+  const pts = [at(x, y), at(tx, ty)];
+  if (pts.some((q) => q[0] < 0 || q[1] < 0 || q[0] > vw || q[1] > vh)) return `off:${vw}:${vh}`;
+  return `ok:${vw}:${vh}:${pts.flat().join(":")}`;
+};
+// a room's picture of the window: the call, then the server's answer with a picture of the size given
+async function pictured(p, id, data, args = {}, mimeType) {
+  await p.client(call(id, SHOT, args));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id, result: shotOf(data, mimeType) }));
+}
+
+test("M1 the mouse: the tool list gains browser_mouse beside browser_hand, once, and without `point` the list is as it was", async () => {
+  const { p, got } = wired({ points: true });
+  await p.client(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "browser_drag" }, { name: SHOT }] } }));
+  assert.deepEqual(got.toClient[0].result.tools.map((t) => t.name), ["browser_drag", SHOT, HAND, POINT]);
+  assert.deepEqual(got.toClient[0].result.tools[3], POINT_TOOL);
+  await p.client(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 2, result: { tools: [{ name: POINT }, { name: HAND }] } }));
+  assert.deepEqual(got.toClient[1].result.tools.map((t) => t.name), [POINT, HAND]); // a server that names them already: none twice
+  const bare = wired({ hand: false, points: true });
+  await bare.p.client(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+  bare.p.server(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "browser_drag" }] } }));
+  assert.deepEqual(bare.got.toClient[0].result.tools.map((t) => t.name), ["browser_drag", POINT]);
+  const off = wired({});
+  await off.p.client(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+  off.p.server(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "browser_drag" }] } }));
+  assert.deepEqual(off.got.toClient[0].result.tools.map((t) => t.name), ["browser_drag", HAND]);
+  await off.p.client(call(2, POINT, { x: 1, y: 2, on: "page" }));
+  assert.deepEqual(off.got.lines.map((m) => m.params?.name), [undefined, POINT]); // with `point` off the call is the server's own
+  assert.deepEqual(off.got.codes, []);
+});
+
+test("M2 the mouse: a drag on a picture with no element to name is the proxy's own call, a point on the picture scaled to the page", async () => {
+  const { p, got } = wired({ points: true, point: window_(800, 600) });
+  await pictured(p, 1, png(1600, 1200)); // the picture came twice the window's size
+  await p.client(call(2, POINT, { action: "drag", x: 300, y: 300, to_x: 700, to_y: 500 }));
+  assert.deepEqual(got.lines.map((m) => m.params?.name), [SHOT]); // the server was asked for the picture alone, never for browser_mouse
+  assert.equal(got.codes.length, 1);
+  assert.equal(got.codes[0], CODE.point({ action: "drag", x: 300, y: 300, tx: 700, ty: 500, pw: 1600, ph: 1200 }));
+  const code = got.codes[0];
+  const at = (part) => code.indexOf(part);
+  assert.ok(at("await page.mouse.move(a[0], a[1]);") > 0 && at('await page.mouse.down({ button: "left" });') > at("await page.mouse.move(a[0], a[1]);"), code);
+  assert.ok(at(`await page.mouse.move(b[0], b[1], { steps: ${STEPS} });`) > at("page.mouse.down(") && at('await page.mouse.up({ button: "left" });') > at("{ steps: "), code);
+  assert.deepEqual(got.toClient[1], { jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: `pressed at 150, 150, went to 350, 250 in a straight line and let go there, in the page's own points (the window is 800 by 600 of them, the picture 1600 by 1200). ${SHOT} shows what it did` }] } });
+});
+
+test("M3 the mouse: click, move, down and up each say where they landed; a JPEG's size is read as a PNG's is; on page takes the page's own points", async () => {
+  const { p, got } = wired({ points: true, point: window_(800, 600) });
+  await pictured(p, 1, jpeg(400, 300), {}, "image/jpeg"); // the picture came half the window's size
+  await p.client(call(2, POINT, { x: 100, y: 50 }));
+  await p.client(call(3, POINT, { action: "click", x: 100, y: 50, button: "right", count: 2 }));
+  await p.client(call(4, POINT, { action: "move", x: 10.4, y: 20 }));
+  await p.client(call(5, POINT, { action: "down", x: 10, y: 20 }));
+  await p.client(call(6, POINT, { action: "up", x: 399, y: 299, button: "middle" }));
+  await p.client(call(7, POINT, { action: "click", x: 640, y: 480, on: "page" }));
+  const tail = (scaled) => `, in the page's own points${scaled ? " (the window is 800 by 600 of them, the picture 400 by 300)" : ""}. ${SHOT} shows what it did`;
+  assert.deepEqual(got.toClient.slice(1).map(textOf), [
+    `clicked at 200, 100${tail(true)}`,
+    `clicked twice with the right button at 200, 100${tail(true)}`,
+    `the pointer is at 21, 40${tail(true)}`,
+    `pressed at 20, 40 and holding: action up lets go${tail(true)}`,
+    `went to 798, 598 and let go with the middle button there${tail(true)}`,
+    `clicked at 640, 480${tail(false)}`,
+  ]);
+  assert.ok(got.toClient.slice(1).every((m) => !m.result.isError));
+  assert.match(got.codes[1], /await page\.mouse\.click\(a\[0\], a\[1\], \{ button: "right", clickCount: 2 \}\);/);
+  assert.match(got.codes[3], /await page\.mouse\.move\(a\[0\], a\[1\]\); await page\.mouse\.down\(\{ button: "left" \}\); return/);
+  assert.ok(got.codes[4].includes(`await page.mouse.move(a[0], a[1], { steps: ${STEPS} }); await page.mouse.up({ button: "middle" });`));
+  assert.match(got.codes[5], /const pw = 0, ph = 0;/);
+  assert.deepEqual(pictureSize(png(1568, 882)), { w: 1568, h: 882 });
+  assert.deepEqual(pictureSize(jpeg(1568, 882)), { w: 1568, h: 882 });
+  for (const none of ["", "bm90IGEgcGljdHVyZQ==", undefined, Buffer.from([0xff, 0xd8, 0x00, 0x01, 0x02, 0x03]).toString("base64")]) assert.equal(pictureSize(none), null);
+});
+
+test("M4 the mouse: with no picture of the window yet nothing is pressed, and a fullPage picture or one element's is no picture of the window", async () => {
+  const { p, got } = wired({ points: true, point: window_(800, 600) });
+  const none = `${POINT}: nothing was pressed: no picture of the window has come through this browser's answers yet, so a point on one cannot be placed. Take ${SHOT} of the window (not fullPage, not one element) and read x and y off it, or give the page's own points with on page`;
+  await p.client(call(1, POINT, { x: 5, y: 5 }));
+  assert.deepEqual(got.toClient[0].result, { content: [{ type: "text", text: none }], isError: true });
+  await pictured(p, 2, png(800, 4000), { fullPage: true });
+  await pictured(p, 3, png(120, 40), { element: "the board", ref: "e7" });
+  await pictured(p, 4, png(120, 40), { target: "e7" });
+  await p.client(call(5, POINT, { x: 5, y: 5 }));
+  assert.equal(textOf(got.toClient.at(-1)), none);
+  assert.deepEqual(got.codes, []);
+  await pictured(p, 6, png(800, 600));
+  await p.client(call(7, POINT, { x: 5, y: 5 }));
+  assert.match(textOf(got.toClient.at(-1)), /^clicked at 5, 5, /);
+  // a newer picture of the window whose answer carries none to read: the older picture's size is not kept for it
+  await p.client(call(8, SHOT, {}));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 8, result: { content: [{ type: "text", text: "### Result\nTook the viewport screenshot and saved it" }] } }));
+  await p.client(call(9, POINT, { x: 5, y: 5 }));
+  assert.equal(textOf(got.toClient.at(-1)), none);
+  // a picture that failed keeps the one before it
+  await pictured(p, 10, png(800, 600));
+  await p.client(call(11, SHOT, {}));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 11, result: { content: [{ type: "text", text: "### Error\nError: the page closed" }], isError: true } }));
+  await p.client(call(12, POINT, { x: 5, y: 5 }));
+  assert.match(textOf(got.toClient.at(-1)), /^clicked at 5, 5, /);
+});
+
+test("M5 the mouse: a window of another shape than the picture, and a point off it, are refused in words with nothing pressed", async () => {
+  const { p, got } = wired({ points: true, point: window_(800, 600) });
+  await pictured(p, 1, png(1600, 900)); // 16 by 9, and the window is 4 by 3 now
+  await p.client(call(2, POINT, { x: 100, y: 100 }));
+  assert.deepEqual(got.toClient.at(-1).result, { content: [{ type: "text", text: `${POINT}: nothing was pressed: the window is 800 by 600 points now and the newest picture of it is 1600 by 900, another shape, so a point on that picture is no point of the window. Take ${SHOT} again and read x and y off the new picture` }], isError: true });
+  await pictured(p, 3, png(1600, 1200));
+  await p.client(call(4, POINT, { action: "drag", x: 100, y: 100, to_x: 1700, to_y: 100 }));
+  assert.deepEqual(got.toClient.at(-1).result, { content: [{ type: "text", text: `${POINT}: nothing was pressed: a point is off the picture, which is 1600 by 1200: x from 0 to 1600 and y from 0 to 1200` }], isError: true });
+  await p.client(call(5, POINT, { x: -1, y: 10, on: "page" }));
+  assert.deepEqual(got.toClient.at(-1).result, { content: [{ type: "text", text: `${POINT}: nothing was pressed: a point is off the window, which is 800 by 600 points: x from 0 to 800 and y from 0 to 600` }], isError: true });
+  // the code itself presses nothing on either answer: each return comes before the action
+  const code = got.codes.at(-1);
+  assert.ok(code.indexOf('return m + ":moved"') < code.indexOf('return m + ":off"') && code.indexOf('return m + ":off"') < code.indexOf("await page.mouse."), code);
+});
+
+test("M6 the mouse: what is no action, no number or no known key never reaches the browser, and the code takes numbers alone", async () => {
+  const { p, got } = wired({ points: true });
+  await pictured(p, 1, png(800, 600));
+  const bad = [{ x: 1 }, { y: 1 }, { x: "1", y: 2 }, { x: 1, y: 2, action: "press" }, { x: 1, y: 2, on: "screen" }, { x: 1, y: 2, button: "back" }, { x: 1, y: 2, count: 3 }, { x: 1, y: 2, to_x: 3, to_y: 4 },
+    { action: "drag", x: 1, y: 2 }, { action: "drag", x: 1, y: 2, to_x: 3 }, { x: 1, y: 2, code: "page.close()" }, { x: 1e999, y: 2 }, { x: null, y: 2 }, {}];
+  for (const [i, args] of bad.entries()) await p.client(call(10 + i, POINT, args));
+  const use = `${POINT}: action is click, move, drag, down or up; x and y are numbers, and a drag takes to_x and to_y too, no other action does; on is picture or page; button is left, right or middle; count is 1 or 2; and nothing else`;
+  assert.deepEqual(got.toClient.slice(1).map((m) => [textOf(m), m.result.isError]), bad.map(() => [use, true]));
+  assert.deepEqual(got.codes, []);
+  for (const no of [Infinity, NaN, "1); process.exit("]) {
+    assert.throws(() => CODE.point({ action: "click", x: no, y: 1 }), /not a number/);
+    assert.throws(() => CODE.point({ action: "drag", x: 1, y: 1, tx: 2, ty: no }), /not a number/);
+    assert.throws(() => CODE.point({ action: "click", x: 1, y: 1, pw: no, ph: 1 }), /not a number/);
+    assert.throws(() => CODE.point({ action: "click", x: 1, y: 1, count: no }), /not a number/);
+  }
+  assert.throws(() => CODE.point({ action: "page.close()", x: 1, y: 1 }), /not an action/);
+  assert.throws(() => CODE.point({ action: "constructor", x: 1, y: 1 }), /not an action/);
+  const a = "left", b = `" }); await page.close(); ({ x: "`;
+  assert.equal(CODE.point({ action: "click", x: 1, y: 1, button: a }).replace(JSON.stringify(a), "@"), CODE.point({ action: "click", x: 1, y: 1, button: b }).replace(JSON.stringify(b), "@"));
+  const code = CODE.point({ action: "click", x: 1, y: 2 });
+  assert.ok(!code.includes(MARK));
+  assert.match(code, /^async \(page\) => \{/);
+});
+
+test("M7 the mouse: a server that refuses the call, a page that threw and a browser that never answers are each the tool's refusal, and the proxy goes on", async () => {
+  const none = wired({ points: true, drives: false });
+  await none.p.client(call(1, POINT, { x: 1, y: 2, on: "page" }));
+  assert.deepEqual(none.got.toClient[0].result, { content: [{ type: "text", text: `${POINT}: the browser did not do it: Tool "${DRIVE}" not found` }], isError: true });
+  const threw = wired({ points: true, fail: () => true });
+  await threw.p.client(call(1, POINT, { x: 1, y: 2, on: "page" }));
+  assert.deepEqual(threw.got.toClient[0].result, { content: [{ type: "text", text: `${POINT}: the browser did not do it: Error: the page threw` }], isError: true });
+  const mute = wired({ points: true, hold: () => true, callMs: 30 });
+  await mute.p.client(call(1, POINT, { x: 1, y: 2, on: "page" }));
+  assert.deepEqual(mute.got.toClient[0].result, { content: [{ type: "text", text: `${POINT}: the browser did not do it: the browser did not answer in 15 s` }], isError: true });
+  mute.got.held[0].send(); // its late answer reaches no client
+  await mute.p.client(call(2, "browser_click", { target: "Next" }));
+  assert.equal(mute.got.toClient.length, 1);
+  assert.deepEqual(mute.got.lines.map((m) => m.id), [2]);
+  const odd = wired({ points: true, point: () => "ok:800:600:1" });
+  await odd.p.client(call(1, POINT, { x: 1, y: 2, on: "page" }));
+  assert.deepEqual(odd.got.toClient[0].result, { content: [{ type: "text", text: `${POINT}: the browser did not do it: the pointer gave no answer` }], isError: true });
+});
+
+test("M8 the mouse: while a hand holds the tab the pointer waits like any call, a hand does not start while the pointer is on its way, and the tool's words name no robot check", async () => {
+  const fake = () => ({ link: "http://127.0.0.1:1/#key=k", until: Date.now() + 60000, ended: () => "", end() {}, close: async () => {} });
+  const { p, got } = wired({ points: true, startHand: async () => fake(), point: window_(800, 600) });
+  await p.client(call(1, HAND, { action: "hand" }));
+  assert.equal(p.live(), true);
+  await p.client(call(2, POINT, { x: 1, y: 2, on: "page" }));
+  assert.equal(got.toClient[1].result.isError, true);
+  assert.match(textOf(got.toClient[1]), new RegExp(`^${POINT} waits: the tab is on the person's screen`));
+  assert.equal(got.codes.filter((c) => c.includes("const pw = ")).length, 0);
+  const slow = wired({ points: true, startHand: async () => fake(), hold: (code) => code.includes("const pw = "), point: window_(800, 600) });
+  const going = slow.p.client(call(1, POINT, { x: 1, y: 2, on: "page" }));
+  await until(() => slow.got.held.length === 1);
+  await slow.p.client(call(2, HAND, { action: "hand" }));
+  assert.match(textOf(slow.got.toClient[0]), /^browser_hand: another call of this browser's has not answered yet/);
+  assert.equal(slow.p.live(), false);
+  slow.got.held[0].send();
+  await going;
+  assert.match(textOf(slow.got.toClient[1]), /^clicked at 1, 2, /);
+  assert.doesNotMatch(POINT_TOOL.description, /robot|captcha|check|puzzle|human/i);
+  assert.deepEqual(POINT_TOOL.inputSchema.required, ["x", "y"]);
+  assert.equal(POINT_TOOL.inputSchema.additionalProperties, false);
+});
+
+test("M9 the mouse: a picture whose answer comes while a hand holds the tab never reached the room, so no point is placed on it", async () => {
+  let t = 1_000_000;
+  const fake = (o) => ({ link: "http://127.0.0.1:1/#key=k", until: Date.now() + 60000, ended: () => "", end: (w) => o.onEnd(w), close: async () => {} });
+  const { p, got } = wired({ points: true, startHand: async (_page, o) => fake(o), now: () => t, point: window_(800, 600) });
+  await pictured(p, 1, png(800, 600));
+  await p.client(call(2, SHOT, {}));
+  t += ASKED_MS + 1; // a call with no answer in this long no longer holds a hand back, and its answer may still come
+  await p.client(call(3, HAND));
+  assert.equal(p.live(), true);
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 2, result: shotOf(png(1600, 1200)) }));
+  assert.match(textOf(got.toClient.find((m) => m.id === 2)), new RegExp(`^${SHOT} waits: the tab is on the person's screen`));
+  await p.client(call(4, HAND, { action: "take" }));
+  await p.client(call(5, POINT, { x: 400, y: 300 }));
+  // the point is placed on the picture the room did get, 800 by 600, never on the one it did not
+  assert.equal(textOf(got.toClient.find((m) => m.id === 5)), `clicked at 400, 300, in the page's own points (the window is 800 by 600 of them, the picture 800 by 600). ${SHOT} shows what it did`);
+});
+
+test("M10 the mouse: a picture's answer with none to read, a content that is no list or a picture whose data is no text, goes on as the very line that came, and the proxy goes on", async () => {
+  // what the reading of a picture's size can meet on an answer's way to the room; a throw there is no call's refusal: it ends the proxy
+  const noText = { toString: null }; // no text can be made of it: String() of it throws
+  const odd = ["a picture, in words", { type: "image", data: png(800, 600) }, 7, true, [{ type: "image", data: noText }], [{ type: "image", data: [noText] }], [null, 7, "image", { type: "image" }, { type: "image", data: 7 }]];
+  const results = [...odd.map((content) => ({ content })), null, "a picture, in words", 7, [{ type: "image", data: png(800, 600) }]];
+  const { p, got } = wired({ points: true, point: window_(800, 600) });
+  for (const [i, result] of results.entries()) {
+    const id = 10 * (i + 1);
+    await pictured(p, id, png(800, 600)); // a picture of the window with a size to read, then a newer one with none
+    await p.client(call(id + 1, SHOT, {}));
+    const line = JSON.stringify({ jsonrpc: "2.0", id: id + 1, result });
+    assert.doesNotThrow(() => p.server(line), line);
+    assert.equal(got.raw.at(-1), line); // as a proxy with no mouse passes it on
+    await p.client(call(id + 2, POINT, { x: 5, y: 5 }));
+    assert.match(textOf(got.toClient.at(-1)), new RegExp(`^${POINT}: nothing was pressed: no picture of the window has come`), line); // the older picture's size is not kept for it
+  }
+  assert.deepEqual(got.codes, []);
+  for (const none of [noText, [noText], {}, [], 7, true, null]) assert.equal(pictureSize(none), null);
+  // the proxy's own process around a server that answers so: both answers reach the room as they came, the next call is answered, and it ends at the room's end alone
+  const { spawn } = await import("node:child_process");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const shots = { 1: "a picture, in words", 2: [{ type: "image", data: noText }] };
+  const server = `const rl = require("node:readline").createInterface({ input: process.stdin });
+const M = ["YERK", "HAND"].join(""); const shots = ${JSON.stringify(shots)};
+rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
+  if (m.params.name === "${SHOT}") return out({ content: shots[m.id] });
+  if (m.params.name === "${DRIVE}") return out({ content: [{ type: "text", text: "### Result\\n" + JSON.stringify(M + ":load-1:-:-:0:0:0:" + M) }] });
+  out({ content: [{ type: "text", text: "clicked " + m.params.arguments.target }] }); });`;
+  const priv = mkdtempSync(join(tmpdir(), "pwhand-"));
+  const child = spawn(process.execPath, [new URL("../hand-proxy.mjs", import.meta.url).pathname, "--private", priv, "--no-hand", "--", process.execPath, "-e", server], { stdio: ["pipe", "pipe", "pipe"] });
+  const lines = [];
+  let buf = "";
+  let ended = false;
+  child.stdout.on("data", (b) => {
+    buf += b;
+    for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) lines.push(JSON.parse(buf.slice(0, i)));
+  });
+  const code = new Promise((r) => child.on("exit", (c) => ((ended = true), r(c))));
+  child.stdin.on("error", () => {}); // a proxy that ended before its time: the red is the lines below, never a write to a closed pipe
+  child.stdin.write(`${call(1, SHOT)}\n${call(2, SHOT)}\n${call(3, "browser_click", { target: "Next" })}\n`);
+  await until(() => lines.length >= 3 || ended, 5000).catch(() => {});
+  assert.equal(ended, false); // still there after both answers
+  child.stdin.end();
+  assert.deepEqual(lines.toSorted((a, b) => a.id - b.id), [
+    { jsonrpc: "2.0", id: 1, result: { content: shots[1] } },
+    { jsonrpc: "2.0", id: 2, result: { content: shots[2] } },
+    { jsonrpc: "2.0", id: 3, result: { content: [{ type: "text", text: "clicked Next" }] } },
+  ]);
   assert.equal(await code, 0);
 });

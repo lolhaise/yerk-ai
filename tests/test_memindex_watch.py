@@ -61,6 +61,18 @@ def searchable(s: memory.Settings, word: str, limit: float = 10.0, found: bool =
     return limit + 1
 
 
+def embedded(s: memory.Settings, served: int) -> bool:
+    """Whether every chunk and line the index holds has its vector, and the running store (`served`, its count, read first) holds
+    every vector kept. Until then a search by meaning may find nothing: the nearest it has can all be of text no file holds now."""
+    conn = memindex.connect(s.index_db, readonly=True)
+    try:
+        owed, kept = conn.execute("SELECT (SELECT count(*) FROM (SELECT sha FROM chunks UNION SELECT sha FROM units) WHERE sha NOT IN "
+                                  "(SELECT sha FROM vectors)), (SELECT count(*) FROM vectors)").fetchone()
+    finally:
+        conn.close()
+    return not owed and served == kept
+
+
 def test_an_idle_index_makes_no_pass_and_a_change_is_searchable_inside_one_interval(tmp_path):
     s = tree(tmp_path)
     env = {k: v for k, v in os.environ.items() if k not in ("YERK_PRIVATE", "YERK_STATE")}
@@ -193,6 +205,9 @@ def test_the_running_index_loads_no_module_of_the_package_but_those_a_deploy_rea
         (private / "memory" / "birds.md").write_text("# Birds\n\nThe zebrafinch nests by the window.\n")
         assert searchable(s, "quetzal") < 10 and searchable(s, "zebrafinch") < 10
         until(lambda _: "old name" in json.loads(s.mentions.read_text())["keys"] and len(json.loads(s.due.read_text())["items"]) == 2)
+        # the backfill's first request can hold one file's lines alone, pinned.md's when the first pass met that file first, and
+        # pinned.md is rewritten above: asked before the rest have their vectors, the search finds only the old text's, ok with no hit
+        until(lambda _: embedded(s, ask(st, "/status")["vectors"]))
         got = ask(st, "/search", b'{"query": "who keeps the key", "pool": 5, "near": true}')
         assert got["ok"] and got["hits"] and ask(st, "/status")["queries"] == 1
         (private / "memory" / "birds.md").unlink()                  # and a pass with a file gone

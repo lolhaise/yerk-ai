@@ -24,6 +24,16 @@
 // for a robot check's box on the page (CODE.look) and, on a load not tapped yet, tap it once (CODE.tap) and look again;
 // a box off the screen on a load not tapped yet is scrolled into it first by the look made once more (CODE.look(true));
 // then the reply goes on with the tick's line first, or as it came when the look found no box to tap.
+// The mouse (need 209), with `point` on: one more tool, browser_mouse, answered by this proxy through one call of its own
+// (CODE.point): the pointer moved, clicked, dragged, pressed or let go at a point of the server's current tab, for what
+// no element names (a canvas, a map, a slider, a picture in another site's frame), where browser_click and browser_drag
+// have nothing to hold. x and y are read off the newest picture of the window browser_take_screenshot gave: its size is
+// read from each such answer as it passes (pictureSize; a fullPage picture or one element's never counts) and the point
+// scaled to the page's own points by the window's size, read in the same call, so a picture that came smaller or larger
+// than the window, as from a screen that draws more than one pixel a point, lands where the room saw it; `on: "page"`
+// takes the page's own points as they are. A window of another shape than the picture, or a point off it, is refused in
+// words with nothing pressed. A held pointer goes in a straight line in STEPS even moves, since a page that follows a
+// drag listens for them; nothing in it is made to look like a hand. Refused like any call while a hand holds the tab.
 import { challenge, TICK_MS, tickFrame, tickLook, tickOnce, tickShown } from "./browser.mjs";
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 import { hiddenOut } from "./hidden.mjs";
@@ -37,6 +47,29 @@ export const HAND_TOOL = {
   description:
     "Hands this browser's current tab to the person's own screen for a step on a form only that person can do, such as a code sent to their phone or a payment they confirm: a live view of the tab at a link you give the person in this room, which passes their own taps, typing, a few named keys and scrolling to it, so they do that step and press the send themselves. action hand (the default) starts it, take ends it; one tab at a time, 15 minutes at most, and it ends on the person's Done too. Until the tab is back this browser's every other tool waits, its reads too. What the person typed and the page did not take is emptied when the tab comes back, so the person presses the form's own send before Done; after, browser_snapshot says whether the form went, never taken as sent before that. A hand's end empties every password field on the page, the room's own included, so a room that filled one fills it again after it reads the page. Never from a worker.",
   inputSchema: { type: "object", properties: { action: { type: "string", enum: ["hand", "take"] } }, additionalProperties: false },
+};
+export const POINT = "browser_mouse";
+export const SHOT = "browser_take_screenshot";
+export const STEPS = 12; // the moves a held pointer makes on its way: a page that follows a drag listens for them
+export const POINT_TOOL = {
+  name: POINT,
+  description:
+    "Moves, clicks, drags, presses or lets go of this browser's pointer at a point of its current tab, for what no element names: a canvas, a map, a slider, a picture in another site's frame, where browser_click and browser_drag have nothing to hold. Take browser_take_screenshot of the window first (not fullPage, not one element) and read x and y off that picture in its own pixels, from its top left: the point is scaled to the page for you, whatever size the picture came in. on page takes x and y as the page's own points instead, as getBoundingClientRect gives them in the top page. action click (the default) clicks at x, y (button left, right or middle; count 2 for a double click); move puts the pointer there; drag presses at x, y, goes to to_x, to_y in a straight line and lets go; down presses at x, y and up goes to x, y and lets go, for a drag of more than one leg. The answer says where on the page it landed: take the picture again to see what it did, and again after the page scrolled or changed, before the next point is read.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      action: { type: "string", enum: ["click", "move", "drag", "down", "up"] },
+      x: { type: "number" },
+      y: { type: "number" },
+      to_x: { type: "number" },
+      to_y: { type: "number" },
+      on: { type: "string", enum: ["picture", "page"] },
+      button: { type: "string", enum: ["left", "right", "middle"] },
+      count: { type: "integer", enum: [1, 2] },
+    },
+    required: ["x", "y"],
+    additionalProperties: false,
+  },
 };
 export const TAKEN = "the room took it back";
 const MARK = "YERK" + "HAND"; // the answer's mark: the code below builds it at run time, so an echo of the code never holds it
@@ -100,6 +133,22 @@ export const CODE = {
   // the tick's look (browser.mjs tickLook, its in-page functions its arguments, then its scroll as the literal true when
   // `scroll` is true, else false): the load's key as a URI component (no colon in it), the box's centre or "-:-", then
   // passed, a picture round and away (a box off the screen) as 1 or 0
+  // the mouse: the window's size read first, then each point scaled from a picture of it `pw` by `ph` to the page's own
+  // points (pw 0: they are the page's already); a window of another shape than the picture answers moved and a point off
+  // the window off, nothing pressed; else the action, a held pointer's way in STEPS even moves, and ok with the window's
+  // size and where the two points landed (the second is the first again when the action has one)
+  point: ({ action, x, y, tx = x, ty = y, pw = 0, ph = 0, button = "left", count = 1 }) => {
+    const held = JSON.stringify(String(button));
+    const acts = {
+      move: `await page.mouse.move(a[0], a[1]);`,
+      click: `await page.mouse.click(a[0], a[1], { button: ${held}, clickCount: ${num(count)} });`,
+      drag: `await page.mouse.move(a[0], a[1]); await page.mouse.down({ button: ${held} }); await page.mouse.move(b[0], b[1], { steps: ${STEPS} }); await page.mouse.up({ button: ${held} });`,
+      down: `await page.mouse.move(a[0], a[1]); await page.mouse.down({ button: ${held} });`,
+      up: `await page.mouse.move(a[0], a[1], { steps: ${STEPS} }); await page.mouse.up({ button: ${held} });`,
+    };
+    if (!Object.hasOwn(acts, action)) throw new Error("not an action");
+    return shape(`const v = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); const pw = ${num(pw)}, ph = ${num(ph)}; const size = ":" + v.width + ":" + v.height + ":"; if (pw && Math.abs(v.width * ph - v.height * pw) > 0.02 * v.height * pw) return m + ":moved" + size + m; const at = (x, y) => (pw ? [Math.round((x * v.width) / pw), Math.round((y * v.height) / ph)] : [Math.round(x), Math.round(y)]); const a = at(${num(x)}, ${num(y)}), b = at(${num(tx)}, ${num(ty)}); if ([a, b].some((q) => q[0] < 0 || q[1] < 0 || q[0] > v.width || q[1] > v.height)) return m + ":off" + size + m; ${acts[action]} return m + ":ok" + size + a.join(":") + ":" + b.join(":") + ":" + m;`);
+  },
   look: (scroll) => shape(`const r = await (${tickLook})(page, ${tickFrame}, ${tickShown}, ${challenge}, ${scroll === true ? "true" : "false"}); return m + ":" + [encodeURIComponent(r.key), r.box ? r.box.x : "-", r.box ? r.box.y : "-", r.passed ? 1 : 0, r.round ? 1 : 0, r.away ? 1 : 0].join(":") + ":" + m;`),
 };
 // The look's answer as CODE.look gives it, as tickOnce reads it; any other answer throws.
@@ -110,6 +159,29 @@ export function looked(text) {
   if (more.length || !key || !(none || (number(x) && number(y))) || ![passed, round, away].every((v) => v === "0" || v === "1")) throw new Error("the look gave no answer");
   return { key, box: none ? null : { x: Number(x), y: Number(y) }, passed: passed === "1", round: round === "1", away: away === "1" };
 }
+// The size of a picture from its first bytes, given as base64: a PNG's from its header, a JPEG's from its first frame
+// header (the first 64 KB are read, past its tables); null for anything else, what is no text included. No picture is
+// decoded.
+export function pictureSize(b64) {
+  const b = Buffer.from(typeof b64 === "string" ? b64.slice(0, 87384) : "", "base64");
+  if (b.length >= 24 && b.readUInt32BE(0) === 0x89504e47 && b.toString("latin1", 12, 16) === "IHDR") return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
+  for (let i = 2; i + 8 < b.length; i += 2 + b.readUInt16BE(i + 2)) {
+    if (b[i] !== 0xff) return null;
+    const k = b[i + 1];
+    if (k >= 0xc0 && k <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(k)) return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+  }
+  return null;
+}
+// The size of the first picture an answer carries that has one to read, else null. Every answer of the server's to a
+// picture of the window is read here before it goes on, so an answer of any shape has none to read and never throws: a
+// throw here is no call's refusal, it ends the proxy and the room's browser with it. A content that is no list holds
+// no picture.
+const pictureOf = (result) => (Array.isArray(result?.content) ? result.content : []).map((c) => (c?.type === "image" ? pictureSize(c.data) : null)).find((s) => s && s.w > 0 && s.h > 0) ?? null;
+// Whether a browser_take_screenshot call asks for the window as it shows: no fullPage and no one element.
+const whole = (a) => !["fullPage", "ref", "element", "selector", "target"].some((k) => a?.[k]);
+const POINT_USE = `${POINT}: action is click, move, drag, down or up; x and y are numbers, and a drag takes to_x and to_y too, no other action does; on is picture or page; button is left, right or middle; count is 1 or 2; and nothing else`;
+const NO_PICTURE = `${POINT}: nothing was pressed: no picture of the window has come through this browser's answers yet, so a point on one cannot be placed. Take ${SHOT} of the window (not fullPage, not one element) and read x and y off it, or give the page's own points with on page`;
 const OWN = "yerk-hand-"; // the ids of the proxy's own calls
 const EMPTIED = (k) => `what the person typed and the page did not take was emptied: ${k} field(s)`;
 const BLANKED = "what the person typed and the page did not take could not be emptied, so the page was blanked (the tab sent to about:blank)";
@@ -155,9 +227,12 @@ const said = (text, refused = false) => ({ content: [{ type: "text", text }], ..
 
 // The proxy: `toClient(line)` and `toServer(line)` write one message each; `client(line)` and `server(line)` take one
 // line from each side. Returns { client, server, end(why, { serverGone }), live() }, serverGone true when the server's
-// own process ended. A line that is no JSON goes on as it came. `hand` false: no browser_hand; `tick` true: the tick.
-export function proxy({ toClient, toServer, settings = {}, worker = false, hand: hands = true, tick = false, deps = {} }) {
-  const lists = new Set(); // the client's tools/list calls, whose answers get browser_hand
+// own process ended. A line that is no JSON goes on as it came. `hand` false: no browser_hand; `tick` true: the tick;
+// `point` true: browser_mouse.
+export function proxy({ toClient, toServer, settings = {}, worker = false, hand: hands = true, tick = false, point: points = false, deps = {} }) {
+  const lists = new Set(); // the client's tools/list calls, whose answers get browser_hand and browser_mouse
+  let shot = null; // the newest picture of the window the server answered with: { w, h }, null when its answer had none to read
+  let pointing = 0; // the mouse's calls still on their way
   const tapped = new Set(); // the page loads the tick tapped on, by key
   let ticking = 0; // replies held for the tick
   const mine = new Map(); // this proxy's own calls, by id: { resolve, reject, timer }
@@ -307,10 +382,39 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
     if (slot?.ending) await slot.ending;
     if (slot?.shut) return said(`browser_hand: ${SHUT}`, true);
     // a call of the room's still running would end, and the server write its page, while the tab is the person's
-    if (!slot && (running() || ticking)) return said("browser_hand: another call of this browser's has not answered yet, and it would end while the tab is on the person's screen: ask again once it has answered", true);
+    if (!slot && (running() || ticking || pointing)) return said("browser_hand: another call of this browser's has not answered yet, and it would end while the tab is on the person's screen: ask again once it has answered", true);
     const s = slot ?? claim();
     const no = await s.starting;
     return no ? said(no, true) : handed(s);
+  }
+
+  // The mouse: one call of the proxy's own, its points off the newest picture of the window unless `on` says page, and
+  // what the code answered said in words; a refusal is the tool's error, and nothing was pressed.
+  async function point(args) {
+    const a = args ?? {};
+    const { action = "click", on = "picture", button = "left", count = 1 } = a;
+    const two = action === "drag";
+    const fine = Object.keys(a).every((k) => ["action", "x", "y", "to_x", "to_y", "on", "button", "count"].includes(k))
+      && ["click", "move", "drag", "down", "up"].includes(action) && ["picture", "page"].includes(on) && ["left", "right", "middle"].includes(button) && [1, 2].includes(count)
+      && ["x", "y", ...(two ? ["to_x", "to_y"] : [])].every((k) => typeof a[k] === "number" && Number.isFinite(a[k])) && (two || (a.to_x === undefined && a.to_y === undefined));
+    if (!fine) return said(POINT_USE, true);
+    const pic = on === "picture" ? shot : { w: 0, h: 0 };
+    if (!pic) return said(NO_PICTURE, true);
+    const got = marked(await run(CODE.point({ action, x: a.x, y: a.y, ...(two ? { tx: a.to_x, ty: a.to_y } : {}), pw: pic.w, ph: pic.h, button, count }))).split(":");
+    const [how, w, h, ax, ay, bx, by] = got;
+    if (!["ok", "moved", "off"].includes(how) || got.length !== (how === "ok" ? 7 : 3) || !got.slice(1).every((v) => /^[0-9]+$/.test(v))) throw new Error("the pointer gave no answer");
+    const of = pic.w ? `the picture, which is ${pic.w} by ${pic.h}: x from 0 to ${pic.w} and y from 0 to ${pic.h}` : `the window, which is ${w} by ${h} points: x from 0 to ${w} and y from 0 to ${h}`;
+    if (how === "moved") return said(`${POINT}: nothing was pressed: the window is ${w} by ${h} points now and the newest picture of it is ${pic.w} by ${pic.h}, another shape, so a point on that picture is no point of the window. Take ${SHOT} again and read x and y off the new picture`, true);
+    if (how === "off") return said(`${POINT}: nothing was pressed: a point is off ${of}`, true);
+    const with_ = button === "left" ? "" : ` with the ${button} button`;
+    const did = {
+      click: `clicked${count === 2 ? " twice" : ""}${with_} at ${ax}, ${ay}`,
+      move: `the pointer is at ${ax}, ${ay}`,
+      drag: `pressed${with_} at ${ax}, ${ay}, went to ${bx}, ${by} in a straight line and let go there`,
+      down: `pressed${with_} at ${ax}, ${ay} and holding: action up lets go`,
+      up: `went to ${ax}, ${ay} and let go${with_} there`,
+    }[action];
+    return said(`${did}, in the page's own points${pic.w ? ` (the window is ${w} by ${h} of them, the picture ${pic.w} by ${pic.h})` : ""}. ${SHOT} shows what it did`);
   }
 
   const answer = (id, result) => toClient(JSON.stringify({ jsonrpc: "2.0", id, result }));
@@ -332,7 +436,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
       return toServer(line);
     }
     const asks = msg && typeof msg === "object" && msg.id !== undefined && msg.id !== null;
-    if (asks && msg.method === "tools/list" && hands) lists.add(msg.id);
+    if (asks && msg.method === "tools/list" && (hands || points)) lists.add(msg.id);
     if (asks && msg.method === "tools/call") {
       const name = msg.params?.name;
       if (name === HAND && hands) {
@@ -341,7 +445,17 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
         return answer(msg.id, out);
       }
       if (slot) return answer(msg.id, waits(name));
-      asked.set(msg.id, { name: String(name), at: now() });
+      if (name === POINT && points) {
+        const note = pending; // why the last hand ended, first in this answer as in any
+        pending = "";
+        pointing++;
+        // whatever the pointer meets is its answer's refusal, never a fault that ends the proxy and the room's browser with it
+        const out = await point(msg.params?.arguments).catch((err) => said(`${POINT}: the browser did not do it: ${firstLine(err?.message || err) || "it failed"}`, true));
+        pointing--;
+        if (note) out.content.unshift({ type: "text", text: note });
+        return answer(msg.id, out);
+      }
+      asked.set(msg.id, { name: String(name), at: now(), view: points && name === SHOT && whole(msg.params?.arguments) });
       if (pending) notes.set(msg.id, pending);
       pending = "";
     }
@@ -363,8 +477,11 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
       clearTimeout(timer);
       return msg.error ? reject(new Error(String(msg.error.message ?? "the browser's server refused the call"))) : resolve(msg.result);
     }
-    const name = reply ? asked.get(msg.id)?.name : undefined;
+    const was = reply ? asked.get(msg.id) : undefined;
+    const name = was?.name;
     if (name !== undefined) asked.delete(msg.id);
+    // the window's newest picture, or none to read; one that comes while a hand holds the tab never reaches the room, so it is none of the room's
+    if (was?.view && !slot && !msg.error && !msg.result?.isError) shot = pictureOf(msg.result);
     if (name !== undefined && slot) {
       notes.delete(msg.id); // the note of an end before this hand, over now
       return answer(msg.id, waits(name));
@@ -376,8 +493,9 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
       msg = clean;
       line = JSON.stringify(msg);
     }
-    if (reply && lists.delete(msg.id) && Array.isArray(msg.result?.tools) && !msg.result.tools.some((t) => t?.name === HAND)) {
-      msg.result.tools.push(HAND_TOOL);
+    const own = reply && lists.delete(msg.id) && Array.isArray(msg.result?.tools) ? [...(hands ? [HAND_TOOL] : []), ...(points ? [POINT_TOOL] : [])].filter((t) => !msg.result.tools.some((s) => s?.name === t.name)) : [];
+    if (own.length) {
+      msg.result.tools.push(...own);
       return toClient(JSON.stringify(msg));
     }
     if (tick && name !== undefined && name !== HAND && name !== "browser_close" && !msg.error && !msg.result?.isError && Array.isArray(msg.result?.content)) return held(msg, line, name);

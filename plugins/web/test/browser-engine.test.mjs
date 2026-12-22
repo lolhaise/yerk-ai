@@ -573,4 +573,41 @@ for (const { engine, settings, opts } of ENGINES) {
     assert.equal(await shown.evaluate(() => document.getElementById("recaptcha-anchor").getAttribute("aria-checked")), "true");
     assert.deepEqual(await look(false), { key, box: null, passed: true, round: false, away: false });
   }));
+
+  // The mouse on a real page (CODE.point, the code the proxy sends for browser_mouse): a made-up drawing board, one
+  // picture in another site's frame with no element in it to name, both pages through page.route (every other request
+  // refused, so nothing leaves this machine). A drag read off a picture twice the window's size is pressed, followed and
+  // let go at the scaled points inside the frame; a picture of another shape and a point off it press nothing; the
+  // page's own points go in as they are.
+  test(`${engine}: the mouse: a drag by points read off a picture twice the window's size is pressed, followed and let go inside another site's frame, and another shape or a point off it presses nothing`, opts, () => run(async (page) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.route("**/*", (r) => r.abort());
+    await page.route("https://boards.test/draw", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><p>Draw</p><iframe src="https://pictures.test/board" width="400" height="300" style="position:absolute;left:100px;top:80px;border:0"></iframe></body>` }));
+    await page.route("https://pictures.test/board", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><canvas id="board" width="400" height="300" style="display:block"></canvas><script>window.heard = { down: [], moves: 0, up: [], twice: [] }; const b = document.getElementById("board"); b.addEventListener("mousedown", (e) => heard.down.push([e.clientX, e.clientY, e.button])); b.addEventListener("mousemove", (e) => { if (e.buttons === 1) heard.moves++; }); b.addEventListener("mouseup", (e) => heard.up.push([e.clientX, e.clientY, e.button])); b.addEventListener("dblclick", (e) => heard.twice.push([e.clientX, e.clientY]));</script></body>` }));
+    await page.goto("https://boards.test/draw");
+    await page.waitForFunction(() => document.querySelectorAll("iframe").length === 1);
+    const board = page.frames().find((f) => f !== page.mainFrame());
+    await board.waitForSelector("#board");
+    const heard = () => board.evaluate(() => window.heard);
+    const point = async (args) => (await asServer(page, pwLib.CODE.point(args))).got;
+    // a picture 16 by 9 of a window that is 4 by 3 now, and a point off the picture: nothing reaches the board
+    assert.equal(await point({ action: "drag", x: 300, y: 300, tx: 700, ty: 500, pw: 1600, ph: 900 }), "moved:800:600");
+    assert.equal(await point({ action: "drag", x: 300, y: 300, tx: 1700, ty: 500, pw: 1600, ph: 1200 }), "off:800:600");
+    assert.deepEqual(await heard(), { down: [], moves: 0, up: [], twice: [] });
+    // the drag: 300, 300 on the picture is 150, 150 of the page and 50, 70 of the frame; 700, 500 is 350, 250 and 250, 170
+    assert.equal(await point({ action: "drag", x: 300, y: 300, tx: 700, ty: 500, pw: 1600, ph: 1200 }), "ok:800:600:150:150:350:250");
+    const dragged = await heard();
+    assert.deepEqual([dragged.down, dragged.up, dragged.twice], [[[50, 70, 0]], [[250, 170, 0]], []]);
+    assert.ok(dragged.moves >= 2 && dragged.moves <= pwLib.STEPS, `the board heard ${dragged.moves} held moves`);
+    // a drag of two legs, by down and up, the page's own points as they are
+    assert.equal(await point({ action: "down", x: 120, y: 100 }), "ok:800:600:120:100:120:100");
+    assert.equal(await point({ action: "move", x: 300, y: 100 }), "ok:800:600:300:100:300:100");
+    assert.equal(await point({ action: "up", x: 300, y: 300 }), "ok:800:600:300:300:300:300");
+    const legs = await heard();
+    assert.deepEqual([legs.down.at(-1), legs.up.at(-1)], [[20, 20, 0], [200, 220, 0]]);
+    assert.ok(legs.moves > dragged.moves);
+    // a double click at 300, 200 of the page is 200, 120 of the frame
+    assert.equal(await point({ action: "click", x: 300, y: 200, count: 2 }), "ok:800:600:300:200:300:200");
+    assert.deepEqual((await heard()).twice, [[200, 120]]);
+  }));
 }
