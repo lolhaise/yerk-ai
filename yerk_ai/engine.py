@@ -55,6 +55,10 @@ SIZE_WAIT = 15.0     # seconds RoomProcess.size waits for its answer (2.1.321 an
 # seconds RoomProcess.reconnect waits: 2.1.321 answers once the add-on is back (0.1 s for a quick one, a slow one's start
 # whole) and with its own error past its connect timeout (MCP_TIMEOUT, 30 s unless set)
 RECONNECT_WAIT = 60.0
+# seconds RoomProcess.side waits for a side question's answer: Claude Code 2.1.354 gives up on one by itself after 11 minutes,
+# with an error of its own, and an answer took it 1 to 3 s (probed 2026-12-22)
+SIDE_WAIT = 690.0
+SIDE = "side-"        # a side question's request id starts so: _read hands its answer to its asker, never to control's queue
 # Claude Code 2.1.333 on streams {"type": "keep_alive"} now and then, while a turn runs or a control request waits: a liveness
 # line with no payload that "receivers must ignore" (the Agent SDK's types). Read as an event it would restart a hung turn's
 # silence window for good, so it is this exact type alone that is never one (RoomProcess._read)
@@ -474,8 +478,22 @@ def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: di
     return took
 
 
+@dataclass(frozen=True)
+class Side:
+    """What came of a side question (RoomProcess.side, Room.aside): its answer, or why there is none, one of words.SIDE_WHYS'
+    keys, with Claude Code's own words for it (`said`), and the session it was asked in with who that session was made for."""
+    answer: str = ""
+    why: str = ""
+    said: str = ""
+    session: str = ""
+    audience: str = ""
+
+
 class RoomProcess:
     """One Claude Code process for one room's session."""
+    # each side question out, by its request id: its asker's own box (side); None before the first and once the stream ended
+    sides: dict[str, queue.Queue[dict[str, Any] | None]] | None = None
+    _sides_lock = threading.Lock()             # one for every process: held for a look at a table alone, never for a wait
 
     def __init__(self, spec: RoomSpec, account: Account, state: Path, *, ledger: Ledger | None = None,
                  failures: FailureTable | None = None, log: Path | None = None,
@@ -490,6 +508,7 @@ class RoomProcess:
         self.sessions = SessionTable(state / "sessions.json")
         self.events: queue.Queue[tuple[float, dict[str, Any] | None]] = queue.Queue()
         self.answers: queue.Queue[dict[str, Any] | None] = queue.Queue()   # control responses (size), never a turn's
+        self.sides = {}
         self.proc: subprocess.Popen[bytes] | None = None
         self.no_launch = False                 # its end was asked, or its start failed: what is not launched yet never is (never_launch)
         self._launching = threading.Lock()     # held from start's last look at that to `proc`: an end is asked before it or after it
@@ -657,7 +676,8 @@ class RoomProcess:
                 continue
             self._note({"e": ev})
             if ev.get("type") == "control_response":
-                self.answers.put(ev)
+                if not self._to_side(ev):
+                    self.answers.put(ev)
                 continue
             if ev.get("type") == "assistant":
                 for c in (ev.get("message") or {}).get("content") or []:
@@ -669,8 +689,23 @@ class RoomProcess:
                 with contextlib.suppress(Exception):   # the ledger never stops the stream
                     self.evidence.observe(ev)
             self.events.put((t, ev))
+        with self._sides_lock:                    # every side question out is told its process ended, and none asks it again
+            out, self.sides = self.sides or {}, None
+        for box in out.values():
+            box.put(None)
         self.answers.put(None)
         self.events.put((time.time(), None))
+
+    def _to_side(self, ev: dict[str, Any]) -> bool:
+        """Whether this control_response is a side question's (its request id SIDE): handed to its asker's own box (side), and one
+        whose asker gave up dropped, so control's queue never sees either."""
+        rid = r.get("request_id") if isinstance(r := ev.get("response"), dict) else None
+        if not isinstance(rid, str) or not rid.startswith(SIDE):
+            return False
+        with self._sides_lock:
+            if (box := (self.sides or {}).get(rid)) is not None:
+                box.put(r)
+        return True
 
     def send(self, text: str) -> float:
         """Write one user message on stdin; returns the time it was written. A process already gone
@@ -775,6 +810,45 @@ class RoomProcess:
                 return None, f"no answer in {wait:.0f} s"
             except Exception as e:                # a closed stdin, a process gone: never the caller's
                 return None, f"not asked: {e}"
+
+    def side(self, question: str, history: list[dict[str, str]] | None = None, wait: float | None = None) -> Side:
+        """One side question asked of the session as it stands, a turn running or not, by Claude Code's side_question control
+        request: answered from the conversation with no tools, in no line of the transcript, and the next turn never knows of it
+        (2.1.354, probed 2026-12-22 on Yerk AI's own flags). `history`: earlier side questions with their answers, which it
+        else knows nothing of. It can be out for minutes, so it holds no lock while it waits (_ask_lock, which control holds
+        for its whole wait, least of all): _read hands its answer over by its request id (_to_side), and the process's end wakes
+        it. A success marked `synthetic` is Claude Code's own line ("(API error: ...)", "(Side questions can't run tools. ...)"),
+        never the model's answer. Nothing is asked twice. No answer: why, a key of words.SIDE_WHYS."""
+        def none(why: str, said: str = "") -> Side:
+            log.info("room %s: no answer to a side question (%s%s)", self.spec.room, why, f": {said[:200]}" if said else "")
+            return Side(why=why, said=said, session=self.session_id, audience=self.spec.audience)
+        rid, wait, box = f"{SIDE}{uuid.uuid4().hex[:12]}", SIDE_WAIT if wait is None else wait, queue.Queue[dict[str, Any] | None]()
+        request = {"subtype": "side_question", "question": hidden.out(question), **({"history": hidden.deep(history)} if history else {})}
+        with self._sides_lock:
+            if self.sides is None:
+                return none("ended")
+            self.sides[rid] = box
+        try:
+            assert self.proc and self.proc.stdin
+            with self._stdin_lock:
+                self.proc.stdin.write((json.dumps({"type": "control_request", "request_id": rid, "request": request}) + "\n").encode())
+                self.proc.stdin.flush()
+            self._note({"side": request, "id": rid})
+            r = box.get(timeout=wait)
+        except queue.Empty:
+            return none("silent")
+        except Exception as e:                    # a closed stdin, a process gone: never the caller's
+            return none("ended" if self.over() else "unasked", str(e))
+        finally:
+            with self._sides_lock:
+                (self.sides or {}).pop(rid, None)
+        if r is None:
+            return none("ended")
+        got = r.get("response") if isinstance(r.get("response"), dict) else {}
+        said = str((got or {}).get("response") or "").strip()
+        if r.get("subtype") != "success" or (got or {}).get("synthetic") or not said:
+            return none("refused", str(r.get("error") or said or "an empty answer"))
+        return Side(answer=said, session=self.session_id, audience=self.spec.audience)
 
     def size(self) -> int | None:
         """The session's tokens as its next call would send them, by Claude Code's get_context_usage control request (no

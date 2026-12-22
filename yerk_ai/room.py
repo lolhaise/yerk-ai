@@ -80,7 +80,7 @@ from .card import Card
 from .config import OWNER_AUDIENCE, STARTS, audience, fast_on, flag, override, owner_alone, pinned, room_id, write_private
 from .context import MOVE_KEPT_DAYS, PACK, PACK_KEPT, SEED_KEPT, carried, kept_pack, kept_seed, moved, packless, summary_of
 from .hooks import record
-from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Turn, answers, fast_reaches, made_for
+from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Side, Turn, answers, fast_reaches, made_for
 from .evidence import DOCUMENT, QUOTED, Evidence, fiction, pasted, people, quotes, read_any, sheet_written, shipped
 from .ledger import COMPACTED_IN_TURN, Ledger
 from .lifted.classify import Failure, FailureTable
@@ -123,6 +123,8 @@ class Inbound:
 
 
 HARNESS = "yerk"                          # the sender of Yerk AI's own messages (a worker's relay)
+SIDE_KEPT, SIDE_FOR = 5, 3600.0           # the earlier side questions a new one is asked with (Room.aside), and the seconds each is kept
+SIDE_START = 30.0                         # seconds one waits for a room between two of its processes (a turn starting its own)
 SEVERAL = "several"                       # Inbound.by of a hold merged from several people: no one person's
 TRUST = ("person", "test-webhook", "owner", HARNESS)   # a turn's role, least trusted first: a batch's and a filing's one order
 
@@ -391,6 +393,7 @@ class Room:
         self.packed: RoomProcess | None = None    # the process the pack was last written to: a rerun to it goes bare
         self.pack_msg: Inbound | None = None      # the message that carried it, until Claude Code takes it (_results)
         self.seeded: RoomProcess | None = None    # the process a moved room's seed was last written to: a rerun to it goes bare
+        self.sides: list[tuple[float, str, str]] = []   # this session's side questions with their answers (aside), in memory alone
 
     def _ledger_call(self, call: dict[str, Any]) -> None:
         self.ledger.evidence(t=round(time.time(), 3), room=self.name, session_id=self.rp.session_id if self.rp else "",
@@ -1423,6 +1426,7 @@ class Room:
         with self.lock:
             self._drop_fork("/new: the next run starts a fresh session")
             self.fresh_next, self.fresh_for = NEW_RECAP.format(last=self.last_reply or "nothing yet"), self._said_for("")
+            self.sides = []
             (self.state / "rooms" / self.name).mkdir(parents=True, exist_ok=True)
             if self._seeding():                   # the room leaves its old session here: the way back's days run from now
                 self._since()
@@ -1631,6 +1635,7 @@ class Room:
             self._drop_fork("who the room answers changed")
             rp, self.rp, self.fresh_next, self.last_reply, self.context = None if keep else self.rp, keep, None, "", 0
             self.reply_for = self.fresh_for = ""
+            self.sides = []
             for name in CARRY:                    # with `keep`, a seed stays: _seed_now gives it to no session made for others
                 if not (keep and name == "seed.json"):
                     (folder / name).unlink(missing_ok=True)
@@ -1642,6 +1647,63 @@ class Room:
             finally:
                 self.exited.set()
         log.info("room %s: who it answers changed: the next run starts a new session, nothing of the earlier one carried", self.name)
+
+    def aside(self, question: str) -> Side:
+        """/btw: one side question, asked of the room's live process beside its turn or between two (RoomProcess.side), and never
+        a turn: nothing is queued, written as a message or read off the turn's events, so the turn, its card and the message
+        after it are as if nobody had asked. It is asked with this session's earlier ones (`sides`: SIDE_KEPT, each for
+        SIDE_FOR s), which Claude Code keeps nowhere; /new, a new session and a change of who the room answers forget them.
+        With the room asleep its process starts first (_wake), unless its next run starts a new session or it has none: that
+        one's start is a message's to make. Off the loop: it waits for the answer, minutes at most, holding nothing meanwhile."""
+        end, woke = time.monotonic() + SIDE_START, False
+        while True:
+            fresh = bool(self.fresh_next or (self.state / "rooms" / self.name / "fresh-next").is_file() or self._seeding()
+                         or not self._answers_now() or not SessionTable(self.state / "sessions.json").get(self.name))
+            with self.lock:
+                if self.closing:
+                    return Side(why="stopping")
+                if (rp := self.rp) is not None and rp.alive():
+                    now = self.last_active = time.time()       # the reaper leaves the process up while the answer is out
+                    kept = self.sides
+                    kept[:] = [x for x in kept if now - x[0] < SIDE_FOR][-SIDE_KEPT:]
+                    history = [{"question": q, "response": a} for _, q, a in kept]
+                    break
+                if start := not self.busy:
+                    if fresh or woke:
+                        return Side(why="unstarted" if woke else "asleep")
+                    self.busy = woke = True       # for its process's start only (_wake)
+            if start:
+                self._wake()
+            elif time.monotonic() > end:          # a turn that is still starting its process, or a compaction with none
+                return Side(why="starting")
+            else:
+                time.sleep(0.1)
+        side = rp.side(question, history)
+        with self.lock:
+            self.last_active = time.time()
+            if side.answer and self.sides is kept:             # not one /new or a new session forgot while it was out
+                kept.append((time.time(), question, side.answer))
+        return side
+
+    def _wake(self) -> None:
+        """An asleep room's process started for a side question, the room held (busy) for that start only, as _idle_start holds
+        it for a copy: a message that came in meanwhile runs right after on it, and no turn starts without one."""
+        with self.lock:
+            old, self.rp = self.rp, None
+        try:
+            if old:                               # ended by itself: its session's lock is freed first, as a turn frees it
+                old.close(grace=0)
+            self._start(self._account())
+        except Exception as e:
+            log.warning("room %s: its process did not start for a side question: %s", self.name, e)
+        with self.lock:
+            self.last_active = time.time()
+            late, self.rp = (self.rp, None) if self.closing else (None, self.rp)     # yerkd stopped meanwhile: nothing outlives it
+            self.busy = run = bool(self.queue) and not self.closing
+        if late:
+            late.close(grace=0)
+        if run:
+            threading.Thread(target=self._run, name=f"room-{self.name}", daemon=True).start()
 
     def stop(self) -> bool:
         """/stop: the running turn ends now and for good (L82): never rerun, hopped or retried fresh, its
@@ -1736,6 +1798,9 @@ class Room:
             started(rp, fresh)
             took = rp.took_files or (took and not fresh)
         self.rp = rp
+        if not rp.resume_arg:                     # a new session: no side question of an earlier one is told to it
+            with self.lock:
+                self.sides = []
         if took:                                  # owed the pack ahead of its first message when that start has none
             self._owe_pack(rp.session_id)
         self.hooked = self.hooks_warned = False   # per process start: its first hook call proves the hooks alive; the notice went out

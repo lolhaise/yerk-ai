@@ -3,6 +3,7 @@ for you only and in rooms only, each the daemon's own method (a switch lands bet
 /new starts a fresh session), every answer ephemeral (seen by you alone) inside Discord's three seconds, and registration of
 exactly this install's commands on exactly its rooms' guilds (Discord servers). No live registration, nothing posted."""
 import asyncio
+import itertools
 import json
 import logging
 import shutil
@@ -71,10 +72,14 @@ class Chan:
         return ["n1"]
 
 
+IDS = itertools.count(9001)              # an interaction's own id, as Discord gives each
+
+
 class It:
     """A slash-command interaction: what was answered, how, and whether only its sender saw it."""
     def __init__(self, name, user=OWNER, channel=ROOM_CH, **options):
         self.type, self.user, self.channel_id = discord.InteractionType.application_command, NS(id=user), channel
+        self.id = next(IDS)
         self.data = {"name": name, "options": [{"name": k, "type": 3, "value": v} for k, v in options.items()]}
         self.said = []
         self.response = NS(send_message=self._say("message"), defer=self._defer)
@@ -90,6 +95,9 @@ class It:
 
     async def edit_original_response(self, *, content=None):     # the first answer edited in place, ephemeral as it was
         self.said.append(("edit", content, None))
+
+    async def delete_original_response(self):                    # /btw's own answer, taken back once its post is up
+        self.said.append(("deleted", None, None))
 
 
 class Bot:
@@ -653,7 +661,7 @@ def test_registration_is_exactly_these_commands_on_exactly_the_rooms_guilds(y, t
     asyncio.run(dc.register())
     assert [(app, g) for app, g, _ in bot.puts] == [(4242, 1), (4242, 2)]   # one overwrite per guild
     sent = bot.puts[0][2]
-    assert bot.puts[1][2] == sent and [c["name"] for c in sent] == ["model", "effort", "new", "stop", "status", "fast", "login", "card", "saved", "setup"]
+    assert bot.puts[1][2] == sent and [c["name"] for c in sent] == ["model", "effort", "new", "stop", "status", "fast", "login", "card", "saved", "setup", "btw"]
     assert [c["value"] for c in sent[5]["options"][0]["choices"]] == ["on", "off"]          # /fast: its two choices
     assert sent[0]["options"][0]["autocomplete"] is True and "choices" not in sent[0]["options"][0]   # suggested to the owner alone
     assert [c["value"] for c in sent[1]["options"][0]["choices"]] == [*EFFORTS, "default"]
@@ -661,8 +669,8 @@ def test_registration_is_exactly_these_commands_on_exactly_the_rooms_guilds(y, t
     assert "choices" not in sent[0]["options"][1] and "two" not in json.dumps(sent) and "five" not in json.dumps(sent)   # no account name for the guild
     assert all(len(c["description"]) <= 100 and c["type"] == 1 for c in sent)
     assert all(len(o["description"]) <= 100 and o["required"] == (c["name"] == "login" or c["name"] == "card" and o["name"] in ("card", "number", "expiry", "cvc")
-                                                                  or c["name"] == "saved" and o["name"] == "name")
-               for c in sent for o in c["options"])   # /login's four, /card's four and /saved's name alone
+                                                                  or c["name"] == "saved" and o["name"] == "name" or c["name"] == "btw")
+               for c in sent for o in c["options"])   # /login's four, /card's four, /saved's name and /btw's question alone
     off = Bot({ROOM_CH: 1})                                    # [discord] commands = false
     dc = DiscordChannel("t", OWNER, [], y.ledger, client=off, daemon=None)
     dc.add_room(ROOM_CH, NS(name="r"))

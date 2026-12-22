@@ -2197,15 +2197,37 @@ COMMANDS = {"model": "this room's model or account, from the next reply", "effor
             "login": "save a site's login for the browser; no room sees it",
             "card": "save a card the browser may pay with; no room sees it",
             "saved": "a card's or a login's detail you saved, seen by you alone",
-            "setup": "the setup card: what Yerk can do here, a button each"}
+            "setup": "the setup card: what Yerk can do here, a button each",
+            "btw": "a side question, answered beside the running turn, which never sees it",}
 CHOICE = {"model": "an account, a model or both, the account first; default clears both", "effort": "a thinking level, or default", "account": "an account by name, or default",
           "fast": "on or off; leave it out for this room's state",
+          "question": "answered from this room's conversation, with no tools, in a message of its own",
           "name": "a short name for it, such as example", "site": "the site you sign in on, such as example.com",
           "user": "the user name or email you sign in with", "password": "the password; only the secrets folder keeps it",
           "card": "a short name for the card, such as everyday", "number": "the card's number",
           "expiry": "its expiry, MM/YY", "cvc": "the 3 or 4 digits on its back", "holder": "the name on the card",
           "postal": "the billing postal code", "part": "one part, such as cvc or password; leave it out for every part",
           "saved": "the name you saved it under, such as everyday"}      # /saved's `name`
+# /btw (Yerkd.room_side): the answer is a message of the room's own under his question quoted (SIDE_CUT characters of it); with none,
+# one line only he sees says why (SIDE_WHYS, by RoomProcess.side's and Room.aside's key), and nothing is asked again by itself
+SIDE_CUT = 200
+SIDE_NOT_HERE, SIDE_NOTHING, SIDE_TWICE = "not in this room yet", "not asked: there is no question in it", "asked once already"
+SIDE_WHYS = {"asleep": "the room is asleep, so there is no turn to talk over: type it as a message",
+             "starting": "not asked: the room is still starting; its turn comes first",
+             "unstarted": "not asked: the room's process did not start",
+             "stopping": "not asked: yerkd is stopping",
+             "unasked": "not asked: the room's process did not take it",
+             "ended": "no answer: the room's process ended under it (a /stop, /new, a move to another account, a changed setting, a "
+                      "compaction or a restart)",
+             "silent": "no answer: none came in 11 minutes",
+             "quota": "no answer: the account this room runs on is out of usage",
+             "refused": "no answer: Claude Code said {said}",
+             "others": "not posted: who the room answers changed since its session began",
+             "undelivered": "answered, but Discord did not take the post"}
+# ... and both in the room's day log, so recall finds them and says what they were
+SIDE_ASKED, SIDE_ANSWERED = "(side question, /btw) ", "(answer to a side question, /btw) "
+# yerkd's start, for each side question the last one was still waiting on
+SIDE_LOST = "room %s: side question %s was out when yerkd stopped, and is not asked again"
 # /login (need 127, logins.py): the owner's alone, a reply only they see; never the password, nor its length
 LOGIN_SAVED = "login {name} saved, for {site}\nuser {user}\nthe password is in the secrets folder\nthe browser types it by name, unseen"
 LOGIN_REPLACED = "login {name} replaced, for {site}\nuser {user}\nthe new password is in the secrets folder"
