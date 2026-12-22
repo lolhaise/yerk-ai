@@ -17,19 +17,28 @@ here as the import reads it (sources.body_of); one with no words there either sa
 a blank for what was said. The command is bash on the Mac's stdin, as the mac tool runs one, so nothing of it rides the
 ssh command line. ssh fails fast when the Mac is asleep (exit 255 or a timeout) and nothing here is retried, so the check
 costs a shut Mac one refused connection and no more.
+
+The newest texts of everyone together are one list, so one busy thread fills it and another person's text of an hour
+before is out of it. A read narrowed to one person (person, by their number or address) and to a time (moment, `since`
+and `until`) is therefore made on the Mac itself, the same query with its WHERE (where), never cut out of the list of
+everyone's; only with the Mac away is it cut out of the copy (kept), and stops then says where the copy ends, so a
+copy too short to hold a person's text is never read as that person not having written.
 """
 from __future__ import annotations
 
 import contextlib
 import json
+import math
 import subprocess
 import time
+from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any, Callable
 
 from . import words
 from .config import write_private
 from .sources import body_of
+from .texts import same
 
 FOLDER = "texts"                 # <state>/texts/, 0700 like the rest of the state folder
 FILE = "inbox.json"              # the copy: {"at": epoch copied, "host", "messages": newest first}
@@ -43,6 +52,14 @@ POLL = 120.0                     # seconds between the daemon's light checks (CO
 APPLE = 978307200                # seconds from the Unix epoch to Apple's (2001-01-01)
 US, RS = "\x1f", "\x1e"          # the field and row separators sqlite writes between values and rows
 FILE_MARK = "\ufffc"             # where a picture or a file sits in a message's words, the whole of one with no words
+ENDS = 7                         # digits two spellings of one number share at their end (one with its country code, one without)
+MARKS = "+- ()."                 # what a number is written with beside its digits, dropped before two are compared
+# a message's time as an epoch in seconds: Messages keeps nanoseconds since 2001, its older rows seconds
+WHEN = f"CASE WHEN m.date > 1000000000000 THEN m.date/1000000000 ELSE m.date END + {APPLE}"
+# a text of the owner's own that Messages files under no handle, as it does some: found by its one-to-one chat, whose
+# identifier is the other person's number or address (a group chat's style is 43, as sources.texts reads it)
+MINE = ("(m.is_from_me = 1 AND m.ROWID IN (SELECT j.message_id FROM chat_message_join j JOIN chat c ON c.ROWID = j.chat_id "
+        "WHERE c.style <> 43 AND {theirs}))")
 
 # newest LIMIT messages: when (seconds, both the nanosecond and the older second form handled), from the owner or not, who
 # (the other party's number or address, "" for the owner's own line), the text, and the attributedBody as hex when the
@@ -50,14 +67,70 @@ FILE_MARK = "\ufffc"             # where a picture or a file sits in a message's
 Run = Callable[[list[str], bytes, float], "tuple[int | None, bytes, bool]"]
 
 
-def script(limit: int = LIMIT) -> str:
-    """The bash line run on the Mac's stdin: a read-only sqlite of the newest `limit` messages, fields on US and rows on
-    RS. bash, so $'\\x1f', $'\\x1e' and $HOME all hold whatever the login shell is."""
-    sql = ("SELECT CASE WHEN m.date > 1000000000000 THEN m.date/1000000000 ELSE m.date END + {apple}, "
+def person(who: str) -> str:
+    """One person as a narrowed read looks them up (texts.same): a phone number by its digits, an email address
+    lowercased; "" for anything else, a name or more than one person."""
+    key = same(who)
+    return key if "@" in key or key.isascii() else ""
+
+
+def moment(value: Any, tz: tzinfo) -> float:
+    """A time a room names, as an epoch: a message's own `at`, or a date and time ("2026-03-09 14:30", any ISO form),
+    read in `tz` when it carries no offset of its own; 0.0 for none given, a 0 too. ValueError for anything else."""
+    v = str(value if value is not None else "").strip()
+    if not v:
+        return 0.0
+    with contextlib.suppress(ValueError):
+        if (t := float(v)) == 0 or (math.isfinite(t) and t >= APPLE):   # an epoch: no text is older than Messages' own year
+            return abs(t)
+    dt = datetime.fromisoformat(v if "T" in v else v.replace(" ", "T", 1))
+    return (dt if dt.tzinfo else dt.replace(tzinfo=tz)).timestamp()
+
+
+def is_from(key: str, who: str) -> bool:
+    """Whether a text's `who` is the person `key` (person) names, as where says it in SQL: an address the same whatever
+    its case; a number by its digits, the same or, both ENDS digits or longer, one the end of the other, so a number
+    written without its country code finds the thread Messages keeps under the whole one."""
+    if "@" in key:
+        return who.strip().lower() == key
+    h = who.translate(str.maketrans("", "", MARKS))
+    return h == key or (min(len(h), len(key)) >= ENDS and (h.endswith(key) or key.endswith(h)))
+
+
+def theirs(col: str, who: str) -> str:
+    """SQL for whether `col`, a handle's id or a one-to-one chat's identifier, is the person `who` (person's key), as
+    is_from compares the two. Nothing a room wrote rides the line as it wrote it: a number is its digits, an address
+    its bytes as a hex literal, so no quote reaches sqlite or the Mac's shell. ValueError for a key that is neither."""
+    if "@" in who:
+        return f"lower({col}) = CAST(X'{who.encode().hex()}' AS TEXT)"
+    if not who.isascii() or not who.isdigit():
+        raise ValueError(who)
+    h, n = col, len(who)
+    for mark in MARKS:
+        h = f"replace({h}, '{mark}', '')"
+    ends = f" OR (length({h}) >= {ENDS} AND (substr({h}, -{n}) = '{who}' OR substr('{who}', -length({h})) = {h}))"
+    return f"({h} = '{who}'{ends if n >= ENDS else ''})"
+
+
+def where(who: str = "", since: float = 0.0, until: float = 0.0) -> str:
+    """The query's WHERE for a narrowed read, "" for none: `who` (person's key) by the text's handle (theirs), or, for
+    one of the owner's own with no handle, by its one-to-one chat (MINE); `since` and `until` (epochs, 0 for none) both
+    ends in, each a whole number."""
+    conds = [f"({theirs('h.id', who)} OR {MINE.format(theirs=theirs('c.chat_identifier', who))})"] if who else []
+    conds += [f"{WHEN} >= {math.floor(since)}"] if since else []
+    conds += [f"{WHEN} <= {math.floor(until)}"] if until else []
+    return "WHERE " + " AND ".join(conds) + " " if conds else ""
+
+
+def script(limit: int = LIMIT, who: str = "", since: float = 0.0, until: float = 0.0) -> str:
+    """The bash line run on the Mac's stdin: a read-only sqlite of the newest `limit` messages, of those where names
+    when the read is narrowed, fields on US and rows on RS. bash, so $'\\x1f', $'\\x1e' and $HOME all hold whatever the
+    login shell is."""
+    sql = ("SELECT {when}, "
            "m.is_from_me, COALESCE(h.id, ''), COALESCE(m.text, ''), "
            "CASE WHEN COALESCE(m.text, '') = '' THEN COALESCE(hex(m.attributedBody), '') ELSE '' END "
-           "FROM message m LEFT JOIN handle h ON m.handle_id = h.ROWID "
-           "ORDER BY m.date DESC LIMIT {limit};").format(apple=APPLE, limit=int(limit))
+           "FROM message m LEFT JOIN handle h ON m.handle_id = h.ROWID {where}"
+           "ORDER BY m.date DESC LIMIT {limit};").format(when=WHEN, where=where(who, since, until), limit=int(limit))
     return f"sqlite3 -readonly -separator $'\\x1f' -newline $'\\x1e' \"$HOME/{DB}\" \"{sql}\"\n"
 
 
@@ -114,13 +187,15 @@ def parse(out: str) -> list[dict[str, Any]]:
     return msgs
 
 
-def read(host: str, *, limit: int = LIMIT, run: Run | None = None) -> dict[str, Any]:
-    """The newest texts off the Mac now: {"ok": True, "messages": [...]}; else {"ok": False, "asleep": True} when ssh
-    could not reach it (asleep, away or refusing the key), or {"ok": False, "asleep": False, "error"} when it answered but
-    the read failed (the login cannot read the database, or it was locked)."""
+def read(host: str, *, limit: int = LIMIT, who: str = "", since: float = 0.0, until: float = 0.0,
+         run: Run | None = None) -> dict[str, Any]:
+    """The newest texts off the Mac now, of one person (`who`, person's key) or of a time (`since`, `until`) when the
+    read is narrowed: {"ok": True, "messages": [...]}; else {"ok": False, "asleep": True} when ssh could not reach it
+    (asleep, away or refusing the key), or {"ok": False, "asleep": False, "error"} when it answered but the read failed
+    (the login cannot read the database, or it was locked)."""
     if not host:
         return {"ok": False, "asleep": True}
-    code, out, timed = (run or _run)(argv(host), script(limit).encode(), READ_TIMEOUT)
+    code, out, timed = (run or _run)(argv(host), script(limit, who, since, until).encode(), READ_TIMEOUT)
     if timed or code is None or code == 255:
         return {"ok": False, "asleep": True}
     if code != 0:
@@ -148,6 +223,21 @@ def read_copy(state: Path) -> dict[str, Any] | None:
     except (OSError, ValueError):
         return None
     return got if isinstance(got, dict) and isinstance(got.get("messages"), list) else None
+
+
+def kept(messages: list[dict[str, Any]], who: str = "", since: float = 0.0, until: float = 0.0) -> list[dict[str, Any]]:
+    """The copy's messages a narrowed read keeps, as where keeps them on the Mac: `who`'s, from `since` on, up to
+    `until`. The copy holds no chat, so one of the owner's own that carries no `who` is in no person's cut of it."""
+    return [m for m in messages if (not who or is_from(who, str(m.get("who") or "")))
+            and (not since or float(m.get("at") or 0.0) >= math.floor(since))
+            and (not until or float(m.get("at") or 0.0) <= math.floor(until))]
+
+
+def stops(messages: list[dict[str, Any]], since: float = 0.0) -> float:
+    """When the copy's oldest text is from, where the copy may end short of a narrowed read; 0.0 where it cannot: a
+    copy under LIMIT is every text the Mac had, and one whose oldest is no later than `since` holds all from then on."""
+    oldest = float(messages[-1].get("at") or 0.0) if len(messages) >= LIMIT else 0.0
+    return oldest if oldest and (not since or math.floor(since) < oldest) else 0.0
 
 
 def refresh(state: Path, host: str, *, run: Run | None = None) -> dict[str, Any] | None:

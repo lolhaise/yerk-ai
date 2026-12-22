@@ -1162,6 +1162,10 @@ TEXTS_NO_SETUP = "no Mac is set up to read the owner's texts from ([imessage] ho
 TEXTS_NONE = "no copy of the texts yet, and the Mac did not answer to make one (it is asleep or away)"
 TEXTS_LIVE = "read from the Mac just now"
 TEXTS_FROM_COPY = "from the last copy, made {when}; the Mac is asleep or away, so a newer text is out of reach until it wakes"
+# a read narrowed to a person or a time, answered from the copy: where the copy ends, when it may hold too little
+TEXTS_COPY_STOPS = ("; the copy holds everyone's newest {n} texts, the oldest from {when}, so one before that is out of reach "
+                    "too: say so, never that there was none")
+TEXTS_NO_TIME = "\"{given}\" is not a date and time: write it like 2026-03-09 14:30, in the owner's zone, or give a message's `at`"
 TEXTS_BLANK = {"file": "a picture or a file with no words", "unread": "its words are stored in a form that could not be read",
                "none": "no words are stored for it, as with an unsent text, a group change or an app's message"}
 # a delete the owner orders outside a room's work folder (deletes.py): why one cannot go, said before the owner is asked

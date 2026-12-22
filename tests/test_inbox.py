@@ -5,15 +5,23 @@ refreshed by a light check whenever the Mac answers, its own short wakes include
 answers from the last copy and says that copy's time. Nothing here keeps the Mac awake or wakes it, and reading never
 sends. Need 2026-11-09-83: a room asked to confirm the words of a text the owner had just sent found its text field
 empty, as a sent text's can be, while a received one carried its words; Messages kept those words only in the
-message's attributedBody, which the read now brings and reads, and a message with no words anywhere says why. No real Mac
-is reached: a fake runner stands in for ssh, and every number and address is a placeholder."""
+message's attributedBody, which the read now brings and reads, and a message with no words anywhere says why. Need
+2026-12-22-211: a room asked whether one person had answered had only the newest texts of everyone together, which one
+busy thread filled, and no way to name the person or a time to read from; the read is narrowed on the Mac to one
+person's thread by their number or address, and to a time. No real Mac is reached: a fake runner stands in for ssh, and
+every number and address is a placeholder."""
 from __future__ import annotations
 
 import asyncio
+import json
 import sqlite3
 import stat
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import pytest
+from mcp import types
 
 from yerk_ai import inbox, mcp_server, words
 from yerk_ai.config import EXAMPLE_PRIVATE
@@ -174,8 +182,8 @@ def setup(tmp_path: Path, mode: str = "awake", host: str = HOST, people: bool = 
     return y, run
 
 
-def texts(y: Yerkd, room: str = "example-room", limit: int = 0) -> dict:
-    return asyncio.run(y.tool_texts(room, limit))
+def texts(y: Yerkd, room: str = "example-room", limit: int = 0, **narrowed) -> dict:
+    return asyncio.run(y.tool_texts(room, limit, **narrowed))
 
 
 def test_the_tool_is_listed_in_every_room():
@@ -240,3 +248,204 @@ def test_the_mac_host_is_the_imessage_host_else_the_add_on_mac(tmp_path):
     assert y.mac_host() == HOST
     y.conf["imessage"] = {}
     assert y.mac_host() == ""                                                   # the example layer names no mac add-on
+
+
+# ---- one person's texts, and those since a time: asked of the Mac itself, never cut from the newest of everyone -----
+
+T0 = 1_762_300_000.0                         # a placeholder moment the made-up threads below are counted from
+HER, BUSY = "+15550100200", "+15550100300"   # two placeholder people as Messages files them: a quiet thread, a busy one
+at = "@".join                                # an address, put together here: the repository holds none
+MAIL = at(["pat", "example.test"])           # a placeholder person Messages files by address
+QUIET = [(T0 + 60, 0, HER, "the keys are under the mat"), (T0 + 120, 1, HER, "found them, thanks"),
+         (T0 + 180, 0, HER, "leave them inside when you go")]
+SCHEMA = ("create table handle (ROWID integer primary key, id text); create table message (ROWID integer primary key, "
+          "text text, attributedBody blob, handle_id int, is_from_me int, date int); create table chat (ROWID integer "
+          "primary key, chat_identifier text, style int); create table chat_message_join (chat_id int, message_id int);")
+
+
+def threads() -> list[tuple]:
+    """The quiet thread, then a busy one's texts after it, more of them than a read of everyone's newest ever returns."""
+    return QUIET + [(T0 + 1000 + i, i % 2, BUSY, f"busy {i}") for i in range(inbox.LIMIT + 5)]
+
+
+def mac(rows: list[tuple]):
+    """A stand-in for ssh that answers as the Mac's sqlite does: the script's own SQL run on a chat.db of `rows` (when,
+    from_me, who, text), so a narrowed read is narrowed by the WHERE it sent and by nothing here. A `who` is a handle,
+    its text in that person's one-to-one chat; ">" before one is a text filed under no handle in that same chat, "#"
+    before one a text with no handle in a group chat of that identifier (style 43), and "" a text in no chat at all.
+    It records every script it was handed."""
+    db, ids, chats, seen = sqlite3.connect(":memory:", check_same_thread=False), dict[str, int](), dict[str, int](), list[str]()
+    db.executescript(SCHEMA)
+    for at, from_me, who, text in rows:
+        mark, name = (who[0], who[1:]) if who[:1] in (">", "#") else ("", who)
+        if name and not mark and name not in ids:
+            ids[name] = len(ids) + 1
+            db.execute("insert into handle values (?, ?)", (ids[name], name))
+        if name and (key := "#" + name if mark == "#" else name) not in chats:
+            chats[key] = len(chats) + 1
+            db.execute("insert into chat values (?, ?, ?)", (chats[key], name, 43 if mark == "#" else 45))
+        row = db.execute("insert into message (text, handle_id, is_from_me, date) values (?, ?, ?, ?)",
+                         (text, 0 if mark else ids.get(name, 0), from_me, int(at - inbox.APPLE) * 10**9)).lastrowid
+        if name:
+            db.execute("insert into chat_message_join values (?, ?)", (chats["#" + name if mark == "#" else name], row))
+
+    def run(cmd: list[str], stdin: bytes, timeout: float) -> tuple[int | None, bytes, bool]:
+        seen.append(stdin.decode())
+        got = db.execute(seen[-1].rstrip("\n").split('" "', 1)[1][:-1]).fetchall()
+        return 0, "".join(inbox.US.join(str(v) for v in r) + inbox.RS for r in got).encode(), False
+
+    run.seen = seen                                      # type: ignore[attr-defined]
+    return run
+
+
+def said(out: dict) -> list[str]:
+    return [m["text"] for m in out["messages"]]
+
+
+def test_the_wall_a_busy_thread_fills_the_newest_texts_and_one_persons_are_read_by_their_number(tmp_path, monkeypatch):
+    y, _ = setup(tmp_path, monkeypatch=monkeypatch)
+    monkeypatch.setattr(inbox, "_run", run := mac(threads()))
+    everyone = texts(y, limit=999)                       # the wall: all a read could ask for, and every one the busy thread's
+    assert len(everyone["messages"]) == inbox.LIMIT and {m["who"] for m in everyone["messages"]} == {BUSY}
+    out = texts(y, who="(555) 0100200")                  # her number as a person writes it, without its country code
+    assert out["ok"] and out["awake"] is True and out["as_of"] == words.TEXTS_LIVE and "more" not in out
+    assert [(m["from_me"], m["who"], m["text"]) for m in out["messages"]] == [(bool(r[1]), HER, r[3]) for r in reversed(QUIET)]
+    assert "WHERE" in run.seen[-1] and "WHERE" not in run.seen[0]              # narrowed on the Mac; a plain read as before
+    assert said(texts(y, who="+1 555 0100200")) == said(out)                   # and in any spelling of the whole number
+
+
+def test_a_read_since_a_time_answers_whether_a_person_wrote_after_the_owners_own_text(tmp_path, monkeypatch):
+    y, _ = setup(tmp_path, monkeypatch=monkeypatch)
+    monkeypatch.setattr(inbox, "_run", mac(threads()))
+    assert said(texts(y, who=HER, since=T0 + 120)) == ["leave them inside when you go", "found them, thanks"]   # a message's `at`
+    clock = datetime.fromtimestamp(T0 + 121, y.memory.tz).strftime("%Y-%m-%d %H:%M:%S")   # a time in the owner's zone
+    assert said(texts(y, who=HER, since=clock)) == ["leave them inside when you go"]
+    assert said(texts(y, who=HER, since=T0 + 181)) == [] and texts(y, who=HER, since=T0 + 181)["awake"] is True   # none since, said live
+    assert said(texts(y, who=HER, until=T0 + 120)) == ["found them, thanks", "the keys are under the mat"]
+    assert said(texts(y, since=T0 + 100, until=T0 + 1001)) == ["busy 1", "busy 0", "leave them inside when you go", "found them, thanks"]
+
+
+def test_more_says_older_texts_match_too_and_until_reads_on_from_the_oldest_shown(tmp_path, monkeypatch):
+    y, _ = setup(tmp_path, monkeypatch=monkeypatch)
+    monkeypatch.setattr(inbox, "_run", mac(threads()))
+    first = texts(y, who=BUSY, limit=inbox.LIMIT)
+    assert len(first["messages"]) == inbox.LIMIT and first["more"] is True      # five older ones of the thread match too
+    rest = texts(y, who=BUSY, limit=inbox.LIMIT, until=first["messages"][-1]["at"])
+    assert said(rest) == [f"busy {i}" for i in range(5, -1, -1)] and "more" not in rest
+    assert len(texts(y, who=BUSY)["messages"]) == inbox.SHOW and len(texts(y, who=BUSY, limit=-3)["messages"]) == 1
+
+
+def test_a_text_the_owner_sent_to_a_group_is_in_no_persons_thread_and_a_copy_is_not_made_of_a_narrowed_read(tmp_path, monkeypatch):
+    y, _ = setup(tmp_path, monkeypatch=monkeypatch)
+    monkeypatch.setattr(inbox, "_run", mac([*QUIET, (T0 + 200, 1, "", "running five minutes late")]))
+    assert said(texts(y, who=HER)) == [r[3] for r in reversed(QUIET)]
+    assert said(texts(y, since=T0 + 190)) == ["running five minutes late"]
+    assert inbox.read_copy(y.state) is None              # the copy stays everyone's newest, the light check's and a plain read's
+
+
+def test_a_text_of_the_owners_own_filed_under_no_handle_is_found_by_its_one_to_one_chat(tmp_path, monkeypatch):
+    y, _ = setup(tmp_path, monkeypatch=monkeypatch)
+    rows = [*QUIET, (T0 + 200, 1, ">" + HER, "on my way over"), (T0 + 210, 1, "#" + HER, "see you all at six"),
+            (T0 + 220, 1, ">" + BUSY, "call you later"), (T0 + 230, 0, BUSY, "sure")]
+    monkeypatch.setattr(inbox, "_run", mac(rows))
+    out = texts(y, who="(555) 0100200", since=T0 + 150)   # hers, and the owner's to her: never a group's, never another's
+    assert [(m["from_me"], m["who"], m["text"]) for m in out["messages"]] == [(True, "", "on my way over"), (False, HER, QUIET[2][3])]
+    assert said(texts(y, who=BUSY)) == ["sure", "call you later"]
+    copy = inbox.parse(output([(r[0], r[1], "" if r[2][:1] in (">", "#") else r[2], r[3]) for r in sorted(rows, reverse=True)]).decode())
+    assert [m["text"] for m in inbox.kept(copy, inbox.person(HER), T0 + 150)] == [QUIET[2][3]]   # the copy holds no chat: hers alone
+
+
+def test_a_person_is_matched_on_the_mac_as_in_the_copy_by_digits_or_by_address():
+    filed = [HER, BUSY, MAIL, "55501", "5550100400", "+445550100200"]
+    db = sqlite3.connect(":memory:")
+    db.executescript(SCHEMA)
+    db.executemany("insert into handle values (?, ?)", list(enumerate(filed, 1)))
+    db.executemany("insert into message (text, handle_id, is_from_me, date) values ('hello', ?, 0, ?)", [(i, i) for i in range(1, len(filed) + 1)])
+    asked = {"+1 (555) 0100200": {HER}, "555.0100.200": {HER, "+445550100200"},    # a number's end is every number that ends so
+             "15550100300": {BUSY}, at(["Pat", "Example.TEST"]): {MAIL}, "55501": {"55501"},   # a short code is itself alone
+             "+1 555 0100400": {"5550100400"}, "0100200": {HER, "+445550100200"}, "100200": set(),
+             at(["pat", "example.invalid"]): set()}
+    for given, want in asked.items():
+        key = inbox.person(given)
+        sql = inbox.script(50, key).rstrip("\n").split('" "', 1)[1][:-1]
+        assert {r[2] for r in db.execute(sql).fetchall()} == want, given        # the Mac's WHERE
+        assert {h for h in filed if inbox.is_from(key, h)} == want, given       # and the copy's cut, the same people
+    assert [inbox.person(x) for x in ("Alex", "", f"{HER}, {BUSY}", "\u0663" * 8)] == ["", "", "", ""]
+
+
+def test_nothing_a_room_wrote_reaches_the_macs_shell_or_its_sqlite_as_written():
+    odd = at(["a'b\"$(id)`x`;--", "example.test"])       # an address may hold a quote, a dollar, a backtick
+    line = inbox.script(5, inbox.person(odd), T0, T0 + 1.9)
+    assert line.count('"') == 4 and "$(" not in line and "`" not in line and "a'b" not in line and odd.encode().hex() in line
+    assert f">= {int(T0)} " in line and f"<= {int(T0) + 1} " in line           # a time is a whole number
+    db = sqlite3.connect(":memory:")
+    db.executescript(SCHEMA)
+    db.execute("insert into handle values (1, ?)", (odd,))
+    db.execute("insert into message (text, handle_id, is_from_me, date) values ('hello', 1, 0, ?)", (int(T0 - inbox.APPLE),))
+    assert [r[2] for r in db.execute(line.rstrip("\n").split('" "', 1)[1][:-1])] == [odd]   # found, as an older row's seconds too
+    for bad in ("12 OR 1=1", "1'", "\u0663" * 8):
+        with pytest.raises(ValueError):
+            inbox.where(bad)
+    assert inbox.where() == "" and "WHERE" not in inbox.script(5)               # a plain read's query is as it was
+
+
+def test_a_time_is_a_messages_own_at_or_a_date_and_time_in_the_owners_zone():
+    east = timezone(timedelta(hours=-5))
+    assert inbox.moment("2026-03-09 14:30", east) == datetime(2026, 3, 9, 14, 30, tzinfo=east).timestamp()
+    assert inbox.moment("2026-03-09T14:30:00+00:00", east) == datetime(2026, 3, 9, 14, 30, tzinfo=timezone.utc).timestamp()
+    assert inbox.moment("2026-03-09", east) == datetime(2026, 3, 9, tzinfo=east).timestamp()
+    assert inbox.moment(T0, east) == inbox.moment(str(T0), east) == inbox.moment(f" {int(T0)} ", east) == T0
+    assert inbox.moment("", east) == inbox.moment(None, east) == inbox.moment(0, east) == 0.0
+    for bad in ("yesterday", "14:30", "12", "nan", "inf", "-1"):
+        with pytest.raises(ValueError):
+            inbox.moment(bad, east)
+
+
+def test_the_wall_with_the_mac_asleep_a_copy_too_short_to_hold_a_persons_text_says_where_it_ends(tmp_path, monkeypatch):
+    newest = sorted(threads(), reverse=True)[:inbox.LIMIT]                     # the copy: the busy thread's and no other
+    inbox.write_copy(tmp_path, HOST, inbox.parse(output(newest).decode()), at=time.time() - 360)
+    y, run = setup(tmp_path, "asleep", monkeypatch=monkeypatch)
+    out = texts(y, who=HER, since=T0)
+    assert out["ok"] and out["awake"] is False and out["messages"] == []       # none of hers in it,
+    assert out["as_of"].startswith(words.TEXTS_FROM_COPY.format(when="6 min ago"))
+    assert f"newest {inbox.LIMIT} texts" in out["as_of"] and "never that there was none" in out["as_of"]   # which is not none sent
+    assert "out of reach too" in texts(y, who=HER)["as_of"] and "out of reach too" in texts(y, until=T0 + 500)["as_of"]
+    held = texts(y, who=BUSY, since=T0 + 1020, limit=inbox.LIMIT)              # a time the copy reaches back past: whole,
+    assert said(held) == [f"busy {i}" for i in range(inbox.LIMIT + 4, 19, -1)]
+    assert held["as_of"] == words.TEXTS_FROM_COPY.format(when="6 min ago")     # so it says its age and no more
+    assert texts(y, who=BUSY, since=T0 + 1020)["more"] is True and len(run.seen) == 5   # each asked the Mac first, once
+    inbox.write_copy(y.state, HOST, inbox.parse(output(QUIET).decode()), at=time.time() - 360)
+    few = texts(y, who=BUSY)                             # a copy under its size is every text the Mac had
+    assert few["messages"] == [] and few["as_of"] == words.TEXTS_FROM_COPY.format(when="6 min ago")
+
+
+def test_a_name_or_a_time_that_is_none_is_refused_before_anything_is_read(tmp_path, monkeypatch):
+    y, _ = setup(tmp_path, monkeypatch=monkeypatch)
+    monkeypatch.setattr(inbox, "_run", run := mac(threads()))
+    for who in ("Alex", f"{HER}, {BUSY}"):
+        assert texts(y, who=who) == {"ok": False, "error": words.TEXT_NO_HANDLE.format(given=who)}
+    for given in ("yesterday", "14:30"):
+        assert texts(y, who=HER, since=given) == {"ok": False, "error": words.TEXTS_NO_TIME.format(given=given)}
+        assert texts(y, until=given) == {"ok": False, "error": words.TEXTS_NO_TIME.format(given=given)}
+    assert run.seen == []
+    y2, _ = setup(tmp_path / "b", people=True, monkeypatch=monkeypatch)        # and a room with people reads no one's
+    assert texts(y2, who=HER)["error"] == words.TEXTS_OWNER_ROOMS
+
+
+def test_the_tool_takes_a_person_and_a_time_as_a_room_gives_them(tmp_path, monkeypatch):
+    y, _ = setup(tmp_path, monkeypatch=monkeypatch)
+    monkeypatch.setattr(inbox, "_run", mac(threads()))
+    monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: "example-room")
+    server = mcp_server.build(y, y.port, y.hook)
+    tool = {t.name: t for t in asyncio.run(server.list_tools())}["texts"]
+    assert {"limit", "who", "since", "until"} == set(tool.inputSchema["properties"]) and not tool.inputSchema.get("required")
+    assert all(f"`{word}`" in str(tool.description) for word in ("who", "since", "until", "more"))
+
+    def call(arguments: dict) -> dict:
+        req = types.CallToolRequest(method="tools/call", params=types.CallToolRequestParams(name="texts", arguments=arguments))
+        got = asyncio.run(server._mcp_server.request_handlers[types.CallToolRequest](req)).root
+        assert not got.isError, got.content
+        return json.loads(got.content[0].text)
+    assert said(call({"who": HER, "since": T0 + 120})) == ["leave them inside when you go", "found them, thanks"]   # `at` as the number it came as
+    assert said(call({"who": HER, "since": str(T0 + 180), "limit": 5})) == ["leave them inside when you go"]
+    assert len(call({})["messages"]) == inbox.SHOW       # with none of the three, everyone's newest as before
