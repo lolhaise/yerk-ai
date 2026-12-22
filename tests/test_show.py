@@ -35,7 +35,7 @@ def deck(state, name="deck.html", body="<title>Deck</title><h1>slide one</h1>"):
 
 
 def test_the_room_puts_a_deck_from_its_work_folder_on_the_owner_s_named_screen_through_windows_not_its_shell(tmp_path, monkeypatch):
-    """need-2026-11-13-91, the wall a room hit: asked during a timed exam to bring up the slide deck it built (an HTML file
+    """need-2026-11-13-91, the wall a room hit: asked to bring up a page it built (an HTML file
     in its work folder) on the PC, the browser tool opened only http(s) addresses, a server in its shell was not
     reachable from the PC, and a command to open it through Windows was refused outside the sandbox. yerkd opens it: the
     file's Windows path in a window of its own of the owner's browser on the monitor named, maximized, the screen woken,

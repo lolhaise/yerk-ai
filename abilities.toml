@@ -3008,7 +3008,7 @@ asked_as = ["talk in the code", "talk to you in the code", "talk through comment
             "typing indicator on the page", "colours in the editor", "syntax highlighting on the page",
             "want a chat box", "chat on the right", "hide the chat", "bring the chat back"]
 
-# need-2026-11-13-91: asked during a timed exam to bring up the slide deck it built, a web page in its work folder, on the
+# need-2026-11-13-91: asked to bring up a page it built, a web page in its work folder, on the
 # owner's PC, a room had a browser tool that opens only http(s) addresses, a server in its shell the PC could not reach and a
 # command to open it through Windows refused outside its sandbox; filed 2026-11-13.
 [abilities.show]
