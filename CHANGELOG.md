@@ -5226,7 +5226,7 @@ tool words, and [code] lines to 33,069. To give a room's workers an add-on, add 
 ### need-2026-11-13-91 (#?)
 
 - A room opens a file of its own folders on your PC's screen when you ask to have it up: a slide deck it built as a web
-  page, a PDF, a picture, text, a video or a sound. Before, a room asked during a timed exam to bring up the deck it had
+  page, a PDF, a picture, text, a video or a sound. Before, a room asked to bring up a page it had
   built had no way: the browser plug-in opens only web addresses in its own browser, a server started in the room's
   shell is not reachable from the PC, and a command to open the file through Windows was refused outside the room's
   sandbox.
