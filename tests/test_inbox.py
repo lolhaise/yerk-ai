@@ -259,7 +259,8 @@ MAIL = at(["pat", "example.test"])           # a placeholder person Messages fil
 QUIET = [(T0 + 60, 0, HER, "the keys are under the mat"), (T0 + 120, 1, HER, "found them, thanks"),
          (T0 + 180, 0, HER, "leave them inside when you go")]
 SCHEMA = ("create table handle (ROWID integer primary key, id text); create table message (ROWID integer primary key, "
-          "text text, attributedBody blob, handle_id int, is_from_me int, date int);")
+          "text text, attributedBody blob, handle_id int, is_from_me int, date int); create table chat (ROWID integer "
+          "primary key, chat_identifier text, style int); create table chat_message_join (chat_id int, message_id int);")
 
 
 def threads() -> list[tuple]:
@@ -269,16 +270,24 @@ def threads() -> list[tuple]:
 
 def mac(rows: list[tuple]):
     """A stand-in for ssh that answers as the Mac's sqlite does: the script's own SQL run on a chat.db of `rows` (when,
-    from_me, who, text; a `who` of "" is a text the owner sent to a group, which has no handle), so a narrowed read is
-    narrowed by the WHERE it sent and by nothing here. It records every script it was handed."""
-    db, ids, seen = sqlite3.connect(":memory:", check_same_thread=False), dict[str, int](), list[str]()
+    from_me, who, text), so a narrowed read is narrowed by the WHERE it sent and by nothing here. A `who` is a handle,
+    its text in that person's one-to-one chat; ">" before one is a text filed under no handle in that same chat, "#"
+    before one a text with no handle in a group chat of that identifier (style 43), and "" a text in no chat at all.
+    It records every script it was handed."""
+    db, ids, chats, seen = sqlite3.connect(":memory:", check_same_thread=False), dict[str, int](), dict[str, int](), list[str]()
     db.executescript(SCHEMA)
     for at, from_me, who, text in rows:
-        if who and who not in ids:
-            ids[who] = len(ids) + 1
-            db.execute("insert into handle values (?, ?)", (ids[who], who))
-        db.execute("insert into message (text, handle_id, is_from_me, date) values (?, ?, ?, ?)",
-                   (text, ids.get(who, 0), from_me, int(at - inbox.APPLE) * 10**9))
+        mark, name = (who[0], who[1:]) if who[:1] in (">", "#") else ("", who)
+        if name and not mark and name not in ids:
+            ids[name] = len(ids) + 1
+            db.execute("insert into handle values (?, ?)", (ids[name], name))
+        if name and (key := "#" + name if mark == "#" else name) not in chats:
+            chats[key] = len(chats) + 1
+            db.execute("insert into chat values (?, ?, ?)", (chats[key], name, 43 if mark == "#" else 45))
+        row = db.execute("insert into message (text, handle_id, is_from_me, date) values (?, ?, ?, ?)",
+                         (text, 0 if mark else ids.get(name, 0), from_me, int(at - inbox.APPLE) * 10**9)).lastrowid
+        if name:
+            db.execute("insert into chat_message_join values (?, ?)", (chats["#" + name if mark == "#" else name], row))
 
     def run(cmd: list[str], stdin: bytes, timeout: float) -> tuple[int | None, bytes, bool]:
         seen.append(stdin.decode())
@@ -332,6 +341,18 @@ def test_a_text_the_owner_sent_to_a_group_is_in_no_persons_thread_and_a_copy_is_
     assert said(texts(y, who=HER)) == [r[3] for r in reversed(QUIET)]
     assert said(texts(y, since=T0 + 190)) == ["running five minutes late"]
     assert inbox.read_copy(y.state) is None              # the copy stays everyone's newest, the light check's and a plain read's
+
+
+def test_a_text_of_the_owners_own_filed_under_no_handle_is_found_by_its_one_to_one_chat(tmp_path, monkeypatch):
+    y, _ = setup(tmp_path, monkeypatch=monkeypatch)
+    rows = [*QUIET, (T0 + 200, 1, ">" + HER, "on my way over"), (T0 + 210, 1, "#" + HER, "see you all at six"),
+            (T0 + 220, 1, ">" + BUSY, "call you later"), (T0 + 230, 0, BUSY, "sure")]
+    monkeypatch.setattr(inbox, "_run", mac(rows))
+    out = texts(y, who="(555) 0100200", since=T0 + 150)   # hers, and the owner's to her: never a group's, never another's
+    assert [(m["from_me"], m["who"], m["text"]) for m in out["messages"]] == [(True, "", "on my way over"), (False, HER, QUIET[2][3])]
+    assert said(texts(y, who=BUSY)) == ["sure", "call you later"]
+    copy = inbox.parse(output([(r[0], r[1], "" if r[2][:1] in (">", "#") else r[2], r[3]) for r in sorted(rows, reverse=True)]).decode())
+    assert [m["text"] for m in inbox.kept(copy, inbox.person(HER), T0 + 150)] == [QUIET[2][3]]   # the copy holds no chat: hers alone
 
 
 def test_a_person_is_matched_on_the_mac_as_in_the_copy_by_digits_or_by_address():

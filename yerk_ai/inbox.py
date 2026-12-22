@@ -56,6 +56,10 @@ ENDS = 7                         # digits two spellings of one number share at t
 MARKS = "+- ()."                 # what a number is written with beside its digits, dropped before two are compared
 # a message's time as an epoch in seconds: Messages keeps nanoseconds since 2001, its older rows seconds
 WHEN = f"CASE WHEN m.date > 1000000000000 THEN m.date/1000000000 ELSE m.date END + {APPLE}"
+# a text of the owner's own that Messages files under no handle, as it does some: found by its one-to-one chat, whose
+# identifier is the other person's number or address (a group chat's style is 43, as sources.texts reads it)
+MINE = ("(m.is_from_me = 1 AND m.ROWID IN (SELECT j.message_id FROM chat_message_join j JOIN chat c ON c.ROWID = j.chat_id "
+        "WHERE c.style <> 43 AND {theirs}))")
 
 # newest LIMIT messages: when (seconds, both the nanosecond and the older second form handled), from the owner or not, who
 # (the other party's number or address, "" for the owner's own line), the text, and the attributedBody as hex when the
@@ -93,21 +97,26 @@ def is_from(key: str, who: str) -> bool:
     return h == key or (min(len(h), len(key)) >= ENDS and (h.endswith(key) or key.endswith(h)))
 
 
-def where(who: str = "", since: float = 0.0, until: float = 0.0) -> str:
-    """The query's WHERE for a narrowed read, "" for none: `who` (person's key) as is_from compares it, `since` and
-    `until` (epochs, 0 for none) both ends in. Nothing a room wrote rides the line as it wrote it: a number is its
-    digits, an address its bytes as a hex literal, a time a whole number, so no quote reaches sqlite or the Mac's shell."""
-    conds = []
+def theirs(col: str, who: str) -> str:
+    """SQL for whether `col`, a handle's id or a one-to-one chat's identifier, is the person `who` (person's key), as
+    is_from compares the two. Nothing a room wrote rides the line as it wrote it: a number is its digits, an address
+    its bytes as a hex literal, so no quote reaches sqlite or the Mac's shell. ValueError for a key that is neither."""
     if "@" in who:
-        conds.append(f"lower(h.id) = CAST(X'{who.encode().hex()}' AS TEXT)")
-    elif who:
-        if not who.isascii() or not who.isdigit():
-            raise ValueError(who)
-        h, n = "h.id", len(who)
-        for mark in MARKS:
-            h = f"replace({h}, '{mark}', '')"
-        ends = f" OR (length({h}) >= {ENDS} AND (substr({h}, -{n}) = '{who}' OR substr('{who}', -length({h})) = {h}))"
-        conds.append(f"({h} = '{who}'{ends if n >= ENDS else ''})")
+        return f"lower({col}) = CAST(X'{who.encode().hex()}' AS TEXT)"
+    if not who.isascii() or not who.isdigit():
+        raise ValueError(who)
+    h, n = col, len(who)
+    for mark in MARKS:
+        h = f"replace({h}, '{mark}', '')"
+    ends = f" OR (length({h}) >= {ENDS} AND (substr({h}, -{n}) = '{who}' OR substr('{who}', -length({h})) = {h}))"
+    return f"({h} = '{who}'{ends if n >= ENDS else ''})"
+
+
+def where(who: str = "", since: float = 0.0, until: float = 0.0) -> str:
+    """The query's WHERE for a narrowed read, "" for none: `who` (person's key) by the text's handle (theirs), or, for
+    one of the owner's own with no handle, by its one-to-one chat (MINE); `since` and `until` (epochs, 0 for none) both
+    ends in, each a whole number."""
+    conds = [f"({theirs('h.id', who)} OR {MINE.format(theirs=theirs('c.chat_identifier', who))})"] if who else []
     conds += [f"{WHEN} >= {math.floor(since)}"] if since else []
     conds += [f"{WHEN} <= {math.floor(until)}"] if until else []
     return "WHERE " + " AND ".join(conds) + " " if conds else ""
@@ -217,7 +226,8 @@ def read_copy(state: Path) -> dict[str, Any] | None:
 
 
 def kept(messages: list[dict[str, Any]], who: str = "", since: float = 0.0, until: float = 0.0) -> list[dict[str, Any]]:
-    """The copy's messages a narrowed read keeps, as where keeps them on the Mac: `who`'s, from `since` on, up to `until`."""
+    """The copy's messages a narrowed read keeps, as where keeps them on the Mac: `who`'s, from `since` on, up to
+    `until`. The copy holds no chat, so one of the owner's own that carries no `who` is in no person's cut of it."""
     return [m for m in messages if (not who or is_from(who, str(m.get("who") or "")))
             and (not since or float(m.get("at") or 0.0) >= math.floor(since))
             and (not until or float(m.get("at") or 0.0) <= math.floor(until))]
