@@ -249,6 +249,111 @@ def test_a_model_thinking_again_says_so_over_its_own_words_and_a_harness_line_ho
     assert cut.render() == f"{RUNNING} Reading the file\n{RUNNING} reading units"
 
 
+# A turn of Claude Opus 5.6 as `claude -p` streamed it with the panel off (its paths and ids shortened): four steps, a note
+# between each, the first a text block and the next three thinking blocks with text; the blocks of its reasoning are empty.
+NOTED = [json.loads(x) for x in (REPO / "tests" / "fixtures" / "notes_in_thinking.jsonl").read_text().splitlines()]
+FIRST = ("I'll start with `a.txt`, since you named it as the entry point. I haven't read anything yet, so I'm looking for a value for "
+         "alpha and any pointer to another file.")
+NOTES = ("`a.txt` gives alpha = 3 and beta = 4 and points to no other file, so I'm reading `b.txt` next to find gamma and delta, and "
+         "checking it for pointers too.",
+         "`b.txt` gives gamma as 5 but points to `c.txt` for delta, so I'm reading `c.txt` next to find the last missing value.",
+         "c.txt gives delta as 9, but that line flags the value as wrong and points to d.txt for the fix, so I'm ignoring the 9 and "
+         "reading d.txt next.")
+LAST = "`d.txt` gives the corrected value, delta = 6, and has no further pointers, so the trail ends here."
+
+
+def noted(conf):
+    """The card Room._new_card builds from a room's block, fed that turn: it, its first line at each event, and that line at
+    each block's end (a step's thinking, words and call, in turn). Each thinking block says thinking as it opens."""
+    c, seen = built(conf, evs=NOTED)
+    heads = [x.splitlines()[0].removeprefix(f"{RUNNING} ") for x in seen[1:]]
+    at = [(ev.get("event") or {}, h) for ev, h in zip(NOTED, heads, strict=True)]
+    opens = [h for e, h in at if (e.get("content_block") or {}).get("type") == "thinking"]
+    assert opens == [START if conf.get("card") == "count" and conf.get("people") else words.THINKS] * 6, conf
+    return c, heads, [h for e, h in at if e.get("type") == "content_block_stop"]
+
+
+def only(heads, *said):
+    """Whether each of `heads` is the start line, thinking, or one of `said` as far as it had streamed."""
+    return all(h in (START, words.THINKS) or any(x.startswith(h) for x in said) for h in heads)
+
+
+def test_a_note_the_model_writes_in_a_thinking_block_is_the_first_line_of_an_owner_rooms_card():
+    """2026-12-22: Claude Opus 5.6 writes a note longer than a sentence inside a thinking block, which the card dropped: on
+    17 percent of one owner room's steps it was all the model said. Its text is the first line now, as a text block's is, until
+    the next words; the empty block of its reasoning says thinking over it and puts it back."""
+    a, b, c = NOTES
+    for conf in ({}, {"privacy": "owner"}, {"thinking_panel": False}, {"card": "count"}):
+        card, heads, ends = noted(conf)
+        assert ends == [START, FIRST, FIRST, FIRST, a, a, b, b, c, c, c, LAST], conf
+        assert only(heads, FIRST, *NOTES, LAST), conf
+    assert card.render() == "\n".join([f"{RUNNING} {LAST}", *(f"{OK} reading {x}" for x in "abcd")])
+
+
+def test_a_note_in_a_thinking_block_never_shows_in_a_room_with_people():
+    """A person reads that card, and a note was once seen repeating the room's own instructions: in any room that is not the
+    owner's its text stays off every line, in both shapes of the card, while a text block's line shows as before."""
+    for conf in ({"people": [1]}, {"people": [1], "card": "steps"}, {"people": [1], "thinking_panel": True}, {}):
+        card, heads, ends = noted({"privacy": "family", **conf})
+        assert ends == [START] + [FIRST] * 10 + [LAST] and only(heads, FIRST, LAST), conf
+        assert card.render() == "\n".join([f"{RUNNING} {LAST}", *(f"{OK} reading {x}" for x in "abcd")]), conf
+    card, heads, _ = noted({"privacy": "family", "people": [1], "card": "count"})
+    assert set(heads) == {START} and card.render() == f"{RUNNING} {START}\n-# step 4"
+
+
+def test_with_the_thinking_panel_on_a_thinking_blocks_text_is_the_panels_line_and_never_the_first():
+    """There the text is a summary of the model's reasoning (daemon.spec_for asks for one), so the panel says it as it did."""
+    card, heads, ends = noted({"thinking_panel": True})
+    assert ends == [START] + [FIRST] * 10 + [LAST] and only(heads, FIRST, LAST)
+    assert card.render().splitlines() == [
+        f"{RUNNING} {LAST}", "-# thinking: `a.txt` gives alpha = 3 and", "-# beta = 4 and points to no other...",
+        *(f"{OK} reading {x}" for x in "abcd")]
+
+
+def test_an_empty_thinking_block_says_thinking_over_a_note_and_a_harness_line_ends_at_one():
+    """A note is the model's words like any other: a block of its reasoning says thinking over it, in the note's own call too,
+    and it comes back; what a harness line says (a hop's, a retry's, the compaction's) holds through an empty block and ends
+    at a note's first word. A note of two paragraphs is one line."""
+    c = built({}, evs=[])[0]
+    call, stop = se({"type": "message_start"}), se({"type": "content_block_stop", "index": 0})
+    for ev in [call, *thinking(0, "The notes say Monday.\n\nNext the calendar.\n\n"), stop]:
+        c.feed(ev)
+    note = f"{RUNNING} The notes say Monday. Next the calendar."
+    assert c.render() == note
+    for ev in (call, None):                                             # the next call's, then one more in the same call
+        assert ev is None or c.feed(ev) is False
+        assert c.feed(thinking(0)[0]) is True and c.render() == f"{RUNNING} {words.THINKS}"
+        assert c.feed(thinking(0, " \n")[1]) is False                   # no words: it is still a block of reasoning
+        assert c.feed(stop) is True and c.render() == note
+    for line in (words.MOVED.format(name="two"), words.AFTER_FAILED, words.COMPACTING):
+        c.narration = line                                              # a harness line as Room._note and _new_card put it
+        assert c.feed(call) is False and c.feed(thinking(0)[0]) is False and c.render() == f"{RUNNING} {line}"
+        assert c.feed(stop) is False
+        c.feed(call)
+        assert [c.render() for ev in thinking(0, "Reading it again.") if c.feed(ev)] == [f"{RUNNING} Reading it again."]
+        assert c.feed(stop) is False and c.feed(status(None, compact_result="success")) is False   # and only that line ends there
+
+
+def test_the_models_own_words_have_a_width_of_their_own_and_every_other_line_holds_to_phone_width():
+    """2026-12-22: the card showed the first 40 columns of what the model said, and of 1,728 such lines 97 percent were longer
+    (words.OWN_WORDS has the rest). Its words show up to 240 columns, the state's dot among them; a harness line and a row
+    are cut where they were."""
+    c, said = Card(), "checking the notes "
+    for line, shown in ((said * 10 + "and a date", said * 10 + "and a date"),                       # 200 characters: whole
+                        (said * 12 + "reads now", said * 12 + "reads now"),                         # 240 columns with the dot
+                        (said * 12 + "reads soon", (said * 12).strip() + " reads..."),              # one more: cut at a word
+                        (said * 21 + "x", (said * 12).strip() + "...")):                            # 400 characters
+        for ev in text(0, line):
+            c.feed(ev)
+        assert c.render() == f"{RUNNING} {shown}" and words.width(c.render()) <= words.OWN_WORDS == 240, len(line)
+    for ev in tool(1, "a", "Bash", {"command": "true", "description": said * 10}) + [result("a")]:
+        c.feed(ev)
+    c.narration = words.MOVED.format(name="an account with a long name")   # over the model's words, as a hop puts it
+    lines = c.render().splitlines()
+    assert lines == [f"{RUNNING} still on it, moved to account an...", f"{OK} checking the notes checking the..."]
+    assert all(words.width(x) <= words.PHONE == 40 for x in lines)
+
+
 def test_an_image_never_read_bounces_once_at_stop(tmp_path):
     room = Room.__new__(Room)
     room.lock, room.rp, room.bounced = __import__("threading").Lock(), NS(read_paths=set()), False
@@ -486,12 +591,12 @@ def test_a_harness_line_shows_on_a_people_card_until_its_holding_line():
 ROWS_TODAY = "\n".join(OWNER_TODAY.splitlines()[:1] + OWNER_TODAY.splitlines()[3:])     # OWNER_TODAY less its thinking line
 
 
-def built(conf, name="family-room"):
-    """The card Room._new_card builds from a room's block, fed the long turn, and every render on the way."""
+def built(conf, name="family-room", evs=None):
+    """The card Room._new_card builds from a room's block, fed the long turn (or `evs`), and every render on the way."""
     room, seen = Room.__new__(Room), []
     room.name, room.conf, room.channel = name, conf, NS(open_card=lambda room, text: seen.append(text))
     room._new_card()
-    for ev in long_turn(name):
+    for ev in long_turn(name) if evs is None else evs:
         room.card.feed(ev)
         seen.append(room.card.render())
     return room.card, seen

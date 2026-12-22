@@ -1343,7 +1343,7 @@ class Room:
     def _blank_card(self, note: str = "") -> None:
         """A card with nothing on it but the harness's line `note`: no session's words or steps, so none to compare (card_made)."""
         privacy = str(self.conf.get("privacy", "owner"))
-        self.card = Card(thinking=flag(self.conf.get("thinking_panel")) and privacy == "owner",
+        self.card = Card(thinking=flag(self.conf.get("thinking_panel")) and privacy == "owner", owner=self.in_owner_name(),
                          people=self.name if self.conf.get("people") and self.conf.get("card") == "count" else "")   # only "count": the short card
         self.card.narration, self.card_made = note, set()
 

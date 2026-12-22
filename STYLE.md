@@ -22,7 +22,7 @@ One short line per item. A list for more than three facts, prose for one idea.
 
 ## 3. Phone width
 
-A card line is about 40 characters, where a phone wraps it (`words.PHONE`). A notice is a short state line, then its reason on the next line. A reply is never a wall: a blank line between distinct thoughts.
+A card line is about 40 characters, where a phone wraps it (`words.PHONE`). One line may run longer: the turn card's first, while it shows the model's own words, up to 240 (`words.OWN_WORDS`): the model writes whole sentences there, and 40 characters cut nearly all of them. A notice is a short state line, then its reason on the next line. A reply is never a wall: a blank line between distinct thoughts.
 
 - Good: `🟠 worker running, 1 of 3 done`
 - Bad: `⏳ worker 4f2a91 running, started at 12:54, cap 10 min, 1 of 3 TASKS.md rows ticked, account one`

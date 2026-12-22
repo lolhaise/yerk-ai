@@ -1,13 +1,16 @@
 """Builds the live progress card a room shows while it works, from Claude Code's stream events. One card per turn of every kind: the state and the
-narration line (the model's newest text; words.COMPACTING from Claude Code's own compaction start to its end, status
-null with compact_result or the boundary; words.THINKS in place of the model's text, or of none, while a thinking block
-is open and no thinking text came since the turn began or the last tool row, its text back when the block ends, and a
-harness line holds through it; with none, words.START), an optional thinking line (owner-only rooms that turn it on; the
-start of the summary, then "..."), then one row per tool call saying what the step is FOR in plain words
-(words.STEP), marked done or not done by its result, two or more failures in a row folded into one. Every
-line holds to phone width (words.PHONE); the newest rows win. The room swaps the card for the reply at the
-end, or edits it to say what was owed when a turn ends with nothing to show. (Ideas from OpenClaw's cards.)
-Every room gets this shape, a room with people too (2026-11-08: every Yerk room shows the same card).
+narration line (the model's newest words, up to words.OWN_WORDS columns: a text block's first line, or in an owner room
+with no thinking line a thinking block's text, the note Claude Opus 5.6 writes there between two steps while the blocks of
+its reasoning come empty; words.COMPACTING from Claude Code's own compaction start to its end, status
+null with compact_result or the boundary; words.THINKS in place of the model's words, or of none, while a thinking block
+is open and no thinking text came since the turn began or the last tool row (where a note shows: none in that block), its
+words back when the block ends, and a harness line holds through it; with none, words.START), an optional thinking line
+(owner-only rooms that turn it on; the start of the summary, then "..."), then one row per tool call saying what the step
+is FOR in plain words (words.STEP), marked done or not done by its result, two or more failures in a row folded into one.
+Every line but the model's own words holds to phone width (words.PHONE); the newest rows win. The room swaps the card for
+the reply at the end, or edits it to say what was owed when a turn ends with nothing to show. (Ideas from OpenClaw's cards.)
+Every room gets this shape, a room with people too (2026-11-08: every Yerk room shows the same card), less the notes: one
+was seen repeating the room's own instructions (room.py passes owner=).
 A room with people whose block says card = "count" gets the short one instead (room.py passes people=): its newest
 holding line (its own text send to itself) and a step count, never a step's words, an earlier-steps line or the model's
 narration, every such room's card from 2026-10-21 (a person's card listed the steps of a file build, which the owner
@@ -137,15 +140,16 @@ class Row:
 
 
 class Card:
-    def __init__(self, thinking: bool = False, people: str = ""):
+    def __init__(self, thinking: bool = False, people: str = "", owner: bool = False):
         self.thinking_on = thinking
+        self.owner = owner                    # the owner's room: the model's note in a thinking block is its words too
         self.people = people                  # a room with people: its name, and the card's shape is _people()
         self.holding = ""                     # that room's newest holding line
         self.narration = ""
         self.said = ""                        # the narration the model's own text put there: thinking takes its place
-        self.text = ""                        # the text block streaming now
+        self.text = ""                        # the text block, or the note, streaming now
         self.thinking = ""
-        self.thinking_at: int | None = None   # the open thinking block's index: its line waits for the block
+        self.thinking_at: int | None = None   # the open thinking block's index, no note's: its line waits for the block
         self.thought = False                  # thinking text came since the turn began or the last tool row
         self.rows: list[Row] = []
         self.by_id: dict[str, Row] = {}
@@ -192,7 +196,7 @@ class Card:
         if t == "content_block_start" and block.get("type") == "text":
             self.text = ""
         elif t == "content_block_start" and block.get("type") == "thinking":
-            self.thinking_at = i
+            self.thinking_at, self.text = i, ""
         elif t == "content_block_stop" and i == self.thinking_at:
             self.thinking_at = None
         elif t == "content_block_start" and block.get("type") == "tool_use":
@@ -203,8 +207,15 @@ class Card:
             if not self.people and (line := next((x for x in self.text.splitlines() if x.strip()), "")):
                 self.narration = self.said = line
         elif t == "content_block_delta" and delta.get("type") == "thinking_delta":
-            self.thinking += (said := str(delta.get("thinking") or ""))
-            self.thought = self.thought or bool(said.strip())   # a room without the panel streams none (daemon.spec_for)
+            said = str(delta.get("thinking") or "")
+            if self.owner and not self.thinking_on:             # a note to the reader: with no panel asked for (daemon.spec_for)
+                self.text += said                               # a block of the model's reasoning comes empty
+                if line := " ".join(self.text.split()):
+                    self.narration = self.said = line
+                    self.thinking_at = None                     # the next empty block says thinking over it
+            else:                                               # the panel's summary, or a note that stays off a card people read
+                self.thinking += said
+                self.thought = self.thought or bool(said.strip())
         elif t == "content_block_delta" and delta.get("type") == "input_json_delta":
             self.partial[i] = self.partial.get(i, "") + str(delta.get("partial_json") or "")
         elif t == "content_block_stop" and i in self.by_index:
@@ -229,7 +240,8 @@ class Card:
             return self._people(head)
         quiet = THINKS if self.thinking_at is not None and not self.thought else START   # 2026-11-05: 2 min 45 s of "working on it"
         top = quiet if quiet == THINKS and self.narration == self.said else self.narration or quiet   # 2026-12-04: 104 s of
-        lines = [head or words.line(f"{RUNNING} {top}")]                              # thinking under its last sentence
+        wide = words.OWN_WORDS if top == self.said else words.PHONE                   # thinking under its last sentence
+        lines = [head or words.line(f"{RUNNING} {top}", wide)]
         lines += [x for n in self.notes for x in textwrap.wrap(n, words.PHONE, break_long_words=False, break_on_hyphens=False)]
         whole = self.thinking_at is None or len(self.thinking) >= THINKING_MAX   # never a fragment of a summary
         if self.thinking_on and self.thinking.strip() and whole:
