@@ -1679,6 +1679,27 @@ def test_unseen_hides_every_rooms_folder_but_the_workers_rooms_work_folder_and_e
     assert workers.Systemd(None, fence_of(s.tmp)).unseen("r", "", token, [str(rooms / "other")]) == []   # no state folder
 
 
+def test_the_worker_tool_says_what_a_worker_cannot_open_and_it_is_so_in_an_open_unit_and_a_hidden_one(setup, monkeypatch):
+    """The room that writes a brief reads in the tool's description what the worker's unit hides, before a step the worker
+    cannot take is in the brief. The clause is pinned whole, at its edges, and asked of the fence (unseen): a worker of an
+    owner's room in an open unit, and one of a room with people in the hidden unit it always gets."""
+    s = setup
+    clause = ("it reads no key in the secrets folder but its own login and no room's folder but its own room's work folder, so a step "
+              "that needs one stays with you, and the brief has the worker leave it ready as one command")
+
+    async def none(*a, **k):
+        return {}
+    said = next(" ".join(str(t.description).split()) for t in asyncio.run(mcp_server.build(NS(), 0, none).list_tools()) if t.name == "worker")
+    assert (f"reads this room's memory with recall and read_memory where the install gives workers those; {clause}; a step needing "
+            "`confirmed` it leaves ready for you). Returns its id") in said and len(clause) < 220
+    rooms, token, folder = s.tmp / "rooms", s.tmp / "secrets" / "claude-one.token", s.tmp / "workers" / "abc123"
+    shut = [s.tmp / "secrets" / "openai.key", rooms / "other" / "work" / "x.md", rooms / "r" / "settings.json"]
+    asked = [str(q) for q in (*shut, token, rooms / "r" / "work" / "x.md")]
+    folder.mkdir(parents=True)
+    for unit, spec in ((workers.Systemd(s.tmp, fence_of(s.tmp)), {"room": "r"}), (_hidden(s, monkeypatch), {"room": "r", "people": True})):
+        assert unit.unseen("r", "", str(token), asked, spec, folder) == [str(q) for q in shut], spec
+
+
 def test_a_brief_names_its_paths_in_backticks_quotes_brackets_at_a_sentences_end_and_as_globs_each_once(setup, monkeypatch):
     s = setup
     monkeypatch.setenv("HOME", str(s.tmp / "home"))

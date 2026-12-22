@@ -137,6 +137,31 @@ def test_a_lesson_of_the_last_day_is_read_as_its_filing_read_it_so_its_own_cited
                      "<example> tags; file it again in the shape"]
 
 
+def test_a_shouted_topic_is_no_shout_in_the_last_days_pass_and_a_shouted_word_of_the_text_still_is(tmp_path, monkeypatch):
+    """The last day's pass reads a lesson as its filing did: its job and its words on one line, never the topics it loads on, its
+    rooms or who filed it. A topic in capitals passed the gate, so it is named no morning after; a lesson a hand wrote with
+    the shout in its words is. One line is built for both, so the gate and the pass are handed the same one."""
+    m = memory.settings(EXAMPLE_PRIVATE, tmp_path / "state")
+    (m.root / lessons.DIR).mkdir(parents=True)
+    m.daily.mkdir(parents=True)
+    (m.daily / "2026-01-05.md").write_text("# 2026-01-05\n\n- 09:15:00+00:00 example-room owner: is the tray lined [c:room] [m:m0]\n")
+    read, real = list[str](), shape.filing
+    monkeypatch.setattr(shape, "filing", lambda line, *a: read.append(line) or real(line, *a))
+    said = "In the kitchen, line the tray with paper.\nSince the cheese sticks, a bare tray takes an hour to clean. <example>Bounced, daily/2026-01-05.md:3</example>"
+    assert memory.rule(m, "example-room", "m1", " Line the Tray: ", said, on=("LASAGNE night", "a big tray"))["ok"]
+    assert " [on: LASAGNE night, a big tray] (example-room, " in lessons.store(m.root)[0].line
+    assert shape.check(EXAMPLE_PRIVATE, m, {}, {}, time.time())["fresh"] == []
+    assert read == ["- line the tray: In the kitchen, line the tray with paper. / Since the cheese sticks, a bare tray takes an hour to clean. "
+                    "<example>Bounced, daily/2026-01-05.md:3</example>"] * 2
+    at = datetime.now(timezone.utc).astimezone(m.tz)
+    loud = "In the kitchen, wash the PANS twice, since the grease stays."
+    assert [x.split(":")[0] for x in memory.rule(m, "example-room", "m2", "pans", loud)["fix"]][:1] == [shape.NAMES["loud"]]
+    for job, text in (("pans", loud), ("DRYING", "In the kitchen, dry each pot, since water marks it.")):      # a job's capitals are lowered
+        lessons.put(m.root, lessons.Lesson(job.lower(), job, text, filed=f"example-room, {at:%Y-%m-%d %H:%M:%S%:z} [m:m2]"))
+    assert shape.check(EXAMPLE_PRIVATE, m, {}, {}, time.time())["fresh"] == [(f"{memory.cite(m, m.root / 'rules' / 'pans.md')}:6", ["loud"])]
+    assert shape.check(EXAMPLE_PRIVATE, m, {}, {}, time.time() + 2 * DAY)["fresh"] == []        # the day it was filed, still its own
+
+
 def test_two_rooms_files_of_one_name_in_two_folders_are_each_scored_and_named_apart(tmp_path):
     for folder, text in (("a", "- Keep it short, so it reads fast.\n"), ("b", "- Never guess.\n")):
         (tmp_path / folder).mkdir()

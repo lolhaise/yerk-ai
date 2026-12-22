@@ -1863,8 +1863,9 @@ def test_the_schedule_and_worker_tools_hand_addons_on_and_say_what_a_worker_has(
             "timed check needing your tools is a note") in said["schedule"]
     assert '<example>"remind me Saturday at 10 to call the clinic"' in said["schedule"]                    # the example kept
     assert ("unnamed it has a shell, files, the web and the add-ons this room gives every worker, and reads this room's memory "
-            "with recall and read_memory where the install gives workers those; a step needing `confirmed` it leaves ready for "
-            "you") in said["worker"]
+            "with recall and read_memory where the install gives workers those; it reads no key in the secrets folder but its own "
+            "login and no room's folder but its own room's work folder, so a step that needs one stays with you, and the brief has "
+            "the worker leave it ready as one command; a step needing `confirmed` it leaves ready for you") in said["worker"]
     monkeypatch.setattr(cli, "_control", lambda state, payload, timeout: asked.append(payload["worker"]) or {"ok": True})
     (brief := tmp_path / "brief.md").write_text("look")
     assert cli.main(["worker", "start", "--brief", str(brief), "--room", "r", "--addon", "mailbox", "--addon", "mcp__abacus__sum"]) == 0

@@ -1178,7 +1178,7 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
     With GATE_OFF in the state folder the parts' misses are not refused, read on each call (gate_off)."""
     from . import shape                # shape reads this module's names as it loads
     from .config import budgets
-    bad = shape.filing(f"- {one_line(job).strip(' :').lower()}: {one_line(text)}", *([acronyms] if acronyms else []))
+    bad = shape.filing(shape.as_filed(job, text), *([acronyms] if acronyms else []))
     fix = [words.RULE_OFFENCE.format(name=shape.NAMES[k], said=", ".join(f'"{w.strip(QUOTES)}"' for w in v), fix=words.RULE_FIX[k])
            for k, v in bad.items()]
     limits = dict(budgets().get("shape") or {})
@@ -1378,7 +1378,7 @@ def rule_lesson(s: Settings, room: str, mid: str, job: str, body: str, log: Dail
                 and lessons.drop(s.root, x.slug, f"{at:%Y-%m-%d}", new.slug)]
     if log is not None and was is not None:    # its history, in the day log by cite
         log.capture(room, f"{mid}.l{hashlib.sha1(new.whole.encode()).hexdigest()[:8]}", NOTE,
-                    f"lesson {was.cite} \"{job}\" replaced in place, it said: {was.whole[2:]}", when=at)
+                    words.RULE_REPLACED.format(cite=was.cite, job=job, said=was.whole[2:]), when=at)
     most, size = shape.index_limits(s.docs)
     near = [] if uncapped_install(s) else lessons.near(s.root, most, size)
     return {"ok": True, "job": job, "cite": new.cite, "replaced": [*([was.cite] if was else []), *gone],

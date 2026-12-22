@@ -286,6 +286,10 @@ RULE_SAME = ("not filed yet: each line in `older` is live and speaks about the s
              "it alive in every room that loads it; call again with `older` settling each, `cite | superseded: why` or "
              "`cite | kept: why`, one clause")
 RULE_SETTLED = "rule \"{job}\" ({cite}) and {old}: {verdict}, {why}"      # the room's day log, a verdict a line, for a person to audit
+# a lesson replaced in place: its old words, the store's own note in the room's day log (memory.rule_lesson), where its history stays.
+# Nobody said them, so shape.on_record passes over each such note by a pattern built from these words: reword them and the notes
+# already on file are read again as something somebody said
+RULE_REPLACED = "lesson {cite} \"{job}\" replaced in place, it said: {said}"
 RULE_TELL = "a new rule outdates {old}\n\"{line}\"\nrule \"{job}\": {cite}, from {room}\nwhoever keeps {file} fixes it there"
 # the six parts a rule is saved only with (shape.parts, 2026-12-18): a refusal a line a part, `<part>: <what tripped it>; <what to
 # write>`, then the docs sentence the part rests on, so the room rewrites and calls `remember` again with the same job

@@ -155,7 +155,9 @@ waits there when that one is busy; else it may start on another account with roo
 that is not sealed names any room, a room with people's worker then running behind that room's walls on its model), `addons` (your own
 add-on tools it gets too, as named here or by server, such as a browser; unnamed it has a shell, files, the web and the
 add-ons this room gives every worker, and reads this room's memory with recall and read_memory where the install gives
-workers those; a step needing `confirmed` it leaves ready for you). Returns its id, folder
+workers those; it reads no key in the secrets folder but its own login and no room's folder but its own room's work
+folder, so a step that needs one stays with you, and the brief has the worker leave it ready as one command; a step
+needing `confirmed` it leaves ready for you). Returns its id, folder
 and report path; when it ends, the card settles and the room hears the result, or nothing if its last message is exactly
 NO_REPLY. "list": workers and their state. "stop" / "report": by `id` (report gives the report's text, for you to tell in your own words).
 ```
