@@ -55,12 +55,13 @@ def done(tid, error=False):
     return {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": tid, "is_error": error}]}}
 
 
+SAID = "Checking the three places the owner named, starting with the notes from last week"      # the model's own words, one line
+
+
 def a_turn_with_three_tools() -> Card:
     c = Card(thinking=True)
     c.feed(se({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}))
-    c.feed(se({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta",
-                                                                    "text": "Checking the three places the owner named, "
-                                                                            "starting with the notes from last week"}}))
+    c.feed(se({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": SAID}}))
     for ev in (tool(1, "a", "Read", {"file_path": f"{HOME}/memory/pinned.md"})
                + tool(2, "b", "Bash", {"command": f"grep -rn 'boiler' {HOME}/memory/daily | head -50 && echo ok"})
                + tool(3, "c", "WebFetch", {"url": "https://docs.example.org/a/very/long/path?b=1"})):
@@ -97,9 +98,9 @@ def test_the_turn_card_is_state_first_phone_width_and_names_no_path():
     for text in (c.render(), c.owed(words.why("auth", "error"), f"read {HOME}/notes.md and tell me the date"),
                  f"{words.WORKING} {words.BACKUP[0]}\n{words.SUB}{words.BACKUP[1]}"):
         assert state_first(text) and not room_safe(text), (text, room_safe(text))
-        assert all(words.width(x) <= words.PHONE for x in text.splitlines()), text
+        assert all(words.width(x) <= words.PHONE for x in text.splitlines() if x != f"{words.WORKING} {SAID}"), text
     lines = c.render().splitlines()
-    assert lines[0].startswith(f"{words.WORKING} Checking the three places") and lines[0].endswith("...")
+    assert lines[0] == f"{words.WORKING} {SAID}" and words.width(lines[0]) <= words.OWN_WORDS    # the model's words, whole
     assert lines[1] == "-# thinking: The owner wants the date" and lines[2].startswith("-# first. The owner")
     assert [x.split(" ", 2)[:2] for x in lines[-3:]] == [[words.DONE, "reading"], [words.NOT_DONE, "running"],
                                                           [words.WORKING, "reading"]]

@@ -26,6 +26,8 @@ ROOM = "example-room"            # the example layer's room: the budget's 250,00
                                  # Code's line is 217,000 and 0.05 of the window under it is 204,500
 IDLE = 26 * 60                   # past the budget's 25 minutes, under the 30 a room's process stays open
 COMPACT = f"/compact {words.COMPACT_FOCUS}"     # what a room with no compact_focus of its own sends
+LET_GO = ("under All user messages list only the messages sent since the last summary, and leave out the ones an earlier summary lists",
+          "let go of what is finished", "Aim for about 4,000 words in all.")     # what that says a summary leaves out, and its length
 
 
 class Chan:
@@ -852,7 +854,8 @@ def test_the_copys_start_is_cleared_on_each_kind_of_drop_and_the_row_says_null(y
 @pytest.mark.parametrize("key,line", [(None, COMPACT), ("  keep   the\n map ", "/compact keep the map"), ("", "/compact"), (False, "/compact")])
 def test_every_compaction_says_on_one_line_what_its_summary_keeps(y, tmp_path, written, key, line):
     """The one before an overflow's rerun, the held one (`yerk room compact`) and the copy's: the room's own compact_focus,
-    else Yerk AI's; empty or false, /compact alone and Claude Code's own summary."""
+    else Yerk AI's, once, what a summary lets go in it (LET_GO); empty or false, /compact alone and Claude Code's own summary."""
+    assert "\n" not in line and [line.count(x) for x in LET_GO] == [int(key is None)] * len(LET_GO)
     if key is not None:
         y.room_confs[ROOM]["compact_focus"] = key
     room = y.add_room(ROOM, chan := Chan())
@@ -873,7 +876,12 @@ def test_every_compaction_says_on_one_line_what_its_summary_keeps(y, tmp_path, w
 
 def test_yerks_own_words_for_a_compaction_are_one_short_line_and_ask_for_guesses_to_be_marked():
     """A slash command ends at its line, and the words ride every compaction of every room. What they are for, off the
-    2026-11-23 reading: orders and what is owed survive, and a guess comes back marked as one."""
+    2026-11-23 reading: orders and what is owed survive, and a guess comes back marked as one. 1,700 characters at most, 500
+    until 2026-12-22: about 400 tokens, once a compaction, against a summary that grew by some 1,400 tokens each time, since
+    Claude Code asks for every message of the person's again, an earlier summary's list of them too, and a room never ends.
+    So the words also say what goes: the messages an earlier summary lists, what is finished, and a length to aim for."""
     text = words.COMPACT_FOCUS
-    assert text == " ".join(text.split()) and not text.startswith("/") and len(text) <= 500
-    assert all(w in text for w in ("by default", "standing order", "still owed", "UNVERIFIED:"))
+    assert text == " ".join(text.split()) and not text.startswith("/") and len(text) <= 1700
+    assert all(w in text for w in ("by default", "with one exception below", "standing order", "still owed", "UNVERIFIED:"))
+    kept, _, gone = text.partition(" The exception: ")
+    assert "UNVERIFIED:" in kept and all(x in gone and x not in kept for x in LET_GO)

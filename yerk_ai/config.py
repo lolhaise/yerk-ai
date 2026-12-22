@@ -144,10 +144,12 @@ ROOM_WORDS = {
     "browser_folder": "where the room's own browser add-on sees the room's work/browser folder when it sees that folder alone (a "
     "container's, such as /data): form_file puts a file there and names it by this path (unset: the room's browser reads its work folder)",
     "card": "count: a room with people shows its newest holding line and a step count, never a step's words "
-    "(unset, steps or any other value: the owner rooms' card, the model's newest line and one row per step, done or not done)",
+    "(unset, steps or any other value: the owner rooms' card, the model's newest line and one row per step, done or not done, "
+    "without the notes the model writes in a thinking block)",
     "channel": "the chat the room is, discord:<channel id>",
     "class": "the class the room's day-log lines carry: private, room or shared (default: private in an owner room, room in any other)",
-    "compact_focus": "what the room's compactions are told to keep, the text after /compact (unset: Yerk AI's own; empty or false: none)",
+    "compact_focus": "what the room's compactions are told to keep and to let go, the text after /compact (unset: Yerk AI's own, which lists "
+    "only the messages since the last summary, so a summary does not grow each time; a text here replaces all of it; empty or false: none)",
     "compact_window": "tokens the session keeps before Claude Code compacts (unset: budgets.toml [session]; 0: the model's own)",
     "daily_notes": "the room's day-log folder (default memory/daily)",
     "effort": "passed as --effort: low, medium, high, xhigh or max (unset: the model's own default)",
@@ -198,7 +200,8 @@ ROOM_WORDS = {
     "and Edit on its layer and work folder only. Its workers are its own (start, list, report, stop): one at a time, 45 minutes at most, each "
     "in a unit hiding the home but its folder, the room's work folder and layer and Yerk's code, its shell in the room's wall and network "
     "allowlist, its memory tools reading this room's lines alone",
-    "thinking_panel": "owner-only rooms: a thinking line on the card, about 5 s a reply (default false)",
+    "thinking_panel": "owner-only rooms: a thinking line on the card, about 5 s a reply (default false: the notes the model writes in a "
+    "thinking block between steps are the card's first line instead)",
     "timezone": "the room's IANA zone: its clock line (default UTC) and its jobs (else [memory] timezone)",
     "tools": "the built-in tools the room's Claude Code gets (--tools); a shell tool brings the sandbox; a room with people that lists "
     "Read gets Write and Edit too, which, added so, land in its own work folder alone",

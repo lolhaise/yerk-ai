@@ -26,6 +26,8 @@ NOT_DONE = "\N{LARGE RED CIRCLE}"         # not done, failed, stopped
 NOTHING = "\N{MEDIUM WHITE CIRCLE}"       # nothing to do, free path, known but not built
 WAITING = "\N{MIDDLE DOT}"
 PHONE = 40                                # a card line, in phone columns, before it wraps
+OWN_WORDS = 240                           # the model's own words, a turn card's first line: of 1,728 measured, 97 percent ran past
+                                          # PHONE (the median 132 characters, 9 in 10 under 193) and 1 percent run past this
 SUB = "-# "                               # Discord's small grey line: a card's footer
 
 
@@ -147,12 +149,21 @@ WHY = {                                   # a failed turn, in plain words: the f
     "crashed": "the harness failed; it is in the log", "undelivered": "Discord did not take the reply"}
 BACKUP = ("answered by a backup model", "the next message starts fresh")
 MOVED, COMPACTING = "still on it, moved to account {name}", "shortening the conversation first"
-COMPACT_FOCUS = (                         # after /compact, what its summary keeps besides its own (Room; rooms.toml compact_focus)
-    "Keep everything you would keep by default, and make sure of these too: every standing order, preference and limit the "
-    "person has given, in their own words; everything still owed to them (promises, reminders, unanswered questions, "
-    "unfinished work), copied as it was said, adding no date, time or number of your own; and UNVERIFIED: in front of "
-    "anything inferred, guessed, estimated or reported by someone that no tool result confirmed, kept even when other "
-    "detail goes.")
+# After /compact, what its summary keeps besides Claude Code's own and what it lets go (Room; rooms.toml compact_focus). Claude Code
+# asks for every message of the person's, those an earlier summary lists among them, so in a room, which never ends, each summary came
+# out longer than the last (11,808 tokens to 24,498 over ten). Tried word for word, twice, from where that last one was made: 7,398 and
+# 8,010 tokens, with the orders, what is owed and the marks all there; a change of a word here is a new trial.
+COMPACT_FOCUS = (
+    "Keep everything you would keep by default, with one exception below, and make sure of these too: every standing order, "
+    "preference and limit the person has given, in their own words, each once in its newest wording; everything still owed "
+    "to them (promises, reminders, unanswered questions, unfinished work), copied as it was said, adding no date, time or "
+    "number of your own; and UNVERIFIED: in front of anything inferred, guessed, estimated or reported by someone that no "
+    "tool result confirmed, kept even when other detail goes. The exception: this conversation never ends, and every "
+    "message in it is already saved word for word in the room's day log, which comes back after this summary and can be "
+    "searched. So under All user messages list only the messages sent since the last summary, and leave out the ones an "
+    "earlier summary lists, because copying them forward makes every summary longer than the one before. For the same "
+    "reason, let go of what is finished: a task that was done and answered, a check that passed or a question that was "
+    "settled gets one short line if it can still matter, and none if it cannot. Aim for about 4,000 words in all.")
 MOVED_ON = "still on it, trying another way"      # the hop note in a room that is not the owner's: no account name there
 OUT_OF = "on {name}, {pinned} back {until}"       # every account out of the model the room was put on: the room's own one runs it
 EMPTY_AGAIN, NEW_SESSION, AFTER_FAILED = ("empty reply, asking the session again", "starting a new session, with a recap",
