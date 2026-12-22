@@ -15,10 +15,11 @@ import subprocess
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from yerk_ai import cli, config, context, doctor, files, hooks, logins, memindex, memory, morning, paycards, pictures, retention, shape, status, words
+from yerk_ai import cli, config, context, doctor, files, hooks, logins, memindex, memory, morning, paycards, pictures, retention, shape, status, words, workers
 from yerk_ai.accounts import Cooldowns, load_accounts
 from yerk_ai.config import EXAMPLE_PRIVATE, ROOM_KEYS, budgets
 from yerk_ai.daemon import Yerkd
@@ -811,6 +812,24 @@ def test_disk_growth_is_what_the_disk_holds_never_a_sparse_file_or_a_second_link
     assert retention.size(retention.tree(state)) > 2 * 10**9 > doctor.used(state)
     (state / "doctor.json").write_text(json.dumps({"at": time.time() - DAY, "sizes": {"state folder": 0}, "sized": time.time() - DAY}))
     assert not [x for x in doctor.run(priv, state, dry=True) if "state folder: grew" in x]
+
+
+def test_the_workers_disk_is_red_when_it_is_not_mounted_orange_under_a_quarter_free_and_else_no_line(tree, monkeypatch):
+    """[workers] scratch, a disk of its own for the work workers throw away: gone, each new worker is back on the root disk; still under
+    a quarter free after the night's sweep, there is nothing left the sweep may take. A stand-in for the mount and its blocks."""
+    priv, state, *_ = tree
+    disk, conf = SimpleNamespace(at=None, free=0), (priv / "yerkd.toml").read_text() if (priv / "yerkd.toml").exists() else ""
+    monkeypatch.setattr(workers, "mount", lambda p: disk.at)
+    monkeypatch.setattr(workers.os, "statvfs", lambda p: SimpleNamespace(f_frsize=1 << 20, f_blocks=64 * 1024, f_bfree=disk.free * 1024 + 512, f_bavail=disk.free * 1024))
+    said = lambda: [x for x in doctor.run(priv, state, dry=True) if "disk" in x]  # noqa: E731
+    assert said() == []                                                                   # no such setting: whatever is mounted
+    (priv / "yerkd.toml").write_text(f'{conf}\n[workers]\nscratch = "/srv/plates/yerk"\n')
+    assert said() == [f"{words.NOT_DONE} the workers' disk is not mounted, so workers work on the root disk"]
+    disk.at = Path("/srv/plates")
+    for free, line in ((40, None), (16, None), (15, "15 GB"), (0, "0 bytes")):               # a quarter of 64 is 16
+        disk.free = free
+        assert said() == ([f"{words.WORKING} the workers' disk: {line} left of 64 GB; `yerk retention --dry-run` says what the sweep would delete there"]
+                          if line else []), free
 
 
 # logins-notes-doctor (2026-11-20, need 127's deeper check): the notes a room files on a picture sit in its inbox under the

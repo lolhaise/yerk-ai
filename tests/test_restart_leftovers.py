@@ -430,6 +430,7 @@ def test_a_page_message_that_may_not_run_again_ends_as_any_message_does(tmp_path
         ran, posts = len(box.said()), len(box.chans[ROOM_CH].sent)
         if road == "answered before the stop":                           # its last part posted and recorded, the stop before `answered`
             turn = y.ledger.inbound_get(mid)["cut_turn"]
+            await seen(lambda: y.ledger._first("SELECT 1 FROM turns WHERE turn_key = ?", (turn,)))   # the stop's own row first: the newest one counts
             y.ledger.record(room=ROOM, session_id="s-1", started=time.time(), outcome="ok", turn_key=turn, inbound=mid)
             part_sent(y.ledger, f"{turn}:0", "Two rows.", "reply", inbound=mid)
         if road == "written to others":

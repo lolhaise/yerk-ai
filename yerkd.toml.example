@@ -35,6 +35,7 @@ sensitive = ["yerk_ai/texting/", "yerk_ai/emails.py", "yerk_ai/gates.py", "yerk_
 # [workers]
 # A disk of its own for the work workers throw away (copies, worktrees, test runs): each new worker works in a folder of its
 # own there, and its report, its tasks and its record stay in the state folder. Without it a worker works in the state folder.
+# As that disk fills, `yerk retention` deletes what ended workers left there before its days: give it a folder of this install's own.
 # scratch = "/srv/plates/yerk"
 
 [imessage]

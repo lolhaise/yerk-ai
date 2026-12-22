@@ -5,8 +5,9 @@ own). Every test's box is no Windows PC: no page is placed on the owner's real s
 gives its own stand-in). Every test's meter reading finds no bwrap: the example layer's first account is Claude Code's default folder,
 which on a box in use holds transcripts, and the box's own bwrap never runs over them (a test of the hiding gives its own stand-in).
 Every test's ability finds each program its `programs` names, a stand-in in a folder made once: no state line reads which programs the
-box has (a test of the lookup gives its own folder). Every test's hand runs as the test's own child, never a unit of the box's systemd
-(Hands below): it outlives the daemon object as a unit outlives yerkd, and any still running ends with the test."""
+box has (a test of the lookup gives its own folder). No test starts the box's own sweep, which a worker's start does with the workers'
+disk nearly full (a test of that start gives its own systemd). Every test's hand runs as the test's own child, never a unit of the box's
+systemd (Hands below): it outlives the daemon object as a unit outlives yerkd, and any still running ends with the test."""
 import contextlib
 import gc
 import os
@@ -16,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import abilities, doctor, handoff, science, usage
+from yerk_ai import abilities, doctor, handoff, science, usage, workers
 from yerk_ai.channels import page
 
 
@@ -46,6 +47,12 @@ def descriptors():
 @pytest.fixture(autouse=True)
 def timers_enabled(monkeypatch):
     monkeypatch.setattr(doctor, "systemctl", lambda *a, **k: subprocess.CompletedProcess(a, 0, "enabled\n" * (len(a) - 1), ""))
+
+
+@pytest.fixture(autouse=True)
+def no_sweep(monkeypatch):
+    real = workers.systemctl
+    monkeypatch.setattr(workers, "systemctl", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "") if "yerk-retention.service" in a else real(*a, **k))
 
 
 @pytest.fixture(autouse=True)

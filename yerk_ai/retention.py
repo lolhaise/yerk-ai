@@ -36,7 +36,10 @@ Only where it ended clean (`done`): one that was cut may hold work no commit has
 The floor keeps every script and every judge's test, which a later build reads, at next to no disk; the files at the top (the
 brief, the report, the tasks, the stream) are never touched. A worker that stood on the workers' disk ([workers] scratch) has all of
 this read off its ground there (workers.ground), its .trash with what its run built, and at `workers` days, its KEEP folders in its
-record first, the ground is deleted where it stands, never through the trash, and only then does its record go."""
+record first, the ground is deleted where it stands, never through the trash, and only then does its record go. And that disk looks
+after itself: with under a quarter of it free (EARLY) once those days took theirs, what ended workers left there goes before its
+days until ROOM of it is free, what nobody reads again first (early), and yerkd starts this sweep by day for it, ten minutes apart at least,
+as a worker starts (Workers.sweep_early). A ground whose record is gone goes at any sweep, a day after its last change (orphans)."""
 from __future__ import annotations
 
 import contextlib
@@ -78,6 +81,8 @@ DATED = re.compile(r"\.(\d{4}-\d{2}-\d{2})\.jsonl\.gz$")
 PROC, LAST = Path("/proc"), "retention.json"
 KEEP, NOTE = "KEEP", "RETENTION.md"   # in a top folder of work/: the room keeps it; at the top of work/: what the sweep took
 SHOWN = 6                             # the rooms' top folders the morning line names, the biggest first, then "and N more"
+EARLY, ROOM = 0.25, 0.40              # of the workers' disk: under the one free, what ended workers left there goes before its days (early), until the other is
+WID = re.compile(r"[0-9a-f]{6}")      # a worker's id, its ground's name (Workers.start): no other name on that disk is an orphan's
 
 
 def day(t: float) -> str:
@@ -227,6 +232,21 @@ def scratch(room: Path) -> list[tuple[Path, os.stat_result]]:
     return sorted(((p, p.lstat()) for p in found + [t for t in tops if t.is_symlink() or t.is_file()]), key=lambda x: x[1].st_mtime)
 
 
+def orphans(disk: Path, root: Path, rows: list[dict[str, Any]], now: float) -> list[Path]:
+    """The grounds on the workers' disk whose record is gone, which no sweep of a record would ever reach: each real folder at its top
+    named as a worker's id is (WID), with no record under `root` or where its ledger row says, and its own last change (ctime, so one
+    just put there counts from then) over a day ago. Never one the ledger has running, and no other name there: that is somebody else's."""
+    known, found = {str(w["id"]): w for w in rows}, list[Path]()
+    for p in sorted(disk.iterdir()) if disk.is_dir() else []:
+        w = known.get(p.name) or {"finished": now, "staging": None}
+        if not WID.fullmatch(p.name) or not w["finished"] or any(os.path.lexists(x) for x in (root / p.name, w["staging"]) if x):
+            continue
+        with contextlib.suppress(OSError):                        # one taken away between the two
+            if stat.S_ISDIR((s := p.lstat()).st_mode) and s.st_ctime < now - DAY:
+                found.append(p)
+    return found
+
+
 def moving(state: Path, rooms: list[Path], now: float) -> set[str]:
     """The sessions a room's standing move names (context.moved: no `back`, younger than its days): the one it was moved from
     and the copy whose transcript its seed's summary names. A [retention] transcripts under those days would sweep them."""
@@ -244,11 +264,14 @@ def in_flight(state: Path, ledger: Ledger, rooms: list[str]) -> set[str]:
 
 def run(private: Path, state: Path, dry: bool = False, now: float | None = None, proc: Path = PROC) -> dict[str, Any]:
     """One sweep: {"at", "dry", "kinds": {kind: [items, bytes]}, "scratch": {room: {top: [files, bytes]}}, "kept": bytes,
-    "error", "why"}; with `dry` nothing moves. A kind's bytes are what moved to the trash; DELETED's, trash's and scratch_trash's,
-    the disk their delete gave back (freed). A top is a top entry of work/ the room's scratch left, or ../outbox (the sent copies)."""
+    "error", "why"}; with `dry` nothing moves, and with [workers] scratch a "disk" says how full that one is and whether the early order
+    would run (None: not mounted), never what it would take, which hangs on what each delete gives back. A kind's bytes are what moved
+    to the trash; DELETED's, trash's and scratch_trash's, the disk their delete gave back (freed). A top is a top entry of work/ the room's scratch left, or ../outbox (the sent copies)."""
     now = time.time() if now is None else now
     out: dict[str, Any] = {"at": now, "dry": dry, "kinds": {}, "scratch": {}, "kept": 0}
     trash, busy, stuck = state / "trash" / day(now), set[tuple[int, int]](), list[OSError]()   # stuck: said after the rest went
+    disk: Path | None = None                              # [workers] scratch, and in bytes what went there (on a dry run, would)
+    given = [0]
     rooms = sorted(p for p in (state / "rooms").glob("*") if p.is_dir())
 
     def tally(kind: str, n: int, nbytes: int) -> None:
@@ -296,7 +319,8 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                         except OSError as e:              # named in full, as by its path (rmtree names it from the hold)
                             e.filename = os.path.join(path.parent, e.filename) if isinstance(e.filename, str) else e.filename
                             raise
-                    tally(kind, 1, freed(found))          # counted once gone
+                    tally(kind, 1, back := freed(found))  # counted once gone
+                    given[0] += back * (disk is not None and path.is_relative_to(disk))
                     return True
         except nolink.Linked:
             pass                                          # a link on the way: passed over, nothing counted
@@ -304,13 +328,9 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
             stuck.append(e)
         return False
 
-    def left(folder: Path, at: Path) -> bool:
-        """Is nothing of the worker whose record is `folder` left at its ground `at`, so its record may go? One that is there is deleted
-        where it stands, never moved (from another disk that is a copy onto this one), its KEEP folders in the record first; where
-        one of those will not be copied, or a process holds any of it, both stay. One that is not there is gone, unless its disk is
-        only not mounted now, the setting naming it still: then the record waits for it."""
-        if not os.path.lexists(at):
-            return at.parent != disk or workers.mount(at) is not None
+    def kept_first(folder: Path, at: Path) -> bool:
+        """The KEEP folders of the ground `at` in its worker's record `folder`, before anything of that ground goes: False where one will
+        not be copied, and then nothing of it does."""
         try:
             if at.name != folder.name:                    # the daemon names each by its worker's id: anything else is no worker's
                 raise OSError(f"the ground of worker {folder.name} is not a folder of its own: {at}")
@@ -320,7 +340,44 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
         except (OSError, RecursionError) as e:
             stuck.append(e if isinstance(e, OSError) else OSError(str(e)))
             return False
-        return delete("ground", at, at.parent)
+        return True
+
+    def left(folder: Path, at: Path) -> bool:
+        """Is nothing of the worker whose record is `folder` left at its ground `at`, so its record may go? One that is there is deleted
+        where it stands, never moved (from another disk that is a copy onto this one), its KEEP folders in the record first; where
+        one of those will not be copied, or a process holds any of it, both stay. One that is not there is gone, unless its disk is
+        only not mounted now, the setting naming it still: then the record waits for it."""
+        if not os.path.lexists(at):
+            return at.parent != disk or workers.mount(at) is not None
+        return kept_first(folder, at) and delete("ground", at, at.parent)
+
+    def early(rows: list[dict[str, Any]], scratch: Path, root: Path) -> None:
+        """The workers' disk still under EARLY free once the days above took theirs: what ended workers left there goes before its
+        days, until ROOM of it is free, each kind in turn from the worker that ended first to the last: the .trash and the pytest and
+        built trees of every ground; the big folders (spent) of those that ended clean, of any room; their whole grounds; and
+        the grounds of those that were cut, which may hold work no commit has. So the small folders, a script, a judge's tests, are in what
+        goes last. A worker not finished loses nothing, nor does a ground whose KEEP folders are not in its record (kept_first)."""
+        ended = [(folder, at, w["exit"] == "done") for w in sorted((w for w in rows if w["finished"]), key=lambda w: float(w["finished"]))
+                 if (folder := Path(str(w["staging"] or ""))).is_absolute() and folder.parent.resolve() == root
+                 and (at := workers.ground(folder)) != folder and at.parent == scratch and at.is_dir() and not at.is_symlink()]
+
+        def order() -> Iterator[tuple[str, Path, Path, Path]]:         # each found as its turn comes, so none is read for nothing
+            for folder, at, _ in ended:
+                yield from [(kind, p, folder, at) for kind, p in rebuilt(at, {"pytest", "built"}, True)]
+            for folder, at, clean in ended:
+                if clean and not os.path.lexists(at / ".git"):         # the folder a repository: its folders are its files
+                    with contextlib.suppress(OSError):
+                        yield from [("scratch_workers", p, folder, at) for p in sorted(at.iterdir()) if spent(p, [])]
+            for whole in (True, False):
+                yield from (("ground", at, folder, at) for folder, at, clean in ended if clean is whole)
+        ready = dict[Path, bool]()
+        for kind, p, folder, at in order():
+            if not workers.low(workers.space(scratch), ROOM):
+                return
+            if at not in ready:
+                ready[at] = kept_first(folder, at)
+            if ready[at] and os.path.lexists(p):
+                delete(kind, p, at.parent if p == at else at)
     try:
         conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
         days, ledger, busy = keep(conf), Ledger(state / "ledger.sqlite"), held(proc)
@@ -359,11 +416,11 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                         for p in paths:
                             move("transcripts", p, f"projects/{d.name}/{p.relative_to(d)}")
         ws = worker_settings(state, dict(conf.get("workers", {})))
-        root, disk = ws.root.resolve(), ws.scratch
+        root, disk, rows = ws.root.resolve(), ws.scratch, ledger.workers(limit=10**6)
         machine = set[str]()                              # the machine room's name; a rooms.toml gone or not read names none, so no
         with contextlib.suppress(OSError, ValueError, KeyError, AttributeError):    # worker's scratch goes and the rest of the sweep does
             machine = {str(n) for n, c in load_toml(private / "rooms.toml")["rooms"].items() if c.get("role") == "machine"}
-        for w in ledger.workers(limit=10**6):
+        for w in rows:
             folder = Path(str(w["staging"] or ""))
             at = workers.ground(folder)                   # where it stood: its record, or a folder on the workers' disk
             if (w["finished"] and w["finished"] < now - days["workers"] * DAY and folder.is_absolute() and folder.is_dir()
@@ -384,6 +441,18 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                 for kind, p in trees:                                     # the rest of the folder waits its days
                     if not any(p.is_relative_to(g) for g in gone):
                         delete(kind, p, at)
+        if disk is not None:
+            try:
+                for p in orphans(disk, root, rows, now) if workers.space(disk) else []:       # while it is mounted alone
+                    delete("ground", p, disk)
+                if dry:                                                   # what main says of it: its bytes, used and all, and whether
+                    v = workers.space(disk)                               # the early order would run once what is counted above went
+                    out["disk"] = v and [(v.f_blocks - v.f_bfree) * v.f_frsize, v.f_blocks * v.f_frsize,
+                                         v.f_bavail * v.f_frsize + given[0] < EARLY * v.f_blocks * v.f_frsize]
+                elif workers.low(workers.space(disk), EARLY):
+                    early(rows, disk, root)
+            except OSError as e:                                          # that disk will not be read: the rest of the sweep goes on
+                stuck.append(e)
         runs = (state / "jobs").resolve()
         for j in ledger.job_runs(limit=10**6):           # ended and delivered past its days; one marked undelivered stays, and
             folder = Path(str(j["folder"] or ""))        # a watch's finding held (its output is what its room is told)
@@ -469,7 +538,8 @@ def note(work: Path, took: list[str], now: float, days: float) -> None:
 
 
 def main(private: Path, state: Path, dry: bool = False, now: float | None = None, proc: Path = PROC) -> int:
-    """A line per kind that moved, every kind on a dry run; the run kept in <state>/retention.json (never a dry one)."""
+    """A line per kind that moved, every kind on a dry run and, with [workers] scratch, one on the workers' disk; the run kept in
+    <state>/retention.json (never a dry one)."""
     r = run(private, state, dry, now, proc)
     for kind in dict.fromkeys([*DAYS, *r["kinds"]]) if dry else r["kinds"]:     # a dry run names every kind, zeros too, and a ground when there is one
         n, nbytes = r["kinds"].get(kind, (0, 0))
@@ -477,6 +547,11 @@ def main(private: Path, state: Path, dry: bool = False, now: float | None = None
         print(f"{kind}: {n} {verb}, {words.size(nbytes)}")
     if dry or r["kinds"]:
         print(f"inbox and KEEP folders: {words.size(r['kept'])}, kept")
+    if "disk" in r:                                                  # a dry run's, with [workers] scratch
+        used, of, low = r["disk"] or (0, 0, False)
+        print("workers' disk: " + (f"{words.size(used)} of {words.size(of)} used, " + (
+            f"under {EARLY:.0%} free: what ended workers left there would go before its days, until {ROOM:.0%} is free" if low else
+            f"{EARLY:.0%} or more free: nothing there would go before its days") if of else "not mounted: nothing there would go"))
     if r.get("error"):
         print(f"retention failed: {r['error']}", file=sys.stderr)
     if not dry:

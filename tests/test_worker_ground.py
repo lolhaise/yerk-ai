@@ -2,7 +2,8 @@
 there (its ground), while its record, all that a card, a relay, a room or a person reads of it, stays in its folder in the state
 folder. Without the setting nothing changes; no worker is stopped by that disk, gone or full; its report and tasks are carried to the
 record at each write, each minute, at its end and by its unit's own stop step; no other worker and no room's shell reaches its ground; a
-delete there stays there; and the sweep keeps the clocks it has. A made-up kitchen, its folders under pytest's own; no disk is mounted."""
+delete there stays there; and the sweep keeps the clocks it has while the disk has room, takes what ended workers left there before
+them when it has not, and is started by day for it. A made-up kitchen, its folders under pytest's own; no disk is mounted."""
 import asyncio
 import json
 import os
@@ -12,6 +13,7 @@ import socket
 import stat
 import subprocess
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -35,11 +37,17 @@ BRIEF = "Count the plates."
 
 
 def disk(tmp_path, monkeypatch, there=True, free=0.5):
-    """A stand-in for the disk: what lies under `at` is on it while `there`, `free` of its blocks free; workers' grounds go in `scratch`."""
-    d = NS(at=tmp_path / "plates", scratch=tmp_path / "plates" / "yerk", there=there, free=free)
+    """A stand-in for the disk: what lies under `at` is on it while `there`, `free` of its 1,000 MiB free, or with `size` (MiB) set what
+    the files standing there leave of that; workers' grounds go in `scratch`."""
+    d = NS(at=tmp_path / "plates", scratch=tmp_path / "plates" / "yerk", there=there, free=free, size=0)
     d.at.mkdir(exist_ok=True)
+
+    def read(path):
+        used = sum(p.lstat().st_size for p in d.at.rglob("*") if p.is_file() and not p.is_symlink()) / MIB
+        free = d.size - used if d.size else 1000 * d.free
+        return NS(f_frsize=MIB, f_blocks=d.size or 1000, f_bavail=round(free, 3), f_bfree=round(free, 3))
     monkeypatch.setattr(workers, "mount", lambda p: d.at if d.there and Path(p).is_relative_to(d.at) else None, raising=False)
-    monkeypatch.setattr(workers.os, "statvfs", lambda p: NS(f_blocks=1000, f_bavail=round(1000 * d.free)))
+    monkeypatch.setattr(workers.os, "statvfs", read)
     return d
 
 
@@ -311,17 +319,27 @@ def test_a_unit_whose_disk_went_as_it_started_says_so_and_any_other_failed_start
     assert len(asked) == 1 and "--wait" in asked[0] and "AssertPath" not in " ".join(asked[0])
 
 
-@pytest.mark.parametrize("how", ["there", "gone", "full"])
-def test_a_room_with_peoples_worker_stands_on_the_root_whatever_the_disk_and_nothing_is_said_of_it(tmp_path, monkeypatch, how):
+@pytest.mark.parametrize("how", ["there", "gone", "full", "shut"])
+def test_a_room_with_peoples_worker_stands_on_the_disk_and_with_it_gone_full_or_shut_on_the_root_which_is_said_as_an_owners_is(tmp_path, monkeypatch, how):
     p = people(tmp_path, monkeypatch)
     d = disk(tmp_path, monkeypatch, there=how != "gone", free=0.1 if how == "full" else 0.5)
+    if how == "shut":
+        d.scratch.write_text("a file where the folder would be")
     p.y.workers.conf.scratch = p.units.scratch = d.scratch
+    conf, hands = p.y.room_confs["family-room"], {"hands": {"command": "/opt/hands"}}
+    p.y.room_confs["family-room"] = {**conf, "allow": [*conf.get("allow", []), "mcp__hands"], "mcp": hands, "worker_addons": ["hands"]}
     out, owners = go(p.y.tool_worker("family-room", {"action": "start", "brief": BRIEF, "tasks": ["count"]}), p.y.tool_worker("work-room", {"action": "start", "brief": BRIEF}))
-    record = Path(out["staging"])
-    assert out["ok"] and "ground" not in out and "ground" not in json.loads((record / "worker.json").read_text()) and str(d.at) not in (record / "PROMPT.md").read_text()
-    assert not (record / "problems.jsonl").exists() and p.units.calls[0]["cwd"] == record and not (d.scratch / out["id"]).exists()
-    assert owners["ok"] and ("ground" in owners) == (how == "there")                  # an owner's room's beside it: there, or on the root with its line
-    assert [(r["worker"], r["what"]) for r in p.y.ledger.problems()] == ([] if how == "there" else [(owners["id"], GONE if how == "gone" else FULL)])
+    record, there, why = Path(out["staging"]), how == "there", {"gone": GONE, "full": FULL, "shut": SHUT}.get(how)
+    assert out["ok"] and owners["ok"] and record.parent == p.state / "workers" and p.units.calls[0]["cwd"] == record
+    stands = Path(out.get("ground", record))
+    assert (stands == d.scratch / out["id"]) == ("ground" in out) == ("ground" in owners) == there == (d.scratch / out["id"]).is_dir()
+    assert json.loads((record / "worker.json").read_text()).get("ground", str(record)) == str(stands)
+    assert (str(d.at) in (record / "PROMPT.md").read_text()) == there and f"- Your folder is {stands}." in (record / "PROMPT.md").read_text()
+    table = json.loads((record / "addons.json").read_text())["servers"]["hands"]
+    assert table["env"]["YERK_WORK_DIR"] == str(stands / "work") and stat.S_IMODE((stands / "work").stat().st_mode) == 0o700     # its add-ons work where it does
+    said = p.y.ledger.problems()                                                      # the daemon's own words, none of the worker's: one problem, counted twice
+    assert [(r["worker"], r["kind"], r["what"]) for r in said] == ([] if there else [(out["id"], "other", why), (owners["id"], "other", why)])
+    assert len({r["first"] for r in said}) == (0 if there else 1) and (record / "problems.jsonl").exists() != there
 
 
 # T5: its report and its tasks reach its record
@@ -695,13 +713,14 @@ def test_a_brief_that_names_its_own_ground_is_not_told_that_its_unit_hides_it_an
     assert out["ok"] and out["id"] == "ab12cd" and out["unseen"] == [f"{d.scratch}/ffffff/notes.md"], out
 
 
-def test_a_people_rooms_unit_gets_nothing_of_the_disk_back(tmp_path, monkeypatch):
+def test_a_people_rooms_unit_gets_its_own_ground_of_the_disk_back_and_no_other(tmp_path, monkeypatch):
     p, d = people(tmp_path, monkeypatch), disk(tmp_path, monkeypatch)
     p.y.workers.conf.scratch = p.units.scratch = d.scratch
-    stood(p.state, d.scratch, "b11111")
+    stood(p.state, d.scratch, "b11111", room="family-room", people=True)                                 # its own room's, and yet not its
     out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": f"Read {d.scratch}/b11111/REPORT.md."}))
     made = p.units.sandbox(Path(out["staging"]), p.units.calls[0]["env"])[1::2]
-    assert [x for x in made if str(d.at) in x] == [f"TemporaryFileSystem={d.at}:ro"] and out["unseen"] == [f"{d.scratch}/b11111/REPORT.md"]
+    assert [x for x in made if str(d.at) in x] == [f"TemporaryFileSystem={d.at}:ro", f"BindPaths={d.scratch / out['id']}"]
+    assert out["unseen"] == [f"{d.scratch}/b11111/REPORT.md"]
 
 
 # T10: the rooms' shells
@@ -963,3 +982,215 @@ def test_a_record_waits_while_the_disk_is_not_mounted_and_goes_when_the_ground_o
     (priv / "yerkd.toml").write_text("")                                                     # and the setting taken out with the disk: nothing to wait for
     r = retention.run(priv, state, now=NOW, proc=proc)
     assert not b.exists() and "error" not in r and r["kinds"]["workers"][0] == 1
+
+
+# the disk nearly full: the sweep does not wait for its days
+def early(tmp_path, monkeypatch, **more):
+    """box() with the setting on, its disk's size read off what stands there (disk's `size`)."""
+    priv, state, led = box(tmp_path)
+    d = disk(tmp_path, monkeypatch, **more)
+    (priv / "yerkd.toml").write_text(f'[workers]\nscratch = "{d.scratch}"\n')
+    return priv, state, led, d
+
+
+def tops(ground):
+    return sorted(p.name for p in ground.iterdir()) if ground.exists() else None
+
+
+def test_with_the_disk_nearly_full_ended_workers_give_theirs_back_in_order_until_40_percent_is_free_and_a_running_one_nothing(tmp_path, monkeypatch, proc):
+    priv, state, led, d = early(tmp_path, monkeypatch)
+    ran = {"cccccc": (0.5, "the-box", "timed out"), "aaaaaa": (0.4, "room-a", "done"), "bbbbbb": (0.3, "the-box", "done"), "dddddd": (0.6, "the-box", "done")}
+    made = {w: worked(state, d.scratch, led, w, "copy", "wt", days=days, room=room, exit=how) for w, (days, room, how) in ran.items()}   # not one of today's days is over
+    led.worker_set("dddddd", finished=None, exit=None)                                                # this one still runs
+    for w, (record, _) in made.items():
+        led.worker_set(w, report=str(record / "REPORT.md"))
+    reported = lambda: [w for w in made if "ground" in workers.report(led, w)]  # noqa: E731
+    assert reported() == list(made)
+    for _, ground in made.values():                                                                   # 6 MiB each: its bin, a copy, a worktree; and a script
+        put(ground / ".trash" / "2026-10-20" / "1-a" / "old.bin", "o" * 2 * MIB)
+        put(ground / "wt" / ".git", "gitdir: /repo/.git/worktrees/wt\n")
+        put(ground / "scripts" / "judge.py", "print(1)\n")
+    (rec_a, a), (_, b), (rec_c, c), (_, runs) = (made[w] for w in ("aaaaaa", "bbbbbb", "cccccc", "dddddd"))
+    put(a / "notes" / "KEEP")
+    put(a / "notes" / "__pycache__" / "n.pyc", "n" * 9000)
+    put(c / "copy" / "pytest-of-cook" / "t.txt", "t" * 9000)
+    whole, before = ["REPORT.md", "copy", "scripts", "wt"], files(runs)
+
+    def swept(size):
+        d.size = size
+        r = retention.run(priv, state, now=NOW, proc=proc)
+        assert "error" not in r and files(runs) == before and trashed(state) == [], r                    # the running one's, whatever the disk
+        return {k: n for k, (n, _) in r["kinds"].items()}
+    assert swept(28) == {"built": 4, "pytest": 1, "scratch_workers": 1}                                  # 24 stood there: 18 with every bin gone, then 16 of 28
+    assert (tops(a), tops(b), tops(c)) == (["REPORT.md", "notes", "scripts", "wt"], whole, whole) and not (c / "copy" / "pytest-of-cook").exists()
+    assert tops(rec_a / "notes") == ["KEEP", "__pycache__"] and tops(a / "notes") == ["KEEP"]             # in its record first, whole, what its run built in it too
+    assert swept(21) == {"scratch_workers": 1, "ground": 1}                                              # the younger clean one's copy, then the older one's ground
+    assert (tops(a), tops(b), tops(c)) == (None, ["REPORT.md", "scripts", "wt"], whole)                  # and the one that was cut, the first of all to end, has all of its
+    (fd := proc / "4242" / "fd" / "3").parent.mkdir(parents=True)
+    fd.symlink_to(b / "scripts" / "judge.py")                                                            # a process reads the clean one's: passed over, the next goes
+    assert swept(14) == {"ground": 1} and (tops(b), tops(c)) == (["REPORT.md", "scripts", "wt"], None)
+    fd.unlink()
+    assert swept(10) == {"ground": 1} and tops(b) is None
+    assert swept(7) == {} and sorted(p.name for p in d.scratch.iterdir()) == ["dddddd"]                  # full with what runs: nothing more to take
+    assert all(p.is_dir() and (p / "REPORT.md").is_file() for p, _ in made.values()) and (rec_c / "worker.json").is_file()     # every record waits its 30 days
+    assert reported() == ["dddddd"]                                                                      # and a report names no folder that is gone
+
+
+def test_a_ground_whose_keep_folder_will_not_be_copied_loses_nothing_early_and_the_next_one_does(tmp_path, monkeypatch, proc):
+    priv, state, led, d = early(tmp_path, monkeypatch)
+    (rec_a, a), (_, b) = (worked(state, d.scratch, led, w, "copy", days=days) for w, days in (("aaaaaa", 0.4), ("bbbbbb", 0.3)))
+    for ground in (a, b):
+        put(ground / "copy" / "node_modules" / "x.js", "x" * 9000)
+    put(a / "notes" / "KEEP").parent.joinpath("sums.db").write_text("1")
+    (a / "notes" / "sums.db").chmod(0)                                                                   # it cannot be read
+    before, d.size = files(a), 5                                                                         # 4 MiB stand there: the older one's first in every kind
+    r = retention.run(priv, state, now=NOW, proc=proc)
+    assert files(a) == before and tops(b) == ["REPORT.md"] and not (rec_a / "notes").exists() and "Permission denied" in r["error"]
+    assert {k: n for k, (n, _) in r["kinds"].items()} == {"built": 1, "scratch_workers": 1}
+    (a / "notes" / "sums.db").chmod(0o600)
+    d.size = 2.6
+    r = retention.run(priv, state, now=NOW, proc=proc)
+    assert "error" not in r and tops(a) == ["REPORT.md", "notes"] and (rec_a / "notes" / "sums.db").read_text() == "1"
+
+
+@pytest.mark.parametrize("why", ["a quarter is free", "not mounted", "not set"])
+def test_while_the_disk_has_room_or_is_not_there_nothing_goes_before_its_days(tmp_path, monkeypatch, proc, why):
+    priv, state, led, d = early(tmp_path, monkeypatch, there=why != "not mounted", free=0.25 if why == "a quarter is free" else 0.01)
+    if why == "not set":
+        (priv / "yerkd.toml").write_text("")
+    _, ground = worked(state, d.scratch, led, "aaaaaa", "copy", days=0.5)
+    put(ground / ".trash" / "2026-10-20" / "1-a" / "old.bin", "o" * MIB)
+    before = files(ground)
+    r = retention.run(priv, state, now=NOW, proc=proc)
+    assert "error" not in r and r["kinds"] == {} and files(ground) == before
+    d.there, d.free = True, 0.249                                                                        # and with a little less, it goes
+    (priv / "yerkd.toml").write_text(f'[workers]\nscratch = "{d.scratch}"\n')
+    assert retention.run(priv, state, now=NOW, proc=proc)["kinds"]["ground"][0] == 1 and not ground.exists()
+
+
+def test_a_ground_whose_record_is_gone_goes_a_day_after_its_last_change_and_no_other_name_there_ever_does(tmp_path, monkeypatch, proc):
+    priv, state, led, d = early(tmp_path, monkeypatch)
+    gone, theirs = d.scratch / "0a1b2c", tmp_path / "theirs"
+    put(gone / "copy" / "data.bin", "d" * 9000)
+    os.utime(gone, (0, 0))                                                                               # put there with its old times: a day from now on all the same
+    others = [put(d.scratch / x / "f").parent for x in ("notes", "0a1b2", "0a1b2c3", "0A1B2D", "0a1b2c.old", "0a1b2g")]
+    put(theirs / "f")
+    (d.scratch / "aaaaa1").symlink_to(theirs)
+    put(d.scratch / "aaaaa2")                                                                            # a file so named
+    record, kept = worked(state, d.scratch, led, "aaaaa3", days=0)                                       # its record is there
+    elsewhere, moved = worked(tmp_path / "before", d.scratch, led, "aaaaa4", days=0)                     # or where its row says, [workers] root another since
+    _, runs = worked(state, d.scratch, led, "aaaaa5", days=0)                                            # one still running whose record somebody took
+    shutil.rmtree(state / "workers" / "aaaaa5")
+    led.worker_set("aaaaa5", finished=None, exit=None)
+    now = time.time()
+    for w in ("aaaaa3", "aaaaa4"):
+        led.worker_set(w, finished=now)
+    there = sorted(p.name for p in d.scratch.iterdir())
+    assert "ground" not in retention.run(priv, state, now=now + 0.9 * DAY, proc=proc)["kinds"] and sorted(p.name for p in d.scratch.iterdir()) == there
+    assert retention.run(priv, state, dry=True, now=now + 1.1 * DAY, proc=proc)["kinds"]["ground"] == [1, freed(gone)] and gone.is_dir()
+    d.there = False
+    assert "ground" not in retention.run(priv, state, now=now + 1.1 * DAY, proc=proc)["kinds"] and gone.is_dir()     # not mounted: what is there is not that disk's
+    d.there = True
+    r = retention.run(priv, state, now=now + 1.1 * DAY, proc=proc)
+    assert "error" not in r and r["kinds"]["ground"][0] == 1 and sorted(p.name for p in d.scratch.iterdir()) == [x for x in there if x != "0a1b2c"]
+    assert all((p / "f").is_file() for p in (*others, theirs)) and all((p / "REPORT.md").is_file() for p in (kept, moved, runs, record, elsewhere))
+
+
+def test_a_dry_run_ends_with_how_full_the_workers_disk_is_and_whether_more_would_go_and_without_the_setting_says_nothing_of_it(tmp_path, monkeypatch, capsys, proc):
+    priv, state, led, d = early(tmp_path, monkeypatch, free=0.25)
+    _, ground = worked(state, d.scratch, led, "aaaaaa", "copy", days=4)                                  # its copy's three days are over: 2 of the 1,000 MiB
+
+    def said(dry=True):
+        assert retention.main(priv, state, dry=dry, now=NOW, proc=proc) == 0
+        return capsys.readouterr().out.splitlines()
+    room = "nothing there would go before its days"
+    more = "what ended workers left there would go before its days, until 40% is free"
+    assert said()[-1] == f"workers' disk: 750 MB of 1000 MB used, 25% or more free: {room}"
+    d.free = 0.249                                                                                       # 249 and the 2 its days give back
+    assert (days := said())[-2:] == ["inbox and KEEP folders: 300 bytes, kept", f"workers' disk: 751 MB of 1000 MB used, 25% or more free: {room}"]
+    d.free, before = 0.247, files(tmp_path)                                                              # the lines above it stay what its days take: how much more
+    assert said() == [*days[:-1], f"workers' disk: 753 MB of 1000 MB used, under 25% free: {more}"] and files(tmp_path) == before    # hangs on each delete
+    assert "scratch_workers: 1 would be deleted, 2 MB" in days and not any(x.startswith("ground") for x in days)
+    d.there = False
+    assert said()[-1] == "workers' disk: not mounted: nothing there would go"
+    d.there = True
+    assert not [x for x in said(dry=False) if "disk" in x] and not ground.exists()                       # a run says what went, and no more than that
+    (priv / "yerkd.toml").write_text("")
+    assert said()[-1] == "inbox and KEEP folders: 300 bytes, kept" and "disk" not in json.loads((state / retention.LAST).read_text())
+
+
+# who starts it: a worker's start
+def test_a_start_with_the_disk_under_a_quarter_free_starts_the_installs_sweep_once_in_ten_minutes(setup, tmp_path, monkeypatch):  # noqa: F811
+    d, lines, asked = disk(tmp_path, monkeypatch, free=0.25), units(monkeypatch), []
+    monkeypatch.setattr(workers, "systemctl", lambda *a, check="", **kw: asked.append((*a, threading.get_ident())))
+    sweep = ("start", "--no-block", "yerk-retention.service")
+
+    async def started(w, n=1, **more):
+        outs = await asyncio.gather(*(w.start("kitchen", BRIEF, **more) for _ in range(n)))
+        await asyncio.gather(*list(w.tasks))                                                             # each look it asked for, to its end
+        assert all(o["ok"] for o in outs), outs
+        return outs, [x[:-1] for x in asked]
+
+    async def run():
+        w = crew(setup, d)
+        assert (await started(w))[1] == []                                                               # a quarter is free
+        d.free = 0.249
+        assert (await started(w, 2))[1] == [sweep] and asked[0][-1] != threading.get_ident()              # two at once: one asks, and off the loop
+        assert (await started(w))[1] == [sweep]
+        w.swept -= workers.SWEEP_AGAIN - 5
+        assert (await started(w))[1] == [sweep]                                                           # nine minutes and a half later
+        w.swept -= 5
+        assert (await started(w))[1] == [sweep] * 2                                                       # ten
+        d.free = 0.1
+        asked.clear()
+        outs, said = await started(crew(setup, d))
+        assert said == [sweep] and "ground" not in outs[0]                                                # on the root, the disk nearly full: that look too
+        asked.clear()
+        outs, said = await started(crew(setup, d, per_account=0))
+        assert said == [sweep] and outs[0]["waiting"]                                                     # in line
+        asked.clear()
+        d.there = False
+        assert (await started(crew(setup, d)))[1] == []                                                   # not mounted
+        d.there = True
+        monkeypatch.setattr(workers, "mount", lambda p: d.at)
+        assert (await started(crew(setup)))[1] == []                                                      # no such setting, whatever disk the rest is on
+    asyncio.run(run())
+    assert workers.SWEEP_AGAIN == 600 and len(lines) == 9
+
+
+def test_a_sweep_that_will_not_start_is_one_log_line_and_the_worker_runs(setup, tmp_path, monkeypatch, caplog):  # noqa: F811
+    d = disk(tmp_path, monkeypatch, free=0.2)
+    units(monkeypatch)
+
+    def none(*a, check="", **kw):
+        raise OSError(f"systemctl --user {check} exited 5: Unit yerk-retention.service not found.")
+    monkeypatch.setattr(workers, "systemctl", none)
+
+    async def run():
+        w = crew(setup, d)
+        outs = [await w.start("kitchen", BRIEF) for _ in range(2)]
+        await asyncio.gather(*list(w.tasks))
+        return w, outs
+    w, outs = asyncio.run(run())
+    assert all(o["ok"] and o["id"] in w.live and Path(o["ground"]).is_dir() for o in outs)
+    assert [r.getMessage() for r in caplog.records if "sweep" in r.getMessage()] == [
+        "workers: under 25% of the workers' disk is free, and its sweep could not be started (OSError: systemctl --user start yerk-retention.service "
+        "exited 5: Unit yerk-retention.service not found.)"]
+
+
+# the delete tool
+def test_no_delete_takes_a_workers_ground_or_the_folder_they_are_in_whoever_asks(tmp_path, monkeypatch):
+    _, private, state = layout(tmp_path, monkeypatch)
+    conf, scratch = (private / "yerkd.toml").read_text(), tmp_path / "plates" / "yerk"
+    ground = put(scratch / "ab12cd" / "copy" / "data.bin").parents[1]
+    beside, asked = put(tmp_path / "plates" / "old" / "x").parent, [ground, ground / "copy" / "data.bin", scratch, scratch.parent]
+    for said in ("", f'[workers]\nscratch = "{scratch}"\n'):
+        (private / "yerkd.toml").write_text(conf + said)
+        y = Yerkd(private, state)
+        for p in asked:
+            assert y.delete_refusal("work-room", [str(p)]) == (words.DELETE_OWN.format(path=p) if said else ""), p
+        assert y.delete_refusal("work-room", [str(beside)]) == ""                                          # what is beside it on that disk is the owner's to delete
+    y.gates.external.pop("delete-outside", None)                                                          # and one that asks nobody deletes none either
+    y.rooms["work-room"] = NS(rp=None, turn_key="")
+    r = asyncio.run(y.tool_delete("work-room", [str(ground)]))
+    assert not r["ok"] and words.DELETE_OWN.format(path=ground) in json.dumps(r) and (ground / "copy" / "data.bin").is_file()
