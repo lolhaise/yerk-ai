@@ -1222,3 +1222,56 @@ test("M9 the mouse: a picture whose answer comes while a hand holds the tab neve
   // the point is placed on the picture the room did get, 800 by 600, never on the one it did not
   assert.equal(textOf(got.toClient.find((m) => m.id === 5)), `clicked at 400, 300, in the page's own points (the window is 800 by 600 of them, the picture 800 by 600). ${SHOT} shows what it did`);
 });
+
+test("M10 the mouse: a picture's answer with none to read, a content that is no list or a picture whose data is no text, goes on as the very line that came, and the proxy goes on", async () => {
+  // what the reading of a picture's size can meet on an answer's way to the room; a throw there is no call's refusal: it ends the proxy
+  const noText = { toString: null }; // no text can be made of it: String() of it throws
+  const odd = ["a picture, in words", { type: "image", data: png(800, 600) }, 7, true, [{ type: "image", data: noText }], [{ type: "image", data: [noText] }], [null, 7, "image", { type: "image" }, { type: "image", data: 7 }]];
+  const results = [...odd.map((content) => ({ content })), null, "a picture, in words", 7, [{ type: "image", data: png(800, 600) }]];
+  const { p, got } = wired({ points: true, point: window_(800, 600) });
+  for (const [i, result] of results.entries()) {
+    const id = 10 * (i + 1);
+    await pictured(p, id, png(800, 600)); // a picture of the window with a size to read, then a newer one with none
+    await p.client(call(id + 1, SHOT, {}));
+    const line = JSON.stringify({ jsonrpc: "2.0", id: id + 1, result });
+    assert.doesNotThrow(() => p.server(line), line);
+    assert.equal(got.raw.at(-1), line); // as a proxy with no mouse passes it on
+    await p.client(call(id + 2, POINT, { x: 5, y: 5 }));
+    assert.match(textOf(got.toClient.at(-1)), new RegExp(`^${POINT}: nothing was pressed: no picture of the window has come`), line); // the older picture's size is not kept for it
+  }
+  assert.deepEqual(got.codes, []);
+  for (const none of [noText, [noText], {}, [], 7, true, null]) assert.equal(pictureSize(none), null);
+  // the proxy's own process around a server that answers so: both answers reach the room as they came, the next call is answered, and it ends at the room's end alone
+  const { spawn } = await import("node:child_process");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const shots = { 1: "a picture, in words", 2: [{ type: "image", data: noText }] };
+  const server = `const rl = require("node:readline").createInterface({ input: process.stdin });
+const M = ["YERK", "HAND"].join(""); const shots = ${JSON.stringify(shots)};
+rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
+  if (m.params.name === "${SHOT}") return out({ content: shots[m.id] });
+  if (m.params.name === "${DRIVE}") return out({ content: [{ type: "text", text: "### Result\\n" + JSON.stringify(M + ":load-1:-:-:0:0:0:" + M) }] });
+  out({ content: [{ type: "text", text: "clicked " + m.params.arguments.target }] }); });`;
+  const priv = mkdtempSync(join(tmpdir(), "pwhand-"));
+  const child = spawn(process.execPath, [new URL("../hand-proxy.mjs", import.meta.url).pathname, "--private", priv, "--no-hand", "--", process.execPath, "-e", server], { stdio: ["pipe", "pipe", "pipe"] });
+  const lines = [];
+  let buf = "";
+  let ended = false;
+  child.stdout.on("data", (b) => {
+    buf += b;
+    for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) lines.push(JSON.parse(buf.slice(0, i)));
+  });
+  const code = new Promise((r) => child.on("exit", (c) => ((ended = true), r(c))));
+  child.stdin.on("error", () => {}); // a proxy that ended before its time: the red is the lines below, never a write to a closed pipe
+  child.stdin.write(`${call(1, SHOT)}\n${call(2, SHOT)}\n${call(3, "browser_click", { target: "Next" })}\n`);
+  await until(() => lines.length >= 3 || ended, 5000).catch(() => {});
+  assert.equal(ended, false); // still there after both answers
+  child.stdin.end();
+  assert.deepEqual(lines.toSorted((a, b) => a.id - b.id), [
+    { jsonrpc: "2.0", id: 1, result: { content: shots[1] } },
+    { jsonrpc: "2.0", id: 2, result: { content: shots[2] } },
+    { jsonrpc: "2.0", id: 3, result: { content: [{ type: "text", text: "clicked Next" }] } },
+  ]);
+  assert.equal(await code, 0);
+});

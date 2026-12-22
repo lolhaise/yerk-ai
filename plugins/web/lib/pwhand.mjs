@@ -160,9 +160,10 @@ export function looked(text) {
   return { key, box: none ? null : { x: Number(x), y: Number(y) }, passed: passed === "1", round: round === "1", away: away === "1" };
 }
 // The size of a picture from its first bytes, given as base64: a PNG's from its header, a JPEG's from its first frame
-// header (the first 64 KB are read, past its tables); null for anything else. No picture is decoded.
+// header (the first 64 KB are read, past its tables); null for anything else, what is no text included. No picture is
+// decoded.
 export function pictureSize(b64) {
-  const b = Buffer.from(String(b64 ?? "").slice(0, 87384), "base64");
+  const b = Buffer.from(typeof b64 === "string" ? b64.slice(0, 87384) : "", "base64");
   if (b.length >= 24 && b.readUInt32BE(0) === 0x89504e47 && b.toString("latin1", 12, 16) === "IHDR") return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
   for (let i = 2; i + 8 < b.length; i += 2 + b.readUInt16BE(i + 2)) {
@@ -172,8 +173,11 @@ export function pictureSize(b64) {
   }
   return null;
 }
-// The size of the first picture an answer carries that has one to read, else null.
-const pictureOf = (result) => (result?.content ?? []).map((c) => (c?.type === "image" ? pictureSize(c.data) : null)).find((s) => s && s.w > 0 && s.h > 0) ?? null;
+// The size of the first picture an answer carries that has one to read, else null. Every answer of the server's to a
+// picture of the window is read here before it goes on, so an answer of any shape has none to read and never throws: a
+// throw here is no call's refusal, it ends the proxy and the room's browser with it. A content that is no list holds
+// no picture.
+const pictureOf = (result) => (Array.isArray(result?.content) ? result.content : []).map((c) => (c?.type === "image" ? pictureSize(c.data) : null)).find((s) => s && s.w > 0 && s.h > 0) ?? null;
 // Whether a browser_take_screenshot call asks for the window as it shows: no fullPage and no one element.
 const whole = (a) => !["fullPage", "ref", "element", "selector", "target"].some((k) => a?.[k]);
 const POINT_USE = `${POINT}: action is click, move, drag, down or up; x and y are numbers, and a drag takes to_x and to_y too, no other action does; on is picture or page; button is left, right or middle; count is 1 or 2; and nothing else`;
