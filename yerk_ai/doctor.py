@@ -28,7 +28,7 @@ from .ledger import Ledger
 from .mentions import Builder
 from .sources import PRIVATE_KEY, on_lines
 from .texting import people as tpeople, sender as tsender
-from .workers import systemctl
+from .workers import low, scratch, space, systemctl
 
 DAY, LAST, GROWTH_MB = 86400.0, "doctor.json", 500      # [doctor] growth_mb in yerkd.toml over GROWTH_MB
 RED, ORANGE, SUNDAY = words.NOT_DONE, words.WORKING, 6  # a finding's severity, its first character; the weekly run's day
@@ -528,6 +528,12 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
                 found.append(f"{ORANGE} {k}: grew {words.size(n - last['sizes'][k])} in {days:.0f} day{'s' if round(days) != 1 else ''}; "
                              "`yerk retention --dry-run` says what the sweep would move")
 
+    def plates() -> None:                                       # the disk workers stand on ([workers] scratch): gone, or still nearly full
+        if (at := scratch(dict(conf.get("workers") or {}), state)) is not None:       # though the night's sweep gave back what it may
+            v = space(at)
+            found.extend([f"{RED} {words.DISK_GONE}"] if v is None else [f"{ORANGE} " + words.DISK_LOW.format(
+                left=words.size(v.f_bavail * v.f_frsize), of=words.size(v.f_blocks * v.f_frsize))] if low(v, retention.EARLY) else [])
+
     def high() -> None:                                         # yerk-index's memory cap against its unit's rule (F1, 2026-10-21)
         from . import embeddings                                # numpy stays out of yerkd, which imports this module
         e, f = (st := memory.index_status(m)).get("embeddings") or {}, retention.PROC / str(st.get("pid")) / "cgroup"
@@ -630,7 +636,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
 
     for what, check in (("layout", layout), ("jobs", lambda: found.extend(job_review(private, state, now))),
                         ("workers' problems", lambda: found.extend(worker_problems(state, now))), ("classes", classes), ("tokens", tokens), ("index", index), ("hooks", hooked),
-                        ("modes", modes), ("secrets", leaks), ("browser files", browsers), ("disk", growth), ("memory cap", high), ("backfill", backfill),
+                        ("modes", modes), ("secrets", leaks), ("browser files", browsers), ("disk", growth), ("workers' disk", plates), ("memory cap", high), ("backfill", backfill),
                         ("cites", cites), ("code", code), ("rule shape", ruleshape), ("lesson shape", lesson_shape), ("fit", fits),
                         ("moved in", moved), ("backup", backed), ("email name", from_line),
                         ("timers", timers)):

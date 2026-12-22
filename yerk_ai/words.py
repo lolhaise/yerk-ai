@@ -171,6 +171,10 @@ WORKER_JOB = "job {name}"           # a scheduled job's worker: its footer's fir
 SCRATCH_GONE, SCRATCH_FULL = "the disk workers work on is not mounted", "the disk workers work on is nearly full"
 SCRATCH_SHUT = "the disk workers work on takes no new folder"
 SCRATCH_ROOT = "{why}, so this worker works on the root disk"
+SCRATCH_ROOTS = tuple(SCRATCH_ROOT.format(why=w) for w in (SCRATCH_GONE, SCRATCH_FULL, SCRATCH_SHUT))    # the daemon's own, whole (file_problems)
+# and the doctor's of that disk: not mounted, and under retention.EARLY of it left
+DISK_GONE = "the workers' disk is not mounted, so workers work on the root disk"
+DISK_LOW = "the workers' disk: {left} left of {of}; `yerk retention --dry-run` says what the sweep would delete there"
 OUTCOME = {"done": (DONE, "finished clean"), "partly": (WORKING, "finished, {ticked} of {rows} ticked"),
            "no report": (WORKING, "finished, no report"), "timed out": (NOT_DONE, "stopped: timed out at {cap}"),
            "stopped": (NOT_DONE, "stopped by the owner"), "died": (NOT_DONE, "died: {why}"),

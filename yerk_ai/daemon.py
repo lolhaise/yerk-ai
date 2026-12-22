@@ -3375,11 +3375,12 @@ class Yerkd:
         return {"ok": True, "awake": awake, "at": at, "as_of": note, "messages": copy["messages"][:n]}
 
     def own_paths(self) -> list[Path]:
-        """Yerk AI's own, which no delete touches: its code, its state and private folders, the memory, its backups, each account's folder, and
-        the files of each room with people (people_paths), a layer of its own outside the private folder too."""
+        """Yerk AI's own, which no delete touches: its code, its state and private folders, the memory, its backups, each account's folder, the
+        folder workers' grounds are in ([workers] scratch: a worker may stand there now, and the sweep empties it), and the files of
+        each room with people (people_paths), a layer of its own outside the private folder too."""
         from . import backup                # not at the top: backup reads this module's neighbours
         return [REPO, self.private, self.state, self.memory.root, backup.settings(self.private, self.state)[0], *(a.config_dir for a in self.accounts),
-                *(Path(p) for ps in self.people_paths.values() for p in ps)]
+                *([at] if (at := workers.scratch(dict(self.conf.get("workers", {})), self.state)) else []), *(Path(p) for ps in self.people_paths.values() for p in ps)]
 
     def delete_refusal(self, room: str, paths: list[str]) -> str:
         """Why a delete of `paths` from `room` cannot go, "" when it can: asked at the gate, so the owner is never asked to

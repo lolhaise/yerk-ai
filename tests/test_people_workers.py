@@ -1424,3 +1424,115 @@ def test_what_the_line_says_git_in_a_dot_git_read_only_but_for_its_writable_part
         assert r.returncode == 0 and "packed-refs.lock': Read-only file system" in r.stderr, (r.returncode, r.stderr)
     log = subprocess.run(["git", "-C", str(side), "log", "--format=%s"], env=env, capture_output=True, text=True, check=True).stdout
     assert log.split() == ["two", "one"] and not (dot / "packed-refs.lock").exists()
+
+
+# the workers' disk ([workers] scratch): it stands there too, in a folder of its own, its record where it was
+def on_plates(p, tmp_path, monkeypatch, addon=None):
+    """[workers] scratch set on a stand-in for a disk with room, its mount point `at`, there while `there`; with `addon`, the family
+    room's own worker_addons are that one table, `probe`."""
+    d = NS(at=tmp_path / "plates", scratch=tmp_path / "plates" / "yerk", there=True)
+    d.at.mkdir()
+    monkeypatch.setattr(workers, "mount", lambda q: d.at if d.there and Path(q).is_relative_to(d.at) else None)
+    monkeypatch.setattr(workers.os, "statvfs", lambda q: NS(f_blocks=100, f_bavail=50))
+    p.y.workers.conf.scratch = p.units.scratch = d.scratch
+    if addon:
+        room = p.y.room_confs["family-room"]
+        p.y.room_confs["family-room"] = {**room, "allow": [*room.get("allow", []), "mcp__probe"], "mcp": {"probe": addon}, "worker_addons": ["probe"]}
+    return d
+
+
+def test_a_people_rooms_worker_stands_on_the_workers_disk_its_secrets_and_its_sockets_in_its_record(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    p.y.workers.conf.yerk_tools = ["recall"]                                                   # so it has a memory token
+    d = on_plates(p, tmp_path, monkeypatch, {**BROWSER})
+    for wid in ("b11111", "c22222"):                                                          # another room's ground, and an earlier one of its own room's
+        (d.scratch / wid).mkdir(parents=True)
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": f"Read {d.scratch}/c22222/notes.md.", "tasks": ["sort"]}))
+    record, ground, work = Path(out["staging"]), d.scratch / out["id"], p.state / "rooms" / "family-room" / "work"
+    assert record == p.state / "workers" / out["id"] and out["ground"] == str(ground) and p.units.calls[0]["cwd"] == record
+    # its unit: of the disk its own ground alone
+    env = p.units.calls[0]["env"]
+    props = p.units.sandbox(record, env)[1::2]
+    assert [x for x in props if str(d.at) in x] == [f"TemporaryFileSystem={d.at}:ro", f"BindPaths={ground}"]
+    assert f"BindPaths={record}" in props and f"BindPaths=-{work}" in props and out["unseen"] == [f"{d.scratch}/c22222/notes.md"]
+    # what it works with is in its ground, what is not its shell's to write in its record
+    assert env["UV_CACHE_DIR"] == str(ground / ".uv-cache") and sorted(x.name for x in ground.iterdir()) == [".uv-cache", "BRIEF.md", "TASKS.md", "work"]
+    assert [(ground / x).stat().st_mode & 0o777 for x in (".", "work", ".uv-cache")] == [0o700] * 3
+    assert sorted(x.name for x in record.iterdir()) == [".claude-home", "BRIEF.md", "PROMPT.md", "TASKS.md", "addons.json", "ground", "mcp.json",
+                                                         "memory.token", "settings.json", "worker.json"]
+    assert {f"ReadOnlyPaths={record / x}" for x in ("worker.json", "settings.json", "memory.token", "addons.json")} <= set(props)
+    table, sock = json.loads((record / "addons.json").read_text())["servers"]["probe"], record / "addons" / "probe.sock"
+    assert table["env"]["YERK_WORK_DIR"] == str(ground / "work") and table["env"]["YERK_ROOM"] == "family-room"
+    served, = p.units.served
+    assert served["argv"][-2:] == ["addons", str(record)] and served["sockets"] == [sock]
+    servers = json.loads((record / "mcp.json").read_text())["mcpServers"]
+    assert servers["probe"]["args"][-1] == str(sock) and servers["yerk"]["env"]["YERK_WORK_DIR"] == str(record) and servers["yerk"]["args"][-1] == str(record / "memory.token")
+    # its shell's sandbox writes the folder it stands in and its room's work folder, and neither its record nor its token is named for it
+    box = json.loads((record / "settings.json").read_text())["sandbox"]["filesystem"]
+    assert box["allowWrite"] == [str(work)] and box["denyRead"] == [env["YERK_TOKEN_FILE"]] and str(record) not in json.dumps(box)
+    # its row, and what it is told
+    row = p.y.ledger.worker_get(out["id"])
+    assert (row["staging"], row["report"], row["tasks"]) == (str(record), str(record / "REPORT.md"), str(record / "TASKS.md")) and "problems.jsonl" not in os.listdir(record)
+    said = (record / "PROMPT.md").read_text().splitlines()
+    assert said[1:4] == [f"- Your folder is {ground}. Write your files there unless the brief names another place.", said[2],
+                         f"- Write your report to {ground / 'REPORT.md'}. Its first line is the one-line result; the card shows it."]
+    assert said[2].startswith(f"- Keep {ground / 'TASKS.md'} as your checklist: ") and said[4].endswith(f"or write the report to {record / 'REPORT.md'} and end.")
+    assert (f"- A file meant for the room goes in its work folder, {work}: the one place the room can read it, and your shell writes there. Before you end, "
+            "copy there what the room needs from your folder, your browser's files too: the room never reads yours.") in said
+
+
+def test_a_people_workers_delete_goes_to_its_grounds_own_bin_and_one_in_its_record_or_anothers_ground_is_refused(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    d = on_plates(p, tmp_path, monkeypatch)
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x"}))
+    record, ground, other = Path(out["staging"]), Path(out["ground"]), d.scratch / "b11111"
+    spec = json.loads((record / "worker.json").read_text())
+    (ground / "old.csv").write_text("1\n")
+    other.mkdir()
+    (other / "theirs.csv").write_text("2\n")
+
+    def asked(command):
+        return gates.worker_check({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(ground)}, record, spec).get("hookSpecificOutput") or {}
+    new = asked("rm old.csv")["updatedInput"]["command"]
+    subprocess.run(["/bin/sh", "-c", new], cwd=ground, check=True)
+    assert [x.name for x in (ground / ".trash").rglob("*") if x.is_file()] == ["old.csv"] and not (record / ".trash").exists()
+    for command in (f"rm {record}/BRIEF.md", f"rm {other}/theirs.csv", f"rm -rf {ground}"):
+        assert asked(command)["permissionDecision"] == "deny", command
+
+
+@pytest.mark.parametrize("case", ["its own", "a link"])
+def test_a_people_workers_add_on_runs_in_its_grounds_work_folder_and_never_through_a_link_its_shell_put_there(tmp_path, monkeypatch, case):
+    p = people(tmp_path, monkeypatch)
+    d = on_plates(p, tmp_path, monkeypatch, {"type": "stdio", "command": "/bin/sh", "args": ["-c", "pwd -P; cat notes.txt"]})
+    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "x"}))
+    work, owners = d.scratch / out["id"] / "work", p.private / "owner-notes"
+    owners.mkdir()
+    for folder in (work, owners):
+        (folder / "notes.txt").write_text(f"{folder.parent.name}\n")
+    if case == "a link":
+        work.rename(work.with_name("work.old"))
+        work.symlink_to(owners)
+    assert served_env(Path(out["staging"]), "probe") == (f"{work}\n{out['id']}\n" if case == "its own" else "")
+
+
+def test_a_people_workers_whose_disk_went_while_it_waited_in_line_did_not_start_and_writes_nothing_where_the_disk_was(tmp_path, monkeypatch):
+    p = people(tmp_path, monkeypatch)
+    d, w = on_plates(p, tmp_path, monkeypatch, {**BROWSER}), p.y.workers
+    held = [True]
+
+    async def hold():
+        return held[0]
+    w.held = hold
+
+    async def run():
+        out = await p.y.tool_worker("family-room", {"action": "start", "brief": "x"})
+        assert out["waiting"] and Path(out["ground"]).is_dir()
+        d.at.rename(tmp_path / "away")                                                          # not mounted any more: its mount point an empty folder
+        d.at.mkdir()
+        d.there, held[0] = False, False
+        await w.next_in_line()
+        return out
+    out = asyncio.run(run())
+    row = p.y.ledger.worker_get(out["id"])
+    assert (row["exit"], row["exit_detail"]) == ("did not start", W.SCRATCH_GONE) and p.units.calls == [] and p.units.served == []
+    assert list(d.at.iterdir()) == [] and not (Path(out["staging"]) / ".uv-cache").exists()
