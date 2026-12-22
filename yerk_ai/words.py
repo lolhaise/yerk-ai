@@ -764,6 +764,16 @@ WATCH_NO_FILES = "that message has no file attached, so there is nothing to watc
 WATCH_TOO_BIG = "past the 300 MB a watch takes, so not saved: {names}"
 WATCH_NOT_SAVED = "{name} could not be saved from Discord, so there is nothing to watch ({why})"
 WATCH_MORE = "that message has {n} more video(s), saved: watch each with its path: {paths}"
+# what moves in a video, Gemini's read of its picture and sound together (motion.read): the head line of the file beside
+# the video, the line of the whole under it, and why there is no read, said in the watch result's note
+MOTION_HEAD = ("movement of {name}: {model}'s read of its picture and sound together at {fps} frames a second, {lines}; a "
+               "read, never a record, and it can swap who speaks or which hand, so check a detail against the frames before "
+               "you say it")
+MOTION_WITH, MOTION_WITHOUT = "its transcript attached", "no transcript attached, so who speaks a line is its guess"
+MOTION_LEFT, MOTION_WHOLE = "; {n} moment{s} left out, with no words or a time the video does not have", "in short: {whole}"
+MOTION_NONE, MOTION_LONG = "its movement was not read: {why}", "it is past the {minutes} minutes a read takes"
+MOTION_NO_COPY, MOTION_BIG = "ffmpeg could not make its small copy ({why})", "{mb} MB, past the {most} MB one request takes"
+MOTION_UNREAD, MOTION_EMPTY = "its answer did not read as moments ({why}; its keys: {keys})", "its answer named no moment"
 # every video on a profile as transcripts (transcripts.py): the listing's misses, each video's file, the run's start and end
 TRANSCRIPTS_INSTAGRAM = ("Instagram shows a profile's list of posts to a signed-in reader only, and this room has no Instagram account "
                          "saved for transcripts, so nothing was listed: {way}")
