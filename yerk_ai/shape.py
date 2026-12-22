@@ -436,20 +436,21 @@ def threshold(limits: dict[str, Any], key: str, default: int) -> int:
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else default
 
 
-# the store's note of a lesson's old words, by the very words it is written with (words.RULE_REPLACED), a pattern for each thing they name
-REPLACED = re.compile(re.escape(words.RULE_REPLACED).replace(r"\{", "{").replace(r"\}", "}").format(cite=r"\S+", job=".+?", said=".+"))
+# the store's notes of a rule's old words, by the very words each is written with (words.RULE_HISTORY), a pattern for each thing they name
+HISTORY = re.compile("|".join(re.escape(x).replace(r"\{", "{").replace(r"\}", "}").format(cite=r"\S+", job=".+?", why=".+?", said=".+")
+                              for x in words.RULE_HISTORY))
 
 
 def history(raw: str) -> bool:
-    """Whether a day-log line is the store's own note of a lesson replaced in place (a note that opens with REPLACED's words): the
-    lesson's old words, which nobody said. A person's line that quotes one is theirs, and any other note is the room's. The words are
-    looked for where a line's own begin, after its author's colon, since a gate reads every day log and a pasted line is long."""
-    return REPLACED.match(raw.partition(": ")[2]) is not None and (ln := parse_line(raw)) is not None and ln.role == NOTE
+    """Whether a day-log line is the store's own note of a rule replaced in place or retired (a note that opens with HISTORY's words):
+    the rule's old words, which nobody said. A person's line that quotes one is theirs, and any other note is the room's. The words
+    are looked for where a line's own begin, after its author's colon, since a gate reads every day log and a pasted line is long."""
+    return HISTORY.match(raw.partition(": ")[2]) is not None and (ln := parse_line(raw)) is not None and ln.role == NOTE
 
 
 def on_record(passage: str, daily: Path | None, seen: dict[Path, str] | None = None) -> str:
     """The day-log line holding `passage` word for word (spaces and curly quotes aside), as daily/<day>.md:<line>; "" for none.
-    A lesson's own history (history) is no record: such a line is read as an empty one, so the lines after it keep their numbers.
+    A rule's own history (history) is no record: such a line is read as an empty one, so the lines after it keep their numbers.
     `seen`: each day log as read once, its lines flattened, kept for the next passage (the doctor's whole-store run)."""
     want = flat(passage).lower()
     for p in sorted(daily.glob("*.md"), reverse=True) if daily and daily.is_dir() and want else ():

@@ -563,19 +563,41 @@ def test_a_lessons_own_history_is_no_record_and_a_person_who_said_the_same_words
     assert shape.on_record(SAID, m.daily) == line_of(m, "p1")
 
 
+def test_a_retired_lessons_note_is_no_record_so_its_quote_can_be_filed_again_under_another_job(tmp_path):
+    """A lesson retired leaves its words in the day log as the store's own note too: the same quote filed again under another job is
+    on record nowhere, at the gate and in the morning's read, and so is the quote of a rule line retired from a store not converted."""
+    m, log = kitchen(tmp_path)
+    quoted = f'said "{SAID}" and left'
+    assert memory.rule(m, "example-room", "m1", "soup", SOUP.format(what="salt", why=quoted), log=log)["ok"]
+    gone = memory.retire(m, log, "example-room", "m2", "rules/soup.md", "it moved: to the starters")
+    assert gone["ok"] and SAID in (day := m.daily / Path(gone["cite"].rpartition(":")[0]).name).read_text() and lessons.store(m.root) == []
+    assert ' retired, since it moved: to the starters: ' in day.read_text() and shape.on_record(SAID, m.daily) == ""
+    assert memory.rule(m, "example-room", "m3", "starters", SOUP.format(what="salt", why=quoted), log=log)["ok"]
+    assert shape.store(m, LIMITS)["lessons"] == []
+
+    old = memory.settings(EXAMPLE_PRIVATE, tmp_path / "flat")     # a store not converted: one rule line, then its note
+    old.root.mkdir(parents=True)
+    old.daily.mkdir(parents=True)
+    (old.root / memory.RULES).write_text(f'- soup: set salt by the soup, since a guest {quoted}\n')
+    assert memory.retire(old, memory.DailyLog(old.daily, old.tz), "example-room", "m1", memory.cite(old, old.root / memory.RULES) + ":1", "wrong")["ok"]
+    assert any(SAID in p.read_text() for p in old.daily.glob("*.md")) and shape.on_record(SAID, old.daily) == ""
+
+
 def test_only_the_stores_own_note_is_passed_over_never_a_line_that_quotes_it_or_another_note(tmp_path):
-    """Whatever lesson it names, the store's note of a replaced lesson is passed over. A person who quotes that note, a room's own
-    note that holds it further in, and any other line of the day log are read as they were. The note is written out here as the
-    day logs on file hold it: the pattern is built from the words it is written with now, so a rewording leaves those lines read."""
+    """Whatever rule it names, the store's note of one replaced or retired is passed over. A person who quotes such a note, a room's
+    own note that holds one further in, and any other line of the day log are read as they were. The notes are written out here as the
+    day logs on file hold them: the pattern is built from the words they are written with now, so a rewording leaves those lines read."""
     (daily := tmp_path / "daily").mkdir()
     note = f'lesson rules/old-pan-2.md "the "old" pan" replaced in place, it said: Keep it, since "{SAID}". (rules/old-pan-2.md)'
+    gone = [f'lesson rules/old-pan.md "old pan" retired, since the pan broke: it leaks: Keep it, since "{SAID}". (rules/old-pan.md)',
+            f'rule "the "old" pan" retired from memory/rules.md:12, since the pan broke: old pan: keep it, since "{SAID}"']
 
     def day(role: str, text: str) -> str:
         (daily / "2026-01-02.md").write_text(f"# 2026-01-02\n\n- 09:00:00+00:00 example-room#r1 {role}: {text} [c:room] [m:m1.l0a1b2c3d]\n")
         return shape.on_record(SAID, daily)
-    assert day("note", note) == ""
-    for role, text in (("owner", note), ("owner@cook", note), ("yerk", note), ("note", f"the store wrote: {note}"), ("note", f"a guest: {SAID}"),
-                       ("note", f'lesson rules/old-pan.md "old pan" retired, since the pan broke: Keep it, since "{SAID}".')):
+    assert [day("note", x) for x in (note, *gone)] == ["", "", ""]
+    for role, text in (*((r, x) for r in ("owner", "owner@cook", "yerk") for x in (note, *gone)), ("note", f"the store wrote: {note}"),
+                       ("note", f"a guest: {SAID}"), ("note", f'the old pan is retired, since "{SAID}"')):
         assert day(role, text) == "daily/2026-01-02.md:3", (role, text)
 
 

@@ -1145,7 +1145,7 @@ def retire(s: Settings, log: DailyLog, room: str, mid: str, at: str, why: str) -
         return {"ok": False, "error": f"nothing retired: {at.strip()} is no live rule line of {' or '.join(files)}"}
     when = datetime.now(timezone.utc).astimezone(s.tz)
     key = f"{mid}.r{hashlib.sha1(line.encode()).hexdigest()[:8]}"
-    log.capture(room, key, NOTE, f"rule \"{topic(line)}\" retired from {at.strip()}, since {why}: {line[2:]}", when=when)
+    log.capture(room, key, NOTE, words.RULE_LINE_RETIRED.format(job=topic(line), cite=at.strip(), why=why, said=line[2:]), when=when)
     day = s.daily / f"{when:%Y-%m-%d}.md"
     logged = next((i + 1 for i, x in enumerate(day.read_text().splitlines()) if x.endswith(f"[m:{key}]")), 0)
     with daily_lock(s.daily):                  # the one writers' lock; the line read again, a retried call finds it gone
@@ -1395,7 +1395,7 @@ def retire_lesson(s: Settings, log: DailyLog, room: str, mid: str, at: str, why:
         return {"ok": False, "error": f"nothing retired: {at.strip()} is no live lesson of {lessons.DIR}/"}
     when = datetime.now(timezone.utc).astimezone(s.tz)
     key = f"{mid}.r{hashlib.sha1(x.whole.encode()).hexdigest()[:8]}"
-    log.capture(room, key, NOTE, f"lesson {x.cite} \"{x.job}\" retired, since {why}: {x.whole[2:]}", when=when)
+    log.capture(room, key, NOTE, words.RULE_RETIRED.format(cite=x.cite, job=x.job, why=why, said=x.whole[2:]), when=when)
     day = s.daily / f"{when:%Y-%m-%d}.md"
     logged = next((i + 1 for i, y in enumerate(day.read_text().splitlines()) if y.endswith(f"[m:{key}]")), 0)
     with daily_lock(s.daily):
