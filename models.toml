@@ -1,10 +1,13 @@
 # The Claude models a room can be switched to from inside the room (by its settings tool), one line each,
 # alias = full model id; the room may name either. Shipped inside the package beside budgets.toml and
 # failures.toml; [models] in the private folder's yerkd.toml replaces this list whole. Edit it when
-# Anthropic ships a new model.
+# Anthropic ships a new model; the one before keeps a line of its own (opus55), since a room put on an
+# id that leaves this list runs its rooms.toml model instead.
 [models]
-opus = "claude-opus-5-5"
-sonnet = "claude-sonnet-5-5"
+opus = "claude-opus-5-6"
+sonnet = "claude-sonnet-5-6"
 haiku = "claude-haiku-5-5"
 fable = "claude-fable-5-2"
+opus55 = "claude-opus-5-5"
+sonnet55 = "claude-sonnet-5-5"
 fable51 = "claude-fable-5-1"

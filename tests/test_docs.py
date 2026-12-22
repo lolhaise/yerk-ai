@@ -14,9 +14,9 @@ from pathlib import Path
 import pytest
 
 from test_doctor import tree  # noqa: F401  (the doctor's healthy install: the example layer, a day log, a fresh index)
-from yerk_ai import abilities, cli, docs, doctor, memindex, memory, mentions, morning, words
+from yerk_ai import abilities, cli, docs, doctor, memindex, memory, mentions, morning, shape, words
 from yerk_ai.accounts import Cooldowns, load_accounts
-from yerk_ai.config import DOCS_PAGES, EXAMPLE_PRIVATE
+from yerk_ai.config import DOCS_PAGES, EXAMPLE_PRIVATE, models
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
 
@@ -165,6 +165,9 @@ def test_in_a_rooms_own_recall_the_owners_notes_rank_above_the_docs_and_the_page
 def test_the_default_pages_are_the_guide_the_models_prompting_pages_and_the_claude_code_pages():
     assert DOCS_PAGES["prompting-guide"].endswith("/prompt-engineering/claude-prompting-best-practices")
     assert {"prompting-opus-5-5", "prompting-sonnet-5-5", "prompting-haiku-5-5", "prompting-fable-5-1", "prompting-fable-5-2"} <= set(DOCS_PAGES)
+    assert {s: DOCS_PAGES[s].rpartition("/")[2] for s in ("prompting-opus-5-6", "prompting-sonnet-5-6")} == {
+        "prompting-opus-5-6": "prompting-claude-opus-5-6", "prompting-sonnet-5-6": "prompting-claude-sonnet-5-6"}
+    assert shape.unpaged({m: ["example-room"] for m in models({}).values()}, DOCS_PAGES) == []   # each model a room can be put on has its page
     assert {"code-settings", "code-hooks", "code-memory", "code-sandboxing", "code-mcp", "code-cli-reference", "code-system-prompts"} <= set(DOCS_PAGES)
     assert all(docs.SLUG.fullmatch(k) and words.width(f"{words.WORKING} docs changed: {k}") <= words.PHONE for k in DOCS_PAGES)
 

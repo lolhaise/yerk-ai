@@ -95,7 +95,7 @@ def test_the_switch_waits_for_the_turn_to_end_then_the_same_session_resumes_on_t
     say(y, room, "1", "SLOW hello")
     time.sleep(0.4)                                                    # the turn is running
     first = room.rp
-    assert ask(y, "sonnet", "low") == {"ok": True, "line": "next reply: Sonnet 5.5, low thinking"}
+    assert ask(y, "sonnet", "low") == {"ok": True, "line": "next reply: Sonnet 5.6, low thinking"}
     assert room.rp is first and first.alive() and first.spec.model == "claude-fable-5-1"    # never mid-turn
     wait_idle(room)
     assert room.rp is None and not first.alive() and chan.replies == ["echo: SLOW hello"]   # closed at its end
@@ -103,7 +103,7 @@ def test_the_switch_waits_for_the_turn_to_end_then_the_same_session_resumes_on_t
     wait_idle(room)
     argv = [json.loads(x) for x in (tmp_path / "argv.jsonl").read_text().splitlines()][-1]["argv"]
     assert argv[argv.index("--resume") + 1] == first.session_id == room.rp.session_id      # the same session
-    assert argv[argv.index("--model") + 1] == "claude-sonnet-5-5" and argv[argv.index("--effort") + 1] == "low"
+    assert argv[argv.index("--model") + 1] == "claude-sonnet-5-6" and argv[argv.index("--effort") + 1] == "low"
     assert chan.replies[-1] == "echo: and now?"
     room.rp.close()
 
@@ -132,8 +132,9 @@ def test_owner_rooms_only_listed_models_and_levels_and_default_clears(y, tmp_pat
     y.room_confs["example-quiet"] = {**y.room_confs["example-quiet"], "privacy": "family"}
     assert ask(y, "opus", room="example-quiet") == {"ok": False, "line": words.OWNER_ONLY}
     assert ask(y, "opus", room="") == {"ok": False, "line": words.OWNER_ONLY}      # no binding, no room
-    assert ask(y, "gpt-9") == {"ok": False, "line": "not on the list: gpt-9\nthe list: opus (Opus 5.5), "
-                                                    "sonnet (Sonnet 5.5), haiku (Haiku 5.5), fable (Fable 5.2), fable51 (Fable 5.1)"}
+    assert ask(y, "gpt-9") == {"ok": False, "line": "not on the list: gpt-9\nthe list: opus (Opus 5.6), "
+                                                    "sonnet (Sonnet 5.6), haiku (Haiku 5.5), fable (Fable 5.2), "
+                                                    "opus55 (Opus 5.5), sonnet55 (Sonnet 5.5), fable51 (Fable 5.1)"}
     assert ask(y, "", "turbo") == {"ok": False, "line": "not a thinking level: turbo\n"
                                                         "the levels: low, medium, high, xhigh, max, default"}
     assert not list(tmp_path.glob("rooms/*/override.json"))           # a refusal writes nothing
@@ -156,7 +157,7 @@ def test_the_override_survives_a_new_daemon_on_the_same_state(y, tmp_path):
     before = (EXAMPLE_PRIVATE / "rooms.toml").read_bytes()
     assert ask(y, "OPUS", "high")["ok"]
     spec = Yerkd(EXAMPLE_PRIVATE, tmp_path).spec_for(ROOM)            # a restart: a new daemon, same state
-    assert spec.model == "claude-opus-5-5" and spec.extra_args[:2] == ["--effort", "high"]
+    assert spec.model == "claude-opus-5-6" and spec.extra_args[:2] == ["--effort", "high"]
     assert (EXAMPLE_PRIVATE / "rooms.toml").read_bytes() == before   # rooms.toml is never written
 
 
@@ -205,10 +206,10 @@ def test_a_planted_override_off_the_lists_never_reaches_the_command_line(y, tmp_
 
 
 def test_the_models_list_ships_in_the_package_and_a_yerkd_toml_list_replaces_it(tmp_path, monkeypatch):
-    four = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5",
-            "fable": "claude-fable-5-2", "fable51": "claude-fable-5-1"}
+    listed = {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5", "fable": "claude-fable-5-2",
+              "opus55": "claude-opus-5-5", "sonnet55": "claude-sonnet-5-5", "fable51": "claude-fable-5-1"}
     monkeypatch.setattr(config, "EXAMPLE_PRIVATE", tmp_path / "hidden")                    # no examples folder
-    assert config.models({}) == four and config.models({"models": {"X": "claude-x-1"}}) == {"x": "claude-x-1"}
+    assert config.models({}) == listed and config.models({"models": {"X": "claude-x-1"}}) == {"x": "claude-x-1"}
     site = (tmp_path / "site").resolve()          # an install: the package and pyproject's wheel tables, no repo
     shutil.copytree(config.PACKAGE, site / "yerk_ai", ignore=shutil.ignore_patterns("__pycache__"))
     wheel = load_toml(config.REPO / "pyproject.toml")["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
@@ -218,8 +219,20 @@ def test_the_models_list_ships_in_the_package_and_a_yerkd_toml_list_replaces_it(
              "print(json.dumps([str(config.PACKAGE), str(config.table('models.toml')), config.models({})]))")
     out = subprocess.run([sys.executable, "-I", "-c", probe, str(site)], capture_output=True, text=True, check=True,
                          cwd=tmp_path).stdout
-    assert json.loads(out) == [str(site / "yerk_ai"), str(site / "yerk_ai" / "models.toml"), four]
+    assert json.loads(out) == [str(site / "yerk_ai"), str(site / "yerk_ai" / "models.toml"), listed]
     assert not (site / "examples").exists()
+
+
+def test_opus_and_sonnet_name_the_5_6_pair_and_a_room_kept_on_5_5_still_runs_it(y, tmp_path):
+    """Claude Opus 5.6 and Sonnet 5.6 (2026-12-21): the plain names move to them. The 5.5 pair keeps a line of its own, since an
+    id off the list is ignored and its room would run its rooms.toml model."""
+    assert config.models({})["opus"] == "claude-opus-5-6" and config.models({})["opus55"] == "claude-opus-5-5"
+    f = tmp_path / "rooms" / ROOM / "override.json"
+    for alias, full, said in (("opus", "claude-opus-5-6", "Opus 5.6"), ("sonnet", "claude-sonnet-5-6", "Sonnet 5.6"),
+                              ("opus55", "claude-opus-5-5", "Opus 5.5"), ("sonnet55", "claude-sonnet-5-5", "Sonnet 5.5")):
+        for typed in (alias, full):
+            assert ask(y, "default")["ok"] and ask(y, typed)["line"] == f"next reply: {said}, default thinking"
+            assert json.loads(f.read_text()) == {"model": full} and y.spec_for(ROOM).model == full
 
 
 def test_a_model_that_is_not_found_drops_the_override_and_the_next_turn_is_on_rooms_toml_s(y, tmp_path, monkeypatch):
@@ -278,11 +291,11 @@ def test_an_account_puts_the_room_on_it_first_default_clears_and_a_name_off_the_
     assert ask(y, account="Two") == {"ok": True, "line": "next reply: Fable 5.1, default thinking, on account two"}
     assert json.loads(f.read_text()) == {"account": "two"} and f.stat().st_mode & 0o777 == 0o600
     assert ask(y) == {"ok": True, "line": "this room: Fable 5.1, default thinking, on account two"}
-    assert ask(y, "sonnet", "high")["line"] == "next reply: Sonnet 5.5, high thinking, on account two"   # the pin stays
-    assert ask(y, account="DEFAULT") == {"ok": True, "line": "next reply: Sonnet 5.5, high thinking"}  # cleared: no word
-    assert json.loads(f.read_text()) == {"model": "claude-sonnet-5-5", "effort": "high"}
-    assert ask(y)["line"] == "this room: Sonnet 5.5, high thinking" and y.spec_for(ROOM).model == "claude-sonnet-5-5"
-    assert config_get(tmp_path, capsys) == [f"rooms.{ROOM}.model = claude-sonnet-5-5 (the room's override)",
+    assert ask(y, "sonnet", "high")["line"] == "next reply: Sonnet 5.6, high thinking, on account two"   # the pin stays
+    assert ask(y, account="DEFAULT") == {"ok": True, "line": "next reply: Sonnet 5.6, high thinking"}  # cleared: no word
+    assert json.loads(f.read_text()) == {"model": "claude-sonnet-5-6", "effort": "high"}
+    assert ask(y)["line"] == "this room: Sonnet 5.6, high thinking" and y.spec_for(ROOM).model == "claude-sonnet-5-6"
+    assert config_get(tmp_path, capsys) == [f"rooms.{ROOM}.model = claude-sonnet-5-6 (the room's override)",
                                             f"rooms.{ROOM}.effort = high (the room's override)"]   # yerk sets no account
     assert (EXAMPLE_PRIVATE / "rooms.toml").read_bytes() == before                         # never written
 
@@ -314,10 +327,10 @@ def test_model_command_splits_an_account_from_a_model_and_only_its_default_clear
 
     def run(text, account=""):
         return asyncio.run(y.model_command(ROOM, text, account))
-    assert run("5 sonnet")["line"] == "next reply: Sonnet 5.5, default thinking, on account five"
+    assert run("5 sonnet")["line"] == "next reply: Sonnet 5.6, default thinking, on account five"
     assert ask(y, "default")["line"] == "next reply: Fable 5.1, default thinking, on account five"   # the room's tool: the model only
     assert ask(y, account="2")["line"] == "next reply: Fable 5.1, default thinking, on account two"   # the digit there too
-    assert run("sonnet")["line"] == "next reply: Sonnet 5.5, default thinking, on account two"        # a model alone keeps the pin
+    assert run("sonnet")["line"] == "next reply: Sonnet 5.6, default thinking, on account two"        # a model alone keeps the pin
     assert run("default") == {"ok": True, "line": "next reply: Fable 5.1, default thinking"} and json.loads(f.read_text()) == {}
     assert run("default", "five")["line"] == "next reply: Fable 5.1, default thinking, on account five"   # a typed account wins
     assert run("two", " ")["line"] == "next reply: Fable 5.1, default thinking, on account two"           # a blank one is none

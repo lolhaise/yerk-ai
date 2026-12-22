@@ -354,7 +354,7 @@ def test_the_worker_limits_lines_at_their_widest_are_one_line_that_fits_a_rooms_
                     f"{words.WORKING} worker {n} hit a usage limit, so it starts again as {n}, waiting for room on the PC",
                     f"{words.WORKING} worker {n} hit a usage limit and cannot start again before {at}",
                     f"{words.WORKING} worker {n} hit a usage limit, and it could not start again: {why}"]
-    assert len(said[1]) == 297 and model == "Sonnet 5.5"
+    assert len(said[1]) == 297 and model == "Sonnet 5.6"
 
 
 # T16b, D4 and D5: a retry that cannot start is never tried again: its line says why, cut to fit, and the relay as before
