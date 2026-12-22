@@ -24,6 +24,7 @@ import re
 import secrets
 import signal
 import socket
+import sqlite3
 import stat
 import sys
 import threading
@@ -41,13 +42,14 @@ from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails
                walls, watch, workers)
 from .walls import SANDBOX, WALL, around, site_packages  # noqa: F401  (moved: walls.py)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
+from .card import short
 from .channels import page
 from .channels.page import Page
 from .config import (EFFORTS, REPO, SHELLS, STARTS, RoomTable, account_and_model, account_named, added, assistants, audience, budgets, clamped_window, discord_id, fast_on,
                      flag, joined, load_toml, models, override, owner_alone, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools,
                      rooms, state_dir, table, trusted, uncapped, write_private, writes_own)
-from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, answers, fast_probe, made_for
-from .ledger import Ledger, problem_key
+from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Side, answers, fast_probe, made_for
+from .ledger import ASIDE, SIDE_CHANNEL, Ledger, problem_key
 from .lifted.classify import FailureTable
 from .lifted.clock import clock_line
 from .lifted.loopguard import LoopGuard
@@ -218,6 +220,9 @@ class Yerkd:
         # crash repair before anything reads a day log, assembled log or bound transcript (doctor.py): a hard power-off
         # zeroes the line a file was writing; a room the crash left with a message waiting is left for the daily run
         log.info("%s", doctor.start(private, state, self.memory, {str(r["room"]) for r in self.ledger.inbound_open()}))
+        for r in self.ledger.asides_lost():         # the last yerkd's: each said once here, never asked again and never a turn
+            log.info(words.SIDE_LOST, r["room"], r["message_id"])
+            self.ledger.inbound_set(str(r["message_id"]), note="lost: yerkd stopped while it was out")
         # the install's secrets for /hook, /control and /mcp (R3): under the state folder for every layer, so
         # no room's Read(/<layer>/**) rule or --add-dir reaches them (cold read F4); yerkd.json names the paths
         sdir = state / "secrets"
@@ -4106,6 +4111,72 @@ class Yerkd:
             return {"ok": False, "line": words.NOT_A_ROOM}
         stopped = await asyncio.to_thread(self.rooms[room].stop)
         return {"ok": stopped, "line": words.STOP_DONE if stopped else words.NOTHING_TO_STOP}
+
+    async def room_side(self, room: str, question: str, mid: str) -> dict[str, Any]:
+        """/btw: the owner's side question (`mid`, the command's own id), asked of the room's session as it stands (Room.aside),
+        its answer posted in the room as a message of its own under the question quoted; a turn that runs meanwhile, its card
+        and its result never know of it. In an owner room alone: any other gets one line, and nothing is asked or written. Its
+        inbound row is ASIDE from its first write, so no restart takes it up as a turn, and both rows' words are in the room's
+        day log, said to be a side question's. The answer goes out as a room's send does (send_text), compared with who its
+        session was made for right before each post. `ok` when it is posted; else one line that says why, and nothing is asked
+        again by itself."""
+        if room not in self.rooms:
+            return {"ok": False, "line": words.NOT_A_ROOM}
+        if not self.owner(room):
+            return {"ok": False, "line": words.SIDE_NOT_HERE}
+        if not (question := hidden.out(question).strip()):
+            return {"ok": False, "line": words.SIDE_NOTHING}
+        r = self.rooms[room]
+        try:
+            if not self.ledger.inbound_add(mid, room, SIDE_CHANNEL, "owner", len(question), audience=audience(room, r.conf), state=ASIDE):
+                return {"ok": False, "line": words.SIDE_TWICE}
+        except sqlite3.OperationalError as e:     # the ledger cannot be written (the disk full): asked all the same
+            log.error("room %s: side question %s not ledgered (%s)", room, mid, e)
+        try:
+            self.daily.capture(room, mid, "owner", f"{words.SIDE_ASKED}{question}")
+        except Exception as e:                    # a record, never a reason not to answer
+            log.warning("room %s: side question %s not filed in the day's log: %s", room, mid, e)
+        side = await self._aside(r, question)
+        why, ids = side.why, list[str]()
+        if side.answer:
+            from .channels.discord import SIDE_KEY          # late: discord.py's own names, as tool_send's
+            ch, key = self.channels[room], f"{SIDE_KEY}{mid}"
+            if (check := getattr(ch, "post_check", None)) is not None:
+                check(room, key, r.fits(side.audience))
+            try:
+                ids = await ch.send_text(room, f"> {short(question, words.SIDE_CUT)}\n{side.answer}", key=key, inbound=mid)
+            except OtherAudience:
+                why = "others"
+            except Exception:                     # Discord did not take it: its row says why, and the owner hears it here
+                log.exception("room %s: the answer to side question %s was not posted", room, mid)
+                why = "undelivered"
+        if why == "refused" and self.failures.classify(None, side.said).cls == "quota":
+            why = "quota"
+        with contextlib.suppress(sqlite3.OperationalError):
+            self.ledger.inbound_set(mid, answered=time.time() if ids else None, reply_ids=",".join(ids), note=f"no answer: {why}" if why else None)
+        log.info("room %s: side question %s %s", room, mid, f"answered in {ids[0]}" if ids else f"not answered: {why}")
+        return {"ok": not why, "message_ids": ids, "line": words.SIDE_WHYS[why].format(said=short(side.said, 120)) if why else ""}
+
+    async def _aside(self, room: Room, question: str) -> Side:
+        """Room.aside off the loop, on a thread of its own: it may wait minutes, and the loop's shared threads, which /stop runs
+        on, are not its to hold; nor is yerkd's stop, which never waits for it."""
+        loop = asyncio.get_running_loop()
+        got: asyncio.Future[Side] = loop.create_future()
+
+        def told(side: Side) -> None:
+            if not got.done():                    # its asker gone meanwhile (yerkd stopping)
+                got.set_result(side)
+
+        def ask() -> None:
+            try:
+                side = room.aside(question)
+            except Exception as e:
+                log.exception("room %s: a side question failed", room.name)
+                side = Side(why="unasked", said=str(e))
+            with contextlib.suppress(RuntimeError):              # the loop closed meanwhile: yerkd stopped
+                loop.call_soon_threadsafe(told, side)
+        threading.Thread(target=ask, name=f"side-{room.name}", daemon=True).start()
+        return await got
 
     # recall before the first word (DESIGN 5)
     def room_pack(self, room: str, left: int = 6000) -> tuple[str, str]:

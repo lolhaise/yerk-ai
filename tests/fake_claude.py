@@ -29,6 +29,11 @@ message and a success result echoing the text. Variations:
   "silent" never, "exit" ends the process; unset, the error 2.1.321 holds for a process that cannot count. An mcp_reconnect
   is answered as 2.1.321 answers one: success for a server its --mcp-config names, "Server not found: NAME" for any other;
   FAKE_CLAUDE_RECONNECT "fail" gives the error of a server that died at its new start, "silent" no answer
+- a side_question control request (/btw), its line appended to FAKE_CLAUDE_ASKS too, answered as 2.1.354 answers one (probed
+  2026-12-22): a success whose response is "side: " plus the question, synthetic false, in no transcript and no turn, while a
+  SLOW or HOLD_OPEN turn runs as well as between turns. FAKE_CLAUDE_SIDE: "held" keeps each until a get_context_usage was
+  answered, then answers it (an answer that comes after a later ask's); "silent" never; "limit" a synthetic success saying the
+  account's usage limit was hit; "error" an error answer; "exit" ends the process
 - a line containing CONTEXT:N (the last one in it): its assistant message's usage says the session holds N tokens, and so does the
   call's message_start ahead of it (a stream_event, parent_tool_use_id null, as 2.1.321 streams one); SUBAGENT:M adds, after it,
   a subagent's call (parent_tool_use_id set) whose usage says M, its message_start too (2.1.321 streams none of a subagent's)
@@ -40,10 +45,11 @@ message and a success result echoing the text. Variations:
   status compacting, FAKE_CLAUDE_COMPACT_SLOW seconds, status null (compact_result success), a compact_boundary (trigger
   auto, post_tokens FAKE_CLAUDE_POST, else 20000)
 - a line containing SLOW: waits up to 1.5 s for another line; if one comes, it is replayed and
-  answered in the same result (a fold)
+  answered in the same result (a fold); a control request meanwhile is answered and the wait goes on
 - a line containing HOLD_OPEN: the turn stays open until another line comes, however late, and that line is replayed and
-  answered in the same result (a fold on the line's arrival, never on a clock). It is read through stdin's own buffer, so a
-  line that landed together with the first is seen too; SLOW's select watches the descriptor and misses that one
+  answered in the same result (a fold on the line's arrival, never on a clock); a control request meanwhile is answered and
+  the turn stays open. It is read through stdin's own buffer, so a line that landed together with the first is seen too;
+  SLOW's select watches the descriptor and misses that one
 - a line containing HANG: no answer for 60 s (a turn only /stop ends)
 - a line containing EXIT:N: replayed, then the process exits with code N, nothing more said (a Claude Code that ends
   mid-turn); KILL:NAME: replayed, then the process ends itself by the signal NAME (KILL:SIGKILL)
@@ -230,10 +236,33 @@ def result(text, error=False, model="fake-model"):
          "modelUsage": {} if error else {model: {}}, "fast_mode_state": fast["state"]})
 
 
+held = []                                  # side questions FAKE_CLAUDE_SIDE=held keeps till a size was answered
+
+
+def side(rid, question):
+    """A side question as 2.1.354 answered it: its own control_response, nothing in the transcript, the turn untouched."""
+    how, ok = os.environ.get("FAKE_CLAUDE_SIDE", ""), {"subtype": "success", "request_id": rid}
+    if how == "exit":
+        sys.exit(0)
+    if how == "limit":
+        said = "(API error: You've hit your session limit \u00b7 resets 3pm)"
+        return out({"type": "control_response", "response": {**ok, "response": {"response": said, "synthetic": True}}})
+    if how == "error":
+        return out({"type": "control_response", "response": {"subtype": "error", "request_id": rid, "error": "Side question failed: fake"}})
+    return out({"type": "control_response", "response": {**ok, "response": {"response": f"side: {question}", "synthetic": False}}})
+
+
 def control(line, msg):
     if asks := os.environ.get("FAKE_CLAUDE_ASKS"):
         with open(asks, "a") as f:
             f.write(line)
+    if (msg.get("request") or {}).get("subtype") == "side_question":
+        rid, question, how = msg.get("request_id"), msg["request"].get("question"), os.environ.get("FAKE_CLAUDE_SIDE", "")
+        if how == "held":
+            held.append((rid, question))
+        elif how != "silent":
+            side(rid, question)
+        return
     if (msg.get("request") or {}).get("subtype") == "mcp_reconnect":
         name, how, rid = msg["request"].get("serverName"), os.environ.get("FAKE_CLAUDE_RECONNECT", ""), msg.get("request_id")
         named = json.loads(Path(argv[argv.index("--mcp-config") + 1]).read_text())["mcpServers"] if "--mcp-config" in argv else {}
@@ -253,6 +282,8 @@ def control(line, msg):
         answer["response"]["response"]["totalTokens"] = int(how) if how.isdigit() else answer["response"]["response"]["totalTokens"]
     if how != "silent":
         out(answer)
+    while held:
+        side(*held.pop(0))
 
 
 def fast_command(text):
@@ -454,14 +485,21 @@ while True:
     if text.strip().startswith("/fast"):
         fast_command(text)
         continue
-    if "SLOW" in text and select.select([sys.stdin], [], [], 1.5)[0]:
-        extra = json.loads(sys.stdin.readline())
+    slow = time.monotonic() + 1.5
+    while "SLOW" in text and select.select([sys.stdin], [], [], max(slow - time.monotonic(), 0))[0] and (more := sys.stdin.readline()):
+        if (extra := json.loads(more)).get("type") == "control_request":     # a side question or a size, mid-turn
+            control(more, extra)
+            continue
         replay(extra)
         text = text + " + " + extra["message"]["content"]
-    if "HOLD_OPEN" in text and (more := sys.stdin.readline()):   # blocks for the next line; one already buffered is returned
-        extra = json.loads(more)
+        break
+    while "HOLD_OPEN" in text and (more := sys.stdin.readline()):   # blocks for the next line; one already buffered is returned
+        if (extra := json.loads(more)).get("type") == "control_request":
+            control(more, extra)
+            continue
         replay(extra)
         text = text + " + " + extra["message"]["content"]
+        break
     if "HANG" in text:
         time.sleep(60)
     if "MERGE" in text and select.select([sys.stdin], [], [], 0.5)[0]:

@@ -102,6 +102,7 @@ SCRIPTS = {".ps1", ".bat", ".cmd", ".vbs"}   # text read before it runs: only a 
 BOT_UPLOAD = 20 * 1024 * 1024
 VOICE_FLAG = 1 << 13  # IS_VOICE_MESSAGE: one audio attachment, no content (Discord's Message Resource, read 2026-10-22)
 REPLY_MAX = 300
+SIDE_KEY = "btw-"      # the key of a side question's answer, before the command's own id (Yerkd.room_side)
 QUICK = 1.0           # seconds a slash command may take before its answer is deferred (Discord gives three)
 TOKEN_LIFE = 900.0    # seconds an interaction's token lives: its answer can be edited or deleted till then
 OFFER_LIFE = 300.0    # seconds a saved secret's offer (its button in the room) answers the owner's tap; then it ends
@@ -152,6 +153,7 @@ def commands() -> list[dict[str, Any]]:
         return [{"type": 3, "name": name, "description": words.CHOICE[name], "required": False,
                  **({"choices": [{"name": v, "value": v} for v in values][:25]} if values else {"autocomplete": True} if values is None else {})}]
     opts = {"model": pick("model", None) + pick("account", []), "effort": pick("effort", [*EFFORTS, "default"]), "fast": pick("fast", ["on", "off"]),
+            "btw": [{"type": 3, "name": "question", "description": words.CHOICE["question"], "required": True}],
             "login": [{"type": 3, "name": n, "description": words.CHOICE[n], "required": True} for n in ("name", "site", "user", "password")],
             "card": [{"type": 3, "name": n, "description": words.CHOICE[n], "required": n in ("card", "number", "expiry", "cvc")}
                      for n in ("card", "number", "expiry", "cvc", "holder", "postal")],
@@ -1142,6 +1144,8 @@ class DiscordChannel:
             await it.response.send_message(f"{words.NOT_DONE} {words.WATCHED.format(room=room.name, own=own)}", ephemeral=True)
         elif data.get("name") == "setup":             # the card: in the owner's own room alone (_setup_card)
             await self._setup_card(it, room)
+        elif data.get("name") == "btw":               # its answer is a message of the room's, never this command's own
+            await self._btw(it, room.name, args.get("question", ""))
         else:
             await self._answer(it, self._command(str(data.get("name", "")), room.name, args, uid if person else None))
             if data.get("name") == "saved":           # the owner's eyes alone, and only for a while
@@ -1235,6 +1239,29 @@ class DiscordChannel:
             await it.edit_original_response(content=text[:MAX])
         except (discord.HTTPException, *LOST) as e:     # its token gone, or Discord refused the edit
             log.warning("discord: a slash command's second answer was not edited in, its first stays: %s", e)
+
+    async def _btw(self, it: Any, room: str, question: str) -> None:
+        """/btw: the side question asked (Yerkd.room_side), which posts its answer in the room as a message of its own, since a
+        slash command is no message to reply to, an edit of the command's own answer notifies nobody and an ephemeral one is
+        gone once the app is opened again. The command's own answer is deferred inside Discord's three seconds as _answer's is,
+        and taken back once the post is up; with no answer posted it says why, in one line only its sender sees."""
+        task = asyncio.ensure_future(self.daemon.room_side(room, question, str(it.id)))
+        if slow := not (await asyncio.wait({task}, timeout=QUICK))[0]:
+            await it.response.defer(ephemeral=True, thinking=True)
+        try:
+            r = await task
+        except Exception:
+            log.exception("discord: a slash command failed")
+            r = {"ok": False, "line": words.NOT_RUN}
+        if not r["ok"]:
+            await (it.followup.send if slow else it.response.send_message)(f"{words.NOT_DONE} {r['line']}"[:MAX], ephemeral=True)
+            return
+        if not slow:                                  # posted inside QUICK: Discord still wants an answer to the command itself
+            await it.response.defer(ephemeral=True, thinking=True)
+        try:
+            await it.delete_original_response()
+        except (discord.HTTPException, *LOST) as e:   # the answer is in the room; Discord drops this one when its token goes
+            log.warning("discord: /btw's own answer was not taken back, its post is up: %s", fault(e))
 
     async def recover(self, cid: int, room: Room) -> None:
         """What a restart left in channel `cid` of `room`, once per process (on_ready). In its own channel the old process's
@@ -2327,8 +2354,11 @@ class DiscordChannel:
                     self.ledger.delivery_set(r["key"], state="sent", message_id=str(m.id), sent=time.time(), note="found in the room")
 
     def _logged(self, key: str, body: str) -> str:
-        """What the day's log keeps of a post: its words; of a worker's problem (its key, ledger.problem_key), sent again after a
-        restart too, its room, its kind and the worker's id alone, since every owner room would recall a worker's words as Yerk's."""
+        """What the day's log keeps of a post: its words, a side question's answer (Yerkd.room_side's key) said to be one; of a
+        worker's problem (its key, ledger.problem_key), sent again after a restart too, its room, its kind and the worker's id
+        alone, since every owner room would recall a worker's words as Yerk's."""
+        if key.startswith(SIDE_KEY):
+            return f"{words.SIDE_ANSWERED}{body}"
         if not key.startswith("problem-"):
             return body
         try:

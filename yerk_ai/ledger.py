@@ -17,7 +17,8 @@ problems (each line a worker filed of a broken brief or machine, its words maske
 Inbound states, after Hermes' delivery ledger (gateway/delivery_ledger.py, MIT): `received`
 (ledgered, nothing ran: run it plainly after a crash), `running` (sent to Claude Code: after a
 crash run it once more, marked as a redelivery), `answered`, `failed`, `abandoned` (redelivered
-once already), `ignored`, `stopped` (the owner's /stop: never run again).
+once already), `ignored`, `stopped` (the owner's /stop: never run again), `aside` (the owner's /btw, a side question: never
+a turn's, so nothing a restart takes up or the unanswered check counts, answered or not; its `answered`, or its `note`).
 
 The schema is versioned (PRAGMA user_version) and moves by the ordered MIGRATIONS list, each step a
 function that may add, rename or backfill and is run once, inside one transaction, with the version
@@ -192,6 +193,8 @@ INBOUND = ("room", "channel", "sender", "received", "chars", "state", "attempts"
            "answered", "turn_id", "reply_ids", "note", "created", "digest", "audience", "cut_turn", "cuts")
 LATE = 10.0   # a message read more than these seconds after it was written was read late (approve): its own time counts, not the read's
 OPEN = ("received", "running")
+ASIDE, SIDE_CHANNEL = "aside", "btw"   # a side question's state, from its first write, and its channel: never a Discord channel's
+# id, since the newest row of one is where the channel is read on from after a gap (last_inbound), and its id is the command's
 TAKEN_BACK = "taken back"      # a delivery's note: posted, then deleted by `unsend` (Ledger.taken_back)
 
 
@@ -610,7 +613,7 @@ class Ledger:
         `cut_turn`: the turn a restart cut it in, while no start has taken it up again."""
         return self._select(
             "SELECT i.message_id, i.room, i.received, i.cut_turn FROM inbound i WHERE i.received >= ? AND i.received < ? AND "
-            "i.room != 'texting' AND i.sender != 'yerk' AND i.state != 'ignored' AND NOT EXISTS (SELECT 1 FROM turns t JOIN "
+            "i.room != 'texting' AND i.sender != 'yerk' AND i.state NOT IN ('ignored', 'aside') AND NOT EXISTS (SELECT 1 FROM turns t JOIN "
             "(SELECT ':' AS lo, ';' AS hi UNION ALL SELECT '-s', '-t') k JOIN deliveries d ON d.state = 'sent' AND d.key >= t.turn_key || k.lo "
             "AND d.key < t.turn_key || k.hi WHERE t.turn_key != '' AND t.id IN (SELECT i.turn_id UNION ALL SELECT "
             "CAST(row_key AS INTEGER) FROM message_links WHERE message_id = i.message_id AND +tbl = 'turns' AND "
@@ -728,13 +731,14 @@ class Ledger:
 
     # inbound
     def inbound_add(self, message_id: str, room: str, channel: str, sender: str, chars: int, created: float | None = None,
-                    audience: str = "") -> bool:
+                    audience: str = "", state: str = "received") -> bool:
         """Ledger a channel message before anything runs (`created`: its own time on the channel, the
         order messages are read back in; `audience`: who the room answered as it came in, config.audience, which a restart
-        compares before the message runs again; "" for none, a harness row's). False when it is already ledgered."""
+        compares before the message runs again; "" for none, a harness row's; `state`: ASIDE for a side question, in one write,
+        so no crash leaves one `received`). False when it is already ledgered."""
         try:
             self._insert("inbound", {"message_id": message_id, "room": room, "channel": channel, "sender": sender,
-                                     "received": time.time(), "chars": chars, "state": "received",
+                                     "received": time.time(), "chars": chars, "state": state,
                                      "created": created, "audience": audience or None})
         except sqlite3.IntegrityError:
             return False
@@ -754,6 +758,10 @@ class Ledger:
         args: tuple[Any, ...] = (*OPEN, room) if room else OPEN
         return self._select(sql + " ORDER BY received", args)
 
+    def asides_lost(self) -> list[dict[str, Any]]:
+        """The side questions a stop or a crash of yerkd left out: neither answered nor told why not. Read once at its start."""
+        return self._select("SELECT * FROM inbound WHERE state = ? AND answered IS NULL AND note IS NULL ORDER BY received", (ASIDE,))
+
     def last_inbound(self, channel: str) -> str | None:
         """The channel's newest message by its stored time (its own, else when it was received): an id
         is a name, never a number to cast (an iMessage id is not a snowflake)."""
@@ -762,8 +770,9 @@ class Ledger:
         return str(r[0]["message_id"]) if r else None
 
     def last_received(self, room: str) -> float | None:
-        """The last message a person (or the test webhook) sent this room; the harness's own are not."""
-        r = self._select("SELECT max(received) AS t FROM inbound WHERE room = ? AND sender != 'yerk'", (room,))
+        """The last message a person (or the test webhook) sent this room; the harness's own are not, nor a side question, which
+        the room never saw."""
+        r = self._select("SELECT max(received) AS t FROM inbound WHERE room = ? AND sender != 'yerk' AND state IS NOT ?", (room, ASIDE))
         return float(r[0]["t"]) if r and r[0]["t"] is not None else None
 
     def last_said(self, room: str) -> float | None:
