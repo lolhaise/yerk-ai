@@ -26,7 +26,7 @@ from typing import Any
 from .config import REPO, flag
 from .context import MECHANICS, layer_dir
 from . import lessons, words
-from .memory import EXAMPLE, FRONT, RULES, Settings, cite, parse_line
+from .memory import EXAMPLE, FRONT, NOTE, RULES, Settings, cite, one_line, parse_line
 from .mentions import OLD
 
 COUNTS = ("no why", "loud", "untagged", "alarm")      # per line; "twice" is per room
@@ -120,6 +120,12 @@ def filing(line: str, acronyms: frozenset[str] = ACRONYMS) -> dict[str, list[str
     return {k: list(dict.fromkeys(v)) for k, v in tripped(EXAMPLE.sub("", line), True, acronyms).items() if v}
 
 
+def as_filed(job: str, text: str) -> str:
+    """The line `filing` reads of a rule: `- job: words`, the job lower case, each on one line, and nothing its file adds (the topics
+    it loads on, its rooms, who filed it and when). The gate (memory.unshaped) and the last day's pass (check) both read this one."""
+    return f"- {one_line(job).strip(' :').lower()}: {one_line(text)}"
+
+
 def install(docs: dict[str, Any]) -> tuple[dict[str, str], frozenset[str]]:
     """The topics and acronyms the counts read on an install: TOPICS and ACRONYMS with yerkd.toml's [docs] topics and acronyms."""
     return ({**TOPICS, **{str(k): str(v) for k, v in (docs.get("topics") or {}).items()}},
@@ -184,7 +190,8 @@ def check(private: Path, m: Settings, rooms: dict[str, dict[str, Any]], docs: di
     if lessons.converted(m.root):                 # each lesson filed in the last day, by its file, read as its filing was (filing)
         for x in lessons.store(m.root):
             at = STAMP.search(x.line)
-            if at and now - datetime.fromisoformat(at.group(2)).timestamp() <= 86400 and (o := list(filing(x.line, acronyms))):
+            if at and now - datetime.fromisoformat(at.group(2)).timestamp() <= 86400 and (
+                    o := list(filing(as_filed(x.job, f"{x.summary} {x.body}"), acronyms))):
                 fresh.append((f"{cite(m, m.root / x.cite)}:{x.front().count(chr(10)) + 1}", o))
     elif rules.is_file():
         for n, raw, ex in lines(rules.read_text(encoding="utf-8", errors="replace"), rules=True):
@@ -289,7 +296,8 @@ PINS = {
 LESSON = {"enumerated": ("brief", "lesson_cases", 3), "summary": ("lesson", "lesson_summary_chars", 140),
           "no reason": ("reason", "lesson_why", 0), "long": ("brief", "lesson_body_chars", 600),
           "on record": ("on record", "lesson_quote_words", 8), "dense": ("density", "lesson_sentence_words", 40),
-          # Claude Fable 5.2's (2026-11-09): read for an install where a room runs claude-fable-5-2, no number but the words
+          # Claude Fable 5.2's (2026-11-09): read for an install where a room runs claude-fable-5-2, no number but the words; the
+          # absolute's in a rule's orders alone, never in its reason or a fact about somebody (2026-12-22)
           "absolute": (("built-up", "exception"), "", 0), "approval": ("approvals", "", 0), "think less": ("think-less", "", 0),
           "reasoning": ("reasoning", "", 0), "style limit": ("style-limit", "", 0)}
 # Never a refusal at the write gate: the 40-word sentence (Fable 5.2's page says a hard sentence limit makes prose choppy,
@@ -298,6 +306,13 @@ LESSON = {"enumerated": ("brief", "lesson_cases", 3), "summary": ("lesson", "les
 NOT_AT_GATE, COUNT_ONLY = frozenset({"dense"}), frozenset({"style limit"})
 ABSOLUTE = re.compile(r"\b(?:never|always|must not|mustn['’]t|under no circumstances|at all times|at no time|no matter what|"
                       r"without exception|in no case|not ever)\b(?!-\w)", re.I)    # the first part of a hyphened name orders nothing
+# What of a rule orders nothing, passed over before ABSOLUTE looks (absolute): a reason, from its word to where its clause ends (a stop,
+# a semicolon, the bracket it was opened in, or a comma with one of ABSOLUTE's words opening the next clause: AFRESH, an order's own),
+# and a fact about somebody (he never, who always)
+AFRESH = rf"(?!,\s+(?:(?:and|but)\s+)?{ABSOLUTE.pattern})"
+REASON = re.compile(r"(?:\bwhy:|\bbecause\b|\bsince\b|\bso that\b|\bso (?=(?:he|she|it|they|nobody|no one)\b))"
+                    rf"(?:{AFRESH}(?:\((?:{AFRESH}[^().!?;])*\)|[^.!?;)]))*", re.I)
+PERSON = re.compile(r"\b(?:he|she|they|who)\s+(?:never|always)\b", re.I)
 SCOPE = re.compile(r"\b(?:when|whenever|while|where|wherever|before|after|during|until|once|unless)\b|\b(?:in|on|for|at|inside|"
                    r"outside|within)\s+(?:a|an|the|any|every|each|this|that|these|those|his|her|their|my|your|our|its|one|another|other|all)\b", re.I)
 EXCEPTION = re.compile(r"\b(?:unless|except|only (?:if|when|after|with|for)|(?<!never )(?<!not )(?<!n't )(?<!n’t )skip [^.;!?\n]{1,80}? "
@@ -421,14 +436,27 @@ def threshold(limits: dict[str, Any], key: str, default: int) -> int:
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else default
 
 
+# the store's notes of a rule's old words, by the very words each is written with (words.RULE_HISTORY), a pattern for each thing they name
+HISTORY = re.compile("|".join(re.escape(x).replace(r"\{", "{").replace(r"\}", "}").format(cite=r"\S+", job=".+?", why=".+?", said=".+")
+                              for x in words.RULE_HISTORY))
+
+
+def history(raw: str) -> bool:
+    """Whether a day-log line is the store's own note of a rule replaced in place or retired (a note that opens with HISTORY's words):
+    the rule's old words, which nobody said. A person's line that quotes one is theirs, and any other note is the room's. The words
+    are looked for where a line's own begin, after its author's colon, since a gate reads every day log and a pasted line is long."""
+    return HISTORY.match(raw.partition(": ")[2]) is not None and (ln := parse_line(raw)) is not None and ln.role == NOTE
+
+
 def on_record(passage: str, daily: Path | None, seen: dict[Path, str] | None = None) -> str:
     """The day-log line holding `passage` word for word (spaces and curly quotes aside), as daily/<day>.md:<line>; "" for none.
+    A rule's own history (history) is no record: such a line is read as an empty one, so the lines after it keep their numbers.
     `seen`: each day log as read once, its lines flattened, kept for the next passage (the doctor's whole-store run)."""
     want = flat(passage).lower()
     for p in sorted(daily.glob("*.md"), reverse=True) if daily and daily.is_dir() and want else ():
         text = seen.get(p) if seen is not None else None
         if text is None:
-            text = "\n".join(flat(x).lower() for x in p.read_text(encoding="utf-8", errors="replace").splitlines())
+            text = "\n".join("" if history(x) else flat(x).lower() for x in p.read_text(encoding="utf-8", errors="replace").splitlines())
             if seen is not None:
                 seen[p] = text
         if (i := text.find(want)) >= 0:
@@ -443,12 +471,13 @@ def lesson(job: str, text: str, daily: Path | None = None, limits: dict[str, Any
     summary: the first sentence, the summary, over lesson_summary_chars (a body after it is the lesson's detail, when it has any);
     no reason: no because, since, so that, so or why anywhere in it;
     long: the body after the summary over lesson_body_chars, examples' cites and file:line cites not counted;
-    on record: a quoted passage or an example of more than lesson_quote_words words that a day log holds (cite that line);
+    on record: a quoted passage or an example of more than lesson_quote_words words that a day log holds (cite that line), the
+               store's own note of a lesson's old words aside (history);
                an example of the cited form (Landed or Bounced, a cite) with a gloss over lesson_gloss_words words;
     dense: a sentence over lesson_sentence_words words (a 5.1 room's: its page's density note);
-    absolute: never, always, must not or a like word, with no scope (a when, where or before clause, or in, on, for or at a
-    named thing) or no exception written in (unless, except, only if, until, a go-ahead, an approval, or even when asked
-    saying that nothing lifts it);
+    absolute: never, always, must not or a like word in one of its orders (a reason and a fact about somebody order nothing), with
+    no scope (a when, where or before clause, or in, on, for or at a named thing) or no exception written in (unless, except, only
+    if, until, a go-ahead, an approval, or even when asked saying that nothing lifts it);
     approval: asking first required (ask first, get the owner's go-ahead, needs approval) of only a vague class (anything outward,
     messages to people, anything) with no named action (an email, a payment, a push, a delete and the like);
     think less: a line telling the model to answer without thinking or to think less;
@@ -499,9 +528,10 @@ def lesson(job: str, text: str, daily: Path | None = None, limits: dict[str, Any
 
 
 def absolute(bare: str) -> list[str]:
-    """The absolute test, of a rule's words with examples and quotes out: never, always, must not or a like word with no scope or
-    no exception written in, the words that tripped it; none when it has both."""
-    if ab := ABSOLUTE.findall(bare):
+    """The absolute test, of a rule's words with examples and quotes out: never, always, must not or a like word in its orders (never
+    in a reason, REASON, or a fact about somebody, PERSON; a since that dates something, DATING, is no reason here either) with no
+    scope or no exception written in anywhere in the rule, the words that tripped it; none when it has both."""
+    if ab := ABSOLUTE.findall(PERSON.sub(" ", REASON.sub(" ", DATING.sub(" ", bare)))):
         miss = [x for x, rx in (("no scope", SCOPE), ("no exception written in", EXCEPTION)) if not rx.search(bare)]
         return [f'"{ab[0].lower()}" with {" and ".join(miss)}'] if miss else []
     return []
@@ -568,7 +598,7 @@ def parts(job: str, text: str, *, root: Path, daily: Path | None, rooms: Any = (
            of `confs` loading the shared store (privacy owner, not sealed);
     example: no <example>Landed, daily/D.md:N</example> or Bounced (SHOWN), or a cite whose day log is not in `daily` or whose line N
              is no message line (cited);
-    absolute: never, always or a like word with no scope or no exception written in (absolute), on every model;
+    absolute: never, always or a like word in an order with no scope or no exception written in (absolute), on every model;
     one file: a second copy of a job that has its file (twins; `slug`: the lesson it replaces, or the one read at night);
     clash: a hit of curate.same (`hits`, the caller's) on a lesson that says no to a word this rule names, or names one it says no to,
            linked by another kind beside it (a topic, a token both name, near-duplicate words, a job named), when the two can load in

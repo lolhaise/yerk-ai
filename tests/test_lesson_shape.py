@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from test_told_texts import sentences, server_texts, web_texts
 
-from yerk_ai import memory, shape, words
+from yerk_ai import lessons, memory, shape, words
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets
 
 LIMITS = budgets()["shape"]
@@ -514,3 +514,143 @@ def test_a_hyphened_never_orders_nothing_and_only_for_and_skip_when_are_exceptio
                         None, LIMITS, read=FABLE2) == {}
     assert shape.lesson("pots", "Never skip the timer when the rice cooks, since the steam is the cook.", None, LIMITS, read=FABLE2) == {
         "absolute": ['"never" with no exception written in']}
+
+
+# doctor-checks-2026-12-22: the morning's checks read what a person reads. Made-up kitchens, as everywhere here.
+SAID = "the soup is flat each time I sit down here"
+SOUP = "In the dining room, set {what} by the soup, since a guest {why}. <example>Bounced, daily/2026-01-05.md:3</example>"
+
+
+def kitchen(tmp_path: Path) -> tuple[memory.Settings, memory.DailyLog]:
+    """A converted store with one day log on file, the reply its lessons' example cites (shape.parts), and nothing filed yet."""
+    m = memory.settings(EXAMPLE_PRIVATE, tmp_path / "state")
+    (m.root / lessons.DIR).mkdir(parents=True)
+    m.daily.mkdir(parents=True)
+    (m.daily / "2026-01-05.md").write_text("# 2026-01-05\n\n- 09:15:00+00:00 example-room owner: is the salt out [c:room] [m:m0]\n")
+    return m, memory.DailyLog(m.daily, m.tz)
+
+
+def line_of(m: memory.Settings, mid: str) -> str:
+    """The cite of the day-log line whose id begins with `mid`, counted here from the file itself."""
+    return next(f"daily/{p.name}:{n}" for p in m.daily.glob("*.md") for n, x in enumerate(p.read_text().split("\n"), 1) if f"[m:{mid}" in x)
+
+
+def test_a_lessons_own_history_is_no_record_and_a_person_who_said_the_same_words_is_found_at_the_right_line(tmp_path):
+    """A lesson replaced in place leaves its old words in the day log as the store's own note, which nobody said: the quote the
+    lesson still holds is on record nowhere, so the morning names nothing and the lesson can be filed again. Said by a person
+    too, the quote is found at that person's line, by its number in the file, whether the note stands above it or below."""
+    m, log = kitchen(tmp_path)
+    quoted = f'said "{SAID}" and left'
+    for mid, what in (("m1", "salt"), ("m2", "salt and pepper")):
+        assert memory.rule(m, "example-room", mid, "soup", SOUP.format(what=what, why=quoted), log=log)["ok"]
+    note = line_of(m, "m2.l")                                     # the store's note of the first words, the quote in it
+    day = m.daily / note.partition("/")[2].partition(":")[0]
+    assert SAID in day.read_text() and 'lesson rules/soup.md "soup" replaced in place, it said: ' in day.read_text()
+    seen: dict = {}
+    assert shape.on_record(SAID, m.daily, seen) == "" and shape.store(m, LIMITS)["lessons"] == []
+    assert SAID not in seen[day] and seen[day].count("\n") == len(day.read_text().splitlines()) - 1     # passed over, its line kept
+    assert memory.rule(m, "example-room", "m3", "soup", SOUP.format(what="salt", why=quoted), log=log)["ok"]     # the gate: no record
+    log.capture("example-room", "p1", "owner", f"well, {SAID}")
+    assert shape.on_record(SAID, m.daily) == line_of(m, "p1") and shape.on_record(SAID, m.daily, {}) == line_of(m, "p1")
+    assert shape.store(m, LIMITS)["lessons"] == [(f"{memory.cite(m, m.root / 'rules' / 'soup.md')}:6", ["on record"])]
+
+    m, log = kitchen(tmp_path / "below")                          # the person first, the note of the old words under them
+    assert memory.rule(m, "example-room", "m1", "soup", SOUP.format(what="salt", why=quoted), log=log)["ok"]
+    log.capture("example-room", "p1", "owner", f"well, {SAID}")
+    assert memory.rule(m, "example-room", "m2", "soup", SOUP.format(what="salt", why="asks for it"), log=log)["ok"]
+    at, _, n = line_of(m, "m2.l").rpartition(":")
+    assert SAID in (m.daily.parent / at).read_text().split("\n")[int(n) - 1]
+    assert shape.on_record(SAID, m.daily) == line_of(m, "p1")
+
+
+def test_a_retired_lessons_note_is_no_record_so_its_quote_can_be_filed_again_under_another_job(tmp_path):
+    """A lesson retired leaves its words in the day log as the store's own note too: the same quote filed again under another job is
+    on record nowhere, at the gate and in the morning's read, and so is the quote of a rule line retired from a store not converted."""
+    m, log = kitchen(tmp_path)
+    quoted = f'said "{SAID}" and left'
+    assert memory.rule(m, "example-room", "m1", "soup", SOUP.format(what="salt", why=quoted), log=log)["ok"]
+    gone = memory.retire(m, log, "example-room", "m2", "rules/soup.md", "it moved: to the starters")
+    assert gone["ok"] and SAID in (day := m.daily / Path(gone["cite"].rpartition(":")[0]).name).read_text() and lessons.store(m.root) == []
+    assert ' retired, since it moved: to the starters: ' in day.read_text() and shape.on_record(SAID, m.daily) == ""
+    assert memory.rule(m, "example-room", "m3", "starters", SOUP.format(what="salt", why=quoted), log=log)["ok"]
+    assert shape.store(m, LIMITS)["lessons"] == []
+
+    old = memory.settings(EXAMPLE_PRIVATE, tmp_path / "flat")     # a store not converted: one rule line, then its note
+    old.root.mkdir(parents=True)
+    old.daily.mkdir(parents=True)
+    (old.root / memory.RULES).write_text(f'- soup: set salt by the soup, since a guest {quoted}\n')
+    assert memory.retire(old, memory.DailyLog(old.daily, old.tz), "example-room", "m1", memory.cite(old, old.root / memory.RULES) + ":1", "wrong")["ok"]
+    assert any(SAID in p.read_text() for p in old.daily.glob("*.md")) and shape.on_record(SAID, old.daily) == ""
+
+
+def test_only_the_stores_own_note_is_passed_over_never_a_line_that_quotes_it_or_another_note(tmp_path):
+    """Whatever rule it names, the store's note of one replaced or retired is passed over. A person who quotes such a note, a room's
+    own note that holds one further in, and any other line of the day log are read as they were. The notes are written out here as the
+    day logs on file hold them: the pattern is built from the words they are written with now, so a rewording leaves those lines read."""
+    (daily := tmp_path / "daily").mkdir()
+    note = f'lesson rules/old-pan-2.md "the "old" pan" replaced in place, it said: Keep it, since "{SAID}". (rules/old-pan-2.md)'
+    gone = [f'lesson rules/old-pan.md "old pan" retired, since the pan broke: it leaks: Keep it, since "{SAID}". (rules/old-pan.md)',
+            f'rule "the "old" pan" retired from memory/rules.md:12, since the pan broke: old pan: keep it, since "{SAID}"']
+
+    def day(role: str, text: str) -> str:
+        (daily / "2026-01-02.md").write_text(f"# 2026-01-02\n\n- 09:00:00+00:00 example-room#r1 {role}: {text} [c:room] [m:m1.l0a1b2c3d]\n")
+        return shape.on_record(SAID, daily)
+    assert [day("note", x) for x in (note, *gone)] == ["", "", ""]
+    for role, text in (*((r, x) for r in ("owner", "owner@cook", "yerk") for x in (note, *gone)), ("note", f"the store wrote: {note}"),
+                       ("note", f"a guest: {SAID}"), ("note", f'the old pan is retired, since "{SAID}"')):
+        assert day(role, text) == "daily/2026-01-02.md:3", (role, text)
+
+
+# each made-up rule, and whether it holds an order with a bare never or always: a fact about somebody and a reason hold none
+ORDERS = {
+    "Keep the pot shut, since he never lifts the lid.": False,
+    "Write the note so he never has to ask twice.": False,
+    "Fold the napkins, because the last tray always spilled.": False,
+    "Serve anyone who never ate here before.": False,
+    "Leave it out, because the shelf adds one and it never shows.": False,
+    "The reply never opens with a joke.": True,
+    "A caption always goes under the picture.": True,
+    "Never lift the lid while the rice cooks, since the steam is the cook.": True,
+    "The pot is hot, so never touch the lid.": True,
+    "It never leaves the shelf.": True,
+    "Stir slowly, because it burns; never walk away.": True,
+    "Put the total first, since that is what they read, never the parts.": True,
+}
+
+
+# an order beside a reason: the reason ends at the bracket it was opened in and where any of ABSOLUTE's words opens the next clause, and a
+# since that only dates the order is no reason, as the six parts read it (shape.DATING)
+AFTER = {
+    "Stir slowly (since it burns) and never walk away.": True,
+    "Keep the pan covered, since it spits, but never lock the lid.": True,
+    "Keep the pan covered, since it spits, and under no circumstances lift the lid.": True,
+    "Keep the pan covered, since the lid (the blue one) never holds.": False,          # a bracket inside a reason is part of it
+    "Since March the bread never stays in overnight.": True,
+    "Since 2026-11-09 a plate always goes back clean.": True,
+}
+
+
+def test_an_order_beside_a_reason_counts_past_its_bracket_or_its_comma_and_after_a_since_that_only_dates_it():
+    assert {said: bool(shape.absolute(said)) for said in AFTER} == AFTER
+
+
+def test_a_never_or_always_counts_where_a_rule_orders_and_not_in_its_reason_or_a_fact_about_somebody():
+    assert {said: bool(shape.absolute(said)) for said in ORDERS} == ORDERS
+    assert shape.absolute("Never lift the lid while the rice cooks, since the steam is the cook.") == ['"never" with no exception written in']
+    assert shape.absolute("Put the total first, since he always reads it, never the parts.") == [        # the order's word, not the reason's
+        '"never" with no scope and no exception written in']
+
+
+def test_the_gate_and_the_mornings_read_of_the_store_agree_on_each_never_and_always(tmp_path):
+    """What the gate refuses is what the morning names: each made-up rule asked of the gate, and put in the store by hand and read
+    by the store's pass, by the lesson check of a room on the 5.2 page and by the six parts every model is read by."""
+    m, _ = kitchen(tmp_path)
+    for n, said in enumerate(rules := ORDERS | AFTER):
+        lessons.put(m.root, lessons.Lesson(f"pot-{n}", f"pot {n}", *memory.split_summary(said)))
+    r = shape.store(m, LIMITS, None, FABLE2, hits=lambda job, text: [])
+    named = {at.rpartition("/")[2].partition(".")[0] for at, bad in r["lessons"] if "absolute" in bad}
+    told = {slug for _, slug, _, _, owes, _ in r["parts"] if "absolute" in owes}
+    for n, (said, want) in enumerate(rules.items()):
+        fix = (memory.unshaped(f"pot {n}", said, None, m, FABLE2) or {"fix": []})["fix"]
+        gate = [any(x.startswith(f"{words.LESSON_NAMES['absolute']}: ") for x in fix), any(x.startswith("absolute: ") for x in fix)]
+        assert [*gate, f"pot-{n}" in named, f"pot-{n}" in told] == [want] * 4, said
