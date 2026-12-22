@@ -873,6 +873,21 @@ def test_a_room_asked_to_text_a_group_chat_hears_the_group_way(tmp_path):
     assert not abilities.asked("the group photo came out well", y.memory, TAB)
 
 
+def test_a_room_asked_whether_one_person_answered_a_text_hears_the_one_person_way(tmp_path):
+    """need-2026-12-22-211: a room asked whether one person had answered a text had the newest texts of everyone together,
+    which a busier thread had filled, and no way to name the person or a time to read from. Asked that way, a room gets the
+    text entry whole, with the read narrowed to one person's thread and to a time (a key of its own would add a name to
+    the census under the recall cap)."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("has the plumber answered my text from this morning?", y.memory, TAB)
+    assert [e["key"] for e in found] == ["text"]
+    text = found[0]["text"]
+    assert "or one person's thread alone by their phone number or email address, from a time on or up to one" in text
+    assert "One person, or a time" in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    assert not abilities.asked("she answered the door", y.memory, TAB)
+
+
 def test_a_room_asked_to_type_into_a_field_it_focused_hears_the_type_way_and_the_web_component_form(tmp_path):
     """need-2026-11-09-74: a room asked to run a quote on a form drawn inside a web component saw the form only in a shot:
     the browser's read and its list of fields stopped at the page's footer, and a click by position focused the form's

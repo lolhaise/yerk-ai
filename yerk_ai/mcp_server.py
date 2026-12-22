@@ -117,7 +117,7 @@ class Daemon(Protocol):
     async def tool_email(self, room: str, ti: dict[str, Any]) -> dict[str, Any]: ...
     async def tool_github_state(self, room: str, branch_or_pr: str) -> dict[str, Any]: ...
     async def tool_page(self, room: str, req: dict[str, Any]) -> dict[str, Any]: ...
-    async def tool_texts(self, room: str, limit: int) -> dict[str, Any]: ...
+    async def tool_texts(self, room: str, limit: int, who: str, since: Any, until: Any) -> dict[str, Any]: ...
     async def tool_texting(self, room: str, op: str, person: str, value: str, said: str) -> dict[str, Any]: ...
     async def tool_attachments(self, room: str, message: str, name: str) -> dict[str, Any]: ...
     async def tool_zoom(self, room: str, path: str, x0: float, y0: float, x1: float, y1: float) -> dict[str, Any]: ...
@@ -628,16 +628,22 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json_out(await daemon.tool_email(caller_room(ctx), ti))
 
     @mcp.tool()
-    async def texts(limit: int = 0, *, ctx: Context) -> str:
+    async def texts(limit: int = 0, who: str = "", since: str | float = "", until: str | float = "", *, ctx: Context) -> str:
         """The owner's own recent texts (iMessage and SMS), newest first, read from the owner's Mac: use it to answer
         whether someone has texted, or what a text said. This only reads; it never sends one (that is `text`). `limit` how
-        many to return (12 unless you ask, up to 40). Each message has `who` (the other person's number or address, empty
-        for one the owner sent), `from_me`, `at` (epoch seconds) and `text`, its words, or `blank` saying why it has none:
-        say that, never that it was empty. The owner's Mac sleeps when its lid is shut on battery, so the texts are kept as
-        a copy on the box, refreshed whenever the Mac is awake: `as_of` says where this answer comes from. With `awake` true
-        it was just read from the Mac; with it false the Mac is asleep or away and the answer is the last copy, whose age
-        `as_of` gives, so say that time and do not pass a stale answer off as fresh."""
-        return json_out(await daemon.tool_texts(caller_room(ctx), limit))
+        many to return (12 unless you ask, up to 40). `who` one person's phone number or email address, for their thread
+        alone (their texts, and the owner's to them), however many others have written since: name it whenever the
+        question is about one person. `since` and `until`, each a date and time in the owner's zone ("2026-03-09 14:30")
+        or a message's `at`, for the texts from then on, or up to then. With any of the three the newest `limit` that match
+        are read, and `more` true says older ones match too: read on with `until` the oldest's `at`. Each message has `who`
+        (the other person's number or address, empty on some the owner sent), `from_me`, `at` (epoch seconds) and
+        `text`, its words, or `blank` saying why it has none: say that, never that it was empty. The owner's Mac sleeps
+        when its lid is shut on battery, so the texts are kept as a copy on the box, refreshed whenever the Mac is awake:
+        `as_of` says where this answer comes from. With `awake` true it was just read from the Mac; with it false the Mac
+        is asleep or away and the answer is the last copy, whose age `as_of` gives, so say that time and do not pass a
+        stale answer off as fresh; that copy is everyone's newest 40, and `as_of` says when it may end before a text asked
+        for by `who` or `since`."""
+        return json_out(await daemon.tool_texts(caller_room(ctx), limit, who, since, until))
 
     @mcp.tool()
     async def texting(op: str, person: str = "", value: str = "", said: str = "", *, ctx: Context) -> str:

@@ -544,15 +544,24 @@ out: say so, and never send it again unasked.
 ```text
 The owner's own recent texts (iMessage and SMS), newest first, read from the owner's Mac: use it to answer
 whether someone has texted, or what a text said. This only reads; it never sends one (that is `text`). `limit` how
-many to return (12 unless you ask, up to 40). Each message has `who` (the other person's number or address, empty
-for one the owner sent), `from_me`, `at` (epoch seconds) and `text`, its words, or `blank` saying why it has none:
-say that, never that it was empty. The owner's Mac sleeps when its lid is shut on battery, so the texts are kept as
-a copy on the box, refreshed whenever the Mac is awake: `as_of` says where this answer comes from. With `awake` true
-it was just read from the Mac; with it false the Mac is asleep or away and the answer is the last copy, whose age
-`as_of` gives, so say that time and do not pass a stale answer off as fresh.
+many to return (12 unless you ask, up to 40). `who` one person's phone number or email address, for their thread
+alone (their texts, and the owner's to them), however many others have written since: name it whenever the
+question is about one person. `since` and `until`, each a date and time in the owner's zone ("2026-03-09 14:30")
+or a message's `at`, for the texts from then on, or up to then. With any of the three the newest `limit` that match
+are read, and `more` true says older ones match too: read on with `until` the oldest's `at`. Each message has `who`
+(the other person's number or address, empty on some the owner sent), `from_me`, `at` (epoch seconds) and
+`text`, its words, or `blank` saying why it has none: say that, never that it was empty. The owner's Mac sleeps
+when its lid is shut on battery, so the texts are kept as a copy on the box, refreshed whenever the Mac is awake:
+`as_of` says where this answer comes from. With `awake` true it was just read from the Mac; with it false the Mac
+is asleep or away and the answer is the last copy, whose age `as_of` gives, so say that time and do not pass a
+stale answer off as fresh; that copy is everyone's newest 40, and `as_of` says when it may end before a text asked
+for by `who` or `since`.
 ```
 
 - `limit`: integer, default 0
+- `who`: string, default ""
+- `since`: string or number, default ""
+- `until`: string or number, default ""
 
 ## texting
 
