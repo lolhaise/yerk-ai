@@ -95,7 +95,8 @@ def test_setup_posts_the_check_and_a_post_a_group_each_switch_a_button_by_its_st
     assert ids == [[("yerk-setup:browser:off", "Turn off browser"), ("yerk-setup:research:on", "Turn on research")],
                    [("yerk-setup:email:on", "Turn on email"), ("yerk-setup:mail-watch:on", "Turn on mail-watch"),
                     ("yerk-setup:mail-codes:on", "Turn on mail-codes")],
-                   [("yerk-setup:openai:on", "Turn on openai"), ("yerk-setup:voice-notes:on", "Turn on voice-notes")], []]
+                   [("yerk-setup:openai:on", "Turn on openai"), ("yerk-setup:motion:on", "Turn on motion"),
+                    ("yerk-setup:voice-notes:on", "Turn on voice-notes")], []]
     assert all(len(row["components"]) <= 5 for p in posts for row in p.get("components") or [])
     assert y.ledger.db.execute("SELECT count(*) FROM outbound WHERE kind = 'setup-card'").fetchone()[0] == 5
     # anyone else, a room with people, a watched channel: one ephemeral line each, nothing posted
@@ -191,7 +192,7 @@ def via_server(y, monkeypatch, room, **args):
 
 def test_the_setup_tool_lists_in_an_owner_room_refuses_a_key_and_a_room_with_people_and_is_on_no_such_room_s_allow(y, monkeypatch):
     got = via_server(y, monkeypatch, ROOM, op="list")
-    assert got["ok"] and len(got["lines"]) == 13 and got["lines"][1].startswith(f"{words.NOTHING} research: off; on asks an Exa key.")
+    assert got["ok"] and len(got["lines"]) == 14 and got["lines"][1].startswith(f"{words.NOTHING} research: off; on asks an Exa key.")
     assert via_server(y, monkeypatch, ROOM, op="on", name="research") == {
         "ok": False, "error": "research asks for a key, and a key is never typed in a room: the owner turns it on with its button on "
                               "/setup's card, or with `yerk setup on research` in a terminal"}

@@ -256,6 +256,9 @@ YERKD_WORDS = {
                            "chrome-headless-shell, chromium, chromium-browser, google-chrome and chrome on the daemon's PATH, else the "
                            "newest headless shell and then the newest full Chromium Playwright keeps in its cache folder); a path that "
                            "is no program is said, never passed over"},
+    "video": {"motion": "true: the watch tool also has Gemini read what moves in a video, its picture and sound together with its "
+                        "transcript, in the owner's rooms alone: a small copy of the video goes to Google on secrets/gemini.key, a "
+                        "spend row a read (default false; `yerk setup on motion` writes it and `off motion` takes it out)"},
     "memory": {"root": "the memory tree, in the private folder (default: its memory/)",
                "also": "more roots the owner's rooms recall, each in the private folder or absolute (a room's own `also` narrows them)",
                "exclude": "paths the index leaves out", "interval": "the least seconds between the index's passes (default 2)",

@@ -284,7 +284,7 @@ def test_watchs_transcript_refused_for_cost_names_no_amount_in_a_room_with_peopl
     transcript, names no amount in a room with people and the figures in an owner room, as before."""
     minutes = big_chunks(monkeypatch)
 
-    def run_file(video, frames, root, hear, home=None, at=None):         # no frames: the transcript step alone, watch's own
+    def run_file(video, frames, root, hear, home=None, at=None, see=None):    # no frames: the transcript step alone, watch's own
         text, kept, note = watch.heard(video, hear, at)
         return {"ok": True, "slug": video.stem, "seconds": 60, "frames": [], "source": "", "transcript": text, "note": note}, 0.0
     monkeypatch.setattr(watch, "run_file", run_file)

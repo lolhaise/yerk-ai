@@ -419,20 +419,21 @@ def test_list_says_each_entry_state_first_browser_off_then_on_research_naming_it
     monkeypatch.setattr(setup.shutil, "which", found("claude", "node", "bwrap"))
     assert setup.listing(priv, state) == 0
     out = lines(capsys)
-    assert len(out) == 13 and out[-1] == ("yerk setup on NAME or off NAME turns one on or off; /setup in Discord shows the same, "
+    assert len(out) == 14 and out[-1] == ("yerk setup on NAME or off NAME turns one on or off; /setup in Discord shows the same, "
                                           "a button each")
     assert out[0] == f"{words.NOTHING} browser: off. Pages, search and pictures from the web, and a browser that opens, reads and fills pages"
     assert out[1] == (f"{words.NOTHING} research: off, needs browser on; on asks an Exa key. Research with its sources, and a page "
                       "watched until it says yes")
     assert out[3] == (f"{words.DONE} desktop-browser: no switch: set up by hand in the private folder. Your own Chrome, signed in, "
                       "for logins, site accounts and buying")
-    assert out[11] == (f"{words.WORKING} self-upgrades: no switch: a later build turns it on. Builds its own upgrades from what you "
+    assert out[9] == f"{words.NOTHING} motion: off. What moves in a video, its picture and sound read together by Gemini, in your own rooms"
+    assert out[12] == (f"{words.WORKING} self-upgrades: no switch: a later build turns it on. Builds its own upgrades from what you "
                        "ask for, each merged after a check")
     assert out[6] == (f"{words.NOTHING} mail-codes: off; on asks a Gmail address made for the codes alone and an app password for "
                       "it, made in that Google account. The codes sites mail a room's person, read from a mailbox of their own, "
                       "never their inbox")
     assert [x.split(":")[0].split(" ")[1] for x in out[:-1]] == ["browser", "research", "live-page", "desktop-browser", "email", "mail-watch",
-                                                                 "mail-codes", "texting", "openai", "voice-notes", "documents", "self-upgrades"]
+                                                                 "mail-codes", "texting", "openai", "motion", "voice-notes", "documents", "self-upgrades"]
     packages(bare)
     assert setup.on(priv, state, run=stand_in()) == 0
     capsys.readouterr()
