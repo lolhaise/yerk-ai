@@ -378,6 +378,7 @@ def test_t6_a_restart_with_a_side_question_out_starts_no_turn_and_the_unanswered
     row = one.row(701)
     assert (row["state"], row["answered"], row["note"]) == (ASIDE, None, None)
     one.room.shutdown()
+    until(lambda: not [t for t in threading.enumerate() if t.name.startswith("side-")])     # a killed yerkd's thread says nothing more
     monkeypatch.setenv("FAKE_CLAUDE_SIDE", "")
     turns = len(one.turns())
     with caplog.at_level(logging.INFO):
