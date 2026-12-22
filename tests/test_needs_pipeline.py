@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 from pathlib import Path
@@ -80,7 +81,10 @@ def pipe(tmp_path, monkeypatch):
     y.pipeline.tree = tmp_path / "no-checkout"            # a need going live never deletes a branch in the checkout under test
     rooms = {r: Rec() for r in ("example-room", "her-room")}
     y.channels.update(rooms)
-    return y, rec, hub, units, rooms
+    yield y, rec, hub, units, rooms
+    for t in threading.enumerate():                       # a room a relay woke ends before its test does: what it says (here that it has no
+        if t.name in {f"room-{r}" for r in y.rooms}:      # work folder) went into the output of whichever test came next, red there one day
+            t.join(5)
 
 
 def end(y, wid: str, first: str, ok: bool = True) -> None:
