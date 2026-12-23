@@ -668,8 +668,8 @@ def trusted(conf: dict[str, Any]) -> bool:
 
 def room_tools(name: str, conf: dict[str, Any]) -> list[str]:
     """The built-in tools a room's Claude Code gets (--tools): rooms.toml's, and Write and Edit after them for a room with
-    people that reads files (Read), where its list leaves them out (a person's room is made with Read, Grep and Glob alone,
-    trusted when the room it is made like is), so it keeps files of its own: they land in its work folder alone, the one
+    people that reads files (Read), where its list leaves them out (a person's room is made with Read, Grep and Glob alone
+    unless the room it is made like has a trusted shell, whose tools it takes), so it keeps files of its own: they land in its work folder alone, the one
     folder the daemon's Edit rule covers when its own list writes nothing (writes_own), and a write anywhere else is asked with
     nobody at the keyboard to say yes. An owner room and a room with no Read get their list as written."""
     tools = [str(t) for t in conf.get("tools") or []]

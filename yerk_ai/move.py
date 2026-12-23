@@ -24,7 +24,7 @@ import discord
 
 from . import context, memory, words
 from .channels.discord import REPLY_MAX, file_type, safe_name
-from .config import REPO, added, budgets, load_toml, people, private_dir, room_id, rooms, state_dir, toml_value, write_private
+from .config import REPO, added, budgets, load_toml, people, private_dir, room_id, rooms, state_dir, toml_value, trusted, write_private
 
 MAX_FILE = 25_000_000                               # bytes: a larger attachment is named in its line, not saved
 HOOK = "yerk-test-sender"                           # the test webhook, named as `yerk setup-room` names it
@@ -107,6 +107,17 @@ def let_in(ows: list[dict[str, Any]], guild: Any, owner: Any, bot: Any, roles: l
     return [o for o in got if str(o["id"]) != str(person)] + [{"id": str(person), "type": 1, "allow": str(allow), "deny": "0"}]
 
 
+def as_like(t: dict[str, Any], like: dict[str, Any]) -> dict[str, Any]:
+    """The template as a room made like `like` takes it: one whose shell is trusted (config.trusted) gives the template's
+    `trusted` keys as well, those it has, neither dropped nor set over: its tools and its own sandbox table, the denies and
+    the network allowlist written for its shell (config.unwalled let that table hold nothing else), so the new room runs
+    the same tools inside the same ones from its first process, with no line written into rooms.toml after it and no
+    restart to read one. Any other room's are dropped and set as the template says, and so are a template's with no such
+    key (the owner's)."""
+    keep = [k for k in t.get("trusted", []) if k in like] if trusted(like) else []
+    return t | {"drop": [k for k in t["drop"] if k not in keep], "set": {k: v for k, v in t["set"].items() if k not in keep}}
+
+
 def block_of(t: dict[str, Any], like: dict[str, Any], fill: dict[str, str]) -> dict[str, Any]:
     """The room it is made like, less the template's `drop`, with the template's [set] written over it, filled in."""
     put = {k: [x.format(**fill) for x in v] if isinstance(v, list) else v.format(**fill) if isinstance(v, str) else v
@@ -126,9 +137,10 @@ def own(t: dict[str, Any], key: str, text: str, was: str, fill: dict[str, str]) 
 
 
 def toml_lines(head: str, table: dict[str, Any]) -> list[str]:
-    """A table the way rooms.toml writes one: its keys, then each sub-table under its own header."""
+    """A table the way rooms.toml writes one: its keys, then each sub-table under its own header; an empty one its header
+    alone, so a block that holds one loads as it was built."""
     keys = [f"{k} = {toml_value(v)}" for k, v in table.items() if not isinstance(v, dict)]
-    out = [f"[{head}]", *keys, ""] if keys else []
+    out = [f"[{head}]", *keys, ""] if keys or not table else []
     for k, v in table.items():
         if isinstance(v, dict):
             out += toml_lines(f"{head}.{k}", v)
@@ -181,7 +193,8 @@ async def add(a: argparse.Namespace, say: Callable[[str], None] = print) -> int:
     """Each step said as it is done, or as it would be with --dry-run; the block loads and passes the daemon's people
     guard before anything changes. A second run finds what the first made, keeps it, and tops the history up. No
     `source`: a new room, nothing read or filed; `hook` false: no test webhook; `who` and `owner`: the person template's
-    sentence on who the person is and the owner's name, else its placeholders; `voice_text`: the voice itself. `fresh`, the
+    sentence on who the person is and the owner's name, else its placeholders; `voice_text`: the voice itself. A room made
+    like one whose shell is trusted takes that room's tools and its own sandbox table too (as_like). `fresh`, the
     new_room tool's road: no file of the room it is made like is read (the template's [new] persona and rulebook), its own
     name or folders in a value it gives stop it, the channel lets in @everyone's overwrite, the bot, the owner and the
     person alone (let_in), and a failure after the channel is made deletes it and puts what it wrote back (`a.undone`, and
@@ -204,6 +217,7 @@ async def add(a: argparse.Namespace, say: Callable[[str], None] = print) -> int:
               f"--like: {like or 'none'} is no {'person' if a.person else 'owner'} room on Discord to make {room} like",
               file=sys.stderr)
         return 2
+    t = as_like(t, rs[like])                        # a trusted room's tools and its own sandbox table come with its wall
     own_dirs = [str(context.layer_dir(priv, rs[like])), str(priv / str(rs[like].get("layer", "."))), str(state / "rooms" / like / "work"),
                 str((state / "rooms" / like / "work").resolve())]                 # its layer and its work folder, as given and resolved
     if fresh and (key := carried(t, renamed(rs[like], like, room), like, own_dirs)):
