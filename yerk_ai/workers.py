@@ -42,6 +42,11 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   done mark and "finished clean" over the report's first line, or "finished clean, nothing to add" when
   that line is the token too, no rows, the footer as ever; and no relay turn, whoever started it (the
   tool, `yerk worker start` in a script), the ledger saying why. A job's worker names its job in its footer.
+- No card (need 216: a room's short checks inside one turn each left a settled card in the chat above its answer): the tool's
+  start with `card` false is a short worker, SHORT_CAP minutes at most, of which nothing is posted, in line, running or
+  ended: no card (_show), no relay turn (tell), no line when it dies on its account's limit, and no second start then
+  (Yerkd.worker_limit). Its worker.json says so (uncarded), so a restart posts none either. Its result is its room's alone: the
+  tool's `wait` returns when a worker ends, or after WAIT seconds, with what `report` gives and its last message.
 - One heavy worker per account ([workers] per_account, default 1): a worker of no need whose account is busy starts on the
   first other account in accounts.toml's order with room for it, not resting for its model and its week under WEEK_CEILING,
   its answer and card saying where and why (move); with none it waits in line,
@@ -132,6 +137,12 @@ from .usage import reset_at
 log = logging.getLogger("yerk.workers")
 UNIT = "yerk-worker-"
 UNSTARTED = "the unit never started; the card says so"   # a worker that did not start: why no relay
+NO_CARD = "started with no card: its result is its room's to read (`worker` wait)"   # one with no card (uncarded): why no relay
+SHORT_CAP = 5.0                                # minutes a worker with no card runs at most: a short check inside a turn
+# seconds one `wait` waits for a worker's end, under the five minutes Claude Code gives by default to a call to an HTTP MCP
+# server that sends nothing meanwhile and the ten a room's call to Yerk's has (mcp_server.room_config), and seconds between
+# its looks at the ledger
+WAIT, WAIT_STEP = 240.0, 0.5
 EXIT, TASKS, REPORT, PROBLEMS = "exit.json", "TASKS.md", "REPORT.md", "problems.jsonl"
 # a worker's git worktrees in its folder, by the names every need brief gives them (needs.py): `wt`, Yerk's, and
 # `<plug-in>-wt`, a plug-in's; an owner room's Read, Grep and Glob reach them, and the worker's own files too except in a sealed room (Yerkd.worker_reads)
@@ -1825,14 +1836,25 @@ def relay_line(row: dict[str, Any]) -> str:
     return words.SUB + saved.format(id=row["id"])
 
 
-def started_for(row: dict[str, Any]) -> str:
-    """Who a worker was started for, from its worker.json (in its folder: `staging`, else its report's); "" when none. Read
+def spec_of(row: dict[str, Any]) -> dict[str, Any]:
+    """A worker's worker.json (in its folder: `staging`, else its report's); {} when there is none or it is not one. Read
     here, not through the launcher's class, which a test or a stand-in daemon replaces."""
     try:
         spec = json.loads((Path(str(row.get("staging") or Path(str(row["report"])).parent)) / "worker.json").read_text())
     except (OSError, ValueError):
-        return ""
-    return str(spec.get("audience") or "") if isinstance(spec, dict) else ""
+        return {}
+    return spec if isinstance(spec, dict) else {}
+
+
+def started_for(row: dict[str, Any]) -> str:
+    """Who a worker was started for, from its worker.json (spec_of); "" when none."""
+    return str(spec_of(row).get("audience") or "")
+
+
+def uncarded(row: dict[str, Any]) -> bool:
+    """A worker started with no card (start's `card` false), as its worker.json says (spec_of): nothing of it is posted in its
+    room, and its result is read with `wait`. One a restart found is known too; False when none says so."""
+    return spec_of(row).get("card") is False
 
 
 def kind_of(row: dict[str, Any]) -> str:
@@ -2150,7 +2172,7 @@ class Workers:
         return False
 
     async def _show(self, row: dict[str, Any], end: dict[str, Any] | None = None) -> None:
-        if (ch := self.channels.get(row["room"])) is None:
+        if (ch := self.channels.get(row["room"])) is None or uncarded(row):   # one with no card: nothing posted, whatever its state
             return
         kept = bool(self.withheld(row))                     # its room answers others now: no row of its, no line of its report
         text = card_text({**row, "line": self.place(row)}, [] if kept else tasks_of(Path(row["tasks"])), {**end, "result": ""} if kept and end else end,
@@ -2174,7 +2196,7 @@ class Workers:
         lists, reads and stops its own workers only, another room's answered as an id that is no worker's. `hand`: the command
         line's start (/control), its worker.json marked so (`hand`), which a limit death never moves (Yerkd.worker_limit)."""
         action, wid = str(req.get("action", "")), str(req.get("id", ""))
-        if people and action in ("stop", "report") and (self.ledger.worker_get(wid) or {}).get("room") != caller:
+        if people and action in ("stop", "report", "wait") and (self.ledger.worker_get(wid) or {}).get("room") != caller:
             return {"ok": False, "error": f"no worker {wid!r}"}
         if people and action == "start":
             running = next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == caller), None) or self.starting.get(caller)
@@ -2183,7 +2205,7 @@ class Workers:
                 return {"ok": False, "line": line}
             return await self.start(caller, str(req.get("brief") or ""), cap_minutes=float(req.get("cap_minutes") or 0),
                                     tasks=list(req.get("tasks") or []), effort=str(req.get("effort") or ""),
-                                    addons=[str(a) for a in req.get("addons") or []], people=True)
+                                    addons=[str(a) for a in req.get("addons") or []], people=True, card=req.get("card") is not False)
         if action == "start":
             room = str(req.get("room") or caller) or (next(iter(self.rooms)) if len(self.rooms) == 1 else "")
             return await self.start(room, str(req.get("brief") or ""),
@@ -2191,9 +2213,12 @@ class Workers:
                                     str(req.get("model") or ""), float(req.get("cap_minutes") or 0),
                                     list(req.get("tasks") or []), effort=str(req.get("effort") or ""),
                                     addons=[str(a) for a in req.get("addons") or []], now=req.get("now") is True,
-                                    stay=req.get("stay") is True, more={"hand": True} if hand else None)
+                                    stay=req.get("stay") is True, more={"hand": True} if hand else None,
+                                    card=req.get("card") is not False)
         if action == "stop":
             return await self.stop(str(req.get("id", "")))
+        if action == "wait":
+            return await self.wait(caller, wid)
         if action == "list":                             # its own room's session reads no line of a report withheld from it
             session = self.calling(caller)               # or briefed for others than that session was made for (read once)
             return {"ok": True, "workers": [{**r, "result": ""} if r["room"] == caller and self.withheld(r, session) else r
@@ -2202,7 +2227,30 @@ class Workers:
             if (row := self.ledger.worker_get(wid)) and row["room"] == caller and self.withheld(row, self.calling(caller)):
                 return {"ok": False, "line": words.WORKER_HELD.format(id=wid)}
             return await asyncio.to_thread(report, self.ledger, wid)
-        return {"ok": False, "error": f"no action {action!r}; actions: start, list, stop, report"}
+        return {"ok": False, "error": f"no action {action!r}; actions: start, list, stop, report, wait"}
+
+    async def wait(self, caller: str, wid: str) -> dict[str, Any]:
+        """`worker` wait: the answer once worker `wid` has ended, as the ledger says (its settle's write, its report carried to
+        its record before it), or after WAIT seconds, whichever is first. Ended: what `report` gives, withheld as `report`
+        withholds, and its last message (`said`, as long as the report's text at most). Still going: its state, and one line
+        saying how far it is and to wait again. How a worker with no card (uncarded) hands its result to its room alone; any
+        worker's id is taken, a carded one's relay coming as ever."""
+        if (row := self.ledger.worker_get(wid)) is None:
+            return {"ok": False, "error": f"no worker {wid!r}"}
+        until = time.monotonic() + WAIT
+        while not row["finished"] and time.monotonic() < until:
+            await asyncio.sleep(WAIT_STEP)
+            row = self.ledger.worker_get(wid) or row
+        if not row["finished"]:
+            live = self.live.get(wid) or row
+            so_far = ((words.WAITING_PC if live.get("held") else words.WAITING_ACCOUNT) if live.get("waiting")
+                      else words.of_cap(time.time() - float(row["started"]), float(row["cap"])))
+            return {"ok": True, "id": wid, "state": "waiting" if live.get("waiting") else "running",
+                    "line": words.WORKER_WAIT_ON.format(id=wid, so_far=so_far)}
+        if row["room"] == caller and self.withheld(row, self.calling(caller)):
+            return {"ok": False, "line": words.WORKER_HELD.format(id=wid)}
+        out = await asyncio.to_thread(report, self.ledger, wid)
+        return {**out, "said": (await asyncio.to_thread(last_message, Path(row["staging"])))[:6000]} if out.get("ok") else out
 
     # the machine's hold ([workers] hold, else [needs] hold): a worker's start waits in line while it holds
     def refused(self) -> str:
@@ -2258,13 +2306,15 @@ class Workers:
                     cap_minutes: float = 0.0, tasks: list[str] | None = None, job: str = "",
                     more: dict[str, Any] | None = None, effort: str = "", addons: list[str] | None = None,
                     now: bool = False, people: bool = False, made: Callable[[str], Any] | None = None,
-                    stay: bool = False) -> dict[str, Any]:
+                    stay: bool = False, card: bool = True) -> dict[str, Any]:
         """`more`: keys the daemon's own callers add to worker.json (never the tool's or the command line's), none replacing one.
         `made`: told the worker's id once its row is in the ledger, before any launch of it reads it (a job's run names it then).
         A start whose own launch a launch hook held answers `held` (its words), never an error: nothing failed.
         `now`: a run the owner asked for now never waits: past the hold ([workers] hold), and past its account's line, on another
         account with room (move) or, with none, past per_account on the one with the fewest running (fewest), its card saying so.
         `stay`: it must have its own account: never moved, it waits in that account's line (given `now`, starts there past it).
+        `card` False: a short worker with no card (uncarded): SHORT_CAP minutes at most, nothing of it posted in its room, its
+        answer's `next` saying its result is read with `wait`; its line, its account and the hold are any worker's.
         `addons`: the room's own add-on tools the worker gets (room_addons), refused whole when one is not given; the room's
         worker_addons come with every start, whoever calls it (with_defaults).
         With [workers] scratch it stands in a folder made for it on that disk, its ground, beside its record `d`; with the disk not
@@ -2341,7 +2391,8 @@ class Workers:
         if off:                                             # said as a problem of its own (file_problems), before its server can add one
             (d / PROBLEMS).write_text(json.dumps({"at": int(time.time()), "kind": "other", "what": words.SCRATCH_ROOT.format(why=off)}) + "\n")
         own: dict[str, Any] = {"ground": str(stand)} if stand != d else {}   # in its spec and its start's answer
-        cap = (min(cap_minutes if cap_minutes > 0 else PEOPLE_CAP, PEOPLE_CAP) if people else cap_minutes or self.conf.cap_minutes) * 60
+        most = min(SHORT_CAP, PEOPLE_CAP) if not card else PEOPLE_CAP if people else 0.0     # minutes at most; 0: what is asked
+        cap = (min(cap_minutes if cap_minutes > 0 else most, most) if most else cap_minutes or self.conf.cap_minutes) * 60
         report, tasks_md = d / REPORT, d / TASKS
         bind, yerk = str((more or {}).get("bind") or ""), [t for t in WORKER_TOOLS if t in self.conf.yerk_tools]   # one list: words, worker.json, server
         hide = self.launcher.hides({**(more or {}), "room": room})            # [workers] home: as the unit will read it
@@ -2355,8 +2406,9 @@ class Workers:
             f"You are a Yerk AI worker: a headless Claude Code run with one brief, started from room {room}.\n"
             f"- Your folder is {stand}. Write your files there unless the brief names another place.\n"
             f"- Keep {stand / TASKS} as your checklist: one \"- [ ] step\" line per step, ticked \"- [x]\" the moment "
-            "it is done. The room's card shows these lines as you tick them.\n"
-            f"- Write your report to {stand / REPORT}. Its first line is the one-line result; the card shows it.\n"
+            "it is done." + (" The room's card shows these lines as you tick them.\n" if card else "\n")
+            + f"- Write your report to {stand / REPORT}. Its first line is the one-line result"
+            + ("; the card shows it.\n" if card else ": you have no card in the room's chat, and the room reads the report when you end.\n")
             + (ON_DISK.format(report=report) if own else "")
             + "- Your last message is the deliverable: end with it, no tool call after it.\n"
             "- You have no room session and no subagents. Of Yerk AI's tools you have mcp__yerk__problem, for a brief or a machine that looks broken, "
@@ -2388,6 +2440,8 @@ class Workers:
                 "settings": str(gate_settings(d, clamped_window(self.conf.compact_window) if self.conf.compact_window is not None
                                               else self.window(room) if self.window else 0, walled_shell(conf, own_token(acct), work) if people else None))}
         spec.update({k: v for k, v in (more or {}).items() if k not in spec})
+        if not card:                                         # the start's own, over any key of `more`: read by uncarded
+            spec["card"] = False
         if yerk:
             spec["yerk_tools"] = yerk
         if given[1]:
@@ -2434,7 +2488,7 @@ class Workers:
             self._spawn(self._problems(row))                # why it works on the root, told now and not at its end
         out = {"ok": True, "id": wid, "unit": row["unit"], "room": room, "account": acct.name, "model": model, "effort": effort,
                "staging": str(d), **own, "report": str(report), "tasks": str(tasks_md), "cap_minutes": cap / 60,
-               **({"addons": given[1]} if given[1] else {}),
+               **({"addons": given[1]} if given[1] else {}), **({} if card else {"next": words.WORKER_NO_CARD}),
                **({"moved": row["moved"]} if row.get("moved") and not people else {}),   # where it went and why; a room with people: no account named
                **({"unseen": unseen, "unseen_note": words.WORKER_UNSEEN.format(
                    paths=words.few(unseen), work=self.state / "rooms" / (bind or room) / "work")}
@@ -2794,6 +2848,10 @@ class Workers:
                     return
             except Exception:                                # a hook that fails never loses the relay
                 log.exception("worker %s: a completion hook failed", row["id"])
+        if uncarded(row):                                    # its result is its room's to read: no relay turn, however it ended
+            self.ledger.worker_set(row["id"], relay="skipped", relay_note=NO_CARD)
+            log.info("worker %s: relay skipped: it was started with no card", row["id"])
+            return
         if end["quiet"]:                                     # nothing to tell: no relay turn, as a job's NO_REPLY is silence
             self.ledger.worker_set(row["id"], relay="skipped", relay_note="the worker answered NO_REPLY")
             log.info("worker %s: relay skipped: it answered NO_REPLY", row["id"])

@@ -116,7 +116,7 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
         "zoom": "zooming in on {what}", "show": "putting {what} on your screen", "picture": "drawing with {what}",
         "todowrite": "updating the plan", "task": "handing off {what}", "agent": "handing off {what}", "toolsearch": "loading a tool"}
 WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "stop": "stopping worker {id}",
-               "report": "reading worker {id}'s report"}
+               "report": "reading worker {id}'s report", "wait": "waiting for worker {id}"}
 JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "list": "listing the jobs",
             "standing": "the owner's standing word on jobs"}
 # a config call's row, by its kind alone: no argument's text is ever on it (a `file` or a `name` can hold an address or a key)
@@ -434,6 +434,10 @@ FOLD = ("\"{text}\" came in while you were answering, and your reply does not sa
         "name, the thing), so the person can see it was read; a correction replaces the question it corrects.")
 FILLER = frozenset("yes no ok okay yeah yep nah nope ty thx thanks pls lol nvm sure cool bet idk wait hmm same".split())   # no content
 WORKER_OWN_ROOM = "a room starts workers for itself only, not for {room}"
+# a worker started with no card (`worker` start's `card` false, need 216): what its start answers, and what a `wait` that
+# ran its whole time says of one still going (`so_far`: its time against its cap, or what it waits for)
+WORKER_NO_CARD = "no card and no relay: nothing of it is posted, so its result is yours alone, from `worker` wait with its id"
+WORKER_WAIT_ON = "worker {id} has not ended yet ({so_far}): call wait again for its result"
 # a room with people behind its own wall (Yerkd.people) starts its own workers within these limits (Workers.handle)
 WORKER_HERE_ACCOUNT = "a worker from this room takes no account: start it again without one"
 WORKER_HERE_MODEL = "a worker from this room runs on this room's own model: start it again without one"
