@@ -151,7 +151,8 @@ parentPort.postMessage({ begun: true });
 if (!workerData.plain) ${line};
 parentPort.postMessage({ read: extractHtmlRegex(workerData.html, workerData.opts.extractMode) });
 `);
-function endedFromOutside() { // the reader's own thread, ended at its first word, which says that it has begun
+function endedFromOutside() { // the reader's own thread, ended at its first word, which says that it has begun (over a slow page: it reads an
+  // ordinary one to its end before a busy machine has heard that word)
   const first = ({ worker }) => {
     unsubscribe("worker_threads", first);
     worker.once("message", () => worker.terminate());
@@ -159,18 +160,18 @@ function endedFromOutside() { // the reader's own thread, ended at its first wor
   subscribe("worker_threads", first);
   return reader;
 }
-for (const [how, make] of [
+for (const [how, make, page = ARTICLE, words = "The boats came in early"] of [
   ["it throws", () => dyingBy("throws", `throw new Error("the reader broke")`)],
   ["it ends with no word", () => dyingBy("ends", "process.exit(1)")],
-  ["the reader's own thread, ended over the page", endedFromOutside],
+  ["the reader's own thread, ended over the page", endedFromOutside, SLOW["2,000 spans inside 512 nested divs"], WORDS.trim()],
 ]) {
   test(`a page whose thread died is read by the plain-text reader, never in place: ${how}`, async () => {
     const dying = await make();
     const before = started;
-    const { ex, ms } = await timed(() => dying.extractHtml(ARTICLE, { url: URL_ }));
-    assert.deepStrictEqual(ex, reader.extractHtmlRegex(ARTICLE));
+    const { ex, ms } = await timed(() => dying.extractHtml(page, { url: URL_ }));
+    assert.deepStrictEqual(ex, reader.extractHtmlRegex(page));
     assert.equal(ex.extractor, "regex");
-    assert.match(ex.content, /The boats came in early/);
+    assert.ok(ex.content.includes(words), ex.content.slice(0, 200));
     assert.equal(started - before, 2, "one thread for the page, one for its plain text");
     assert.ok(ms < 5000, `${ms.toFixed(0)} ms: it waited for a clock`);
     await noThreadLeft();
