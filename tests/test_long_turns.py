@@ -136,6 +136,98 @@ def test_the_ten_turns_in_line_behind_a_long_one_wait_for_its_copy_and_a_persons
                          "1000000 tokens") and len(lines(caplog, "waits for the copy that compacts")) == 1
 
 
+@pytest.mark.parametrize("mid, before, steps, after", [
+    ("note-1", 811301, (9000, 21000, 14000, 30000, 12111, 18000, 7000, 5000), 927412),
+    ("relay-aaaa01", 702842, (41000, 38000, 52000, 27192, 44000, 31000, 19000, 5000), 960034)])
+def test_a_long_turn_nobody_waits_for_has_the_copy_made_first_and_ends_small(y, tmp_path, caplog, mid, before, steps, after):
+    """The first two cases: a note's turn that began at 811,301 and ended at 927,412, and a worker's report's that began at 702,842 and
+    ended at 960,034, each compacted with the room held (160 s and 174 s). Neither size had a copy of its own: both are under the
+    copy's band. Here the copy is made as the turn is next, and the same work ends on the session that copy became."""
+    assert before + sum(steps) == after
+    room = room_in(y)
+    with caplog.at_level(logging.INFO):
+        say(y, room, "1", f"CONTEXT:{before} hello")
+        wait_idle(room)
+        live = room.rp.session_id
+        assert room.fork is None                                # no copy as that turn ended
+        own(y, mid, f"STEPS:{','.join(map(str, steps))} TELL:0 the long job")
+        look(y)
+        pumping(y, lambda: state(y, mid) == "answered")
+        wait_idle(room)
+    assert turns(y) == [("1", "ok", before), (None, "compacted", SMALL), (mid, "ok", SMALL + sum(steps))]
+    assert room.rp.session_id == bound(tmp_path) != live and compactions(tmp_path) == 1 and not held(caplog)
+    assert lines(caplog, f"room {ROOM}: a turn of Yerk AI's own is next at {before} of its 1000000 tokens, {967000 - before} under Claude "
+                         "Code's line, compacting a copy")
+
+
+def test_a_persons_message_while_the_copy_made_first_compacts_runs_at_once_and_the_turn_comes_after_it(y, tmp_path, gate, caplog):
+    room = room_in(y, chan=(chan := Chan()))
+    with caplog.at_level(logging.INFO):
+        say(y, room, "1", "CONTEXT:700000 hello")
+        wait_idle(room)
+        live = room.rp.session_id
+        own(y, "note-1", "STEPS:5000,6000 TELL:0 the job")
+        own(y, "watch-1", "TELL:70 found")
+        assert room.fork is not None and not room.busy and [state(y, m) for m in ("note-1", "watch-1")] == ["received"] * 2
+        assert say(y, room, "2", "TELL:900 and you?") == "started"
+        until(lambda: state(y, "2") == "answered")
+        wait_idle(room)
+        assert room.rp.session_id == live and room.fork is not None and room.context == 700900 and len(chan.replies) == 2
+        gate.set()
+        pumping(y, lambda: state(y, "watch-1") == "answered")
+        wait_idle(room)
+    assert [t for t in turns(y) if t[1] == "ok"] == [("1", "ok", 700000), ("2", "ok", 700900), ("note-1", "ok", SMALL + 11000),
+                                                     ("watch-1", "ok", SMALL + 11070)]
+    assert compactions(tmp_path) == 1 and not held(caplog) and "and you?" in (tmp_path / "stdin.jsonl").read_text().splitlines()[-2]
+
+
+def test_a_room_whose_process_was_closed_starts_it_for_the_copy_and_a_message_waits_for_that_start_alone(y, tmp_path, gate, caplog):
+    """After 30 quiet minutes a room's process is closed, and a copy is made of a live one alone: the room's starts first, as the idle
+    compaction starts it. In nine days of that busy room 25 of its 179 turns of this kind came to a session of half its window or
+    more after such a quiet."""
+    room = room_in(y)
+    with caplog.at_level(logging.INFO):
+        say(y, room, "1", "CONTEXT:640000 hello")
+        wait_idle(room)
+        live = room.rp.session_id
+        assert room.reap_idle(force=True) and room.rp is None
+        own(y, "note-1", "TELL:300 the job")
+        until(lambda: room.fork is not None)
+        wait_idle(room)
+        look(y)
+        assert state(y, "note-1") == "received" and room.rp.session_id == live
+        assert say(y, room, "2", "TELL:40 and you?") == "started"
+        until(lambda: state(y, "2") == "answered")
+        wait_idle(room)
+        gate.set()
+        pumping(y, lambda: state(y, "note-1") == "answered")
+        wait_idle(room)
+    assert room.context == SMALL + 300 and room.rp.session_id != live and compactions(tmp_path) == 1 and not held(caplog)
+
+
+def test_one_copy_a_growth_a_session_that_stays_big_after_its_compaction_makes_no_second(y, tmp_path, monkeypatch, caplog):
+    """The compaction leaves the session at the share or over it: the turn that waited starts on it, and so does the next one that
+    comes before a turn grew it."""
+    monkeypatch.setenv("FAKE_CLAUDE_POST", "600000")
+    room = room_in(y)
+    with caplog.at_level(logging.INFO):
+        say(y, room, "1", "CONTEXT:700000 hello")
+        wait_idle(room)
+        own(y, "note-1", "TELL:300 the job")
+        pumping(y, lambda: state(y, "note-1") == "answered")
+        wait_idle(room)
+    assert turns(y) == [("1", "ok", 700000), (None, "compacted", 600000), ("note-1", "ok", 600300)] and compactions(tmp_path) == 1
+
+
+def test_a_copy_that_cannot_even_be_asked_for_costs_the_turn_nothing(y, monkeypatch, caplog):
+    room = room_in(y)
+    say(y, room, "1", "CONTEXT:700000 hello")
+    wait_idle(room)
+    monkeypatch.setattr(room, "_answers_now", lambda: 1 / 0)
+    y.workers.waiting[ROOM] = [Inbound("watch-1", "yerk", "TELL:100 found", cap=1500, alone=True)]
+    assert y.workers.copying(y.workers.waiting[ROOM], room) is False and lines(caplog, "no copy could be made ahead of watch-1")
+
+
 def test_a_workers_report_that_waits_for_a_copy_says_so_in_its_row(y, gate):
     y.ledger.worker_add(id="aaaa01", room=ROOM, account="one", unit="u", staging="/nowhere", started=time.time())
     room = room_in(y)
@@ -152,32 +244,33 @@ def test_a_workers_report_that_waits_for_a_copy_says_so_in_its_row(y, gate):
     assert y.ledger.worker_get("aaaa01")["relay"] == "sent" and room.context == SMALL + 10
 
 
-def test_a_copy_that_fails_or_takes_over_five_minutes_lets_the_turn_start_on_the_live_session(y, tmp_path, gate, caplog, monkeypatch):
+@pytest.mark.parametrize("size", [820000, 700000], ids=["the turn's end made the copy", "it was made first"])
+def test_a_copy_that_fails_or_takes_over_five_minutes_lets_the_turn_start_on_the_live_session(y, tmp_path, gate, caplog, monkeypatch, size):
     """Bounded: one copy before one turn, and COPY_FIRST_MOST seconds of it."""
     monkeypatch.setenv("FAKE_CLAUDE_COMPACT_FAIL", "1")
     room = room_in(y)
     with caplog.at_level(logging.INFO):
-        say(y, room, "1", "CONTEXT:820000 the long job")
+        say(y, room, "1", f"CONTEXT:{size} the long job")
         wait_idle(room)
-        until(lambda: room.fork is not None)
         live = room.rp.session_id
         own(y, "watch-1", "TELL:100 found")
+        until(lambda: room.fork is not None)
         look(y)
         assert state(y, "watch-1") == "received" and not room.busy
         gate.set()                                            # the copy's compaction comes back failed
         pumping(y, lambda: state(y, "watch-1") == "answered")
         wait_idle(room)
-        assert room.rp.session_id == live and room.context == 820100
+        assert room.rp.session_id == live and room.context == size + 100
         assert lines(caplog, "is dropped after") and lines(caplog, "starts on the live session: the copy failed or was dropped")
         gate.clear()                                          # the next copy, one that takes its time
-        until(lambda: room.fork is not None)
         own(y, "watch-2", "TELL:100 found more")
+        until(lambda: room.fork is not None)
         look(y)
         assert state(y, "watch-2") == "received" and not room.busy
         monkeypatch.setattr("yerk_ai.room.COPY_FIRST_MOST", 0.0, raising=False)          # the five minutes are over
         pumping(y, lambda: state(y, "watch-2") == "answered")
         wait_idle(room)
-        assert room.fork is not None and room.rp.session_id == live and room.context == 820200    # the copy still compacts
+        assert room.fork is not None and room.rp.session_id == live and room.context == size + 200    # the copy still compacts
         assert len(lines(caplog, "starts on the live session: the copy is not done")) == 1
 
 

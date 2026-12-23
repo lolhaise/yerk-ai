@@ -40,8 +40,8 @@ adapter's event loop.
   `precompact_midturn` on (off by default; `log` only says it would), a turn whose call reaches that band mid-turn starts
   the copy at that call (_midturn), its own exchange first in the tail, said to be one request already answered.
 - With a room's `copy_first_at` set (0, off, by default) a turn nobody waits for, Yerk AI's own (a note, a watch's finding, a
-  worker's report), next in a session that holds that share of its window, starts only once the copy that compacts is taken, so
-  it runs on the small session (copy_first; workers.pump holds it). A person's message never waits for it.
+  worker's report), next in a session that holds that share of its window, starts only once a copy was made, compacted and taken,
+  so it runs on the small session (copy_first; workers.pump holds it). A person's message never waits for it.
 - Each turn owns one card (card.py), fed from the stream; every outbound part carries the turn's
   key. A turn that was sent an image and never read it is bounced once at Stop, naming the file;
   a working turn answering a person that ends with nothing visible in the room bounces once,
@@ -285,6 +285,7 @@ MOVE_WHY = "asked to move to a new session"   # yerk room freshen's copy, in the
 MOVE_TRIES, MOVE_RETRY_S = 3, 600               # the copies an ask makes at most (the command's own try the first), so far apart
 MIDTURN = ("off", "log", "on")            # [session] precompact_midturn: a copy started mid-turn (Room._midturn); off by default
 COPY_FIRST_MOST = 300.0                   # seconds a turn of Yerk AI's own waits for a copy, at most (Room.copy_first)
+COPY_FIRST = "a turn of Yerk AI's own is next"   # ... and that copy, in the copy's line
 
 
 class Channel(Protocol):
@@ -1055,32 +1056,45 @@ class Room:
     def copy_first(self, mid: str, now: float | None = None) -> str:
         """Why Yerk AI's own next turn (`mid`: a note, a watch's finding, a worker's report) waits, "" when it starts: the session
         holds `copy_first_at` of its window or more and a copy of it compacts or waits to be taken, so the turn runs on the small
-        session that copy becomes. Asked by the pump, which holds those turns (workers.pump), with the room idle: nobody waits for
-        one, and each that runs meanwhile grows the live session (seen live: ten in 73 s took it from 878,889 to 942,184, nearer
-        Claude Code's line than `copy_room`, so the copy was dropped after 77 s and the session compacted with the room held, a
-        message waiting 75 s). A person's message never comes here: it runs at once (submit), the copy goes on, and the turn that
-        waits comes after it. One copy for one turn and COPY_FIRST_MOST seconds at most: past that, or once its copy failed or was
-        dropped, the turn starts on the live session."""
+        session that copy becomes. With no copy yet, in a session a turn grew since its last compaction, the copy starts here
+        (_fork_off; with no process alive to copy, the room's starts first, the room held for that start alone: _idle_start). Asked
+        by the pump, which holds those turns, with the room idle (Workers.copying): nobody waits for one, and each that runs while a
+        copy compacts grows the live session (seen live: ten in 73 s took it from 878,889 to 942,184, nearer Claude Code's line than
+        `copy_room`, so the copy was dropped after 77 s and the session compacted with the room held, a message waiting 75 s). A
+        person's message never comes here: it runs at once (submit), the copy goes on, and the turn that waits comes after it. One
+        copy for one turn and COPY_FIRST_MOST seconds at most: past that, or once its copy failed or was dropped, the turn starts
+        on the live session."""
         if not self.copy_first_at or not self.window or self.context < self.copy_first_at * self.window:
             return ""
-        now = time.time() if now is None else now
+        now, waits, start = time.time() if now is None else now, "a copy of its session compacts first", False
+        fresh = bool(self.fresh_next or (self.state / "rooms" / self.name / "fresh-next").is_file() or self._seeding() or not self._answers_now())
         with self.lock:
             if self.busy or self.queue:           # a message that came since the pump looked
                 return "a turn was running"
             copy = self.fork or (self.ready[0] if self.ready else None)
             who, since, its = self.first
-            if who != mid:                        # its first look
-                if copy is None:
-                    return ""
-                self.first = (mid, now, copy)
-                log.info("room %s: %s, a turn of Yerk AI's own, waits for the copy that compacts, the session at %d of its %d tokens",
-                         self.name, mid, self.context, self.window)
-                return "a copy of its session compacts first"
-            if copy is not None and copy is its and now - since < COPY_FIRST_MOST:
-                return "a copy of its session compacts first"
-        log.info("room %s: %s waited %.0f s for a copy and starts on the live session: %s", self.name, mid, now - since,
-                 "the copy failed or was dropped" if copy is None or copy is not its else "the copy is not done")
-        return ""
+            if who == mid:
+                if (its_own := copy is not None and (its is None or copy is its)) and now - since < COPY_FIRST_MOST:
+                    self.first = (mid, since, copy)
+                    return waits
+                log.info("room %s: %s waited %.0f s for a copy and starts on the live session: %s", self.name, mid, now - since,
+                         "the copy is not done" if its_own else "the copy was taken" if its and its is self.rp else "the copy failed or was dropped")
+                return ""
+            if copy is None and (self.closing or fresh or not self.grown):
+                return ""
+            if copy is None and self.rp and self.rp.alive():
+                self._fork_off(COPY_FIRST)
+                copy = self.fork
+            elif copy is None and not self._fast_next():      # a process with fast mode runs on credits: none for a copy (idle_compact)
+                self.busy = start = True          # for its process's start only (_idle_start)
+            if copy is None and not start:
+                return ""
+            self.first = (mid, now, copy)
+            log.info("room %s: %s, a turn of Yerk AI's own, waits for %s, the session at %d of its %d tokens", self.name, mid,
+                     "the process to copy" if start else "the copy that compacts", self.context, self.window)
+        if start:
+            threading.Thread(target=self._idle_start, args=(COPY_FIRST,), name=f"compact-{self.name}", daemon=True).start()
+        return waits
 
     def submit(self, msg: Inbound) -> str:
         with self.lock:
