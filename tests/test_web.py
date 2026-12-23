@@ -391,6 +391,7 @@ def test_a_slider_checks_plain_bar_is_slid_by_the_browser_itself_and_yerk_explai
     assert "const slide = async (x, y, tx, ty) => void marked(await run(CODE.slide(x, y, tx, ty)));" in hand
     assert "tickOnce({ look, tap, slide, tapped, ms: TICK_MS" in hand and "(${tickDrag})(page, " in hand
     assert "s.knob && !s.picture ? [[s.knob.x, s.knob.y], [s.knob.tx, s.knob.ty]] : []" in lib
+    assert 'unknown: "Yerk found a slider check on this page and no handle in its frame that it knows, so it slid nothing.' in lib
     tab = abilities.manifest()
     entry = tab["slider-check"]
     assert entry["state"] == "built" and entry["tier"] == "free" and "hand = true or tick = true" in entry["needs"]

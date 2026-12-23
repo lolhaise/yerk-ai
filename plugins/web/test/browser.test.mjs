@@ -29,7 +29,7 @@ const GONE = /that page went on to a private address, which never opens here; th
 // box's frame element into view (scrollIntoView, its options written down in `scrolls`) puts the element's middle at the
 // window's (1280 by 720, a page no wider than the window, so it moves up or down alone); its window draws a frame at once.
 // With `bar` a slider check's frame, its element at bar.at on the page, holding a picture when bar.picture and its handle
-// and target at bar.knob in it ({ x, y, tx, ty }); the pointer's moves, presses and lets go are written down in `moves`,
+// and target at bar.knob in it ({ x, y, tx, ty }), the check's own page when bar.own; the pointer's moves, presses and lets go are written down in `moves`,
 // and each let go is handed to `on.slide(view)`.
 const drawn = { requestAnimationFrame: (f) => void setImmediate(f), setTimeout, clearTimeout };
 function fakeBrowser(controls, { text = "Apply for the role", title = "A job form", on = {}, around = false, box = null, bar = null, tick = null } = {}) {
@@ -53,7 +53,7 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
   const view = { text, title, box, bar };
   const framesOf = (page) => {
     const main = (page.main ??= { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: `${page.loads} ${page.at}`, width: 1280, height: 720, answered: Boolean(view.answered), box: null } : page.evaluate(fn)) });
-    const slider = view.bar && { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: "1 a bar frame", width: view.bar.at[2], height: view.bar.at[3], answered: false, box: null, slider: { picture: Boolean(view.bar.picture), knob: view.bar.knob ?? null } } : null), frameElement: async () => ({ boundingBox: async () => ({ x: view.bar.at[0], y: view.bar.at[1], width: view.bar.at[2], height: view.bar.at[3] }), evaluate: async (fn) => fn === browserLib.tickShown }) };
+    const slider = view.bar && { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: "1 a bar frame", width: view.bar.at[2], height: view.bar.at[3], answered: false, box: null, slider: { picture: Boolean(view.bar.picture), knob: view.bar.knob ?? null, own: Boolean(view.bar.own) } } : null), frameElement: async () => ({ boundingBox: async () => ({ x: view.bar.at[0], y: view.bar.at[1], width: view.bar.at[2], height: view.bar.at[3] }), evaluate: async (fn) => fn === browserLib.tickShown }) };
     if (!view.box) return [main, ...(slider ? [slider] : [])];
     const { at, in: inner, checked } = view.box;
     const element = { boundingBox: async () => ({ x: at[0], y: at[1], width: at[2], height: at[3] }), evaluate: async (fn) => fn === browserLib.tickShown || fn({ scrollIntoView: (o) => void (scrolls.push(o), (at[1] = 360 - at[3] / 2)), ownerDocument: { defaultView: drawn } }) };
@@ -1379,4 +1379,10 @@ test("slide S2 in web_browser: a bar with a picture to match, one with no handle
   assert.equal((await both.call({ action: "read" })).split("\n")[0], SLIDE_STOOD);
   assert.match(await both.call({ action: "read" }), new RegExp(`^web_browser read tab ${both.tab}\n`));
   assert.deepEqual([both.taps, both.moves], [[[74, 339]], DRAG]);
+  // the check's own page with no handle the look knows: named first, once a load, and nothing pressed
+  const bare = await opened(room(), structuredClone(FORM), { bar: { at: [440, 210, 400, 300], knob: null, own: true }, tick: { ...fast, draw: 20 } });
+  assert.equal(bare.out.split("\n")[0], browserLib.SLID.unknown);
+  assert.match(bare.out.split("\n")[0], /^Yerk found a slider check on this page and no handle in its frame that it knows, so it slid nothing\. Try it yourself on this tab: /);
+  assert.match(await bare.call({ action: "read" }), new RegExp(`^web_browser read tab ${bare.tab}\n`));
+  assert.deepEqual([bare.moves, bare.taps], [[], []]);
 });

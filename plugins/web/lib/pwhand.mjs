@@ -136,7 +136,7 @@ export const CODE = {
   // the tick's look (browser.mjs tickLook, its in-page functions its arguments, then its scroll as the literal true when
   // `scroll` is true, else false): the load's key as a URI component (no colon in it), the box's centre or "-:-", then
   // passed, a picture round and away (a box off the screen) as 1 or 0; then the slide's part: the slider check's bar
-  // ("plain", "puzzle", "other", or "-" for none) and a plain bar's handle and target, four numbers or four "-"
+  // ("plain", "puzzle", "unknown", "other", or "-" for none) and a plain bar's handle and target, four numbers or four "-"
   // the mouse: the window's size read first, then each point scaled from a picture of it `pw` by `ph` to the page's own
   // points (pw 0: they are the page's already); a window of another shape than the picture answers moved and a point off
   // the window off, nothing pressed; else the action, a held pointer's way in STEPS even moves, and ok with the window's
@@ -163,7 +163,7 @@ export function looked(text) {
   const number = (v) => /^-?[0-9]+(?:\.[0-9]+)?(?:e[-+]?[0-9]+)?$/i.test(v);
   const none = x === "-" && y === "-";
   const still = to.every((v) => v === "-");
-  if (to.length !== 4 || !key || !(none || (number(x) && number(y))) || ![passed, round, away].every((v) => v === "0" || v === "1") || !["-", "plain", "puzzle", "other"].includes(bar) || !(still || (bar === "plain" && to.every(number)))) throw new Error("the look gave no answer");
+  if (to.length !== 4 || !key || !(none || (number(x) && number(y))) || ![passed, round, away].every((v) => v === "0" || v === "1") || !["-", "plain", "puzzle", "unknown", "other"].includes(bar) || !(still || (bar === "plain" && to.every(number)))) throw new Error("the look gave no answer");
   const [sx, sy, tx, ty] = to.map(Number);
   return { key, box: none ? null : { x: Number(x), y: Number(y) }, passed: passed === "1", round: round === "1", away: away === "1", slide: still ? null : { x: sx, y: sy, tx, ty }, bar: bar === "-" ? "" : bar };
 }

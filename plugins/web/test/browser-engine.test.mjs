@@ -635,6 +635,14 @@ for (const { engine, settings, opts } of ENGINES) {
     await page.waitForFunction(() => window.told && document.querySelectorAll("iframe").length === 0);
     assert.deepEqual(await page.evaluate(() => [window.told.down, window.told.up]), [[[41, 203]], [[359, 203]]]);
     assert.deepEqual(await look(false), { key: role.key, box: null, passed: false, round: false, away: false, slide: null, bar: "" });
+    // the check's own page with no handle the look knows: unknown, named by tickOnce once a load with nothing pressed
+    await page.unrouteAll();
+    const bare = await barPage(page, `<body style="margin:0"><p>Checking</p><div class="sliderContainer" style="width:360px;height:42px"><span>No way on</span></div></body>`);
+    assert.deepEqual(await look(false), { key: bare.key, box: null, passed: false, round: false, away: false, slide: null, bar: "unknown" });
+    const kept = new Set();
+    const none = { look, tap: () => assert.fail("tapped"), slide: () => assert.fail("slid"), tapped: kept, draw: 60 };
+    assert.deepEqual(await tickOnce(none), { outcome: "unknown", line: browserLib.SLID.unknown });
+    assert.deepEqual([await tickOnce(none), [...kept]], [null, [`slide ${bare.key}`]]);
   }));
 
   // The mouse on a real page (CODE.point, the code the proxy sends for browser_mouse): a made-up drawing board, one

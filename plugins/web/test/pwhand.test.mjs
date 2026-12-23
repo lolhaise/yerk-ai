@@ -1284,12 +1284,13 @@ const SLID = "Yerk slid the slider check's handle on this page to its target onc
 const PUZZLE = "Yerk slid the slider check's handle on this page to its target once, one real press, and a puzzle with a picture showed. Try it yourself on this tab: look at it with a screenshot and drag the handle to where the picture asks, one real drag. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice; never hand it to a person, the owner included.";
 const STOOD = "Yerk slid the slider check's handle on this page to its target once, one real press, and in 8 seconds the check still stood. Read the page again; if the check still stands, say it as a miss with what you saw. Never hand it to a person, the owner included.";
 const UNSLID = (why) => `Yerk found a slider check's bar on this page and could not slide it: ${why}. Say it as a miss with that reason; never hand it to a person, the owner included.`;
+const UNKNOWN = "Yerk found a slider check on this page and no handle in its frame that it knows, so it slid nothing. Try it yourself on this tab: look at it with a screenshot and drag its handle to its target, one real drag. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice; never hand it to a person, the owner included.";
 const BAR = [221, 412.5, 539, 412.5]; // a plain bar's handle and its target, in the page's own points
 const PLAIN = (key) => LOOK(key, null, 0, 0, 0, "plain", BAR);
 const isSlide = (c) => c === CODE.slide?.(...BAR);
 
 test("S1 the slide: a reply on a page with a plain bar: the look and one drag reach the server as the proxy's own calls, never the client, and the reply comes with the slid line first", async () => {
-  assert.deepEqual([browserLib.SLID.slid, browserLib.SLID.puzzle, browserLib.SLID.stood, browserLib.SLID.missed("the page threw")], [SLID, PUZZLE, STOOD, UNSLID("the page threw")]);
+  assert.deepEqual([browserLib.SLID.slid, browserLib.SLID.puzzle, browserLib.SLID.stood, browserLib.SLID.missed("the page threw"), browserLib.SLID.unknown], [SLID, PUZZLE, STOOD, UNSLID("the page threw"), UNKNOWN]);
   const { p, got } = wired({ tick: true, ticks: FAST, look: (g) => (g.codes.some(isSlide) ? LOOK("load-1") : PLAIN("load-1")) });
   const reply = await tickedOn(p, got, 1);
   assert.deepEqual(reply, { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: SLID }, { type: "text", text: PAGE }] } });
@@ -1358,4 +1359,28 @@ test("S5 the slide: a refused drag is the could-not line with its reason, and a 
   const { p, got } = wired({ tick: true, ticks: FAST, look: (g) => (g.codes.some(isSlide) ? LOOK("load-1") : isScrolling(g.codes.at(-1)) ? PLAIN("load-1") : LOOK("load-1", null, 0, 0, 1, "plain")) });
   assert.equal((await tickedOn(p, got, 1)).result.content[0].text, SLID);
   assert.deepEqual(kinds(got), ["look", "scrolling look", CODE.slide(...BAR), "look"]);
+});
+
+test("S6 the slide: the check's own page with no handle the look knows is looked at again while it may still draw one, then named first, once a load, with nothing pressed; a handle drawn late is slid", async () => {
+  assert.equal(browserLib.SLIDE_DRAW_MS, 2000);
+  const SOON = { ...FAST, draw: 30 }; // looked at again for 30 ms (2 s in a room)
+  const { p, got } = wired({ tick: true, ticks: SOON, look: () => LOOK("load-1", null, 0, 0, 0, "unknown") });
+  const reply = await tickedOn(p, got, 1);
+  assert.deepEqual(reply.result.content, [{ type: "text", text: UNKNOWN }, { type: "text", text: PAGE }]);
+  const looks = got.codes.length;
+  assert.ok(looks >= 2 && got.codes.every(isLook), kinds(got).join(", "));
+  assert.deepEqual((await tickedOn(p, got, 2, "browser_snapshot")).result.content, [{ type: "text", text: PAGE }]);
+  assert.deepEqual([got.codes.length, got.codes.every(isLook)], [looks + 1, true]);
+  // the frame draws its handle after the second look: slid as any, and no unknown line
+  const late = wired({ tick: true, ticks: { ...FAST, draw: 2000 }, look: (g) => (g.codes.some(isSlide) ? LOOK("load-3") : g.codes.length < 3 ? LOOK("load-3", null, 0, 0, 0, "unknown") : PLAIN("load-3")) });
+  assert.equal((await tickedOn(late.p, late.got, 1)).result.content[0].text, SLID);
+  assert.deepEqual(kinds(late.got), ["look", "look", "look", CODE.slide(...BAR), "look"]);
+  assert.deepEqual(looked(LOOK("k", null, 0, 0, 0, "unknown")), { key: "k", box: null, passed: false, round: false, away: false, slide: null, bar: "unknown" });
+  // a bar slid on a load, then a page with no handle on that load (the check's refusal, say): no line more
+  let now = PLAIN("load-2");
+  const after = wired({ tick: true, ticks: SOON, look: () => now });
+  assert.equal((await tickedOn(after.p, after.got, 1)).result.content[0].text, STOOD);
+  now = LOOK("load-2", null, 0, 0, 0, "unknown");
+  assert.deepEqual((await tickedOn(after.p, after.got, 2, "browser_snapshot")).result.content, [{ type: "text", text: PAGE }]);
+  assert.equal(after.got.codes.filter(isSlide).length, 1);
 });
