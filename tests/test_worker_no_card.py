@@ -1,15 +1,20 @@
 """Checks a worker started with no card (the `worker` tool's start with `card` false; workers.py: uncarded, Workers.wait):
 nothing of it is posted in its room, in line, running, ended or after a restart, no card and no relay turn; it runs
 workers.SHORT_CAP minutes at most; and `wait` hands its room the result, the report's text and the last message, when it
-ends, or says it is still going once workers.WAIT has passed. A start with a card beside it posts as before, which is the
-wall a room met. Every room, brief and report here is made up."""
+ends, or says it is still going once workers.WAIT has passed, and gives no word of a result briefed for others than its
+room answers then or its calling session was made for, as `report` gives none. A start with a card beside it posts as
+before, which is the wall a room met. Every room, person, brief and report here is made up."""
 import asyncio
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace as NS
+
+import pytest
 
 from yerk_ai import card, workers
 from yerk_ai import words as W
+from yerk_ai.config import audience
 
 from test_people_workers import go, people
 from test_workers import ROOT, Busy, ended, setup  # noqa: F401  (setup is the workers fixture: fake units, fake claude, a room)
@@ -140,6 +145,60 @@ def test_a_restart_gives_one_with_no_card_no_card_back_and_its_end_no_relay(setu
     assert posted(s, out["id"]) == [] and s.chan.replies == [] and row["card"] is None
     assert (row["exit"], row["relay"], row["relay_note"]) == ("done", "skipped", workers.NO_CARD)
     assert (got["state"], got["first_line"]) == ("done", "Still nothing to see")
+
+
+FAMILY, BOTH = {"privacy": "family", "people": [11]}, {"privacy": "family", "people": [11, 22]}   # a room's person, then two
+KEPT = ("thistledown-4406", "larkspur-9012")        # a word only the report holds, and one only the worker's last message
+
+
+class InTurn(Busy):
+    """A room in a turn of its session, all the tool's wall reads of one (Workers.briefed, answering, calling): the conf its
+    Room reads, which the people tool changes in place, and its live process, made for who the room answered at its start."""
+
+    def __init__(self, conf):
+        self.conf, self.rp = conf, NS(spec=NS(audience=audience("r", conf)))
+
+
+@pytest.mark.parametrize("case", ["as briefed", "a person added before the wait", "a person added inside the wait",
+                                  "a session made with a person dropped again"])
+def test_wait_gives_no_word_of_a_result_briefed_for_others_than_its_room_answers_or_its_session_was_made_for(setup, monkeypatch, case):  # noqa: F811
+    """`wait` is how one with no card hands its result over, so it keeps the wall `report` keeps (Workers.withheld), at its
+    answer: a result briefed by a session made for one person is the held line alone, no word of the report or of the last
+    message, once the room answers two (added in the calling turn before the wait, or while it waits), and to a session made
+    for two after the second was dropped again. The owner's command line reads it whole, and nothing of it is posted."""
+    s = setup
+    conf = dict(FAMILY)
+    room = InTurn(conf)
+    monkeypatch.setattr(workers, "WAIT_STEP", 0.05)
+
+    async def run():
+        w = s.make({"r": room})
+        w.begin(asyncio.get_running_loop())
+        out = await w.handle("r", {"action": "start", "card": False,
+                                   "brief": f'FAKE sleep=0.6 report="{KEPT[0]} reads best" result="{KEPT[1]}, by a clear margin."'})
+        if case == "a person added before the wait":
+            conf.update(BOTH)
+        waiting = asyncio.ensure_future(w.handle("r", {"action": "wait", "id": out["id"]}))
+        await asyncio.sleep(0)                              # the wait has read its worker once and waits for its end
+        going = not waiting.done() and not s.ledger.worker_get(out["id"])["finished"]
+        if case == "a person added inside the wait":
+            conf.update(BOTH)
+        got = first = await waiting
+        if case == "a session made with a person dropped again":
+            room.rp = NS(spec=NS(audience=audience("r", BOTH)))             # the next session's turn; the conf is as briefed again
+            got = await w.handle("r", {"action": "wait", "id": out["id"]})
+        return out, going, first, got, await w.handle("r", {"action": "report", "id": out["id"]}), await ended(s.ledger, out["id"])
+    out, going, first, got, read, row = asyncio.run(run())
+    held = {"ok": False, "line": W.WORKER_HELD.format(id=out["id"])}
+    assert going and spec(out["staging"])["audience"] == audience("r", FAMILY) != audience("r", BOTH)   # briefed for the one
+    assert KEPT[0] in workers.report(s.ledger, out["id"])["text"] and KEPT[1] in workers.last_message(Path(out["staging"]))
+    if case == "as briefed":
+        assert got["ok"] and KEPT[0] in got["first_line"] and KEPT[0] in got["text"] and got["said"] == f"{KEPT[1]}, by a clear margin."
+        assert read == {k: v for k, v in got.items() if k != "said"}
+    else:
+        assert got == read == held and not [x for x in KEPT if x in json.dumps(got)]          # as `report` withholds, its line alone
+        assert (first == held) is (case != "a session made with a person dropped again")       # that one's first: as briefed, given
+    assert posted(s, out["id"]) == [] and s.chan.replies == [] and row["relay_note"] == workers.NO_CARD
 
 
 def test_every_room_that_starts_workers_starts_one_with_no_card_and_waits_for_its_own_alone(tmp_path, monkeypatch):
