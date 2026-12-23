@@ -29,8 +29,37 @@ async function loadLibs() {
 const DROP_TAGS = new Set(["script", "style", "noscript", "template", "svg", "canvas", "iframe", "object", "embed", "head", "link", "meta"]);
 const CHROME_TAGS = new Set(["nav", "header", "footer", "aside", "form", "button", "dialog"]);
 
+// The second pattern starts at the first blank of a run alone (?<!\s): started at each of them, a run of 40,000 em spaces with
+// no line break in it took 3 s, on the server's own thread.
 export function collapse(s) {
-  return String(s ?? "").replace(/[ \t\f\v ]+/g, " ").replace(/\s*\n\s*/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  return String(s ?? "").replace(/[ \t\f\v ]+/g, " ").replace(/(?<!\s)\s*\n\s*/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// The page's own titles: the text of every <title>, then of every og:title. Read forward, once. As one pattern over the whole
+// page each "<title" with no close after it read on to the page's end, and a script may hold thousands: 313 KB of them took 5 s,
+// on the server's own thread. An og:title's tag is looked at for its first 1,000 characters.
+export function titlesOf(html) {
+  const s = String(html ?? "");
+  const out = [];
+  for (const open = /<title/gi, close = /<\/title>/gi; open.exec(s); ) {
+    const from = s.indexOf(">", open.lastIndex) + 1;
+    close.lastIndex = from;
+    const end = from && close.exec(s);
+    if (!end) break;
+    out.push(s.slice(from, end.index));
+    open.lastIndex = close.lastIndex;
+  }
+  for (const meta = /<meta/gi; meta.exec(s); ) {
+    const at = meta.lastIndex - 5;
+    const to = s.indexOf(">", at);
+    const tag = /^<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']/i.exec(s.slice(at, to < 0 ? at + 1000 : Math.min(to, at + 1000)));
+    const value = tag ? s.slice(at + tag[0].length) : "";
+    const end = value.search(/["']/);
+    if (end >= 0) out.push(value.slice(0, end));
+    if (to < 0) break;
+    meta.lastIndex = to;
+  }
+  return out;
 }
 
 function absUrl(href, base) {

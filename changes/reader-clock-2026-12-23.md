@@ -8,5 +8,7 @@
   step brings near the end of the call gets the time that is left, 5 s at the least, so its answer still comes in time.
 - A thread that holds over 1 GB is ended the same way, and so is the read of a page that breaks its thread: the page is read
   as plain text and the server stays up.
+- What still ran over a whole page on the server's own thread after the read, its blanks and its titles, goes through it once:
+  313 KB of `<title>` in a script took 5 s, a run of 40,000 em spaces 3 s.
 - Every other page reads as it did, field for field. The thread's start adds about 0.1 s to a page.
 - Where no thread can start, the page is read in the server itself, as before.

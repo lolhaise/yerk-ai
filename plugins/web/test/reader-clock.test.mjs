@@ -232,3 +232,34 @@ for (const [rung, capMs, tick, overrides] of [["L1", 1, 5000, { l3Enabled: false
     assert.ok(done.text.includes(WORDS.trim()), done.text.slice(0, 300));
   });
 }
+
+// What still runs over a whole page on the server's own thread once it is read (local.js judgeRendered, ladder.js sessionRung).
+const collapseWas = (s) => s.replace(/[ \t\f\v\u00a0]+/g, " ").replace(/\s*\n\s*/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+const titlesWere = (html) => [...html.matchAll(/<title[^>]*>([\s\S]*?)<\/title>/gi), ...html.matchAll(/<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']*)["']/gi)].map((m) => m[1]);
+
+test("the blanks and the titles of a page built for the old patterns are read in no time", () => {
+  const t0 = performance.now();
+  assert.equal(reader.collapse(`a${"\u2003".repeat(300_000)}b`).length, 300_002);
+  assert.deepEqual(reader.titlesOf(`<script>${"<title>".repeat(300_000)}</script>`), []);
+  assert.deepEqual(reader.titlesOf(`<script>${'<meta property="og:title" '.repeat(80_000)}</script>`), []);
+  const ms = performance.now() - t0;
+  assert.ok(ms < 1000, `${ms.toFixed(0)} ms`);
+});
+
+test("and they are what the old patterns made them, on 4,000 texts put together at random", () => {
+  let seed = 20261223;
+  const pick = (of) => of[(seed = (seed * 1103515245 + 12345) % 2147483648) % of.length];
+  const blanks = [" ", "\t", "\n", "\r\n", "\n\n\n", "\u2003", "\u00a0", "\u3000", "a", "b.", ""];
+  const tags = ["<title>", "<title lang='en'>", "<TITLE>", "</title>", "</Title>", "A shop", " undefined | A shop", "\n", "<p>", "</p>", "<script>", "</script>",
+    '<meta charset="utf-8">', '<meta property="og:title" content="A > B">', "<meta name='og:title' data-x='1' content='undefined | C'>", '<meta content="D" property="og:title">', '<META PROPERTY="og:title"\n CONTENT="E">'];
+  let titled = 0;
+  for (let i = 0; i < 2000; i++) {
+    const text = Array.from({ length: 1 + (i % 14) }, () => pick(blanks)).join("");
+    assert.equal(reader.collapse(text), collapseWas(text), JSON.stringify(text));
+    const html = Array.from({ length: 1 + (i % 14) }, () => pick(tags)).join("");
+    const was = titlesWere(html);
+    titled += was.length > 0;
+    assert.deepEqual(reader.titlesOf(html), was, html);
+  }
+  assert.ok(titled > 500, `${titled} of the pages had a title`);
+});

@@ -18,7 +18,7 @@ import { writtenQuestion } from "./commons.js";
 import { registrableDomain, siteGroupFor } from "./contexts.js";
 import { judgePage } from "./detect.js";
 import { documentKind } from "./document.js";
-import { collapse, extractHtml, extractMarkdown, markdownToText } from "./extract.js";
+import { collapse, extractHtml, extractMarkdown, markdownToText, titlesOf } from "./extract.js";
 import { runSessionRung, wallFromNavError } from "./l3.js";
 import { closeLocalBrowser, localBrowserPresent, localBrowserRung, localBrowserState, localCooldownFor, localFetchRung, localTrawlRung, markLocalBlocked, rememberRead, siteMemoryPlan, takeLocalSlot } from "./local.js";
 import { appendCallLog, hostOf, isPrivateHost, ownBrowserHost, recordUsage, resolveSettings, syncProjectUsage } from "./util.js";
@@ -243,7 +243,7 @@ async function sessionRung({ url, hostname, settings, apiKey, projectId, extract
   // v2 (2026-09-28 19:5x): test EVERY title candidate, not the first truthy one. On that retailer the live
   // document.title is "General PDP Template | <shop>" while the extracted <title>/og:title reads
   // "undefined | <shop>"; `p.title || ex.title` picked the former and the 04:12 proof stayed red.
-  const titleCandidates = [p.title, ex.title, ...Array.from(String(p.html || "").matchAll(/<title[^>]*>([\s\S]*?)<\/title>/gi), (m) => m[1]), ...Array.from(String(p.html || "").matchAll(/<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']*)["']/gi), (m) => m[1])];
+  const titleCandidates = [p.title, ex.title, ...titlesOf(p.html)];
   if (titleCandidates.some((t) => /^\s*(undefined|null|\[object Object\])\b/i.test(String(t || "")) || /^\s*General PDP Template\b/i.test(String(t || "")))) {
     return { rung: "L3", ok: false, wall: "empty", outcome: "thin:render_empty", status: p.status, ms, ...extra };
   }
