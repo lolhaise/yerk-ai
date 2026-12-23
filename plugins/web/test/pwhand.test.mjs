@@ -930,7 +930,16 @@ test("tick scroll T3: a look that says the box is away, on a load not tapped: th
   assert.equal(CODE.look("true"), CODE.look());
   assert.deepEqual(looked(AWAY("k")), { key: "k", box: null, passed: false, round: false, away: true, slide: null, bar: "" });
   assert.deepEqual(looked(LOOK("k", BOX)), { key: "k", box: { x: 152, y: 241.5 }, passed: false, round: false, away: false, slide: null, bar: "" });
-  for (const bad of ["k:-:-:0:0", "k:-:-:0:0:2", "k:-:-:0:0:", "k:-:-:0:0:1:0", "k:-:-:0:0:yes"]) assert.throws(() => looked(bad), /^Error: the look gave no answer$/);
+  // each bad answer is a whole one, as many fields as a good one and wrong in one field alone, so none is refused for
+  // its length before that field is read: the sixth (a 2, nothing, a word, the dash of no value), then each of the five
+  // before it (passed, a picture round, either point of the box, the key). Made by LOOK, so they grow with the answer.
+  const whole = AWAY("k").split(":").length;
+  for (const bad of [LOOK("k", null, 0, 0, 2), LOOK("k", null, 0, 0, ""), LOOK("k", null, 0, 0, "yes"), LOOK("k", null, 0, 0, "-"), LOOK("k", null, 2), LOOK("k", null, 0, "yes"), LOOK("k", ["x", 3]), LOOK("k", [3, "-"]), LOOK("", null)]) {
+    assert.equal(bad.split(":").length, whole, bad);
+    assert.throws(() => looked(bad), /^Error: the look gave no answer$/, bad);
+  }
+  // a good answer with its last field cut or one field more is none either, nor any of the answer's shorter shapes
+  for (const bad of [AWAY("k").slice(0, -2), `${AWAY("k")}:-`, "k:-:-:0:0", "k:-:-:0:0:2", "k:-:-:0:0:", "k:-:-:0:0:1:0", "k:-:-:0:0:yes"]) assert.throws(() => looked(bad), /^Error: the look gave no answer$/, bad);
 });
 
 test("tick scroll T4: the same on a load already tapped: no scrolling look, and the reply goes on as it came", async () => {
@@ -1252,7 +1261,7 @@ test("M10 the mouse: a picture's answer with none to read, a content that is no 
 const M = ["YERK", "HAND"].join(""); const shots = ${JSON.stringify(shots)};
 rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
   if (m.params.name === "${SHOT}") return out({ content: shots[m.id] });
-  if (m.params.name === "${DRIVE}") return out({ content: [{ type: "text", text: "### Result\\n" + JSON.stringify(M + ":load-1:-:-:0:0:0:" + M) }] });
+  if (m.params.name === "${DRIVE}") return out({ content: [{ type: "text", text: "### Result\\n" + JSON.stringify(M + ":load-1:-:-:0:0:0:-:-:-:-:-:" + M) }] });
   out({ content: [{ type: "text", text: "clicked " + m.params.arguments.target }] }); });`;
   const priv = mkdtempSync(join(tmpdir(), "pwhand-"));
   const child = spawn(process.execPath, [new URL("../hand-proxy.mjs", import.meta.url).pathname, "--private", priv, "--no-hand", "--", process.execPath, "-e", server], { stdio: ["pipe", "pipe", "pipe"] });
