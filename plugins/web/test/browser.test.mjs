@@ -25,9 +25,10 @@ const GONE = /that page went on to a private address, which never opens here; th
 // or, with `around`, straight to its port as Chromium does for loopback unless told otherwise.
 // The tick's frames (browser.mjs tickLook): the page's own, its load the count of its loads and its address, and with
 // `box` a robot check's box frame, its element at box.at on the page ([x, y, width, height]) and its box at box.in in it,
-// checked when box.checked; each mouse click is written down in `taps` and handed to `on.tap(x, y, view)`. A scroll of the
-// box's frame element into view (scrollIntoView, its options written down in `scrolls`) puts the element's middle at the
-// window's (1280 by 720, a page no wider than the window, so it moves up or down alone); its window draws a frame at once.
+// checked when box.checked; each mouse click is written down in `taps` and handed to `on.tap(x, y, view)`. A scroll of a
+// frame element into view, the box's or the bar's (scrollIntoView, its options written down in `scrolls`), puts the
+// element's middle at the window's (1280 by 720, a page no wider than the window, so it moves up or down alone) and moves
+// the page's other frame as far, one page under one window; its window draws a frame at once.
 // With `bar` a slider check's frame, its element at bar.at on the page, holding a picture when bar.picture and its handle
 // and target at bar.knob in it ({ x, y, tx, ty }), the check's own page when bar.own; the pointer's moves, presses and lets go are written down in `moves`,
 // and each let go is handed to `on.slide(view)`.
@@ -53,10 +54,15 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
   const view = { text, title, box, bar };
   const framesOf = (page) => {
     const main = (page.main ??= { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: `${page.loads} ${page.at}`, width: 1280, height: 720, answered: Boolean(view.answered), box: null } : page.evaluate(fn)) });
-    const slider = view.bar && { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: "1 a bar frame", width: view.bar.at[2], height: view.bar.at[3], answered: false, box: null, slider: { picture: Boolean(view.bar.picture), knob: view.bar.knob ?? null, own: Boolean(view.bar.own) } } : null), frameElement: async () => ({ boundingBox: async () => ({ x: view.bar.at[0], y: view.bar.at[1], width: view.bar.at[2], height: view.bar.at[3] }), evaluate: async (fn) => fn === browserLib.tickShown }) };
+    const scrolled = (o, to) => {
+      const by = 360 - to[3] / 2 - to[1];
+      scrolls.push(o);
+      for (const moved of [view.box, view.bar]) if (moved) moved.at[1] += by;
+    };
+    const slider = view.bar && { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: "1 a bar frame", width: view.bar.at[2], height: view.bar.at[3], answered: false, box: null, slider: { picture: Boolean(view.bar.picture), knob: view.bar.knob ?? null, own: Boolean(view.bar.own) } } : null), frameElement: async () => ({ boundingBox: async () => ({ x: view.bar.at[0], y: view.bar.at[1], width: view.bar.at[2], height: view.bar.at[3] }), evaluate: async (fn) => fn === browserLib.tickShown || fn({ scrollIntoView: (o) => scrolled(o, view.bar.at), ownerDocument: { defaultView: drawn } }) }) };
     if (!view.box) return [main, ...(slider ? [slider] : [])];
     const { at, in: inner, checked } = view.box;
-    const element = { boundingBox: async () => ({ x: at[0], y: at[1], width: at[2], height: at[3] }), evaluate: async (fn) => fn === browserLib.tickShown || fn({ scrollIntoView: (o) => void (scrolls.push(o), (at[1] = 360 - at[3] / 2)), ownerDocument: { defaultView: drawn } }) };
+    const element = { boundingBox: async () => ({ x: at[0], y: at[1], width: at[2], height: at[3] }), evaluate: async (fn) => fn === browserLib.tickShown || fn({ scrollIntoView: (o) => scrolled(o, at), ownerDocument: { defaultView: drawn } }) };
     const frame = { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: "1 a box frame", width: at[2], height: at[3], answered: false, box: { checked: Boolean(checked), x: inner[0], y: inner[1], width: inner[2], height: inner[3] } } : null), frameElement: async () => element };
     return [main, frame, ...(slider ? [slider] : [])];
   };
@@ -1385,4 +1391,51 @@ test("slide S2 in web_browser: a bar with a picture to match, one with no handle
   assert.match(bare.out.split("\n")[0], /^Yerk found a slider check on this page and no handle in its frame that it knows, so it slid nothing\. Try it yourself on this tab: /);
   assert.match(await bare.call({ action: "read" }), new RegExp(`^web_browser read tab ${bare.tab}\n`));
   assert.deepEqual([bare.moves, bare.taps], [[], []]);
+});
+
+// A load that holds a box as well as a bar: the box keeps the click it has with no bar there, scrolled into the window
+// first when it lies below it, and the bar is slid on the first answer of that load that has no box left to click,
+// whether or not the clicked box still stands; each scrolled into the window by a look of its own kind.
+test("slide S5 in web_browser: on a load with a box and a bar the box is clicked as with no bar there, below the window too, and the bar slid on the next answer though the box still stands", async (t) => {
+  t.after(() => closeBrowser());
+  const fast = { wait: 40, every: 5 };
+  const ON = () => ({ at: [40, 300, 304, 78], in: [20, 25, 28, 28] });
+  const plain = (b) => new RegExp(`^web_browser read tab ${b.tab}\n`);
+  // a box clicked that never ticks, a bar beside it: the click, then the slide, then neither
+  const stands = await opened(room(), structuredClone(FORM), { box: ON(), bar: PLAIN_BAR(), tick: fast });
+  assert.equal(stands.out.split("\n")[0], TICK_NEITHER);
+  assert.deepEqual([stands.taps, stands.moves], [[[74, 339]], []]);
+  assert.equal((await stands.call({ action: "read" })).split("\n")[0], SLIDE_STOOD);
+  assert.deepEqual([stands.taps, stands.moves, stands.view.box.checked], [[[74, 339]], DRAG, undefined]);
+  assert.match(await stands.call({ action: "read" }), plain(stands));
+  assert.deepEqual([stands.taps, stands.moves, stands.scrolls], [[[74, 339]], DRAG, []]);
+  // a bar on the screen and a box below the window: the box scrolled to and clicked first, the scroll taking the bar off
+  // the screen; then the bar scrolled back into it and slid from where it lies then; then neither, and no scroll more
+  const below = await opened(room(), structuredClone(FORM), { box: BELOW(), bar: PLAIN_BAR(), tick: fast });
+  assert.equal(below.out.split("\n")[0], TICK_NEITHER);
+  assert.deepEqual([below.scrolls.length, below.taps, below.moves], [1, [[74, 360]], []]);
+  assert.deepEqual([below.view.box.at, below.view.bar.at], [[40, 321, 304, 78], [440, -969, 400, 300]]);
+  assert.equal((await below.call({ action: "read" })).split("\n")[0], SLIDE_STOOD);
+  assert.deepEqual([below.scrolls.length, below.taps, below.moves], [2, [[74, 360]], DRAG]);
+  assert.deepEqual([below.view.box.at, below.view.bar.at], [[40, 1500, 304, 78], [440, 210, 400, 300]]);
+  assert.match(await below.call({ action: "read" }), plain(below));
+  assert.deepEqual([below.scrolls.length, below.taps, below.moves], [2, [[74, 360]], DRAG]);
+  // a bar slid on a load, then a box drawn below the window on that load: scrolled to and clicked all the same
+  const late = await opened(room(), structuredClone(FORM), { bar: PLAIN_BAR(), tick: fast });
+  assert.equal(late.out.split("\n")[0], SLIDE_STOOD);
+  late.view.box = BELOW();
+  assert.equal((await late.call({ action: "read" })).split("\n")[0], TICK_NEITHER);
+  assert.deepEqual([late.scrolls.length, late.taps, late.moves], [1, [[74, 360]], DRAG]);
+  // a box clicked that still stands, a bar below the window: the bar's frame scrolled into it, then slid
+  const under = await opened(room(), structuredClone(FORM), { box: ON(), bar: { ...PLAIN_BAR(), at: [440, 1400, 400, 300] }, tick: fast });
+  assert.equal(under.out.split("\n")[0], TICK_NEITHER);
+  assert.deepEqual([under.scrolls, under.taps, under.moves], [[], [[74, 339]], []]);
+  assert.equal((await under.call({ action: "read" })).split("\n")[0], SLIDE_STOOD);
+  assert.deepEqual([under.scrolls, under.taps, under.moves], [[{ block: "center", inline: "center" }], [[74, 339]], DRAG]);
+  // the check's own page with no handle the look knows, beside a clicked box that still stands: named once all the same
+  const bare = await opened(room(), structuredClone(FORM), { box: ON(), bar: { at: [440, 210, 400, 300], knob: null, own: true }, tick: { ...fast, draw: 20 } });
+  assert.equal(bare.out.split("\n")[0], TICK_NEITHER);
+  assert.equal((await bare.call({ action: "read" })).split("\n")[0], browserLib.SLID.unknown);
+  assert.match(await bare.call({ action: "read" }), plain(bare));
+  assert.deepEqual([bare.taps, bare.moves], [[[74, 339]], []]);
 });

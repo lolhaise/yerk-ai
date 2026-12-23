@@ -382,7 +382,10 @@ def test_a_slider_checks_plain_bar_is_slid_by_the_browser_itself_and_yerk_explai
     the hand proxy (held) alike, by the one tickOnce and the one tickDrag, its answer opening with how that went
     (plugins/web/test: browser.test.mjs slide S1 and S2, pwhand.test.mjs S1 to S5, browser-engine.test.mjs slide S3 and S4 on
     a real page). A bar with a picture gives the look no points to press, and the ability is in the menu's browser entry,
-    explained from its file and handed to a room whose message names such a check."""
+    explained from its file and handed to a room whose message names such a check. A load that holds a box as well as a
+    bar: the box is looked for, scrolled to and tapped by main's own line, nothing of a bar in it, and the bar has its
+    turn on an answer with no box to tap, scrolled into the window by a look of its own kind that scrolls no box
+    (browser.test.mjs slide S5, pwhand.test.mjs S7, browser-engine.test.mjs slide S5 on a real page)."""
     web = REPO / "plugins" / "web"
     lib, hand = (web / "lib" / "browser.mjs").read_text(), (web / "lib" / "pwhand.mjs").read_text()
     assert "export const SLID = {" in lib and "export async function tickDrag(page, x, y, tx, ty, steps) {" in lib
@@ -392,6 +395,11 @@ def test_a_slider_checks_plain_bar_is_slid_by_the_browser_itself_and_yerk_explai
     assert "tickOnce({ look, tap, slide, tapped, ms: TICK_MS" in hand and "(${tickDrag})(page, " in hand
     assert "s.knob && !s.picture ? [[s.knob.x, s.knob.y], [s.knob.tx, s.knob.ty]] : []" in lib
     assert 'unknown: "Yerk found a slider check on this page and no handle in its frame that it knows, so it slid nothing.' in lib
+    assert "if (first && !first.box && first.away && !tapped.has(first.key)) first = await within(() => look(true), end, late).catch(() => null);" in lib
+    assert "const box = first?.box && !tapped.has(first.key) ? first.box : null;" in lib
+    assert "const due = (l) => Boolean(slide && !box && l && !tapped.has(`slide ${l.key}`));" in lib
+    assert 'if (seen && scroll === (b ? true : "bar") && !points().every(on)) {' in lib and "away ||= Boolean(b);" in lib
+    assert "scroll === true ? \"true\" : scroll === \"bar\" ? '\"bar\"' : \"false\"" in hand
     tab = abilities.manifest()
     entry = tab["slider-check"]
     assert entry["state"] == "built" and entry["tier"] == "free" and "hand = true or tick = true" in entry["needs"]
