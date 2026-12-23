@@ -49,7 +49,9 @@ message and a success result echoing the text. Variations:
   Claude Code takes a queued message between two tool calls. One that starts with FAKE_CLAUDE_HANDS_OVER ends the job after that
   step, what is left kept with the session (a fork takes it along); a line starting with FAKE_CLAUDE_GOES_ON goes on with it, NO_REPLY
   when nothing is left, and so does the first of the two when it comes as a message of its own. A step waits for the gate above when
-  one is set; a step that ends at FAKE_CLAUDE_TOOL_AT tokens or more waits for a line, 5 s at most
+  one is set; a step that ends at FAKE_CLAUDE_TOOL_AT tokens or more waits for a line, 5 s at most. FAKE_CLAUDE_DEAF=1: a step takes
+  in nothing, so a line written into the turn is a message of its own after it, as one written into a turn's last call is on 2.1.354.
+  FAKE_CLAUDE_LOOKS=N: with nothing left, going on is one tool call all the same (a look), which adds N, before its NO_REPLY
 - a line containing AUTO_COMPACT: before its answer, Claude Code's own compaction inside the turn as 2.1.316 streams it:
   status compacting, FAKE_CLAUDE_COMPACT_SLOW seconds, status null (compact_result success), a compact_boundary (trigger
   auto, post_tokens FAKE_CLAUDE_POST, else 20000)
@@ -461,6 +463,8 @@ def size(n=None):
 def taken_in():
     """Each line waiting on stdin as a tool's run ends, read from the pipe itself as MERGE reads it: replayed, its text back."""
     got, texts = b"", []
+    if os.environ.get("FAKE_CLAUDE_DEAF"):
+        return texts
     while (select.select([sys.stdin], [], [], 0)[0] or got and not got.endswith(b"\n")) and (chunk := os.read(sys.stdin.fileno(), 1 << 16)):
         got += chunk
     for x in got.decode().splitlines():
@@ -479,8 +483,10 @@ def steps(text):
     if own:
         said = dict(x.split(":", 1) for x in own[-1].split() if x.startswith(("STEPS:", "TELL:")))
         todo, tell = [[i, int(x)] for i, x in enumerate(filter(None, said.get("STEPS", "").split(",")), 1)], int(said.get("TELL") or 0)
-    elif text.split("\n\n")[-1].startswith((over, on)) and (left := kept("left")):
+    elif text.split("\n\n")[-1].startswith((over, on)) and (left := kept("left")) and left[0]:
         todo, tell = left
+    elif text.split("\n\n")[-1].startswith(on) and (look := os.environ.get("FAKE_CLAUDE_LOOKS")):
+        todo, tell = [[0, int(look)]], None
     else:
         todo, tell = [], None
     kept("left", [])

@@ -597,6 +597,10 @@ A turn that ends short of that, within `precompact_within` of the window under C
 
 - `copy_first_at = 0`
 
+2026-12-23: a long turn Yerk AI's own messages started is asked once, at the first tool step of a call that starts at this share of the window or more, to finish that step and end; what it left goes on by itself as the room's next turn, ahead of Yerk AI's other turns, and copy_first_at, set under this, gives it a small session. A turn a person's message started is never asked. The size a turn starts at is not enough: in eight days one room's biggest turns grew by 759,231, 558,948, 557,482 and 517,213 tokens from about 135,000 each, and one taken up at 584,429 after a restart ended at 941,282 of 1,000,000, past the copy's whole band, the session compacted with the room held 107 s. 0, off, is the default, and a room's own key in rooms.toml turns it on.
+
+- `handover_at = 0`
+
 ## [relay]
 
 A worker's end, told in its room (DESIGN 6, decision 11): the harness line the room's session gets (the outcome, the report path, the report's start) and the most the relay reply may be.

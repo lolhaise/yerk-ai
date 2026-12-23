@@ -126,7 +126,7 @@ from .engine import CRASHED, Turn, claude_bin, count_of, total_of
 from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
 from .ledger import Ledger
 from .lifted.classify import FailureTable
-from .room import CardText, Inbound
+from .room import GO_ON, CardText, Inbound, go_on
 from .usage import reset_at
 
 log = logging.getLogger("yerk.workers")
@@ -2853,6 +2853,49 @@ class Workers:
         self.waiting.setdefault(room, []).append(msg)
         self.pump(room)
 
+    def ask_next(self, room: str, msg: Inbound) -> None:
+        """ask, ahead of every other harness turn in the room's line: what goes on with a long turn that was asked to end (Room._rest).
+        From the room's thread as that turn ends, so it takes its place on the loop, before the pump that end asks for. A /stop that
+        came as the turn ended stops this too; a loop that is gone (yerkd stopping) leaves its row open for the next start."""
+        def first() -> None:
+            if getattr(self.rooms.get(room), "stopped", False):
+                self.ledger.inbound_set(msg.id, state="stopped", note="/stop")
+                return
+            self.waiting.setdefault(room, []).insert(0, msg)
+            self.pump(room)
+        if self.loop is None:
+            first()
+            return
+        with contextlib.suppress(RuntimeError):
+            self.loop.call_soon_threadsafe(first)
+
+    def stop_rest(self, room: str) -> bool:
+        """/stop while what a long turn left waits in line (ask_next): it does not start. True when one waited."""
+        q = self.waiting.get(room) or []
+        rest = [m for m in q if m.id.startswith(f"{GO_ON}-")]
+        for m in rest:
+            q.remove(m)
+            self.ledger.inbound_set(m.id, state="stopped", note="/stop")
+        return bool(rest)
+
+    def go_on_again(self, r: dict[str, Any]) -> None:
+        """What a long turn left, its turn not started or cut when the old process ended (its open row `r`): asked again, ahead of the
+        rest of the line, a cut one with what was cut and what of it is done (cuts.of); one whose reply was in the room before
+        the restart is answered, and one begun twice already, or of a room this daemon does not have, is not run again."""
+        mid, name, n = str(r["message_id"]), str(r["room"]), int(r["attempts"] or 0)
+        if posted := self.ledger.delivered_for(mid):
+            self.ledger.inbound_set(mid, state="answered", reply_ids=",".join(posted), note="its reply was found delivered after a restart")
+        elif n >= 2 or name not in self.rooms:
+            self.ledger.inbound_set(mid, state="abandoned", note="redelivered once already" if n >= 2 else "no such room in this daemon")
+        else:
+            msg = go_on(mid.removeprefix(f"{GO_ON}-"), str(r.get("audience") or "") or OWNER_AUDIENCE, self.conf.relay_reply)
+            turn = str(r.get("cut_turn") or "")
+            msg.attempt = n
+            if cut := cuts.of(self.ledger, name, turn, "", self.ledger.files_sent_for([mid])) if turn else ():
+                msg.text, msg.cut = msg.text + cut[0][1], cut
+            self.ledger.inbound_set(mid, state="received")
+            self.waiting.setdefault(name, []).insert(0, msg)
+
     def pump(self, name: str) -> None:
         q, room = self.waiting.get(name), self.rooms.get(name)
         if not q or room is None or self.asked.get(name):
@@ -2913,6 +2956,14 @@ class Workers:
         redeliver-once rule for a person's message). Then every worker the ledger has running: its watch and its card back
         when its unit still runs, completion when it ended while the daemon was away, settled as lost when it vanished."""
         self.tell_problems()                             # a problem the old process had not told
+        left = [r for r in self.ledger.inbound_open() if r["channel"] == GO_ON]    # what a long turn left: ahead of the relays
+        for r in reversed(left):                         # so the oldest ends up first in line
+            try:
+                self.go_on_again(r)
+            except Exception:                            # its row stays open for the next start, and the relays are asked
+                log.exception("room %s: %s could not be asked again after a restart", r["room"], r["message_id"])
+        for name in {str(r["room"]) for r in left}:
+            self.pump(name)
         for r in self.ledger.inbound_open():           # a relay turn the old process left open
             if r["channel"] != "worker":
                 continue

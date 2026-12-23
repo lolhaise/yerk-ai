@@ -22,6 +22,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `daily_notes`: the room's day-log folder (default memory/daily)
 - `effort`: passed as --effort: low, medium, high, xhigh or max (unset: the model's own default)
 - `gates_off`: the approval rules this owner room does without, by name (gates.py EXTERNAL); an owner room carries [defaults] gates_off unless it sets its own; a room with people refuses the key and keeps every rule
+- `handover_at`: the share of compact_window past which a turn that Yerk AI's own messages started is asked once, at its next tool step, to finish that step and end; what it left goes on by itself as the room's next turn, which copy_first_at, set under it, gives a small session; a turn a person's message started is never asked (unset: budgets.toml [session]; 0, the default there: never)
 - `id`: the room's id in the day logs and the ledgers (default: its channel, else its name)
 - `idle_compact_after`: minutes with no turn before a session at idle_compact_at or more is compacted (unset: budgets.toml [session])
 - `idle_compact_at`: the share of compact_window past which an idle session is compacted between turns (unset: budgets.toml [session]; 0: never)

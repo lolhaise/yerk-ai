@@ -1214,17 +1214,22 @@ class Yerkd:
             channel = self.page.mirror(channel)
         if (midturn := str(s.get("precompact_midturn", "off"))) not in MIDTURN:   # off, as unset, and said once
             log.warning("room %s: precompact_midturn = %r is none of off, log and on, so it is off", name, s["precompact_midturn"])
+        first, over = float(s.get("copy_first_at", 0)), float(s.get("handover_at", 0))
+        if over and not 0 < first <= over:
+            log.warning("room %s: handover_at = %g and no copy_first_at at or under it, so what a long turn leaves goes on in the same "
+                        "big session", name, over)
         room = Room(name, conf, lambda: self.spec_for(name), accts, channel, self.state, self.ledger,
                     self.failures, self.cooldowns, idle_seconds=self.idle_seconds, log_dir=self.log_dir, meters=self.meters,
                     compact=(self.window(name), float(s.get("idle_compact_at", 0)), 60 * float(s.get("idle_compact_after", 0)),
                              float(s.get("idle_compact_within", 0))), precompact=float(s.get("precompact_within", 0)),
                     copy=(int(s.get("copy_tail", 12000)), int(s.get("copy_room", 30000))), midturn=midturn,
                     focus=self.focus(name), pack=lambda: self.first_pack(name),   # built at its write
-                    copy_first=float(s.get("copy_first_at", 0)))
+                    copy_first=first, handover=over)
         room.cite = self.day_cite                                # a long tail names its oldest exchanges by their lines
         room.told = self.alerted                                 # a restore Claude Code said on a turn's stderr, to the machine room
         room.stopping = self.stopping                            # a turn its own stop ends is a cut, never a failure
         room.groups = self.groups                                # its processes start in the room's memory group
+        room.ask_next = self.workers.ask_next                    # what goes on with a long turn that was asked to end
         self.rooms[name], self.channels[name] = room, channel
         if paged:
             self.page.add_room(room)
@@ -4162,11 +4167,14 @@ class Yerkd:
         return {"ok": ok, "room": room, "line": line}
 
     async def room_stop(self, room: str) -> dict[str, Any]:
-        """/stop: the running turn ends now and for good (Room.stop, L82); ok is False when none runs."""
+        """/stop: the running turn ends now and for good (Room.stop, L82), and what a long turn left, waiting to go on by itself,
+        does not start (Workers.stop_rest); ok is False when there is neither."""
         if room not in self.rooms:
             return {"ok": False, "line": words.NOT_A_ROOM}
         stopped = await asyncio.to_thread(self.rooms[room].stop)
-        return {"ok": stopped, "line": words.STOP_DONE if stopped else words.NOTHING_TO_STOP}
+        rest = self.workers.stop_rest(room)
+        said = [w for w, hit in ((words.STOP_DONE, stopped), (words.STOP_REST, rest)) if hit]
+        return {"ok": bool(said), "line": "\n".join(said) or words.NOTHING_TO_STOP}
 
     async def room_side(self, room: str, question: str, mid: str) -> dict[str, Any]:
         """/btw: the owner's side question (`mid`, the command's own id), asked of the room's session as it stands (Room.aside),

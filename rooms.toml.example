@@ -50,6 +50,7 @@ open_loops = "memory/open-loops.md"
 # idle_compact_at = 0.7       # a session at this share of that window or more is compacted between turns; unset: budgets.toml; 0: never
 # idle_compact_after = 25     # ... once the room has had no turn for this many minutes; unset: budgets.toml [session]
 # copy_first_at = 0.5         # past this share of it, a note, a watch or a worker's report waits for a compacted copy; unset: budgets.toml; 0: never
+# handover_at = 0.65          # ... and past this one its long turn is asked to end, the rest a turn of its own (with copy_first_at); same
 # allow = ["Bash", "Write"]   # permission rules beyond Read; add the tool to `tools` too. The gates run first
 # also = ["~/notes"]          # only these of yerkd.toml's [memory] also roots reach its recall, read_memory and names; unset: all
 # sealed = true               # in Yerk's own tree, its own room's lines only: no other room's lines, notes, facts or rules
