@@ -19,7 +19,8 @@ yerk-web, the add-on that gives a room the web: six tools on one MCP server, wri
   - `contexts.js`: keeps one saved Browserbase browser profile per group of sites, so a login done once keeps working.
   - `detect.js`: decides whether a fetched page is a real page or a wall, such as a bot check, and whether a rendered page's only words say the page does not exist (`saysNotThere`): the free browser's steps hand such a page back as the answer, short, and the climb ends there.
   - `document.js`: reads a PDF or Word file at a link as text.
-  - `extract.js`: turns fetched HTML into a title, markdown and plain text.
+  - `extract.js`: turns fetched HTML into a title, markdown and plain text, each page in a thread of its own on a clock, so a slow page holds neither the server nor its own call: 15 s, then 3 s for its plain text alone, then the empty answer (extractor `slow`). A thread that holds over 1 GB is ended too, and where none can start the page is read in the server itself.
+  - `extract-thread.js`: the thread one page is read in, started for it and ended after it.
   - `image.js`: fetches the bytes of one picture, for `web_image`.
   - `l3.js`: the last step, a real remote browser session with proxies and captcha solving.
   - `ladder.js`: the ladder itself, step by step.
@@ -108,6 +109,7 @@ args = ["/path/to/yerk-ai/plugins/web/server.mjs", "--private", "/path/to/privat
 - `test/oebb.test.mjs`: reading an ÖBB journey, against a fake ÖBB.
 - `test/own-browser.test.mjs`: the own-browser list on every door: the page and the picture refused with no step and no state changed, a redirect's hop and a browser step's landing, the room's browser's open, guard and wall, and a made-up keeper never told.
 - `test/people-cost.test.mjs`: what a call cost, told to a room that answers the owner alone and to no other: the refusals, the tool list, a finished run, its kept file and the list of kept answers, asked of `server.mjs` itself where no run is needed; and that every tool, first line, missing-key line and wall says no word of money in any other room, each read from the tables the answers are made from, so one added later with a price in it fails.
+- `test/reader-clock.test.mjs`: the page reader's clock: four pages of deep tags each back within it, their words in the answer and their thread ended; the server answering while one is read; eleven kinds of page the same in a thread as in place, field for field; a thread that cannot start, one that dies and one that holds too much; both readers slow; and a paid rung's page near the end of the climb.
 - `test/tools.test.mjs`: the six tools, on recorded pages, with no live state.
 - `test/watch.test.mjs`: the web watch and the question it adds to the Exa call, with a stand-in search.
 

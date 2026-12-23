@@ -3,6 +3,7 @@
 // walker. Both libraries are this package's dependencies; they load lazily and fail
 // soft (a regex strip keeps the ladder working without them).
 import { createRequire } from "node:module";
+import { Worker } from "node:worker_threads";
 
 const require = createRequire(import.meta.url);
 let libs;
@@ -202,14 +203,66 @@ function stripChrome(document) {
   return clone;
 }
 
+// One page read in one thread (extract-thread.js), started for it and ended after it, whatever became of it. Gives
+// the read; null when the clock ran out, the thread held too much or it died over the page; undefined when there was
+// no thread to be had.
+// The thread's heap is watched from here and never capped by V8 (resourceLimits.maxOldGenerationSizeMb): V8 ends a
+// thread at that cap only when it gets the chance, and at 512 MB three of six 5 MB pages of small tags ended the whole
+// process instead ("FATAL ERROR: CALL_AND_RETRY_LAST"). An ordinary 5 MB page peaks near 620 MB. A Node before 22.16
+// cannot be asked what a thread holds, and has the clock alone.
+// The stack is the one a page has in place: with a thread's own 4 MB a page nested 4,000 deep reads differently.
+const THREAD = new URL("./extract-thread.js", import.meta.url);
+const HEAP_MAX = 1024 * 1048576;
+
+function inThread(job, ms) {
+  return new Promise((resolve) => {
+    let thread;
+    let watch;
+    let begun = false;
+    const end = (read) => {
+      clearTimeout(clock);
+      clearInterval(watch);
+      thread?.terminate();
+      resolve(read);
+    };
+    const clock = setTimeout(end, ms, null);
+    try {
+      thread = new Worker(THREAD, { workerData: job, resourceLimits: { stackSizeMb: 1.17 } });
+    } catch {
+      end();
+      return;
+    }
+    const gone = () => end(begun ? null : undefined);
+    thread.on("message", (m) => (m.read ? end(m.read) : (begun = true)));
+    thread.on("error", gone);
+    thread.on("exit", gone);
+    watch = setInterval(() => thread.getHeapStatistics?.().then((h) => h.used_heap_size > HEAP_MAX && end(null), () => {}), 250);
+  });
+}
+
 // Main entry. Returns everything the ladder needs to judge and to answer.
+// Each page is read in a thread of its own, on a clock (2026-12-23): Readability counts a page's text again for every
+// box around it, so 20 KB nested 800 deep held a room's whole web server for up to 20 s, 50 KB for over 100 s. When the
+// clock runs out, or the thread dies over the page, the plain-text reader reads it, in a thread and on a clock too, for
+// its patterns can be slow as well; when that one is not back either the answer is empty, its extractor "slow". Where
+// no thread can be had the page is read here, as every page was before.
+const READ_MS = 15000; // the full read; a caller with less time left hands in less (clockMs)
+const PLAIN_MS = 3000; // the plain-text read after it
 const EMPTY_EXTRACT = Object.freeze({ title: undefined, content: "", visibleText: "", articleChars: 0, extractor: "empty", htmlLength: 0, scriptCount: 0, hasPasswordInput: false, noscriptText: "" });
 
-export async function extractHtml(html, opts = {}) {
+export async function extractHtml(html, { clockMs = READ_MS, ...opts } = {}) {
   const htmlStr = String(html ?? "");
   // An empty body gives linkedom a document with no documentElement, and its
   // body getter throws (found 2026-09-27 on a 0-byte crates.io answer).
   if (!htmlStr.trim()) return { ...EMPTY_EXTRACT };
+  let read = await inThread({ html: htmlStr, opts }, Math.min(READ_MS, clockMs));
+  if (read === undefined) return readPage(htmlStr, opts);
+  read ??= await inThread({ html: htmlStr, opts, plain: true }, Math.min(PLAIN_MS, clockMs));
+  return read ?? { ...EMPTY_EXTRACT, extractor: "slow" };
+}
+
+// The read itself, as the thread runs it.
+export async function readPage(htmlStr, opts = {}) {
   try {
     return await extractHtmlDom(htmlStr, opts);
   } catch {
@@ -217,7 +270,7 @@ export async function extractHtml(html, opts = {}) {
   }
 }
 
-function extractHtmlRegex(htmlStr, extractMode) {
+export function extractHtmlRegex(htmlStr, extractMode) {
   const titleM = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(htmlStr);
   const text = collapse(htmlStr.replace(/<(script|style|noscript|template)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">"));
   return { title: titleM ? collapse(titleM[1]) : undefined, content: extractMode === "text" ? text : text, visibleText: text, articleChars: text.length, extractor: "regex", htmlLength: htmlStr.length, scriptCount: (htmlStr.match(/<script\b/gi) || []).length, hasPasswordInput: /<input[^>]+type=["']?password/i.test(htmlStr), noscriptText: "" };
