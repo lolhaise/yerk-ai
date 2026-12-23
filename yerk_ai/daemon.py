@@ -517,6 +517,8 @@ class Yerkd:
         the Room that answers next never held a word; one that cannot be is dropped again and left to the restart, in its line.
         A room rooms.toml holds and this daemon does not run has nothing to hold or serve: ok."""
         from . import erase
+        if step not in ("hold", "serve"):
+            return {"ok": False, "line": ""}
         async with self.rooms_lock:
             if step == "serve":
                 if (held := self.erasing.pop(name, None)) is None:

@@ -10,8 +10,10 @@ while its files go and served again as a start serves it. Every room, person, fi
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import gzip
 import json
+import os
 import shutil
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -95,6 +97,8 @@ def home(tmp_path, monkeypatch):
                     f"trash/2026-01-08/projects/{proj.name}/old.jsonl", f"trash/scratch/2026-01-08/rooms/{room}/work/big.bin"):
             (f := state / rel).parent.mkdir(parents=True, exist_ok=True)
             f.write_text("marmalade\n")
+        (brought := priv / f"{room.removesuffix('-on-yerk')}-attachments").mkdir()
+        (brought / "old-letter.txt").write_text("lantern\n")
         (own := priv / "secrets" / "rooms" / room).mkdir(parents=True)
         (own / "shop.login").write_text('{"site": "shop.example", "user": "nell", "password": "s3cret"}')
         (own / "browser.env").write_text("shop=s3cret\n")
@@ -198,7 +202,7 @@ def test_with_no_go_it_is_a_dry_run_that_prints_a_count_a_kind_and_never_a_word_
     assert snap(home.tmp) == before and len(home.http.ids) == 153 and home.http.calls == []
     assert out[0] == f"{words.WORKING} {words.ERASE_DRY.format(room=ROOM)}" and out[-1] == words.ERASE_GO.format(room=ROOM)
     got = dict(ln.rsplit(": ", 1) for ln in out[1:1 + len(erase.KINDS)])
-    assert got == {words.ERASE_KINDS[k]: str(n) for k, n in (("session", 1), ("folder", 11), ("logs", 3), ("transcripts", 1), ("workers", 1),
+    assert got == {words.ERASE_KINDS[k]: str(n) for k, n in (("session", 1), ("folder", 11), ("moved", 1), ("logs", 3), ("transcripts", 1), ("workers", 1),
                                                              ("trash", 6), ("logins", 2), ("ledger", 8), ("daylog", 4), ("channel", 153))} | {
         words.ERASE_KINDS["index"]: got[words.ERASE_KINDS["index"]]}
     assert int(got[words.ERASE_KINDS["index"]]) >= 3
@@ -219,6 +223,7 @@ def test_go_with_the_name_typed_again_takes_the_person_out_of_everything_and_lea
     assert {k.rsplit("/", 1)[1]: v for k, v in of(home, ROOM).items()} == {"override.json": json.dumps({"sites": [{"id": "61", "name": "a-page"}]}).encode()}
     assert ROOM not in SessionTable(home.state / "sessions.json").load() and OTHER in SessionTable(home.state / "sessions.json").load()
     assert not (home.priv / "secrets" / "rooms" / ROOM).exists() and not (home.state / "workers" / "000000").exists()
+    assert list((home.priv / "customer-71-attachments").iterdir()) == [] and (home.priv / "customer-72-attachments" / "old-letter.txt").is_file()
     assert set(ledger_of(home, ROOM).values()) == {0}
     with gzip.open(home.state / "trash" / "2026-01-08" / "ledger" / "outbound.jsonl.gz", "rt") as z:
         assert [json.loads(ln)["room"] for ln in z] == [OTHER]
@@ -336,6 +341,18 @@ def test_under_a_running_yerkd_the_room_is_held_first_served_again_only_once_all
         raise OSError("no answer")
     monkeypatch.setattr(jobs, "post_control", silent)
     assert run(home, ROOM, ROOM) == (1, [f"{words.NOT_DONE} {words.ERASE_NO_ANSWER.format(room=ROOM)}"])
+
+
+def test_a_yerkd_that_holds_its_lock_and_cannot_be_asked_is_a_refusal_never_an_erase_beside_it(home):
+    fd = os.open(home.state / "yerkd.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    try:
+        before = snap(home.tmp)
+        assert run(home, ROOM, ROOM) == (1, [f"{words.NOT_DONE} {words.ERASE_NO_ANSWER.format(room=ROOM)}"])
+        assert snap(home.tmp) == before and len(home.http.ids) == 153
+    finally:
+        os.close(fd)
+    assert run(home, ROOM, ROOM)[0] == 0
 
 
 @pytest.fixture

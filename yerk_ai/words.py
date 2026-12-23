@@ -2511,7 +2511,7 @@ ERASE_DONE = "{room} erased: it stands as a new room"
 ERASE_LEFT = "{room} not all erased: {n} left, below; run it again"
 ERASE_ROW, ERASE_GONE, ERASE_KEPT = "{what}: {n}", "{what}: {n} erased", "{what}: {n} erased, {left} left"
 ERASE_UNREAD, ERASE_FAILED = "{what}: not read", "{what}: not erased, {left} left"
-ERASE_KINDS = {"session": "its session", "folder": "files in its folder", "logs": "log files", "transcripts": "transcript files",
+ERASE_KINDS = {"session": "its session", "folder": "files in its folder", "moved": "files a moved chat brought", "logs": "log files", "transcripts": "transcript files",
                "workers": "files of its workers and job runs", "trash": "copies in the trash", "logins": "saved logins",
                "ledger": "ledger rows", "daylog": "day log lines", "index": "recall index entries", "channel": "channel messages"}
 ERASE_JOBS = "scheduled jobs: {n} left, each yours to end: yerk schedule list, then yerk schedule remove NAME"

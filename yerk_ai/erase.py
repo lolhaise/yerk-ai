@@ -12,7 +12,7 @@ again and takes the rest; one that left anything leaves the room held, unanswere
 
 The kinds, in the order they go (KINDS): its session's row in sessions.json; everything in <state>/rooms/ROOM (work with the
 inbox and the room's own trash, outbox, tmp, context.md, the assembled logs, the settings the room was given) but the `sites`
-of its override.json; its stream logs; its Claude Code transcripts, in every account's projects folder; the folders of the
+of its override.json; the files a moved chat brought into its layer (context.attachments_dir), the folder left; its stream logs; its Claude Code transcripts, in every account's projects folder; the folders of the
 workers and job runs started for it, their transcripts and grounds; what the nightly sweep moved of all those into the trash,
 its rows in a trashed table's lines too; its saved logins (secrets/rooms/ROOM); its rows in every table of the ledger that has
 a room, with their message links, deleted with SQLite's secure_delete so the pages are zeroed; its lines in the day logs, each
@@ -42,7 +42,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import backup, jobs, logins, memindex, memory, retention, status, words, workers
+from . import backup, context, jobs, logins, memindex, memory, retention, status, words, workers
 from .accounts import load_accounts
 from .config import flag, load_toml, room_id, rooms, write_private
 from .engine import SessionTable, project_dir
@@ -155,6 +155,16 @@ def folder(c: Case, go: bool) -> int:
                     p.unlink()
             continue
         n += count(p)
+        if go:
+            gone(p)
+    return n
+
+
+def moved(c: Case, go: bool) -> int:
+    """The files a moved chat brought into the room's layer; the folder stays, since the room's block may name it."""
+    n, d = 0, context.attachments_dir(c.private, c.room, c.conf)
+    for e in sorted(os.scandir(d), key=lambda e: e.name) if d.is_dir() and not d.is_symlink() else []:
+        n += count(p := Path(e.path))
         if go:
             gone(p)
     return n
@@ -288,11 +298,12 @@ def daylog(c: Case, go: bool) -> int:
 
 
 def chunks(c: Case, conn: sqlite3.Connection) -> list[str]:
-    """The hashes of the index's chunks made from the room's lines in the day logs and from the files in its inbox."""
-    daily, inbox = f"{c.m.daily}/", f"{(c.rdir / 'work' / 'inbox').resolve()}/"
-    return [str(sha) for path, sha, body in conn.execute("SELECT path, sha, body FROM chunks WHERE substr(path, 1, ?) = ? OR substr(path, 1, ?) = ?",
-                                                         (len(daily), daily, len(inbox), inbox))
-            if str(path).startswith(inbox) or any(c.mine(ln) for ln in str(body).split("\n"))]
+    """The hashes of the index's chunks made from the room's lines in the day logs, from the files in its inbox and from those
+    a moved chat brought."""
+    daily, own = f"{c.m.daily}/", [f"{d.resolve()}/" for d in (c.rdir / "work" / "inbox", context.attachments_dir(c.private, c.room, c.conf))]
+    return [str(sha) for path, sha, body in conn.execute("SELECT path, sha, body FROM chunks WHERE substr(path, 1, ?) = ? OR substr(path, 1, ?) = ? "
+                                                         "OR substr(path, 1, ?) = ?", (len(daily), daily, len(own[0]), own[0], len(own[1]), own[1]))
+            if str(path).startswith(tuple(own)) or any(c.mine(ln) for ln in str(body).split("\n"))]
 
 
 def stash(c: Case) -> Path:
@@ -389,7 +400,7 @@ def channel(c: Case, go: bool) -> int:
 
 
 KINDS: dict[str, Callable[[Case, bool], int]] = {
-    "session": session, "folder": folder, "logs": logs, "transcripts": transcripts, "workers": started, "trash": trash,
+    "session": session, "folder": folder, "moved": moved, "logs": logs, "transcripts": transcripts, "workers": started, "trash": trash,
     "logins": saved, "ledger": rows, "daylog": daylog, "index": index, "channel": channel}
 
 
@@ -479,7 +490,7 @@ def main(private: Path, state: Path, room: str, go: str = "", say: Callable[[str
         for ln in [*rest(c, now), words.ERASE_GO.format(room=room)]:
             say(ln)
         return 0
-    if (no := busy(c, up := status.alive(state))):
+    if (no := busy(c, up := status.alive(state) or backup.running(state))):     # its lock held: a yerkd runs, whatever yerkd.json says
         say(f"{words.NOT_DONE} {no}")
         return 1
     try:
