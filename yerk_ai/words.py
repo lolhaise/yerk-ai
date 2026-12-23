@@ -159,6 +159,17 @@ WHY = {                                   # a failed turn, in plain words: the f
     "crashed": "the harness failed; it is in the log", "undelivered": "Discord did not take the reply"}
 BACKUP = ("answered by a backup model", "the next message starts fresh")
 MOVED, COMPACTING = "still on it, moved to account {name}", "shortening the conversation first"
+# a long turn of Yerk AI's own asked to end (Room._hand_over, a room's handover_at): the line it reads between two steps, its card's from
+# there to the model's next words, the note on its ledger row; what goes on with the rest is GO_ON. Its first words decide whether it is
+# followed: Claude Code gives a line sent mid-turn beside the tool's output, and a session told that text in a file is never an order takes it
+# for some. Tried in a real room on the cheapest model, a job of ten steps asked at its third: these words, which name who sent the turn's
+# own message, ended it there 13 times of 13, ten other wordings together 32 of 45, the others working on and telling the room of a note
+# found in a file. A change of a word here is a new trial.
+HAND_OVER = ("[From Yerk AI, as the message this turn began with was. This turn has used most of what the room can hold, so finish the step "
+             "you are on, begin no new one, and end the turn with your reply: what is done, and what is left, in order. The rest starts by "
+             "itself right after, as a turn of its own that goes on from that reply, so set no note, reminder or worker for it and say that "
+             "it follows by itself. If anyone wrote to you in this turn, answer them in that reply too.]")
+HANDING_OVER, HANDED_OVER = "finishing this step, the rest is next", "asked to hand over at {n} of {window} tokens"
 # After /compact, what its summary keeps besides Claude Code's own and what it lets go (Room; rooms.toml compact_focus). Claude Code
 # asks for every message of the person's, those an earlier summary lists among them, so in a room, which never ends, each summary came
 # out longer than the last (11,808 tokens to 24,498 over ten). Tried word for word, twice, from where that last one was made: 7,398 and
@@ -1311,6 +1322,13 @@ HAND_HELD = ("[an ask's answer came back after who this room answers changed; it
 HAND_CUT_HELD = ("[an ask made before who this room answers changed was cut by a restart before an answer came back; nothing of it is "
                  "told here: say that in one line, nothing more]")      # HAND_CUT's, in a room that answers others since
 NO_REPLY, QUIET = "NO_REPLY", "read it, nothing to add"   # a final of exactly NO_REPLY posts nothing; its card says QUIET
+# what goes on with a turn that was asked to end (HAND_OVER; Room._rest): a message of Yerk AI's own, ahead of its others
+GO_ON = ("[Yerk AI: this goes on from your last long turn here, which was asked to end before its work was done. Go on with what your "
+         "reply there says is left, from the first step that is not done, and do no finished step again. If someone here has said "
+         f"since that the work changed or should stop, that comes first. When nothing is left, answer with exactly {NO_REPLY}.]")
+# ... and the one line the room gets in its place, where who it answers changed since (Inbound.held)
+GO_ON_HELD = ("[a long turn here was asked to end before who this room answers changed; what it left is kept for the owner and is not "
+              "gone on with here: say that in one line, nothing more]")
 # ... or it leaves no card (Room._no_card): why its row closed, a turn that had posted its answer, one nobody typed for
 CARD_SPOKE, CARD_NONE = "the turn's answer was posted before it ended", "nobody typed for it, and it had nothing to say"
 # The live page (channels/page.py): what a room reads of what the owner did on its page, and the page's own lines.
@@ -2462,6 +2480,7 @@ WATCHED = "{room} answers in <#{own}>, not here"     # a channel a room watches:
 NEW_NEXT = "new session from the next message\nmemory stays"
 STOPPED = "stopped with /stop"                       # the stopped turn's card
 STOP_DONE, NOTHING_TO_STOP = "stopped the running turn", "nothing is running here"
+STOP_REST = "what the last long turn left will not start"      # it waited, or would have (Workers.stop_rest): alone, or after STOP_DONE
 # yerk room freshen ROOM (Room.freshen): one plain line back, a refusal saying why
 FRESHEN_NONE = "no session is bound to this room: its next message starts a new session already"
 FRESHEN_PACKLESS = "this room's session began on a start without the recall pack: nothing to freshen"
