@@ -3149,6 +3149,8 @@ free_path = "this is the free path"
 asked_as = ["send it to the other assistant's channel", "post it in its thread", "tell the other bot in that channel",
             "put it in the other assistant's thread", "a note in another channel of the other assistant's"]
 
+# need-2026-12-23-213: a room asked where the owner's phone was had no `[place]` line to read and could not tell a phone
+# on the road from one that had stopped sending: both were silence, and the one way to learn which was the fixes file itself.
 [abilities.place-known]
 state = "built"
 what = "An owner room always reads what is known of where the owner's phone is: at a place the owner has named, at none of them, or not known, with how old the last fix is."

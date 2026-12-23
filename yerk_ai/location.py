@@ -4,7 +4,8 @@
 network: a fix is named by the nearest row of the places table whose radius holds it, the way the watcher that writes the
 fixes names them, never by a lookup; a fix at no named place is said as that, so no coordinate is ever said or filed.
 The line never goes missing while the table names a place: a phone whose newest fix is too old is said as not known with
-the fix's age, and one silent for SILENT is the daily doctor's line (stopped), so a watcher that died is told in a day."""
+the fix's age, and one silent for SILENT is the daily doctor's line (stopped), so a feed that stopped, broken or switched
+off, is told at the first daily run after SILENT, without a guess at which."""
 from __future__ import annotations
 
 import json
@@ -23,7 +24,7 @@ LABEL, ROLE = "location", "place"     # the day-log line's room label and author
 MOVING_MPS, MOVED_M = 2.0, 150.0      # moving: faster than 2 m/s, or 150 m from the fix before (the watcher's rule)
 GAP = timedelta(minutes=30)           # a stay at one place ends at a gap this long between two of its fixes
 TAIL = 16384                          # bytes read from the end of the fixes file for the newest two
-SILENT = timedelta(days=2)            # no fix for this long is a watcher that stopped, never a phone asleep or in the air
+SILENT = timedelta(days=2)            # no fix for this long is a feed that stopped, never a phone asleep or in the air
 
 
 @dataclass(frozen=True)
@@ -95,9 +96,14 @@ def name(f: Fix, table: list[tuple[str, float, float, float]]) -> str:
 
 
 def newest(loc: Location) -> list[Fix]:
-    """The fixes at the file's end, the newest last; none with no readable file."""
+    """The fixes at the file's end, the newest last; none with no readable file. A tail that holds no fix (rows with a time
+    and no point, a watcher's misses) is doubled until one does or the file is read whole, so a phone with a fix on file is
+    never said to have sent none."""
     try:
-        return fixes(loc.file, TAIL)
+        size, tail = loc.file.stat().st_size, TAIL
+        while not (got := fixes(loc.file, tail)) and tail < size:
+            tail *= 2
+        return got
     except OSError:
         return []
 
@@ -121,7 +127,8 @@ def part(loc: Location | None, room: dict[str, Any], now: datetime) -> str:
 
 def stopped(loc: Location, now: datetime) -> str:
     """The daily doctor's line for a phone that stopped sending: no fix on file, or the newest older than SILENT; "" while
-    fixes come. Every owner room's line has said `not known` since `stale_after`; this tells the owner, once a day's run."""
+    fixes come. Every owner room's line has said `not known` since `stale_after`; this tells the owner, once a day's run,
+    and leaves the cause open: the file cannot say whether what writes it broke or was switched off."""
     if (got := newest(loc)) and now - got[-1].at <= SILENT:
         return ""
     return (words.FEED_STOPPED.format(day=words.short_day(got[-1].at.timestamp()), file=loc.file.name) if got

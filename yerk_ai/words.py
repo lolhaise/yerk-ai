@@ -612,11 +612,13 @@ PLACE_UNNAMED = "[place] at no named place, {ago}, {state}"
 PLACE_UNKNOWN = "[place] not known: the phone's last fix was {ago}"
 PLACE_NO_FIX = "[place] not known: the phone has sent no fix"
 # the daily doctor's line for a phone that stopped sending (location.stopped): it names the last fix's day, never its age,
-# so it reads the same every morning and the morning diff alerts on it once, then counts it as known
-FEED_STOPPED = ("location: no fix from the phone since {day}, so no room knows where you are; start what writes {file}, "
-                "or take [location] out of yerkd.toml")
-FEED_EMPTY = ("location: no fix from the phone in {file}, so no room knows where you are; start what writes it, "
-              "or take [location] out of yerkd.toml")
+# so it reads the same every morning and the morning diff alerts on it once, then counts it as known. It says what is
+# true on any install and never why: what writes the file may have broken, or been switched off on purpose, and an order
+# to start it would be the wrong one for the second, so the line gives the way out of each
+FEED_STOPPED = ("location: no fix from the phone since {day}, so no room knows where you are; mend what writes {file} if it "
+                "broke, or take [location] out of yerkd.toml if it is off on purpose")
+FEED_EMPTY = ("location: no fix from the phone in {file}, so no room knows where you are; mend what writes it if it "
+              "broke, or take [location] out of yerkd.toml if it is off on purpose")
 PLACES_DAY = "the owner's places from the phone, first and last fix at each: {stays}"
 
 

@@ -86,6 +86,24 @@ def test_the_tail_read_gives_the_newest_fixes_whole_and_the_places_table_drops_a
     assert [label for label, *_ in location.places(PLACES)] == ["home (Example Town)", "the office (Example City)"]
 
 
+def test_a_tail_that_holds_no_fix_is_read_further_back_before_the_phone_is_said_to_have_sent_none(tmp_path):
+    """A row with a time and no point is in the watcher's own shape, a miss. A file whose last TAIL bytes are all misses
+    still has a newest fix: the part gives its place or its age and the doctor names its day, never `sent no fix`; a file
+    of misses alone is read whole once and has none."""
+    at = datetime(2026, 10, 22, 12, 0, tzinfo=timezone.utc)
+    misses = [json.dumps({"ts_iso": f"{at + timedelta(seconds=i):%Y-%m-%dT%H:%M:%SZ}", "lat": None, "lon": None}) for i in range(1, 1201)]
+    path, only = tmp_path / "phone-fixes.jsonl", tmp_path / "misses.jsonl"
+    path.write_text("\n".join([json.dumps({"ts_iso": "2026-10-22T12:00:00Z", "lat": 43.8001, "lon": -40.3001, "speed_mps": None}), *misses]) + "\n")
+    only.write_text("\n".join(misses) + "\n")
+    assert path.stat().st_size > 4 * location.TAIL and location.fixes(path, location.TAIL) == location.fixes(path, 2 * location.TAIL) == []
+    assert [f.at for f in location.newest(loc(path))] == [at] and location.newest(loc(only)) == []
+    assert location.part(loc(path), OWNER, at + timedelta(minutes=25)) == "[place] near home (Example Town), 25 min ago, stationary"
+    assert location.part(loc(path), OWNER, at + timedelta(days=9)) == "[place] not known: the phone's last fix was 9 days ago"
+    assert location.stopped(loc(path), at + timedelta(days=9)).startswith("location: no fix from the phone since Oct 22, ")
+    assert location.part(loc(only), OWNER, at) == "[place] not known: the phone has sent no fix"
+    assert location.stopped(loc(only), at).startswith("location: no fix from the phone in misses.jsonl, ")
+
+
 def hook(room, sender, rs, after=timedelta(minutes=7)):
     out = hooks.user_prompt_submit({"session_id": "sid-1", "prompt": "hi"}, Path("/nowhere"), rs, lambda r, p: (sender, None),
                                    budgets(), now=LAST + after, room=room,
@@ -143,16 +161,20 @@ def test_the_daemon_gives_its_owner_rooms_the_part_and_nothing_without_the_table
 
 
 def test_the_doctor_says_a_phone_that_stopped_sending_in_a_line_that_reads_the_same_each_day(tmp_path):
-    """Two days with no fix is a watcher that stopped, never a phone asleep: the daily run names the last fix's day and the
-    file's name, the same words each morning; no line while fixes come, and none with no [location] table."""
+    """Two days with no fix is a feed that stopped, never a phone asleep: the daily run names the last fix's day and the
+    file's name, the same words each morning, and gives the way out of each cause without a guess at which (what writes the
+    file broke, or is off on purpose: an order to start it would be wrong for the second); no line while fixes come, and
+    none with no [location] table."""
     fixes = tmp_path / "phone-fixes.jsonl"
     fixes.write_text(json.dumps({"ts_iso": "2026-10-22T12:00:00Z", "lat": 43.8001, "lon": -40.3001, "speed_mps": None}) + "\n")
     at, feed = datetime(2026, 10, 22, 12, 0, tzinfo=timezone.utc), loc(fixes)
-    line = ("location: no fix from the phone since Oct 22, so no room knows where you are; start what writes phone-fixes.jsonl, "
-            "or take [location] out of yerkd.toml")
+    line = ("location: no fix from the phone since Oct 22, so no room knows where you are; mend what writes phone-fixes.jsonl "
+            "if it broke, or take [location] out of yerkd.toml if it is off on purpose")
+    none = ("location: no fix from the phone in none.jsonl, so no room knows where you are; mend what writes it if it broke, "
+            "or take [location] out of yerkd.toml if it is off on purpose")
     assert location.stopped(feed, at + timedelta(days=2)) == "" and location.stopped(feed, at + timedelta(hours=9)) == ""
     assert location.stopped(feed, at + timedelta(days=2, minutes=1)) == location.stopped(feed, at + timedelta(days=9)) == line
-    assert location.stopped(loc(tmp_path / "none.jsonl"), at).startswith("location: no fix from the phone in none.jsonl, so no room knows")
+    assert location.stopped(loc(tmp_path / "none.jsonl"), at) == none and not re.search(r"\bstart", line + none)
 
     private = install(tmp_path, TABLE.replace(str(FIXES), str(fixes)))
 
