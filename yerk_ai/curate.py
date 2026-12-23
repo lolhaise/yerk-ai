@@ -273,7 +273,7 @@ def busy(state: Path) -> set[str]:
 def ask(private: Path, state: Path, conf: dict[str, Any], prompt: str, tools: str) -> str:
     """One headless Claude Code turn with `tools` (none: the prompt is all it reads) on `[curate] account` alone when it
     names one (the owner knows what else runs there; the ledger sees only Yerk's workers), else the first account in
-    order that no worker holds; its last message. With none free it looks again each minute, `[curate] wait_minutes` in all: `conf`
+    order that no worker holds; its last message (answered). With none free it looks again each minute, `[curate] wait_minutes` in all: `conf`
     is the run's own, so what one turn waited the next has not, and the unit's time limit holds one wait, not one a turn."""
     rows, held, waiting = load_accounts(private / "accounts.toml"), busy(state), False
     if (pin := conf.get("account")) and pin not in {r.name for r in rows}:
@@ -289,13 +289,28 @@ def ask(private: Path, state: Path, conf: dict[str, Any], prompt: str, tools: st
         time.sleep(60 * min(1.0, left))
         held = busy(state)
     a = next(x for x in may if x.name not in held)
-    argv = [claude_bin(), "-p", "--output-format", "text", "--model", str(conf.get("model") or "opus"), "--setting-sources", "",
+    argv = [claude_bin(), "-p", "--output-format", "json", "--model", str(conf.get("model") or "opus"), "--setting-sources", "",
             "--strict-mcp-config", "--tools", tools, "--disallowedTools", "Agent", "--permission-mode", "bypassPermissions"]
     r = subprocess.run(argv, input=hidden.out(prompt), capture_output=True, text=True, env=account_env(a), cwd=state,
                        timeout=float(conf.get("cap_minutes", 45)) * 60)
+    return answered(a.name, r)
+
+
+def answered(account: str, r: subprocess.CompletedProcess[str]) -> str:
+    """The last message of a worker's run, from its one JSON result. A run that ended in an error or a refusal raises, in words: its text, empty or
+    not, would read as a night with nothing to propose. An empty answer that is neither is that night: curate.md asks for one when the packs hold nothing new."""
+    try:
+        d = dict(json.loads(r.stdout))
+    except (ValueError, TypeError):
+        d = {}
+    said = words.no_paths(" ".join(str(d.get("result") or "").split()))[:100]
+    if d.get("stop_reason") == "refusal":
+        raise RuntimeError(f"the worker on account {account} declined to answer{': ' * bool(said)}{said}")
     if r.returncode:
-        raise RuntimeError(f"the worker on account {a.name} ended {r.returncode}: {words.no_paths(r.stderr)[-200:]}")
-    return r.stdout
+        raise RuntimeError(f"the worker on account {account} ended {r.returncode}: {said or words.no_paths(r.stderr)[-200:]}")
+    if not d or d.get("is_error") or d.get("subtype", "success") != "success":
+        raise RuntimeError(f"the worker on account {account} gave no answer: {said or str(d.get('subtype') or 'its output is no result')}")
+    return str(d.get("result") or "")
 
 
 def prompt(part: str, cards: dict[Path, str], body: str) -> str:

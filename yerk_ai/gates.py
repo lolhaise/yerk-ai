@@ -701,8 +701,8 @@ def held(what: str, call: str, word: str, exact: str = "", go: bool = False, cut
         line += f"\n```\n{shown}\n```" if len(exact) <= SHOW else f"\n{words.HELD_ATTACHED}"
     also = ' (or, as the next new message the owner sends, a plain go-ahead: "send it", "go")' if go else ""
     return (f"{again + '. ' if again else ''}Held: {what} (`{call}`) is an external action and runs only after the owner says `{word}`{also} in this "
-            "room. The room has been shown its exact text; do not repeat it. End the turn with one short line, and "
-            "try the same action again once the word is said.", line)
+            "room. The room has been shown its exact text; do not repeat it. Finish what needs no such word and try no second external action "
+            "yet, then end the turn with one short line that says what waits, and try the same action again once the word is said.", line)
 
 
 def refused(what: str, why: str) -> tuple[str, str]:

@@ -309,7 +309,7 @@ def turn(monkeypatch, *busy: set[str]) -> tuple[list[float], list[dict]]:
     looks, slept, ran = list(busy), list[float](), list[dict]()
     monkeypatch.setattr(curate, "busy", lambda state: looks.pop(0) if len(looks) > 1 else looks[0])
     monkeypatch.setattr(curate.time, "sleep", slept.append)
-    monkeypatch.setattr(curate.subprocess, "run", lambda argv, env, **k: ran.append(env) or subprocess.CompletedProcess(argv, 0, "ok", ""))
+    monkeypatch.setattr(curate.subprocess, "run", lambda argv, env, **k: ran.append(env) or subprocess.CompletedProcess(argv, 0, '{"type": "result", "subtype": "success", "result": "ok"}', ""))
     return slept, ran
 
 

@@ -40,15 +40,15 @@ from typing import Any, Callable
 COLUMNS = ("room", "account", "config_dir", "session_id", "started", "first_visible", "ended",
            "outcome", "failure", "action", "output_chars", "models", "fallback_model", "accepted", "inbound",
            "source", "hop", "recap", "turn_key", "model", "out_of", "context", "note", "keep_alive",
-           "tokens_in", "tokens_cached", "tokens_out", "usd", "spent")
+           "tokens_in", "tokens_written", "tokens_cached", "tokens_out", "usd", "spent")
 ADDED = {"turns": {"inbound": "TEXT", "source": "TEXT", "hop": "TEXT", "recap": "INTEGER",   # newer than run 1
                    "turn_key": "TEXT", "model": "TEXT", "out_of": "TEXT",   # the model asked for; the pinned one every account was out of
                    "context": "INTEGER",                    # the session's tokens at the turn's last call (the idle compaction's)
                    "note": "TEXT",                          # a copy's take or drop, said (Room._precompact); COMPACTED_IN_TURN
                    "keep_alive": "INTEGER",                 # the keep_alive lines Claude Code sent while the turn was read (NULL: none)
-                   # the turn's own use of its account, its result's (engine.used): input and cache writes, cache reads,
-                   # output; its dollars at API list prices (Claude Code's estimate, NULL: not known) and the session's running total
-                   "tokens_in": "INTEGER", "tokens_cached": "INTEGER", "tokens_out": "INTEGER", "usd": "REAL", "spent": "REAL"},
+                   # the turn's own use of its account, its result's (engine.used): input and cache writes, of those the writes
+                   # alone (dearer than input; NULL on a row from before the column), cache reads, output; its dollars at API list prices (Claude Code's estimate, NULL: not known) and the session's running total
+                   "tokens_in": "INTEGER", "tokens_written": "INTEGER", "tokens_cached": "INTEGER", "tokens_out": "INTEGER", "usd": "REAL", "spent": "REAL"},
          "outbound": {"body": "TEXT"},                      # a card's text, each post and edit
          "workers": {"job": "TEXT"},                        # the scheduled job a worker runs for (jobs.py)
          "evidence": {"tool_use_id": "TEXT"},               # joins a call to its time (tool_times)
@@ -157,7 +157,7 @@ HEALTH = ("at", "account", "config_dir", "ok", "failure", "source", "login", "id
 
 WORKERS = ("room", "account", "unit", "model", "session_id", "brief", "staging", "report", "tasks", "cap", "card",
            "started", "finished", "exit", "exit_detail", "result", "stop_requested", "relay", "relay_note",
-           "relay_chars", "job", "queued", "waiting", "past", "tokens_in", "tokens_cached", "tokens_out", "usd", "moved")
+           "relay_chars", "job", "queued", "waiting", "past", "tokens_in", "tokens_written", "tokens_cached", "tokens_out", "usd", "moved")
 JOB_RUNS = ("job", "kind", "room", "unit", "planned", "fired", "ended", "exit", "result", "delivery", "message_ids",
             "worker", "chars", "folder", "note", "told", "made", "deliver", "generation", "cap", "tz", "week_under", "card")
 ADDED["job_runs"] = {"told": "REAL"}     # when the run's room was asked its told turn (a note, a watch's finding: its wakes)
@@ -170,7 +170,7 @@ TEXTING = ("person", "handle", "inbound", "decision", "parts", "react", "reply_t
            "fire_at", "state", "reason", "approval_id", "card", "handed", "claimed", "account", "seconds", "tokens", "mode",
            "shown", "why", "shown_at")
 ADDED["workers"] = {**ADDED["workers"], "queued": "REAL", "waiting": "INTEGER"}   # in line for its account
-ADDED["workers"] = {**ADDED["workers"], "tokens_in": "INTEGER", "tokens_cached": "INTEGER", "tokens_out": "INTEGER",
+ADDED["workers"] = {**ADDED["workers"], "tokens_in": "INTEGER", "tokens_written": "INTEGER", "tokens_cached": "INTEGER", "tokens_out": "INTEGER",
                     "usd": "REAL"}   # the run's use of its account, its last result's (workers.run_use)
 ADDED["workers"] = {**ADDED["workers"], "past": "TEXT"}   # past the machine's hold: "ask" given `now`, "now" started so, "most" held past hold_most
 ADDED["workers"] = {**ADDED["workers"], "moved": "TEXT"}   # its account was full: where it started instead and why, its card's line (Workers.move)

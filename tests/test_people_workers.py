@@ -1392,6 +1392,9 @@ def test_a_hidden_owner_worker_is_told_git_s_lock_error_is_the_wall_and_an_open_
     assert len(workers.GIT_WALL) < 400 and workers.GIT_WALL.startswith("- Git works in here") and "packed-refs.lock" in workers.GIT_WALL
     assert said["need"].count(workers.GIT_WALL) == 1 and said["need"].index(workers.GIT_WALL) < said["need"].index("The brief (also in")
     assert "packed-refs" not in said["plain"] and "packed-refs" not in said["theirs"]
+    tar = ('- tar cannot unpack in here ("Function not implemented"): that is your unit\'s wall and nothing is broken, and '
+           "`python3 -m tarfile -e FILE DIR` does it.\n")
+    assert said["need"].count(tar) == 1 and f"{workers.GIT_WALL}{tar}" in said["need"] and "tarfile" not in said["plain"] + said["theirs"]
     assert p.units.hides({"room": "family-room", "people": True})                                  # hidden too, a room with people
 
 
@@ -1456,8 +1459,9 @@ def test_a_people_rooms_worker_stands_on_the_workers_disk_its_secrets_and_its_so
     assert [x for x in props if str(d.at) in x] == [f"TemporaryFileSystem={d.at}:ro", f"BindPaths={ground}"]
     assert f"BindPaths={record}" in props and f"BindPaths=-{work}" in props and out["unseen"] == [f"{d.scratch}/c22222/notes.md"]
     # what it works with is in its ground, what is not its shell's to write in its record
-    assert env["UV_CACHE_DIR"] == str(ground / ".uv-cache") and sorted(x.name for x in ground.iterdir()) == [".uv-cache", "BRIEF.md", "TASKS.md", "work"]
-    assert [(ground / x).stat().st_mode & 0o777 for x in (".", "work", ".uv-cache")] == [0o700] * 3
+    assert env["UV_CACHE_DIR"] == str(ground / ".uv-cache") and sorted(x.name for x in ground.iterdir()) == [".config-home", ".uv-cache", "BRIEF.md", "TASKS.md", "work"]
+    assert env["XDG_CONFIG_HOME"] == str(ground / ".config-home") and "XDG_CACHE_HOME" not in env       # its shell writes in its ground, never its record
+    assert [(ground / x).stat().st_mode & 0o777 for x in (".", "work", ".uv-cache", ".config-home")] == [0o700] * 4
     assert sorted(x.name for x in record.iterdir()) == [".claude-home", "BRIEF.md", "PROMPT.md", "TASKS.md", "addons.json", "ground", "mcp.json",
                                                          "memory.token", "settings.json", "worker.json"]
     assert {f"ReadOnlyPaths={record / x}" for x in ("worker.json", "settings.json", "memory.token", "addons.json")} <= set(props)

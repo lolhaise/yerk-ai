@@ -820,6 +820,51 @@ def test_live_drops_the_needs_branch_here_then_on_github_and_frees_the_worktrees
     assert git(tmp_path / "next-wt", "symbolic-ref", "--short", "HEAD") == f"{branch}0"
 
 
+SETUP = "add `mcp__SERVER__example_tool` to the allow of each room that is to use it; the room's next process start lists the tool."
+
+
+@pytest.mark.parametrize("note, said", [
+    ("### b (what a person notices)\n\n- What it changed.\n\n**Upgrading:** add `mcp__SERVER__example_tool` to the\nallow of each room that is to use it; the room's next\n"
+     "process start lists the tool.\n\nA later paragraph.\n", SETUP),
+    ("### b (what a person notices)\n\n- What it changed.\n- **Upgrading:** copy the unit again:\n  - and reload it.\n- A later bullet.\n", "copy the unit again: - and reload it."),
+    ("### b (what a person notices)\n\n- What it changed.\n", ""),
+    ("### b (what a person notices)\n\n- **Upgrading:** nothing to set: the next start serves it.\n", ""),
+    ("### b (what a person notices)\n\n**Upgrading:** Nothing to do.\n", ""),
+    ("### b (what a person notices)\n\n- **Upgrading:** none: no install acts.\n", ""),
+    ("### b (what a person notices)\n\n- **Upgrading:** " + "name the key in it, " * 14 + "then restart yerkd.\n", "name the key in it, " * 14 + "then restart yerkd."),
+    ("### b (what a person notices)\n\n- **Upgrading:** " + "name the key in the room's table " * 12 + "\n", ("name the key in the room's table " * 12).strip())])
+def test_a_need_that_goes_live_says_in_the_machine_room_what_an_install_must_set_up(pipe, tmp_path, note, said):
+    """A new tool went live whose changes/ file said to add it to each room's allow, and nobody was told. The paragraph is read at the merge's
+    own commit, so a file main took since, or README.md's own words on such a paragraph, is never this need's; whole up to 300 characters in
+    the line, and whole on the need's record. No other room's line changes."""
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    tree = daemon_tree(y, tmp_path, {"changes/README.md": "**Upgrading:** only where an install must act.\n", "changes/older.md": "**Upgrading:** set another key.\n"})
+    commit(tree, tmp_path / "wt", f"need-{day}-1", {"changes/README.md": "**Upgrading:** where an install must act.\n", f"changes/need-{day}-1.md": note, "x.py": "x\n"})
+    git(tree, *ID, "merge", "-q", "--no-ff", "--no-edit", f"need-{day}-1")
+    merge = git(tree, "rev-parse", "HEAD")
+    commit(tree, tmp_path / "wt2", "later", {f"changes/need-{day}-1.md": "**Upgrading:** never this need's.\n", "changes/later.md": "**Upgrading:** a later one's.\n"})
+    git(tree, *ID, "merge", "-q", "--no-ff", "--no-edit", "-X", "theirs", "later")
+    asyncio.run(y.pipeline.set(row(y, day), {"state": "deploying", "pr": 7, "merge": merge}))
+    asyncio.run(y.pipeline.live(row(y, day)))
+    line = words.NEED_LIVE.format(n=1, ability=ASK[2])
+    second = said if len(said) <= 300 else rec.lines[-1].split("\nto set up: ")[1]             # 299 in one of these, 395 in the last
+    assert rec.lines[-1] == (f"{line}\nto set up: {second}" if said else line) and row(y, day)["state"] == "live"
+    assert len(second) <= 300 and (second == said or second.endswith("...") and said.startswith(second[:-3]))
+    assert row(y, day).get("upgrading") == (said or None) and rooms["example-room"].lines == [words.NEED_LIVE_ROOM.format(n=1, ability=ASK[2])]
+
+
+@pytest.mark.parametrize("merge", ["c" * 40, "", "--output=x"])
+def test_a_merge_git_cannot_read_costs_a_need_one_log_line_and_never_its_live(pipe, tmp_path, caplog, merge):
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    daemon_tree(y, tmp_path)
+    asyncio.run(y.pipeline.set(row(y, day), {"state": "deploying", "pr": 7, "merge": merge}))
+    asyncio.run(y.pipeline.live(row(y, day)))
+    assert row(y, day)["state"] == "live" and "upgrading" not in row(y, day) and rec.lines[-1] == words.NEED_LIVE.format(n=1, ability=ASK[2])
+    assert len([m for m in caplog.messages if "what its change says to set up was not read: " in m]) == 1
+
+
 def test_a_branch_head_does_not_hold_stays_with_its_worktree_and_github_is_not_called(pipe, tmp_path, caplog):
     y, rec, hub, units, rooms = pipe
     caplog.set_level("INFO", logger="yerk.needs")

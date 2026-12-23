@@ -219,7 +219,7 @@ def test_the_gate_hook_blocks_when_it_fails_and_the_other_hooks_do_not(tmp_path)
     from yerk_ai import hooks
     s = hooks.settings_for("http://127.0.0.1:9/hook", tmp_path / "hook-header")
     assert [h.get("onFailure") for h in s["PreToolUse"][0]["hooks"]] == ["block"]
-    for event in ("UserPromptSubmit", "Stop", "PostToolUse", "PostToolUseFailure", "ConfigChange", "SessionStart"):
+    for event in ("UserPromptSubmit", "Stop", "PostToolUse", "PostToolUseFailure", "ConfigChange", "SessionStart", "PreCompact"):
         assert all("onFailure" not in h for h in s[event][0]["hooks"]), event     # a lost message or an endless turn is no gate
 
 

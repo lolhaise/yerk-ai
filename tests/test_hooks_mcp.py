@@ -311,7 +311,9 @@ def test_a_rooms_settings_and_mcp_config_carry_its_token_and_are_private(tmp_pat
     spec = y.spec_for("example-room")
     assert spec.token and len(spec.token) == 32
     header = tmp_path / "rooms" / "example-room" / "hook-header"
-    for event, entries in spec.settings["hooks"].items():        # every event a command hook: a sandboxed
+    asks = {k: v for k, v in spec.settings["hooks"].items() if k != "PreCompact"}      # that one asks the daemon nothing (its test below)
+    assert set(asks) == set(hooks.EVENTS) - {"PreCompact"} and spec.token not in str(spec.settings["hooks"]["PreCompact"])
+    for event, entries in asks.items():                          # every event a command hook: a sandboxed
         hook = entries[0]["hooks"][0]                              # room's proxy refuses http hooks with 403
         assert hook["type"] == "command" and "http" not in hook, event
         assert spec.token not in hook["command"] and f"-H @{header} " in hook["command"], event
@@ -322,6 +324,43 @@ def test_a_rooms_settings_and_mcp_config_carry_its_token_and_are_private(tmp_pat
     assert cfg["mcpServers"]["yerk"]["headers"] == {"x-yerk-secret": spec.token} and "x-yerk-room" not in str(cfg)
     assert oct(spec.mcp_config.stat().st_mode & 0o777) == "0o600"
     assert y.spec_for("example-room").token != spec.token           # a token per process start
+
+
+@pytest.mark.parametrize("own, said", [(None, words.COMPACT_FOCUS), ("  keep the\n map ", "keep the map"), ("", "")])
+def test_a_compaction_claude_code_makes_itself_is_told_to_keep_what_yerks_own_are(tmp_path, own, said):
+    """Claude Code takes a PreCompact hook's output as its summary's instructions, and one it makes itself inside a turn had none: the
+    summary grew each time. The hook, for `auto` alone (a /compact of Yerk AI's carries the text), prints what the room's own compactions
+    send, its compact_focus first, as it stood when the session started; with the file gone, or no file at its name, it prints
+    nothing and exits 0, since 2 would stop the compaction."""
+    y = daemon(tmp_path)
+    if own is not None:
+        y.room_confs["example-room"]["compact_focus"] = own
+    (entry,) = y.spec_for("example-room").settings["hooks"]["PreCompact"]
+    (hook,), kept = entry["hooks"], tmp_path / "rooms" / "example-room" / "compact-focus"
+    assert entry["matcher"] == "auto" and (hook["type"], hook["timeout"]) == ("command", 10) and "onFailure" not in hook
+
+    def ran():
+        p = subprocess.run(["sh", "-c", hook["command"]], input='{"hook_event_name": "PreCompact", "trigger": "auto"}', capture_output=True, text=True, timeout=30)
+        return p.returncode, p.stdout, p.stderr
+    assert ran() == (0, said, "") and kept.stat().st_mode & 0o777 == 0o600
+    assert y.add_room("example-room", ConsoleChannel()).compact_line == f"/compact {said}".strip()        # what Yerk AI's own send
+    y.room_confs["example-room"]["compact_focus"] = "another text, set since"
+    assert ran() == (0, said, "")
+    y.spec_for("example-room")
+    assert ran() == (0, "another text, set since", "")
+    kept.unlink()
+    assert ran() == (0, "", "")
+    kept.mkdir()
+    assert ran() == (0, "", "")
+
+
+def test_the_mechanics_and_the_line_ahead_of_a_message_mid_turn_say_one_thing():
+    """The one said its sender cannot see it was read, the other that they can (the mark on the message), and only the other let `send` answer it at once."""
+    said = [x for x in context.mechanics().splitlines() if "mid-turn" in x]
+    assert said == ["- A message that arrives mid-turn comes marked as sent while you were answering, and its sender sees it reached you: turn to it now, "
+                    "answer it in this same reply, or at once with `send` if much work is left, and name the message you are answering; a correction "
+                    "replaces the question it corrects, and the reply says which one it answered."]
+    assert all(x in words.FOLDED for x in ("can see it reached you", "Turn to it now", "when the work left is long", "with `send`", "A correction replaces what it corrects"))
 
 
 def test_a_persons_own_message_is_an_ask_while_recalled_and_imported_lines_stay_records():

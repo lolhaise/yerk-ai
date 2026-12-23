@@ -33,6 +33,8 @@ ROOM, OTHER = "example-room", "example-quiet"
 UNIT = f"user.slice/user-{os.getuid()}.slice/user" + chr(64) + f"{os.getuid()}.service/app.slice/yerkd-test.service"
 KILLED = ("[killed] Your last commands went past the memory this room has (4 GB), so the system stopped {n} of their processes; a "
           "shell says only Killed where it did. Run fewer of them at a time.")
+SHARED = ("[killed] The memory all rooms share ran out{most}, so the system stopped {n} of the processes your last commands started; a "
+          "shell says only Killed where it did. Run fewer of them at a time.")
 TOGETHER = (f"{words.WORKING} rooms' memory: yerkd has no group apart from its rooms', so one room's heavy commands can slow or stop them "
             "all; run it from units/yerkd.service as that file is now (systemd 254 or newer)")
 
@@ -204,7 +206,7 @@ def test_t2_a_yerkd_handed_no_group_starts_its_rooms_as_before_writes_nothing_an
     finally:
         room.shutdown()
     y.groups.sweep()
-    assert y.groups.killed(ROOM) == 0 and sorted(unit.rglob("*")) == before and (unit / "cgroup.subtree_control").read_text() == ""
+    assert y.groups.killed(ROOM) == (0, False) and sorted(unit.rglob("*")) == before and (unit / "cgroup.subtree_control").read_text() == ""
 
 
 def test_t2_a_group_the_kernel_refuses_costs_the_room_nothing_but_the_group(unit, tmp_path, caplog):
@@ -263,9 +265,10 @@ def test_t2_the_doctor_says_in_one_line_that_yerkd_and_its_rooms_share_one_group
 
 
 # T4
-def events(group, kills):
+def events(group, kills, oom=None):
+    """The group's counts as the kernel keeps them: a kill at its own line counts one `oom` more too, one at a line over it none."""
     group.mkdir(exist_ok=True)
-    (group / "memory.events").write_text(f"low 0\nhigh 1462\nmax 31\noom 9\noom_kill {kills}\noom_group_kill 0\n")
+    (group / "memory.events").write_text(f"low 0\nhigh 1462\nmax 31\noom {kills if oom is None else oom}\noom_kill {kills}\noom_group_kill 0\n")
 
 
 def told(y, sid="sid-1", auth=None):
@@ -290,6 +293,41 @@ def test_t4_a_kill_in_a_rooms_group_is_told_at_its_next_message_once_and_never_w
     assert told(y) == [] == told(y)
     events(group, 3)
     assert told(y) == [KILLED.format(n=1)] and told(y) == []
+
+
+def test_a_kill_for_memory_names_the_line_that_was_met_the_rooms_own_or_the_one_over_all_rooms(unit, tmp_path):
+    """Seen on the kernel (6.18, 2026-12-23): a room at its own 300 MB, `oom 1 oom_kill 1`; a room under it, killed as the unit met its 400 MB,
+    `oom 0 oom_kill 1`. The number said is the line's that was met, the unit's read as it stands; with none on the unit, no number."""
+    y = daemon(tmp_path)
+    y.add_room(ROOM, ConsoleChannel())
+    SessionTable(y.state / "sessions.json").bind(ROOM, "sid-1", "one")
+    group, all_of = unit / f"room-{ROOM}", unit / "memory.max"
+    all_of.write_text(f"{8 << 30}\n")
+    events(group, 1, oom=0)
+    assert told(y) == [SHARED.format(n=1, most=" (8 GB for all of them together)")] and told(y) == []
+    events(group, 3, oom=2)                                       # its own line met since, whatever else was
+    assert told(y) == [KILLED.format(n=2)] and told(y) == []
+    events(group, 5, oom=2)                                       # met before, not since
+    all_of.write_text("max\n")
+    assert told(y) == [SHARED.format(n=2, most="")] and told(y) == []
+    events(group, 5, oom=3)                                       # met with nothing killed: nothing said, and never counted to a later kill
+    assert told(y) == []
+    events(group, 6, oom=3)
+    assert told(y) == [SHARED.format(n=1, most="")]
+
+
+def test_a_kill_told_after_its_group_is_gone_names_the_line_that_was_met_too(unit, tmp_path):
+    y = daemon(tmp_path)
+    (unit / "memory.max").write_text(f"{8 << 30}\n")
+    room = y.add_room(ROOM, ConsoleChannel())
+    group = unit / f"room-{ROOM}"
+    for oom, line in ((0, SHARED.format(n=1, most=" (8 GB for all of them together)")), (1, KILLED.format(n=1))):
+        room._start(y.accounts[0], fresh=True)
+        events(group, 1, oom=oom)
+        room.rp.send("KILL:SIGKILL the plan")
+        until(lambda: not group.exists())
+        assert told(y, room.rp.session_id) == [line]
+        room.rp.close()
 
 
 def test_t4_a_kill_that_ended_the_rooms_claude_code_itself_is_told_at_its_next_message_too_its_group_gone(unit, tmp_path):

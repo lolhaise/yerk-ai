@@ -50,10 +50,13 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
     "PostToolUse": "times the call into the tool_times ledger, and a result holding a character a screen does not show (a TAG "
     "character, a bidirectional control: hidden.answer) it answers with that result, in its own shape, without them, which the model "
     "reads in its place; a result with none goes on as it came; beside either, once, that the kernel stopped processes of the room's for "
-    "memory (words.ROOM_KILLED), which its next message says when no call came after",
+    "memory (words.ROOM_KILLED, or ROOMS_KILLED where the line met was the one over all rooms), which its next message says when no call came after",
     "PostToolUseFailure": "times the call, and a rewritten delete whose trash command failed is ledgered with one line for the room; "
     "beside the error, the same line on processes stopped for memory",
     "ConfigChange": "writes the tamper row (who, what, when, the hashes before and after), never blocks",
+    "PreCompact": "gives a compaction Claude Code makes itself inside a turn the text Yerk AI's own carry after /compact (the room's "
+    "compact_focus, else words.COMPACT_FOCUS), which Claude Code adds to its summary's instructions: printed from the file the daemon "
+    "writes beside the token's as the session starts, the daemon not asked; with that file gone it prints nothing, and it never stops a compaction",
     "Stop": "runs the rule checks, no judge, each bouncing the turn once: an image never read, a voice note never transcribed, a "
     "video never watched or a picture never filed; a turn ending with nothing visible; a final text that only reports a filing; a "
     "final text that tells back a filing it made (Filed, Logged, the rule restated); a "
@@ -78,7 +81,7 @@ def render_recall(names: list[dict[str, Any]], topics: list[dict[str, Any]], bud
         groups.setdefault(e.get("named") or e["key"], []).append(
             f"- {e['text'] if e['text'].startswith(e['key']) else e['key'] + ': ' + e['text']} ({e['cite']})")
     for head, runs in ((HEADS[0], list(groups.values())), (HEADS[1], [[f"- {memory.one_line(h['text'])} ({h['cite']})" for h in past or []]]),
-                       (HEADS[2], [[f"- {h['day'][5:]} {h['time']} {h['role']}: {h['text'][:280]} ({h['cite']})" for h in topics]])):
+                       (HEADS[2], [[f"- {h['day'][5:]} {h['time']} {h['role']}: {short(h['text'])} ({h['cite']})" for h in topics]])):
         take, pool = [], left - context.chars(head) - 1
         for i, run in enumerate(runs):
             first = context.chars(run[0]) + 1 if run else 0         # a name's first line comes in whenever it fits
@@ -91,6 +94,11 @@ def render_recall(names: list[dict[str, Any]], topics: list[dict[str, Any]], bud
             out += [head, *take]
             left = pool
     return "\n".join(out)
+
+
+def short(text: str, n: int = 280) -> str:
+    """A recalled line of the room's own at `n` characters at most, "..." at the end of one that is cut."""
+    return text if len(text) <= n else text[: n - 3].rstrip() + "..."
 
 
 def rolled(path: Path) -> list[Path]:
@@ -153,7 +161,8 @@ def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, di
     if taste and (rated := taste(room)):                       # room -> its taste part, or ""
         parts.append(context.Part("taste", rated, int(budgets["per_message"]["on_hit"]["taste"]), context.chars(rated)))
     text, top = hidden.out("\n".join(p.text for p in parts if p.text)), int(budgets["hook"]["output_cap"])     # a file kept by hand too
-    text = context.ceiling(text, top, state / "rooms" / room / "work" / WHOLE, context.APPROVAL) if whole else text[: top - 1]
+    tail, what = (context.APPROVAL, "uncapped") if whole else (0, "cut")       # parts held to their lines pass it only by one that has none
+    text = context.ceiling(text, top, state / "rooms" / room / "work" / WHOLE, tail, what)
     record(state, room, "message", sid, {p.name: p.size for p in parts}, text, prompt_chars=context.chars(said_text),
            names=[e["key"] for e in names if e["key"]], deep=[e["cite"] for e in names if not e["key"]], topics=[h["cite"] for h in topics],
            past=[h["cite"] for h in past], absent=absent, recall_ms=took, topic_rules=jobs)
@@ -173,7 +182,7 @@ def session_start(payload: dict[str, Any], state: Path, pack: Callable[[str], st
     return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}} if text else {}
 
 
-def settings_for(url: str, header: Path | str = "") -> dict[str, Any]:
+def settings_for(url: str, header: Path | str = "", focus: Path | str = "") -> dict[str, Any]:
     """The hooks block of a room's --settings file (written 0600): every event a command hook, curl posting
     the event's JSON to the daemon with the process's token as its secret header, read from `header` (the 0600
     file the daemon writes beside it), never on curl's command line, which /proc shows every local user while a
@@ -183,7 +192,10 @@ def settings_for(url: str, header: Path | str = "") -> dict[str, Any]:
     an action out when its hook fails unless the hook blocks, and on that day the 170 gate calls among those refusals each
     let its action through. So the gate's curl gives up at 8 s, inside the hook's 10, and any failure of it exits 2 with
     GATE_DOWN, which blocks the call and tells the model why; `onFailure: block` (Claude Code 2.1.295 on) blocks a hook that
-    Claude Code itself had to end. No other event blocks on a failure: a lost message or a turn that cannot end is no gate."""
+    Claude Code itself had to end. No other event blocks on a failure: a lost message or a turn that cannot end is no gate.
+    PreCompact alone asks the daemon nothing: it prints `focus`, a file written beside the header, and only for `auto`, since
+    a /compact of Yerk AI's own carries that text already. An exit of 2 would block the compaction, so whatever goes wrong
+    with the file it prints nothing and exits 0."""
     def post(wait: int) -> str:
         return (f"curl -sS -f --max-time {wait} -H 'content-type: application/json' -H @{shlex.quote(str(header))} "
                 f"--data-binary @- {url}")      # -f: a non-2xx answer is a hook error in the transcript, as over http
@@ -192,4 +204,6 @@ def settings_for(url: str, header: Path | str = "") -> dict[str, Any]:
                         "onFailure": "block"}]}]
     return {"UserPromptSubmit": one, "Stop": one, "PreToolUse": gate, "PostToolUse": one, "PostToolUseFailure": one,
             "ConfigChange": one, "SessionStart": [{"matcher": "startup|clear|compact",
-                                                   "hooks": [{"type": "command", "command": post(10), "timeout": 15}]}]}
+                                                   "hooks": [{"type": "command", "command": post(10), "timeout": 15}]}],
+            "PreCompact": [{"matcher": "auto", "hooks": [{"type": "command", "timeout": 10,
+                                                          "command": f"cat {shlex.quote(str(focus))} 2>/dev/null || true"}]}]}

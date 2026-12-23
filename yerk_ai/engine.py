@@ -104,18 +104,18 @@ def total_of(v: Any) -> float | None:
 
 def used(result: dict[str, Any] | None) -> dict[str, int | None]:
     """A turn's own tokens from its result's `usage` (stream-json input: that turn's alone, its every step summed, the main
-    loop's; Claude Code's cost tracking page, 2026-12-10): input with cache writes, cache reads and output; None each where
+    loop's; Claude Code's cost tracking page, 2026-12-10): input with cache writes, those writes alone, cache reads and output; None each where
     the result said none, a crash's (CRASHED) or a count that is none (count_of), so a turn with no result is never counted
     as one that used nothing."""
     u = (result or {}).get("usage")
-    none: dict[str, int | None] = {"tokens_in": None, "tokens_cached": None, "tokens_out": None}
+    none: dict[str, int | None] = {"tokens_in": None, "tokens_written": None, "tokens_cached": None, "tokens_out": None}
     if not isinstance(u, dict) or (result or {}).get("subtype") == CRASHED:
         return none
     got = [count_of(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")]
     if None in got:
         return none
     inp, write, read, out = (int(x or 0) for x in got)
-    return {"tokens_in": inp + write, "tokens_cached": read, "tokens_out": out}
+    return {"tokens_in": inp + write, "tokens_written": write, "tokens_cached": read, "tokens_out": out}
 
 
 def claude_bin() -> str:

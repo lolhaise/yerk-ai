@@ -555,13 +555,14 @@ class Yerkd:
         hooks.record(self.state, name, "session_start", "", {p.name: p.size for p in parts}, "", file=str(ctx))
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
+        focus = write_private(rdir / "compact-focus", self.focus(name))      # what a compaction Claude Code makes itself is told to keep (PreCompact)
         code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name), *self.layer_reads(name), *self.memory_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work and own files, its own memory
         ours = [t for t in YERK_TOOLS if (t not in OWNER_TOOLS or self.owner(name)) and (t != NEED_TOOL or self.files_needs(name))
                 and (t != PICTURE_TOOL or self.makes_pictures(name))]      # a picture is paid on the owner's keys: a room says yes
         browser = work.resolve() / "browser"
         shut = [] if self.owner(name) else [f"Edit(/{browser / 'profile'}/**)", f"Edit(/{browser / 'KEEP'})"]   # a room not the owner's, shell or none: its file tools get the denies the wall gives the shell on the profile and KEEP, since the sandbox covers shell commands only and the owner-run browser opens that profile by path
         settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *ours, *conf.get("allow", [])],
-                                                    "deny": [*self.never_read(), *self.sign_ins(name), *shut, *([] if self.files_needs(name) else [NEED_TOOL])]}, "hooks": hooks.settings_for(f"{self.url}/hook", header)}
+                                                    "deny": [*self.never_read(), *self.sign_ins(name), *shut, *([] if self.files_needs(name) else [NEED_TOOL])]}, "hooks": hooks.settings_for(f"{self.url}/hook", header, focus)}
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own
         dirs, writes = [layer, *self.read_dirs.get(name, [])], [work.resolve()]      # `read`, as F4 judged it; where Write, Edit and a redirect land
         if trusted(conf):                    # the daemon's wall; its own Write, Edit or shell on its layer too; its outbox read only
@@ -680,6 +681,12 @@ class Yerkd:
     def wall(self, name: str, tmp: Path | None = None) -> dict[str, Any]:
         """A trusted room's sandbox (walls.wall), from what this daemon reads of the room; `tmp`, the temp folder spec_for made it."""
         return walls.wall(name, self.room_confs, self.state, self.walled(name), self.people(name), walls.owned(name, self.room_confs, self.private, self.state), tmp)
+
+    def focus(self, name: str) -> str:
+        """What every compaction of the room's session is told to keep and to let go, on one line as /compact takes it: its compact_focus,
+        else Yerk AI's own; "" where it is no text."""
+        text = self.room_confs[name].get("compact_focus", words.COMPACT_FOCUS)
+        return " ".join(text.split()) if isinstance(text, str) else ""
 
     def window(self, name: str) -> int:
         """The tokens a room's session keeps before Claude Code compacts it: rooms.toml `compact_window`, else budgets.toml
@@ -1207,13 +1214,12 @@ class Yerkd:
             channel = self.page.mirror(channel)
         if (midturn := str(s.get("precompact_midturn", "off"))) not in MIDTURN:   # off, as unset, and said once
             log.warning("room %s: precompact_midturn = %r is none of off, log and on, so it is off", name, s["precompact_midturn"])
-        focus = conf.get("compact_focus", words.COMPACT_FOCUS)
         room = Room(name, conf, lambda: self.spec_for(name), accts, channel, self.state, self.ledger,
                     self.failures, self.cooldowns, idle_seconds=self.idle_seconds, log_dir=self.log_dir, meters=self.meters,
                     compact=(self.window(name), float(s.get("idle_compact_at", 0)), 60 * float(s.get("idle_compact_after", 0)),
                              float(s.get("idle_compact_within", 0))), precompact=float(s.get("precompact_within", 0)),
                     copy=(int(s.get("copy_tail", 12000)), int(s.get("copy_room", 30000))), midturn=midturn,
-                    focus=focus if isinstance(focus, str) else "", pack=lambda: self.first_pack(name))   # built at its write
+                    focus=self.focus(name), pack=lambda: self.first_pack(name))   # built at its write
         room.cite = self.day_cite                                # a long tail names its oldest exchanges by their lines
         room.told = self.alerted                                 # a restore Claude Code said on a turn's stderr, to the machine room
         room.stopping = self.stopping                            # a turn its own stop ends is a cut, never a failure
@@ -2364,11 +2370,15 @@ class Yerkd:
         """The one line that tells a room the kernel stopped processes of its own for memory: beside the next tool call of its bound
         session to come back, so in the turn that ran them, or on its next message when no call came after, and never twice
         (Groups.killed); "" with none, and for a copy's own call or prompt, which must not take it. Its shell saw only `Killed`, and a
-        room told nothing more starts the same run again."""
-        if self.sessions.by_session(sid) != room or not (n := self.groups.killed(room)):
+        room told nothing more starts the same run again. It names the line that was met: the room's own, or the one over all rooms."""
+        n, own = self.groups.killed(room) if self.sessions.by_session(sid) == room else (0, False)
+        if not n:
             return ""
-        log.info("room %s: the kernel stopped %d of its processes for memory, told now", room, n)
-        return words.ROOM_KILLED.format(n=n, most=words.size(self.groups.limits["memory.max"]))
+        log.info("room %s: the kernel stopped %d of its processes for memory, %s, told now", room, n, "at its own line" if own else "at a line over all rooms")
+        if own:
+            return words.ROOM_KILLED.format(n=n, most=words.size(self.groups.limits["memory.max"]))
+        most = self.groups.together()
+        return words.ROOMS_KILLED.format(n=n, most=words.ROOMS_HAVE.format(most=words.size(most)) if most else "")
 
     def texting_told(self, room: str) -> str:
         """The block in the `report` room's context every turn while [texting] is dry or live (J29): what texting is, that a

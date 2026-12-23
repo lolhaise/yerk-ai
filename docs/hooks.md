@@ -1,6 +1,6 @@
 # Hooks
 
-The hooks block of a room's --settings file (written 0600): every event a command hook, curl posting the event's JSON to the daemon with the process's token as its secret header, read from `header` (the 0600 file the daemon writes beside it), never on curl's command line, which /proc shows every local user while a hook runs. Never `type: http`: Claude Code 2.1.301 sends those through a sandboxed room's network proxy, which refuses the daemon's loopback port with 403 (2026-10-19, 389 silent refusals in two rooms). Resume is out of SessionStart's matcher: no reset. PreToolUse is the gate, and a gate that cannot be asked refuses: Claude Code carries an action out when its hook fails unless the hook blocks, and on that day the 170 gate calls among those refusals each let its action through. So the gate's curl gives up at 8 s, inside the hook's 10, and any failure of it exits 2 with GATE_DOWN, which blocks the call and tells the model why; `onFailure: block` (Claude Code 2.1.295 on) blocks a hook that Claude Code itself had to end. No other event blocks on a failure: a lost message or a turn that cannot end is no gate.
+The hooks block of a room's --settings file (written 0600): every event a command hook, curl posting the event's JSON to the daemon with the process's token as its secret header, read from `header` (the 0600 file the daemon writes beside it), never on curl's command line, which /proc shows every local user while a hook runs. Never `type: http`: Claude Code 2.1.301 sends those through a sandboxed room's network proxy, which refuses the daemon's loopback port with 403 (2026-10-19, 389 silent refusals in two rooms). Resume is out of SessionStart's matcher: no reset. PreToolUse is the gate, and a gate that cannot be asked refuses: Claude Code carries an action out when its hook fails unless the hook blocks, and on that day the 170 gate calls among those refusals each let its action through. So the gate's curl gives up at 8 s, inside the hook's 10, and any failure of it exits 2 with GATE_DOWN, which blocks the call and tells the model why; `onFailure: block` (Claude Code 2.1.295 on) blocks a hook that Claude Code itself had to end. No other event blocks on a failure: a lost message or a turn that cannot end is no gate. PreCompact alone asks the daemon nothing: it prints `focus`, a file written beside the header, and only for `auto`, since a /compact of Yerk AI's own carries that text already. An exit of 2 would block the compaction, so whatever goes wrong with the file it prints nothing and exits 0.
 
 Written by `yerk docs own` from yerk_ai/hooks.py (EVENTS, settings_for); change those and run it again, never this page.
 
@@ -18,7 +18,7 @@ Timeout 10 s. It runs the gates in order (gates.py): hardline, trash (a delete r
 
 ## PostToolUse
 
-Timeout 10 s. It times the call into the tool_times ledger, and a result holding a character a screen does not show (a TAG character, a bidirectional control: hidden.answer) it answers with that result, in its own shape, without them, which the model reads in its place; a result with none goes on as it came; beside either, once, that the kernel stopped processes of the room's for memory (words.ROOM_KILLED), which its next message says when no call came after.
+Timeout 10 s. It times the call into the tool_times ledger, and a result holding a character a screen does not show (a TAG character, a bidirectional control: hidden.answer) it answers with that result, in its own shape, without them, which the model reads in its place; a result with none goes on as it came; beside either, once, that the kernel stopped processes of the room's for memory (words.ROOM_KILLED, or ROOMS_KILLED where the line met was the one over all rooms), which its next message says when no call came after.
 
 ## PostToolUseFailure
 
@@ -31,3 +31,7 @@ Timeout 10 s. It writes the tamper row (who, what, when, the hashes before and a
 ## SessionStart
 
 Timeout 15 s, on startup, clear, compact. It re-adds the recall pack after a `compact` (not to a copy of a session whose first message carried it) and lets the topic rules ride again (uncapped: the pack whole and the topic rules the session start did not carry, each told once); after a `startup` or `clear` that replaced a session which had answered something, it posts the reset line.
+
+## PreCompact
+
+Timeout 10 s, on auto. It gives a compaction Claude Code makes itself inside a turn the text Yerk AI's own carry after /compact (the room's compact_focus, else words.COMPACT_FOCUS), which Claude Code adds to its summary's instructions: printed from the file the daemon writes beside the token's as the session starts, the daemon not asked; with that file gone it prints nothing, and it never stops a compaction.

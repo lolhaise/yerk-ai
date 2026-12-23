@@ -303,7 +303,8 @@ def drift(name: str, own: dict[str, Any], base: dict[str, Any]) -> str:
 def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | None = None) -> list[str]:
     """The jobs as they stand, read only (it starts, stops, edits or removes nothing): a job whose room or account is not on
     file, a one-shot past its time still in the jobs file and not running, a job's runs of the last day that did not start,
-    were cut or are not delivered, a recurring job whose runs keep failing (failing_line), and a watch's findings held more
+    were cut or are not delivered (not one that did not start or was cut when the job's next run, begun inside the hour after it,
+    ended well: a restart cuts one run of a job that runs each minute, and it is over), a recurring job whose runs keep failing (failing_line), and a watch's findings held more
     than a day. A file that cannot be read is said."""
     table, errors = jobs.load(path := private / jobs.FILE, now=0)
     if "(file)" in errors:
@@ -319,7 +320,8 @@ def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | Non
                     path, units or jobs.Systemd(), jobs.load(path, now)[1])))]
     try:
         with closing(sqlite3.connect((state / "ledger.sqlite").resolve().as_uri() + "?mode=rw", uri=True)) as db:   # never made
-            runs = db.execute("SELECT job, fired, result, delivery FROM job_runs WHERE fired >= ? OR delivery = ? ORDER BY fired",
+            runs = db.execute("SELECT job, fired, result, delivery, lead(fired) OVER next, lead(result) OVER next, lead(delivery) OVER next FROM job_runs "
+                              "WHERE fired >= ? OR delivery = ? WINDOW next AS (PARTITION BY job ORDER BY fired, id) ORDER BY fired",
                               (now - DAY, jobs.HELD)).fetchall()       # a SELECT alone: its -wal and -shm go as it closes
             read = lambda job, limit, before=2**63 - 1: [dict(zip(("id", "kind", "ended", "result"), x)) for x in db.execute(  # noqa: E731
                 "SELECT id, kind, ended, result FROM job_runs WHERE job = ? AND id < ? ORDER BY id DESC LIMIT ?", (job, before, limit))]
@@ -327,8 +329,9 @@ def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | Non
     except sqlite3.Error as e:
         return out + [f"{ORANGE} jobs: the ledger cannot be read ({e}); no run was reviewed"]
     bad, held = dict[str, list[float]](), dict[str, list[float]]()
-    for job, fired, result, delivery in runs:          # a stop is a person's: neither did not start nor cut
-        if fired >= now - DAY and (result in ("did not start", "cut") or str(delivery).startswith("undelivered")
+    for job, fired, result, delivery, then, how, went in runs:       # a stop is a person's: neither did not start nor cut; then: its next run's
+        over = then is not None and then <= fired + 3600 and how in jobs.WELL and not str(went).startswith("undelivered")
+        if fired >= now - DAY and (result in ("did not start", "cut") and not over or str(delivery).startswith("undelivered")
                                    and not (delivery == jobs.WAITING and fired > now - 3600)):
             bad.setdefault(job, []).append(fired)
         if delivery == jobs.HELD and fired < now - DAY:
@@ -489,8 +492,9 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
         url = f"http://127.0.0.1:{json.loads((state / 'yerkd.json').read_text())['port']}/hook"
         for n in sorted({str(u["name"]) for u in live.get("units", [])} - {"yerkd"}):
             got = json.loads((state / "rooms" / n / "settings.json").read_text()).get("hooks") or {}
-            if set(got) != set(hooks.settings_for(url)) or any(h.get("type") != "command" or url not in str(h.get("command"))
-                                                              for e in got.values() for x in e for h in x.get("hooks", [])):
+            want = hooks.settings_for(url)              # each posts to yerkd's own port, but for the one that prints a file (PreCompact)
+            if set(got) != set(want) or any(h.get("type") != "command" or (url in str(want[k])) != (url in str(h.get("command")))
+                                            for k, e in got.items() for x in e for h in x.get("hooks", [])):
                 found.append(f"{RED} room {n}: hooks not as yerkd puts them; `systemctl --user restart yerkd` writes them again")
 
     def modes() -> None:             # the example layer is a public checkout: a private folder of the owner's own only

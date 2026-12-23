@@ -1020,7 +1020,7 @@ def test_the_mechanics_say_a_message_arriving_mid_turn_is_answered_by_name_in_on
     text = context.MECHANICS.read_text().strip()
     lines = [x for x in text.splitlines() if "mid-turn" in x]
     assert len(lines) == 1 and all(w in lines[0] for w in ("marked as sent while you were answering", "this same reply", "name the message",
-                                                           "a correction replaces the question", "cannot see it was read"))
+                                                           "a correction replaces the question", "its sender sees it reached you"))
     assert context.chars(text.replace(context.CODE, "x" * 129)) <= budgets()["session_start"]["appended"]["mechanics"]
 
 

@@ -225,8 +225,9 @@ def carries(text: str, token: str) -> bool:
 
 RESUME_RECAP = ("(Yerk AI: the earlier session of this room could not be resumed, so this is a new one; the day log "
                 "holds what was said. The last reply here began: \"{last}\")")
-REFUSAL_RECAP = ("(Yerk AI: this is a new session. The previous one was moved to another model after a block, "
-                 "so its messages are not in this context.)")
+REFUSAL_RECAP = ("(Yerk AI: this is a new session, so the earlier one's messages are not in this context. An automated safety check "
+                 "stopped a response there, and another model finished that turn. If asked, say that much and do not guess why. It "
+                 "says nothing about the person or about what is asked now.)")
 NEW_RECAP = "(Yerk AI: the owner asked for a new session with /new, so this is a new one. The last reply here began: \"{last}\")"
 AUDIENCE_RECAP = "(Yerk AI: who this room answers changed, so this is a new session; nothing of the earlier one is in this context.)"
 

@@ -139,7 +139,7 @@ WORKTREES = ("wt", "*-wt")
 COMMITS = 10                                   # the newest commits the report reads on a worktree's branch (branch)
 TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite"]
 ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "TMPDIR",
-            "XDG_RUNTIME_DIR", "UV_CACHE_DIR")  # what claude gets from the unit's environment; the rest stays out
+            "XDG_RUNTIME_DIR", "UV_CACHE_DIR")  # what claude gets from the unit's environment, a hidden one XDG_CONFIG_HOME too (claude_env); the rest stays out
 TICK = re.compile(r"^\s*[-*+]\s*\[([ xX])\]\s*(.+?)\s*$")
 WORKER_TOOLS = ("recall", "read_memory")       # the Yerk AI tools [workers] yerk_tools may give a worker beside ALWAYS: read-only
 # a problem a worker files (its server's `problem`, a JSON line each in PROBLEMS): its kinds, anything else "other"; the characters
@@ -225,6 +225,9 @@ GIT_WALL = ("- Git works in here: a worktree add, a commit, a merge and a fetch 
             "packed-refs.lock could not be created (Read-only file system): that is your unit's wall round the rest of .git, and "
             "nothing failed. Put no file of your own in any .git, not even to see whether git can: one there has broken every fetch "
             "of a repository.\n")
+# told with it: RestrictSUIDSGID (WALLS) refuses openat2, which tar 1.35 opens what it unpacks with; Python's tarfile does not use it
+TAR_WALL = ("- tar cannot unpack in here (\"Function not implemented\"): that is your unit's wall and nothing is broken, and "
+            "`python3 -m tarfile -e FILE DIR` does it.\n")
 # outside the home, the doors a hidden home shuts with it (2026-11-24, each measured in a throwaway unit): /run empty and
 # read-only but for the unit's own runtime folder (the user bus, rootless Docker, the SSH agent, the system bus, every service's
 # socket, WSL's interop, tailscaled's: what nobody listed is shut too); /mnt empty (Windows' drives, and the whole disk again
@@ -251,6 +254,7 @@ WALLS = ("PrivateTmp=yes", "PrivatePIDs=yes", "ProtectSystem=strict", "ProtectKe
 CHECK_UNIT, CHECK_ENV = "yerk-deploy-check-", ("HOME", "USER", "LOGNAME", "LANG", "PATH")   # a deploy's walled check (checked)
 CHECK_PASS = ("YERK_DENYLIST_FILE", "YERK_INDEX_SEEN")   # the two of the deploy's own variables its check is given, when set
 OWN_CONFIG = ".claude-home"     # a hidden worker's Claude config folder, in its own folder (Systemd.own)
+OWN_XDG = ".config-home"        # every other program's config folder, beside it (own): a Chromium with none it can write dies at its launch
 # a people room's worker (Yerkd.people): its cap at most; its uv cache, where it stands; its memory token, add-on tables and their sockets, in its record
 PEOPLE_CAP, OWN_UV, MEMORY_TOKEN, ADDONS, SOCKETS, ADDONS_UNIT = 45.0, ".uv-cache", "memory.token", "addons.json", "addons", "-addons"
 ADDONS_WAIT = 10.0              # seconds its add-ons unit has to open its sockets before its worker's unit starts (Systemd.serve)
@@ -664,9 +668,10 @@ class Systemd:
         return bool(spec.get("people")) or self.home == "hidden" or (self.home == "needs" and bool(spec.get("need")))
 
     def own(self, folder: Path, env: dict[str, str], spec: dict[str, Any] | None = None) -> dict[str, str]:
-        """A hidden worker's environment, its two folders made: a Claude config folder of its own and the workers' uv cache (a
-        people room's worker's, `spec` says, one where it stands, its ground when it has one: the shared one is never bound back to it;
-        with that disk gone since, no folder of its is made where the disk was: OSError in barred's words). Its
+        """A hidden worker's environment, its three folders made: a Claude config folder of its own, one for every other program's config
+        (XDG_CONFIG_HOME: the home's is not there to write; never XDG_CACHE_HOME, by which Playwright finds its browsers) and the workers' uv
+        cache (a people room's worker's, `spec` says, one where it stands, its ground when it has one: the shared one is never bound back to it;
+        the config folder there too, where its shell may write; with that disk gone since, no folder of its is made where the disk was: OSError in barred's words). Its
         account's config folder is not there for it: that one holds every room's transcripts on the account, and the settings and
         wrapper other programs run. Its login is its account's token file alone, so without one it does not start (OSError)."""
         if not env.get("YERK_TOKEN_FILE"):
@@ -674,9 +679,10 @@ class Systemd:
         people, at = bool((spec or {}).get("people")), ground(folder)
         if people and at != folder and mount(at) is None:
             raise OSError(words.SCRATCH_GONE)
-        (folder / OWN_CONFIG).mkdir(mode=0o700, exist_ok=True)
+        for d in (folder / OWN_CONFIG, conf := (at if people else folder) / OWN_XDG):
+            d.mkdir(mode=0o700, exist_ok=True)
         (cache := at / OWN_UV if people else uv_cache()).mkdir(mode=0o700, parents=True, exist_ok=True)
-        return {**env, "CLAUDE_CONFIG_DIR": str(folder / OWN_CONFIG), "UV_CACHE_DIR": str(cache)}
+        return {**env, "CLAUDE_CONFIG_DIR": str(folder / OWN_CONFIG), "XDG_CONFIG_HOME": str(conf), "UV_CACHE_DIR": str(cache)}
 
     def sandbox(self, folder: Path, env: dict[str, str]) -> list[str]:
         """The state folder read-only; the worker's own folder writable, and its account's config
@@ -1137,10 +1143,11 @@ def run(spec_path: Path) -> int:
 
 def claude_env(spec: dict[str, Any], account: Account) -> dict[str, str]:
     """claude's environment in the unit, every worker's alike: the unit's own as ENV_KEEP allows it, on its account
-    (account_env). A people room's worker has no CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, because with it this Claude Code asks
+    (account_env), and for a hidden one the config folder Systemd.own made it (an open one's programs use the owner's, as ever). A people room's worker has no CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, because with it this Claude Code asks
     approval for a pipe, a $(...) or a redirect, which a worker cannot give, and its shell is already kept from the token
     by the sandbox's own process namespace, Claude Code keeping its login out of the shell, and the token file denied."""
-    return account_env(account, {k: v for k, v in os.environ.items() if k in ENV_KEEP})
+    keep = (*ENV_KEEP, "XDG_CONFIG_HOME") if spec.get("hidden") else ENV_KEEP
+    return account_env(account, {k: v for k, v in os.environ.items() if k in keep})
 
 
 def serve_addons(folder: Path) -> int:
@@ -1596,7 +1603,7 @@ def exited(folder: Path) -> bool:
 
 def run_use(folder: Path) -> dict[str, Any]:
     """A worker's use of its account, from the last result event in its stdout.jsonl (last_result): its run's tokens by model
-    summed (modelUsage, a run's whole: input with cache writes, cache reads, output) and its estimate (total_cost_usd, Claude
+    summed (modelUsage, a run's whole: input with cache writes, those writes alone, cache reads, output) and its estimate (total_cost_usd, Claude
     Code's; None where it is no finite number from 0). {} when it left no result, a crash's (its figures may be zeroed), one
     with no modelUsage or an empty one (missing, null, [], "", {}: no figure, so its use is unknown, never zero tokens that
     would count and move the record's start, Ledger.use_from), or one whose modelUsage is no table of tables or holds a count
@@ -1614,8 +1621,8 @@ def run_use(folder: Path) -> dict[str, Any]:
             if (c := count_of(m.get(k) or 0)) is None:
                 return {}
             n[k] += c
-    return {"tokens_in": n["inputTokens"] + n["cacheCreationInputTokens"], "tokens_cached": n["cacheReadInputTokens"],
-            "tokens_out": n["outputTokens"], "usd": total_of(ev.get("total_cost_usd"))}
+    return {"tokens_in": n["inputTokens"] + n["cacheCreationInputTokens"], "tokens_written": n["cacheCreationInputTokens"],
+            "tokens_cached": n["cacheReadInputTokens"], "tokens_out": n["outputTokens"], "usd": total_of(ev.get("total_cost_usd"))}
 
 
 def took(seconds: float) -> str:
@@ -2363,7 +2370,7 @@ class Workers:
             + "- Your tool calls pass Yerk AI's gates: a plain delete in your folder goes to the trash; a delete "
             "elsewhere or after a cd, an external action (a post, a login, money, a message out) and a change to "
             "Yerk AI's own config are refused. Put what you could not do in your report.\n"
-            + (GIT_WALL if hide and not people else "")
+            + (GIT_WALL + TAR_WALL if hide and not people else "")
             + (f"- Not there for you, since your unit hides them: {', '.join(unseen)}. The brief names them; name them in your "
                "report's first lines, with what you did without them.\n" if unseen else "")
             + (f"- A file meant for the room goes in its work folder, {work}: the one place the room can read it, and your shell writes there. "
