@@ -13,9 +13,12 @@ again and takes the rest; one that left anything leaves the room held, unanswere
 The kinds, in the order they go (KINDS): its session's row in sessions.json; everything in <state>/rooms/ROOM (work with the
 inbox and the room's own trash, outbox, tmp, context.md, the assembled logs, the settings the room was given) but the `sites`
 of its override.json; the files a moved chat brought into its layer (context.attachments_dir), the folder left; its stream logs; its Claude Code transcripts, in every account's projects folder; the folders of the
-workers and job runs started for it, their transcripts and grounds; what the nightly sweep moved of all those into the trash,
-its rows in a trashed table's lines too; its saved logins (secrets/rooms/ROOM); its rows in every table of the ledger that has
-a room, with their message links, deleted with SQLite's secure_delete so the pages are zeroed; its lines in the day logs, each
+workers and job runs started for it with all each names (places: a worker's ground on the workers' disk, the transcripts of where
+it stood, the sweep's copies of those in the trash, the folder itself last); what the nightly sweep moved of the room's own into the
+trash, its rows in a trashed table's lines too; its saved logins (secrets/rooms/ROOM); its rows in every table of the ledger that has
+a room, with their message links, deleted with SQLite's secure_delete so the pages are zeroed, but a worker's or a job run's row
+while anything it names still stands (held): that row alone says where the folder is, so it waits for it, reads back as left and
+the next run finds the folder by it; its lines in the day logs, each
 with the attachment lines under it, under the writers' lock; the recall index's chunks made from those lines and from its
 inbox (one pass of the index's own sync, the vectors of what went deleted, then the mention and due lists made again); every
 message in its channel, by Discord's REST as `yerk room add` reads one (the bot's token, never printed).
@@ -81,6 +84,9 @@ class Case:
         accounts = load_accounts(private / "accounts.toml") if (private / "accounts.toml").is_file() else []
         self.projects = sorted({(a.config_dir / "projects").resolve() for a in accounts})     # accounts that share one, once
         self.project = project_dir((self.rdir / "work").resolve())
+        own = dict((load_toml(f) if (f := private / "yerkd.toml").is_file() else {}).get("workers") or {})
+        self.roots = {(state / "workers").resolve(), Path(str(own.get("root", state / "workers"))).expanduser().resolve()}     # workers.settings' root
+        self.runs = (state / "jobs").resolve()
         self.log = re.compile(re.escape(room) + r"\.(?:jsonl(?:\.\d+)?|\d{4}-\d{2}-\d{2}\.jsonl\.gz)(?:\.\d+)?")
 
     def mine(self, line: str) -> bool:
@@ -93,6 +99,20 @@ def count(path: Path) -> int:
     if path.is_symlink() or path.is_file():
         return 1
     return sum(len(fs) + sum(os.path.islink(os.path.join(top, d)) for d in ds) for top, ds, fs in os.walk(path)) if path.is_dir() else 0
+
+
+def there(path: Path) -> bool:
+    """Is anything at `path`, a link too. Only its absence says no: any other error is raised, never read as gone."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+
+
+def stands(path: Path) -> int:
+    """What is left at `path`: its files (count), and one for whatever stands there with none that can be counted."""
+    return count(path) or int(there(path))
 
 
 def gone(path: Path) -> None:
@@ -189,29 +209,69 @@ def transcripts(c: Case, go: bool) -> int:
     return n
 
 
-def theirs(c: Case) -> list[Path]:
-    """The folders of the workers started for the room and of its jobs' runs, as the ledger names them: each inside
-    <state>/workers or <state>/jobs, never a path from anywhere else."""
-    tops, out = [(c.state / k).resolve() for k in ("workers", "jobs")], []
-    for (raw,) in [*asked(c, "SELECT staging FROM workers WHERE room = ?", c.room), *asked(c, "SELECT folder FROM job_runs WHERE room = ?", c.room)]:
-        if raw and any((p := c.state / str(raw)).resolve().is_relative_to(t) and p.resolve() != t for t in tops):
-            out.append(p)
+def ran(c: Case) -> list[tuple[str, int, Path]]:
+    """Each row of the room that names a folder, as (table, rowid, folder): a worker's record (`staging`, else its report's folder, as
+    workers.started_for reads a row) and a job run's `folder`. Read with no error passed over: a read that failed is no empty list."""
+    with ledger(c) as db:
+        have = {str(t) for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")} if db is not None else set[str]()
+        w = db.execute("SELECT rowid, staging, report FROM workers WHERE room = ?", (c.room,)).fetchall() if db is not None and "workers" in have else []
+        j = db.execute("SELECT rowid, folder FROM job_runs WHERE room = ?", (c.room,)).fetchall() if db is not None and "job_runs" in have else []
+    return [*(("workers", int(i), c.state / str(s or Path(str(r)).parent)) for i, s, r in w if s or r),
+            *(("job_runs", int(i), c.state / str(f)) for i, f in j if f)]
+
+
+def binned(c: Case, rel: str) -> list[Path]:
+    """`rel` in each day of the trash, as retention.run names what it moves there (move), a day's second one too (NAME.<ns>)."""
+    top, name, out = c.state / "trash", re.compile(re.escape(Path(rel).name) + r"(?:\.\d{15,})?"), list[Path]()
+    for d in ((day / rel).parent for day in [*sorted(top.glob("????-??-??")), *sorted((top / "scratch").glob("????-??-??"))]):
+        out += [d / n for n in (sorted(os.listdir(d)) if d.is_dir() and not d.is_symlink() else []) if name.fullmatch(n)]
     return out
 
 
-def spots(c: Case, f: Path) -> list[Path]:
-    """A worker's or a job run's folder, its transcripts in each account and, on the workers' disk, its ground."""
-    g = workers.ground(f) if f.is_dir() and not f.is_symlink() else f
-    return [f, *(p / project_dir(f.resolve()) for p in c.projects), *([g] if g != f and g.name == f.name and g.is_dir() and not g.is_symlink() else [])]
+def places(c: Case, table: str, f: Path) -> list[tuple[Path, bool]]:
+    """Everything one such row names, in the order it goes, each with whether this command may delete it: a worker's ground on the
+    workers' disk (workers.ground, read from its record and from a record the sweep moved into the trash; deleted as a real folder
+    of the record's name, else counted and left), the transcripts of where it stood in each account and in the trash, the sweep's
+    copies of the folder, and the folder itself last, since its worker.json is what names the ground: a run that died anywhere before
+    it still finds the rest. Only a record in the workers' root ([workers] root, <state>/workers) and a run's folder two under
+    <state>/jobs, as the sweep takes them (retention.run); a folder anywhere else, or a link, is counted and never deleted."""
+    real = f.resolve()
+    if f.is_symlink() or not (real.parent in c.roots if table == "workers" else real.parent.parent == c.runs):
+        return [(f, False)]
+    old = binned(c, f"workers/{f.name}" if table == "workers" else f"jobs/{f.parent.name}/{f.name}")
+    grounds = list(dict.fromkeys(g for r in (f, *old) if r.is_dir() and not r.is_symlink() and (g := workers.ground(r)) != r))
+    stood = [real, *(g.resolve() for g in grounds if not g.is_symlink())]
+    return [*((g, g.name == f.name and g.is_dir() and not g.is_symlink()) for g in grounds),
+            *((p / project_dir(x), True) for x in stood for p in c.projects),
+            *((p, True) for x in stood for p in binned(c, f"projects/{project_dir(x)}")), *((p, True) for p in old), (f, True)]
 
 
 def started(c: Case, go: bool) -> int:
+    """What stands of the folders the room's workers and job runs were given (ran, places); with `go` each deleted in its order.
+    A place that is there and not this command's to delete ends that row's deletes: its folder stays to name it."""
     n = 0
-    for p in (p for f in theirs(c) for p in spots(c, f)):
-        n += count(p)
-        if go:
-            gone(p)
+    for table, _, f in ran(c):
+        stuck = False
+        for p, ours in places(c, table, f):
+            n += (had := stands(p))
+            stuck = stuck or bool(had and not ours)
+            if go and not stuck:
+                gone(p)
     return n
+
+
+def held(c: Case) -> dict[str, list[int]]:
+    """The rowids of the workers' and job runs' rows that still name something on disk (places), or whose places could not be
+    read: the ledger keeps each until it is gone, since nothing else says where it is."""
+    out: dict[str, list[int]] = {}
+    for table, i, f in ran(c):
+        try:
+            left = any(there(p) for p, _ in places(c, table, f))
+        except OSError:
+            left = True
+        if left:
+            out.setdefault(table, []).append(i)
+    return out
 
 
 def rows_out(z: Path, room: str, go: bool) -> int:
@@ -235,17 +295,16 @@ def rows_out(z: Path, room: str, go: bool) -> int:
 
 
 def trash(c: Case, go: bool) -> int:
-    """What the nightly sweep moved of the room into <state>/trash (retention.run's names), and its rows in a trashed table."""
-    n, top, ran = 0, c.state / "trash", theirs(c)
-    for day in [*top.glob("????-??-??"), *(top / "scratch").glob("????-??-??")]:
-        for p in [day / "rooms" / c.room, day / "projects" / c.project, *(p for p in (day / "logs").glob(f"{c.room}.*") if c.log.fullmatch(p.name)),
-                  *(day / f.parent.name / f.name for f in ran if f.parent.name == "workers"), *(day / "projects" / project_dir(f.resolve()) for f in ran),
-                  *(day / "jobs" / f.parent.name / f.name for f in ran if f.parent.parent.name == "jobs")]:
-            n += count(p)
-            if go:
-                gone(p)
-        n += sum(rows_out(z, c.room, go) for z in sorted((day / "ledger").glob("*.jsonl.gz")))
-    return n
+    """What the nightly sweep moved of the room's own into <state>/trash (retention.run's names), and its rows in a trashed table.
+    A worker's and a job run's copies there go with their folder (places)."""
+    n, top = 0, c.state / "trash"
+    days = [*sorted(top.glob("????-??-??")), *sorted((top / "scratch").glob("????-??-??"))]
+    for p in [*binned(c, f"rooms/{c.room}"), *binned(c, f"projects/{c.project}"),
+              *(p for day in days for p in sorted((day / "logs").glob(f"{c.room}.*")) if c.log.fullmatch(p.name))]:
+        n += count(p)
+        if go:
+            gone(p)
+    return n + sum(rows_out(z, c.room, go) for day in days for z in sorted((day / "ledger").glob("*.jsonl.gz")))
 
 
 def saved(c: Case, go: bool) -> int:
@@ -257,7 +316,8 @@ def saved(c: Case, go: bool) -> int:
 
 def rows(c: Case, go: bool) -> int:
     """The room's rows in every table of the ledger that has a room; with `go` each deleted with its message links, the freed
-    pages zeroed (secure_delete) and the write-ahead log folded in, so no copy of a row waits in either."""
+    pages zeroed (secure_delete) and the write-ahead log folded in, so no copy of a row waits in either. A row that still names
+    something on disk (held) stays with its links and is counted as left by the read-back."""
     with ledger(c) as db:
         if db is None:
             return 0
@@ -265,14 +325,18 @@ def rows(c: Case, go: bool) -> int:
                   if any(r[1] == "room" for r in db.execute(f'PRAGMA table_info("{t}")'))]
         n = sum(int(db.execute(f'SELECT count(*) FROM "{t}" WHERE room = ?', (c.room,)).fetchone()[0]) for t in tables)
         if go and n:
+            keep = held(c)
+
+            def but(t: str) -> str:
+                return f' AND rowid NOT IN ({", ".join(str(int(i)) for i in keep[t])})' if t in keep else ""
             db.execute("PRAGMA secure_delete = ON")
             db.execute("BEGIN IMMEDIATE")
             with db:
                 for (t, _), key in LINKED.items():
                     if t in tables:
-                        db.execute(f'DELETE FROM message_links WHERE tbl = ? AND row_key IN (SELECT CAST("{key}" AS TEXT) FROM "{t}" WHERE room = ?)', (t, c.room))
+                        db.execute(f'DELETE FROM message_links WHERE tbl = ? AND row_key IN (SELECT CAST("{key}" AS TEXT) FROM "{t}" WHERE room = ?{but(t)})', (t, c.room))
                 for t in tables:
-                    db.execute(f'DELETE FROM "{t}" WHERE room = ?', (c.room,))
+                    db.execute(f'DELETE FROM "{t}" WHERE room = ?{but(t)}', (c.room,))
             with contextlib.suppress(sqlite3.Error):
                 db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return n

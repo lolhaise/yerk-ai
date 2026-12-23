@@ -5,7 +5,9 @@ room's folder, its transcripts, its lines in the shared day logs, the recall ind
 logins, the messages in its channel. Covered: the rooms it never erases, whatever is typed; a dry run that prints counts and
 never a word and writes nothing; `--go ROOM` taking every kind out while another customer's room, another room's line about
 the person and the room's own block and web sender stay byte for byte; the refusals while a turn or a worker runs; a run that
-died half way run again; the read-back that says what is left and why; and the daemon's half, the room out of every table
+died half way run again; the read-back that says what is left and why; a worker's or a job run's folder that would not go, or is not this command's to
+delete, read back as left with the row that names it kept to find it by; a worker that stood on the workers' disk, its ground first
+and its record last; and the daemon's half, the room out of every table
 while its files go and served again as a start serves it. Every room, person, file and id here is made up."""
 from __future__ import annotations
 
@@ -283,6 +285,116 @@ def test_a_run_that_died_half_way_says_what_is_left_and_the_next_run_takes_the_r
     code, out = run(home, ROOM, ROOM)
     assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}" and set(ledger_of(home, ROOM).values()) == {0}
     assert words.ERASE_GONE.format(what=words.ERASE_KINDS["ledger"], n=8) in out
+
+
+def sql(home, text, *args):
+    """One write or one read of the made-up ledger: the new row's id and what the statement gave back."""
+    db = sqlite3.connect(home.state / "ledger.sqlite")
+    try:
+        cur = db.execute(text, args)
+        got = cur.fetchall()
+        db.commit()
+        return cur.lastrowid, got
+    finally:
+        db.close()
+
+
+def refusing(monkeypatch, *paths):
+    """erase.gone that will not delete `paths`, as a folder another user owns will not go; the deletes it did make, in their order."""
+    real, went = erase.gone, []
+
+    def gone(p):
+        if p in paths:
+            raise PermissionError(f"could not delete {p}/harbour-plan.txt")
+        went.append(p)
+        real(p)
+    monkeypatch.setattr(erase, "gone", gone)
+    return went
+
+
+@pytest.mark.parametrize("table", ["workers", "job_runs"])
+def test_a_worker_s_or_a_job_run_s_folder_that_will_not_go_reads_back_as_left_and_its_row_stays_until_a_run_takes_it(home, monkeypatch, table):
+    stays, n = home.state / "workers" / "000000", 8
+    if table == "job_runs":
+        (stays := home.state / "jobs" / "a-watch" / "run-1").mkdir(parents=True)     # empty: no file to count, and it still stands
+        rid, _ = sql(home, "INSERT INTO job_runs (job, kind, room, folder, message_ids) VALUES ('a-watch', 'agent', ?, ?, '961')", ROOM, str(stays))
+        sql(home, "INSERT INTO message_links (tbl, row_key, col, message_id, pos) VALUES ('job_runs', ?, 'message_ids', '961', 0)", str(rid))
+        n = 9
+    with monkeypatch.context() as m:
+        refusing(m, stays)
+        code, out = run(home, ROOM, ROOM)
+    assert code == 1 and out[0] == f"{words.NOT_DONE} {words.ERASE_LEFT.format(room=ROOM, n=2)}", "erased was said over a folder that stayed"
+    assert words.ERASE_FAILED.format(what=words.ERASE_KINDS["workers"], left=1) in out
+    assert words.ERASE_KEPT.format(what=words.ERASE_KINDS["ledger"], n=n, left=1) in out, "the row that names the folder went before it"
+    assert stays.is_dir() and sql(home, f"SELECT count(*) FROM {table} WHERE room = ?", ROOM)[1] == [(1,)]
+    assert sum(ledger_of(home, ROOM).values()) == (table == "workers"), "every other row of the room went"
+    assert sql(home, "SELECT count(*) FROM message_links WHERE tbl = 'job_runs'")[1] == [(int(table == "job_runs"),)], "a kept row keeps its links"
+    assert (home.state / "workers" / "000000").exists() == (table == "workers")
+    assert not any(w in ln.lower() for ln in out for w in THEIRS)
+    code, out = run(home, ROOM, ROOM)
+    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}" and not stays.exists(), "the next run found it by its row"
+    assert words.ERASE_GONE.format(what=words.ERASE_KINDS["workers"], n=1) in out and words.ERASE_GONE.format(what=words.ERASE_KINDS["ledger"], n=1) in out
+    assert sql(home, f"SELECT count(*) FROM {table} WHERE room = ?", ROOM)[1] == [(0,)] and sql(home, "SELECT count(*) FROM message_links WHERE tbl = 'job_runs'")[1] == [(0,)]
+
+
+def test_a_worker_that_stood_on_the_workers_disk_goes_ground_first_and_record_last_so_a_run_that_stopped_between_finds_the_rest(home, monkeypatch):
+    rec, g, g3, day = home.state / "workers" / "000000", home.tmp / "disk" / "000000", home.tmp / "disk" / "000003", home.state / "trash" / "2026-01-08"
+    (g / "built").mkdir(parents=True)
+    (g / "built" / "notes.md").write_text("marmalade\n")
+    (rec / "worker.json").write_text(json.dumps({"ground": str(g)}))
+    spots = [home.cfg / "projects" / project_dir(g.resolve()),                               # where it stood: its transcripts there,
+             day / "projects" / project_dir(g.resolve()),                                    # the sweep's copies of them
+             day / "projects" / f"{project_dir(rec.resolve())}.{10 ** 18}",                  # and a day's second copy of its record's
+             day / "projects" / project_dir(g3.resolve()), day / "workers" / "000003"]       # a worker whose record the sweep took
+    for d in spots:
+        d.mkdir(parents=True)
+        (d / "s.jsonl").write_text("marmalade\n")
+    (day / "workers" / "000003" / "worker.json").write_text(json.dumps({"ground": str(g3)}))
+    sql(home, "INSERT INTO workers (id, room, staging, started, finished) VALUES ('000003', ?, ?, 1, 2)", ROOM, str(home.state / "workers" / "000003"))
+    (other := home.cfg / "projects" / f"{project_dir(g.resolve())}7").mkdir()                 # a folder of a longer name is another's
+    (other / "s.jsonl").write_text("another worker's\n")
+    with monkeypatch.context() as m:
+        refusing(m, g)
+        code, out = run(home, ROOM, ROOM)
+    assert code == 1 and words.ERASE_FAILED.format(what=words.ERASE_KINDS["workers"], left=9) in out
+    assert json.loads((rec / "worker.json").read_text()) == {"ground": str(g)}, "the record went before the ground it names"
+    assert (g / "built" / "notes.md").is_file() and sql(home, "SELECT count(*) FROM workers WHERE room = ?", ROOM)[1] == [(2,)]
+    went = refusing(monkeypatch)
+    code, out = run(home, ROOM, ROOM)
+    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}"
+    assert words.ERASE_GONE.format(what=words.ERASE_KINDS["workers"], n=9) in out
+    assert not any(p.exists() for p in (g, rec, *spots)) and (other / "s.jsonl").read_text() == "another worker's\n"
+    assert went.index(g) < went.index(spots[0]) < went.index(spots[1]) < went.index(rec) and went.index(spots[2]) < went.index(rec)
+    assert went.index(spots[3]) < went.index(spots[4]), "a record in the trash names its ground too: its transcripts go first"
+    assert sql(home, "SELECT count(*) FROM workers WHERE room = ?", ROOM)[1] == [(0,)]
+
+
+def test_a_folder_outside_the_workers_root_and_a_ground_that_is_a_link_are_counted_never_deleted_and_keep_their_rows(home):
+    rec, far, aim, link = home.state / "workers" / "000000", home.tmp / "far" / "000007", home.tmp / "aim", home.tmp / "disk" / "000000"
+    for d in (far, aim, link.parent, shown := home.cfg / "projects" / project_dir(aim.resolve())):
+        d.mkdir(parents=True)
+        (d / "REPORT.md").write_text("marmalade\n")
+    sql(home, "INSERT INTO workers (id, room, staging, started, finished) VALUES ('000007', ?, ?, 1, 2)", ROOM, str(far))
+    link.symlink_to(aim)
+    (rec / "worker.json").write_text(json.dumps({"ground": str(link)}))
+    (alias := home.state / "workers" / "000008").symlink_to(hers := home.state / "workers" / "000001")     # a record that is a link to the other customer's worker
+    sql(home, "INSERT INTO workers (id, room, staging, started, finished) VALUES ('000008', ?, ?, 1, 2)", ROOM, str(alias))
+    (told := home.cfg / "projects" / project_dir(hers.resolve())).mkdir()
+    (told / "s.jsonl").write_text("the other customer's\n")
+    before = snap(far, aim, rec, shown, hers, told)
+    assert words.ERASE_ROW.format(what=words.ERASE_KINDS["workers"], n=5) in run(home)[1]
+    code, out = run(home, ROOM, ROOM)
+    assert code == 1 and words.ERASE_KEPT.format(what=words.ERASE_KINDS["workers"], n=5, left=5) in out
+    assert words.ERASE_KEPT.format(what=words.ERASE_KINDS["ledger"], n=10, left=3) in out
+    assert snap(far, aim, rec, shown, hers, told) == before and link.is_symlink() and alias.is_symlink(), "a folder that is no worker's of this install, or behind a link, was touched"
+    link.unlink()
+    alias.unlink()
+    with open(home.priv / "yerkd.toml", "a") as f:
+        f.write(f'\n[workers]\nroot = "{far.parent}"\n')
+    code, out = run(home, ROOM, ROOM)
+    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}" and not far.exists() and not rec.exists()
+    assert snap(aim, shown, hers, told) == {k: v for k, v in before.items() if not k.startswith((f"{far}/", f"{rec}/"))}, "what a link aimed at is never the room's"
+    assert sql(home, "SELECT count(*) FROM workers WHERE room = ?", ROOM)[1] == [(0,)]
 
 
 def test_a_channel_that_cannot_be_read_and_a_job_still_booked_for_the_room_are_said_as_left(home, monkeypatch):
