@@ -35,6 +35,10 @@ TESTS = ("import unittest\nfrom solution import add\n\n\nclass T(unittest.TestCa
 # nothing to run on, and test_with_no_sandbox_nothing_runs_and_the_run_says_so covers that box
 boxed = pytest.mark.skipif(not pagemod.sandbox_starts(), reason="bubblewrap is missing or cannot start here")
 
+# the clock for a wall on what holds yerkd's only loop: the seconds this thread ran, its work in the kernel too. The wall clock
+# also counts the seconds a busy box kept it off a core: 1.9 s of it, at a niceness of 10 beside three busy loops, for 0.07 s here
+OWN = time.thread_time
+
 
 class Taken:
     """A room that only takes messages: what the page submits, in order."""
@@ -357,12 +361,13 @@ def test_a_line_said_reads_the_way_discord_reads_it_bold_gaps_links_code_lists_a
 def test_a_long_line_said_is_read_in_step_with_its_length_and_once_so_it_never_holds_the_owner_s_rooms(tmp_path, monkeypatch):
     """The wall the cold read hit: a mark never closed was read to the end of its row, and each one again, so one row of
     100,000 characters of `*a ` took 27 s on yerkd's only loop, every room's hooks and tools waiting, and again for all
-    200 kept lines each time a tab opened. Now a mark is read only up to its own next one, and a line once."""
-    took = time.perf_counter()
+    200 kept lines each time a tab opened. Now a mark is read only up to its own next one, and a line once. Its one second
+    is this thread's own time (OWN), so a busy box makes no difference."""
+    took = OWN()
     for row in ("**a ", "***a ", " _a", "__a ", "~~a ", "[a"):
         rich(row * (100_000 // len(row)))
     assert rich(line := "*a " * 33_334) == [{"kind": "p", "runs": [{"text": line, "looks": ""}]}]   # never closed: words
-    assert time.perf_counter() - took < 1
+    assert OWN() - took < 1
     assert rich("**a** and **b**")[0]["runs"] == [{"text": "a", "looks": "b"}, {"text": " and ", "looks": ""}, {"text": "b", "looks": "b"}]
     assert rich("~~a~~ _b_ __c__")[0]["runs"] == [{"text": "a", "looks": "s"}, {"text": " ", "looks": ""}, {"text": "b", "looks": "i"},
                                                   {"text": " ", "looks": ""}, {"text": "c", "looks": "u"}]   # one word each, never one run
@@ -445,31 +450,32 @@ def test_a_program_of_repeated_lines_costs_the_owner_s_message_time_in_step_with
     every message, even with the program unchanged, the square of its lines when they repeat: a line said beside 8,000 blank
     lines took 5 s on yerkd's only loop, every room's hooks and tools waiting. Now a line the program had is never talk, so
     none is diffed, and an unchanged program is not read at all. And a paste of 25,000 comments was 25,000 chat lines and
-    said lines, 10 s and a 1.3 MB message: now DIFF_LINES of them are said, the rest counted."""
+    said lines, 10 s and a 1.3 MB message: now DIFF_LINES of them are said, the rest counted. Each of its three
+    seconds is this thread's own time (OWN), so a busy box makes no difference."""
     p, room = hub(tmp_path, quiet=60)
     p.draw("r", {"code": "\n" * 8000})
 
     async def go():
-        took = time.perf_counter()
+        took = OWN()
         await p.event("r", {"kind": "say", "text": "one"})                                 # the program unchanged
         await p.event("r", {"kind": "edit", "pane": "code", "text": "\n" * 4000 + "# two\n" + "\n" * 4000})
         p.flush("r")
-        return time.perf_counter() - took
+        return OWN() - took
     assert asyncio.run(go()) < 1
     assert [m.text.splitlines()[-1] for m in room.got] == ["said on the page: one", "said in solution.py at line 4001, as a # comment: two"]
     assert [(x["text"], x.get("at")) for x in p.sheets["r"].lines] == [("one", None), ("two", 4001)]
-    took, blank, n = time.perf_counter(), "\n" * pagemod.TEXT_MAX, pagemod.TEXT_MAX // 4
+    took, blank, n = OWN(), "\n" * pagemod.TEXT_MAX, pagemod.TEXT_MAX // 4
     assert comments(blank, blank) == [] and comments(blank + "x\n", "y\n" + blank) == []
     assert comments(blank, blank[:50_000] + "# three\n" + blank[50_000:]) == [(50_001, "three")]
     assert comments("", "#a\n\n" * n) == [(2 * i + 1, "a") for i in range(n)]               # a comment each
     assert comments("x\n", "x\n" + "#a\n" * n) == [(2, "\n".join(["a"] * n))]                 # one comment, grown
-    assert time.perf_counter() - took < 1
+    assert OWN() - took < 1
 
     async def paste():                    # a comment each: DIFF_LINES of them said and on the chat, the rest counted
         await p.event("r", {"kind": "edit", "pane": "code", "text": "#a\n\n" * n})
-        took = time.perf_counter()
+        took = OWN()
         p.flush("r")
-        return time.perf_counter() - took
+        return OWN() - took
     assert asyncio.run(paste()) < 1
     said = room.got[-1].text.splitlines()
     assert said.count("said in solution.py at line 1, as a # comment: a") == 1 and len(room.got[-1].text) < 10_000
