@@ -2805,7 +2805,8 @@ class Yerkd:
         """The `new_room` tool (need 170): a person's room made from an owner room, on the owner's own words of this turn
         (owner_said), by `yerk room add`'s own road with no chat moved in (move.add: a channel of its own with the person let
         in, the layer written from the person template with the voice, never copied from the room it is made like, the block
-        loaded and through the people guard before anything is written; no test webhook), then served at once with nothing
+        loaded and through the people guard before anything is written; no test webhook; like a room whose shell is trusted,
+        with that room's tools and its own sandbox table, need 214: move.as_like), then served at once with nothing
         restarted, or left to setup's restart where only one serves it (serve_made). A name already a room or a layer, or one a
         room had before, a person not a Discord user id, a voice voice_of refuses, a `who` not one sentence of three words or
         more, or a `like` that is no person room on Discord: refused, and nothing made. One call at a time, setup's switch
@@ -2934,13 +2935,14 @@ class Yerkd:
                 why=why, room=f"{n}-on-yerk") if undone else no or words.NEW_ROOM_NOT_MADE.format(why=why)}
         cid = str(made["channel"]).partition(":")[2]           # its channel, which a put-back deletes while nobody wrote in it
         change = {"name": f"{n}-on-yerk", "op": "added", "texts": before, "journal": None, "written": [n], "moved": [], "channel": cid}
-        return await to_end(self.serve_made(room, like, change, cid, word))
+        return await to_end(self.serve_made(room, like, change, cid, word, trusted(rs[like])))
 
-    async def serve_made(self, room: str, like: str, change: dict[str, Any], channel: str, word: bool) -> dict[str, Any]:
+    async def serve_made(self, room: str, like: str, change: dict[str, Any], channel: str, word: bool, tools: bool = False) -> dict[str, Any]:
         """new_room's last step, on a task of its own that no cancel of the call reaches (to_end): the room `change` added served at
         once (serve_new), or, where only a restart serves it, setup's restart as any change takes, its reason said first. One a
         start would refuse is put back with nothing restarted: its own block and folder, never a reminder or a setting another call
-        wrote meanwhile, and its channel while nobody has written in it (setup.put_back); the line says what became of it."""
+        wrote meanwhile, and its channel while nobody has written in it (setup.put_back); the line says what became of it.
+        `tools`: made like a room whose shell is trusted, so with that room's tools and sandbox table, which its line says."""
         name = str(change["name"])
         self.made.add(name)
         what, why = await self.serve_new(name)
@@ -2956,7 +2958,7 @@ class Yerkd:
                 line = words.NEW_ROOM_LEFT
             return {"ok": False, "line": line.format(why=why, room=name, channel=setup.channel_line(gone or {name: "kept"}))}
         jobs = self.made_on(room, like, name) if word else ""
-        line = words.NEW_ROOM_MADE.format(room=name, like=like, channel=channel)
+        line = words.NEW_ROOM_MADE.format(room=name, like=like, channel=channel) + (words.NEW_ROOM_TOOLS.format(like=like) if tools else "")
         if what == "served":
             self.made.discard(name)                      # served: no restart is waited for
             said = {"word": self.gates.word, "like": like}

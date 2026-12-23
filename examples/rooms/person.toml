@@ -8,9 +8,12 @@
 # reads its own lines, its own memory files and its own rulebook, never the install's shared rules or shared files (an
 # owner unseals one by hand: `sealed = false` in its block, then a deploy). The new_room tool's room copies no file of the
 # room it is made like: [new] below is its persona and rulebook, and that room gives its wall alone (model, effort, time
-# zone, web tools, plug-ins renamed).
+# zone, web tools, plug-ins renamed). A room made like one whose shell is trusted (`shell = "trusted"`) keeps that room's
+# `trusted` keys as well, neither dropped nor set: its tools and its own sandbox table, the denies and the network
+# allowlist written for that room's shell, so the new room's shell starts inside the same ones.
 room = "{name}-on-yerk"
 drop = ["id", "watch", "role", "read", "also", "sandbox", "class", "sealed"]
+trusted = ["tools", "sandbox"]
 copy = ["persona", "rulebook"]
 allow = 117824
 

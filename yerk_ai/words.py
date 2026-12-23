@@ -2197,6 +2197,8 @@ NEW_ROOM_WHO = "not made: who is one sentence on who the person is to the owner,
 NEW_ROOM_LIKE = "not made: {like} is no person room on Discord to make it like\nthe person rooms: {rooms}"
 NEW_ROOM_MADE = ("made: #{room}, its person let in; it starts sealed, from a new persona and rulebook and its voice, with {like}'s wall "
                  "and plug-ins; channel {channel}")
+# made like a room whose shell is trusted: that room's tools and its own sandbox table are in the new block as written (move.as_like)
+NEW_ROOM_TOOLS = "; its tools and its shell's sandbox table are {like}'s too, so no line for them is left to write in rooms.toml"
 NEW_ROOM_BY_HAND = "restart yerkd: the new room answers from its start"
 # what came of serving it while yerkd runs (Yerkd.serve_new): served, refused as a start would refuse it, or only a restart serves it, and why
 NEW_ROOM_SERVED = "served now: it answers there; nothing restarted and no reply was cut"
