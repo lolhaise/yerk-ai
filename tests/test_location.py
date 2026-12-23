@@ -46,11 +46,11 @@ def test_an_owner_rooms_part_is_the_newest_fixs_place_how_long_ago_and_still(tmp
 
 def test_no_part_in_a_person_room_without_the_table_or_while_the_table_names_no_place(tmp_path):
     assert location.part(loc(), FAMILY, LAST + timedelta(minutes=7)) == ""
-    assert location.part(loc(), FAMILY, LAST + timedelta(days=40)) == ""             # nor that it is not known: no word of it
+    assert location.part(loc(), FAMILY, LAST + timedelta(days=9)) == ""             # nor that it is not known: no word of it
     assert location.settings(None, tmp_path) is None and location.settings({"places": str(PLACES)}, tmp_path) is None
     assert location.part(None, OWNER, LAST) == ""
     nowhere = location.settings({"file": str(FIXES)}, tmp_path)       # no places table: nothing to be at, so nothing said
-    assert location.part(nowhere, OWNER, LAST + timedelta(minutes=7)) == location.part(nowhere, OWNER, LAST + timedelta(days=40)) == ""
+    assert location.part(nowhere, OWNER, LAST + timedelta(minutes=7)) == location.part(nowhere, OWNER, LAST + timedelta(days=9)) == ""
     with pytest.raises(SystemExit, match="not a duration"):
         loc(stale_after="soon")
 
@@ -60,11 +60,11 @@ def test_past_stale_after_the_part_says_the_place_is_not_known_and_how_old_the_n
     every named place, and the only way to learn which was to read the fixes file itself."""
     assert location.part(loc(), OWNER, LAST + timedelta(hours=3)).startswith("[place] near home")   # stale_after: 3h unset
     assert location.part(loc(), OWNER, LAST + timedelta(hours=3, minutes=1)) == "[place] not known: the phone's last fix was 3 h 1 min ago"
-    assert location.part(loc(), OWNER, LAST + timedelta(days=42)) == "[place] not known: the phone's last fix was 42 days ago"
+    assert location.part(loc(), OWNER, LAST + timedelta(days=9)) == "[place] not known: the phone's last fix was 9 days ago"
     assert location.part(loc(stale_after="20m"), OWNER, LAST + timedelta(minutes=21)) == "[place] not known: the phone's last fix was 21 min ago"
     assert location.part(loc(stale_after="1h30m"), OWNER, LAST + timedelta(minutes=89)).startswith("[place] near home")
     road = loc(upto(tmp_path, "2026-10-22T21:25:00Z"))                # an old fix on the road reads as any old fix does
-    assert location.part(road, OWNER, datetime(2026, 12, 3, 21, 25, tzinfo=timezone.utc)) == "[place] not known: the phone's last fix was 42 days ago"
+    assert location.part(road, OWNER, datetime(2026, 10, 31, 21, 25, tzinfo=timezone.utc)) == "[place] not known: the phone's last fix was 9 days ago"
     for none in (tmp_path / "none.jsonl", tmp_path / "empty.jsonl"):  # no file yet, and one with no fix in it
         (tmp_path / "empty.jsonl").write_text("not a fix\n")
         assert location.part(loc(fixes=none), OWNER, LAST) == "[place] not known: the phone has sent no fix"
@@ -105,13 +105,13 @@ def test_the_hook_puts_the_place_after_the_metadata_in_an_owner_room_only(tmp_pa
 
 
 def test_the_hook_tells_an_owner_room_the_place_is_not_known_and_tells_no_other(tmp_path, monkeypatch):
-    """Weeks after the newest fix every message of the owner's still carries the line, and it is counted as the place part."""
+    """Days after the newest fix every message of the owner's still carries the line, and it is counted as the place part."""
     monkeypatch.setattr(hooks, "record", lambda *a, **k: None)
-    rs, weeks = {**rooms(EXAMPLE_PRIVATE), "family-room": FAMILY}, timedelta(days=42)
-    lines = hook("example-room", "owner", rs, weeks).splitlines()
-    assert lines[2] == "[place] not known: the phone's last fix was 42 days ago" and len(lines) == 3
+    rs, later = {**rooms(EXAMPLE_PRIVATE), "family-room": FAMILY}, timedelta(days=9)
+    lines = hook("example-room", "owner", rs, later).splitlines()
+    assert lines[2] == "[place] not known: the phone's last fix was 9 days ago" and len(lines) == 3
     assert context.hook_parts("UserPromptSubmit", "\n".join(lines))["place"] == context.chars(lines[2])
-    assert "[place]" not in hook("family-room", "owner", rs, weeks) and "[place]" not in hook("example-room", "person", rs, weeks)
+    assert "[place]" not in hook("family-room", "owner", rs, later) and "[place]" not in hook("example-room", "person", rs, later)
     for said in (lines[2], words.PLACE_NO_FIX, words.PLACE_UNNAMED.format(ago=words.ago(86400), state="stationary")):
         assert context.chars(said) <= budgets()["per_message"]["parts"]["place"]
 
@@ -151,7 +151,7 @@ def test_the_doctor_says_a_phone_that_stopped_sending_in_a_line_that_reads_the_s
     line = ("location: no fix from the phone since Oct 22, so no room knows where you are; start what writes phone-fixes.jsonl, "
             "or take [location] out of yerkd.toml")
     assert location.stopped(feed, at + timedelta(days=2)) == "" and location.stopped(feed, at + timedelta(hours=9)) == ""
-    assert location.stopped(feed, at + timedelta(days=2, minutes=1)) == location.stopped(feed, at + timedelta(days=42)) == line
+    assert location.stopped(feed, at + timedelta(days=2, minutes=1)) == location.stopped(feed, at + timedelta(days=9)) == line
     assert location.stopped(loc(tmp_path / "none.jsonl"), at).startswith("location: no fix from the phone in none.jsonl, so no room knows")
 
     private = install(tmp_path, TABLE.replace(str(FIXES), str(fixes)))
@@ -159,8 +159,8 @@ def test_the_doctor_says_a_phone_that_stopped_sending_in_a_line_that_reads_the_s
     def said(after, folder=private):
         found = doctor.run(folder, tmp_path / "state", dry=True, now=(at + after).timestamp())
         return [x for x in found if x[2:].startswith("location")]
-    assert said(timedelta(days=1)) == [] and said(timedelta(days=3)) == said(timedelta(days=42)) == [f"{words.WORKING} {line}"]
-    assert said(timedelta(days=42), install(tmp_path / "bare")) == []
+    assert said(timedelta(days=1)) == [] and said(timedelta(days=3)) == said(timedelta(days=9)) == [f"{words.WORKING} {line}"]
+    assert said(timedelta(days=9), install(tmp_path / "bare")) == []
 
 
 def day_log(tmp_path):
