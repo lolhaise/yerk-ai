@@ -375,6 +375,43 @@ def test_a_browser_table_behind_the_hand_proxy_has_the_mouse_and_yerk_explain_sa
     assert any("nothing in it reads the page or works out where to point" in x for x in lines)
 
 
+def test_a_slider_checks_plain_bar_is_slid_by_the_browser_itself_and_yerk_explain_says_how(tmp_path, capsys):
+    """Need 212's wall as a room met it: a slider check's plain bar stood in front of a filled form, a handle to drag to its
+    target with no picture to match, and the room made no drag, though its browser had a pointer for one. The look the tick
+    makes names such a bar now, and the browser tool slides it once a page load itself, in web_browser (tickTab) and behind
+    the hand proxy (held) alike, by the one tickOnce and the one tickDrag, its answer opening with how that went
+    (plugins/web/test: browser.test.mjs slide S1 and S2, pwhand.test.mjs S1 to S5, browser-engine.test.mjs slide S3 and S4 on
+    a real page). A bar with a picture gives the look no points to press, and the ability is in the menu's browser entry,
+    explained from its file and handed to a room whose message names such a check. A load that holds a box as well as a
+    bar: the box is looked for, scrolled to and tapped by main's own line, nothing of a bar in it, and the bar has its
+    turn on an answer with no box to tap, scrolled into the window by a look of its own kind that scrolls no box
+    (browser.test.mjs slide S5, pwhand.test.mjs S7, browser-engine.test.mjs slide S5 on a real page)."""
+    web = REPO / "plugins" / "web"
+    lib, hand = (web / "lib" / "browser.mjs").read_text(), (web / "lib" / "pwhand.mjs").read_text()
+    assert "export const SLID = {" in lib and "export async function tickDrag(page, x, y, tx, ty, steps) {" in lib
+    assert "const slide = (x, y, tx, ty) => tickDrag(page, x, y, tx, ty, SLIDE_STEPS);" in lib
+    assert "tickOnce({ look, tap: (x, y) => page.mouse.click(x, y), slide, tapped: state.ticked.get(page)" in lib
+    assert "const slide = async (x, y, tx, ty) => void marked(await run(CODE.slide(x, y, tx, ty)));" in hand
+    assert "tickOnce({ look, tap, slide, tapped, ms: TICK_MS" in hand and "(${tickDrag})(page, " in hand
+    assert "s.knob && !s.picture ? [[s.knob.x, s.knob.y], [s.knob.tx, s.knob.ty]] : []" in lib
+    assert 'unknown: "Yerk found a slider check on this page and no handle in its frame that it knows, so it slid nothing.' in lib
+    assert "if (first && !first.box && first.away && !tapped.has(first.key)) first = await within(() => look(true), end, late).catch(() => null);" in lib
+    assert "const box = first?.box && !tapped.has(first.key) ? first.box : null;" in lib
+    assert "const due = (l) => Boolean(slide && !box && l && !tapped.has(`slide ${l.key}`));" in lib
+    assert 'if (seen && scroll === (b ? true : "bar") && !points().every(on)) {' in lib and "away ||= Boolean(b);" in lib
+    assert "scroll === true ? \"true\" : scroll === \"bar\" ? '\"bar\"' : \"false\"" in hand
+    tab = abilities.manifest()
+    entry = tab["slider-check"]
+    assert entry["state"] == "built" and entry["tier"] == "free" and "hand = true or tick = true" in entry["needs"]
+    assert "slider-check" in tomllib.loads((REPO / "abilities.toml").read_text())["menu"]["browser"]["abilities"]
+    found = abilities.asked("the form's send shows a slider captcha with a handle to drag, can you get past it?", None, tab)
+    assert "slider-check" in [e["key"] for e in found]
+    assert cli.main(["explain", "slider-check", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == entry["what"] and "once a page load" in lines[1] and "a puzzle with a picture stays the room's" in lines[1]
+    assert any("no path is made to look like a hand's" in x for x in lines)
+
+
 def test_t1_a_browser_table_with_tick_runs_behind_the_hand_proxy_with_no_hand_and_neither_key_reaches_claude_code(tmp_path):
     """The tick: a stdio table that says tick = true runs behind hand-proxy.mjs with --no-hand, which clicks a robot check's box
     on a page once itself and adds no browser_hand; hand = true alone wraps it as before, no --no-hand (it ticks too), both is

@@ -215,12 +215,33 @@ export const TICKED = {
   neither: "Yerk ticked the robot check's box on this page once, one real click, and in 8 seconds it neither passed nor showed a picture round. Read the page again; if the check still stands, say it as a miss with what you saw. Never hand it to a person, the owner included.",
   missed: (why) => `Yerk found a robot check's box on this page and could not click it: ${why}. Say it as a miss with that reason; never hand it to a person, the owner included.`,
 };
+// The slide: a slider check's plain bar (a handle at one end, its target at the other, no picture to match) is slid once
+// by the tool itself, in the tick's own look and time: one real press at the handle's centre, on to the target in a
+// straight line of SLIDE_STEPS even moves, let go there (tickDrag); nothing in it is made to look like a hand's. A bar
+// with a picture is never slid: that puzzle stays the room's. SLID: the line the answer opens with, by how it went;
+// `unknown` is the check's own page with no handle the look knows and no picture, named once a load so that it is never
+// passed by in silence; a frame may still be drawing its handle, so it is looked at again for SLIDE_DRAW_MS first.
+export const SLIDE_STEPS = 12;
+export const SLIDE_DRAW_MS = 2000;
+export const SLID = {
+  slid: "Yerk slid the slider check's handle on this page to its target once, one real press, and the check's bar went from the page. Read the page again, and press the form's send again if the form has not gone.",
+  puzzle: "Yerk slid the slider check's handle on this page to its target once, one real press, and a puzzle with a picture showed. Try it yourself on this tab: look at it with a screenshot and drag the handle to where the picture asks, one real drag. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice; never hand it to a person, the owner included.",
+  stood: "Yerk slid the slider check's handle on this page to its target once, one real press, and in 8 seconds the check still stood. Read the page again; if the check still stands, say it as a miss with what you saw. Never hand it to a person, the owner included.",
+  missed: (why) => `Yerk found a slider check's bar on this page and could not slide it: ${why}. Say it as a miss with that reason; never hand it to a person, the owner included.`,
+  unknown: "Yerk found a slider check on this page and no handle in its frame that it knows, so it slid nothing. Try it yourself on this tab: look at it with a screenshot and drag its handle to its target, one real drag. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice; never hand it to a person, the owner included.",
+};
 // The look's in-page function, run in each frame of a page (tickLook): the frame's load (its performance.timeOrigin and
 // its address) and its window's size; when the frame is a robot check's box, reCAPTCHA's (google.com or recaptcha.net,
 // path /recaptcha/api2/anchor or /recaptcha/enterprise/anchor) or hCaptcha's (a host ending hcaptcha.com, frame=checkbox
 // in its hash), its box element (#recaptcha-anchor, hCaptcha's #checkbox), checked when its aria-checked is "true", with
 // its rectangle in the frame; and whether an answer field of the frame (g-recaptcha-response, h-captcha-response) holds a
-// value.
+// value. When the frame is a slider check's (DataDome's, a host ending captcha-delivery.com), its `slider`: whether it
+// draws a picture to match (a canvas at least 40 by 40, or an image at least 150 by 100, shown) and its `knob`, the
+// handle's centre (x, y) and its target's (tx, ty) in the frame, null when it shows none: the handle is the first
+// element shown of class slider or of role slider, its bar the nearest element around it at least three handles wide,
+// and its target the bar's element of class sliderTarget when one is shown right of the handle, else the place the
+// handle's centre has at the bar's right end; a handle with less than its own width to go is none. `own`: the frame is
+// the check's own page (its path under /captcha/), where a handle is expected.
 export function tickFrame() {
   const u = new URL(location.href);
   const google = /(?:^|\.)(?:google\.com|recaptcha\.net)$/.test(u.hostname) && /^\/recaptcha\/(?:api2|enterprise)\/anchor$/.test(u.pathname);
@@ -228,7 +249,23 @@ export function tickFrame() {
   const el = google ? document.querySelector("#recaptcha-anchor") : h ? document.querySelector("#checkbox") : null;
   const r = el?.getBoundingClientRect();
   const answered = [...document.querySelectorAll('[name="g-recaptcha-response"], [name="h-captcha-response"]')].some((f) => String(f.value ?? "").trim() !== "");
-  return { load: `${performance.timeOrigin} ${location.href}`, width: innerWidth, height: innerHeight, answered, box: el ? { checked: el.getAttribute("aria-checked") === "true", x: r.left, y: r.top, width: r.width, height: r.height } : null };
+  let slider = null;
+  if (/(?:^|\.)captcha-delivery\.com$/.test(u.hostname)) {
+    const seen = (e, w = 1, t = 1) => {
+      const q = e.getBoundingClientRect();
+      return q.width >= w && q.height >= t && getComputedStyle(e).visibility !== "hidden" ? q : null;
+    };
+    const handle = [...document.querySelectorAll(".slider, [role=slider]")].find((e) => seen(e));
+    const k = handle ? seen(handle) : null;
+    let bar = handle?.parentElement;
+    while (bar && bar.getBoundingClientRect().width < 3 * k.width) bar = bar.parentElement;
+    const b = bar?.getBoundingClientRect();
+    const g = bar ? [...bar.querySelectorAll(".sliderTarget")].map((e) => seen(e)).find((q) => q && q.left >= k.right) : null;
+    const [x, y] = k ? [k.left + k.width / 2, k.top + k.height / 2] : [0, 0];
+    const [tx, ty] = g ? [g.left + g.width / 2, g.top + g.height / 2] : b ? [b.right - k.width / 2, y] : [0, 0];
+    slider = { picture: [...document.querySelectorAll("canvas")].some((e) => seen(e, 40, 40)) || [...document.querySelectorAll("img")].some((e) => seen(e, 150, 100)), knob: b && tx - x >= k.width ? { x, y, tx, ty } : null, own: u.pathname.startsWith("/captcha/") };
+  }
+  return { load: `${performance.timeOrigin} ${location.href}`, width: innerWidth, height: innerHeight, answered, box: el ? { checked: el.getAttribute("aria-checked") === "true", x: r.left, y: r.top, width: r.width, height: r.height } : null, slider };
 }
 // Runs on a box frame's own element, in its parent's document (tickLook): whether its style shows it.
 export const tickShown = (e) => {
@@ -241,36 +278,70 @@ export const tickShown = (e) => {
 // passed when a box is checked or an answer field holds a value; a picture round by challenge's rule; and away when a
 // box shown and not checked has its centre off the screen, which is no box. With `scroll` true, such a box's frame
 // element is first scrolled to the window's middle and its rectangle read again, its centre then taken as any other.
+// The slide's part: `bar`, what the first slider check's frame shown on the page holds ("plain": a handle and no
+// picture, "puzzle": a picture to match, "unknown": neither on the check's own page, "other": neither on another page
+// of its host, "" with no such frame), and `slide`, a plain bar's handle and target in page coordinates when both are
+// on the screen. A plain bar with one of them off it has no `slide`, and that alone says so: `away` is a box's, as it
+// was before the slide, and nothing of a bar changes what the look says of a box. With `scroll` "bar" such a bar's frame
+// element is scrolled the same way, and no box's; with `scroll` true no bar's. The kind a look may scroll is read
+// first and the other after it, so every point in the answer is where its frame lies when the look ends.
 export async function tickLook(page, frame, shown, round, scroll = false) {
   const main = page.mainFrame();
   const top = await main.evaluate(frame);
   let box = null;
+  let slide = null;
+  let bar = "";
   let away = false;
   let passed = Boolean(top.answered);
+  const held = [];
   for (const f of page.frames()) {
     if (f === main) continue;
     const got = await f.evaluate(frame).catch(() => null);
     if (got?.answered || got?.box?.checked) passed = true;
-    if (box || !got?.box || got.box.checked) continue;
-    const el = await f.frameElement().catch(() => null);
-    let r = el ? await el.boundingBox().catch(() => null) : null;
-    const seen = r && r.width > 0 && r.height > 0 && (await el.evaluate(shown).catch(() => false));
-    const centre = () => [r.x + got.box.x + got.box.width / 2, r.y + got.box.y + got.box.height / 2];
-    const on = ([x, y]) => x >= 0 && y >= 0 && x < top.width && y < top.height;
-    if (seen && scroll === true && !on(centre())) {
-      await el.evaluate((e) => e.scrollIntoView({ block: "center", inline: "center" })).catch(() => {});
-      // then two of its window's frames drawn (200 ms at most, a window that draws none): a click before them can miss a
-      // box in a frame of another site, the browser not knowing yet where that frame is now on the screen
-      await el.evaluate((e) => new Promise((done) => { const w = e.ownerDocument.defaultView; const t = w.setTimeout(done, 200); w.requestAnimationFrame(() => w.requestAnimationFrame(() => (w.clearTimeout(t), done()))); })).catch(() => {});
-      r = await el.boundingBox().catch(() => null);
-    }
-    await el?.dispose?.().catch(() => {});
-    if (!seen || !(r?.width > 0 && r?.height > 0)) continue;
-    const [x, y] = centre();
-    if (on([x, y])) box = { x, y };
-    else away = true;
+    if ((got?.box && !got.box.checked) || got?.slider) held.push([f, got]);
   }
-  return { key: String(top.load), box, passed, round: Boolean(await page.evaluate(round).catch(() => "")), away };
+  for (const boxes of scroll === "bar" ? [false, true] : [true, false]) {
+    for (const [f, got] of held) {
+      const b = boxes && !box && got.box && !got.box.checked ? got.box : null;
+      const s = !boxes && !bar && got.slider ? got.slider : null;
+      if (!b && !s) continue;
+      const el = await f.frameElement().catch(() => null);
+      let r = el ? await el.boundingBox().catch(() => null) : null;
+      const seen = r && r.width > 0 && r.height > 0 && (await el.evaluate(shown).catch(() => false));
+      // the points to press, in the frame: a box's centre, or a plain bar's handle and its target
+      const inner = b ? [[b.x + b.width / 2, b.y + b.height / 2]] : s.knob && !s.picture ? [[s.knob.x, s.knob.y], [s.knob.tx, s.knob.ty]] : [];
+      const points = () => inner.map(([x, y]) => [r.x + x, r.y + y]);
+      const on = ([x, y]) => x >= 0 && y >= 0 && x < top.width && y < top.height;
+      if (seen && scroll === (b ? true : "bar") && !points().every(on)) {
+        await el.evaluate((e) => e.scrollIntoView({ block: "center", inline: "center" })).catch(() => {});
+        // then two of its window's frames drawn (200 ms at most, a window that draws none): a click before them can miss a
+        // box in a frame of another site, the browser not knowing yet where that frame is now on the screen
+        await el.evaluate((e) => new Promise((done) => { const w = e.ownerDocument.defaultView; const t = w.setTimeout(done, 200); w.requestAnimationFrame(() => w.requestAnimationFrame(() => (w.clearTimeout(t), done()))); })).catch(() => {});
+        r = await el.boundingBox().catch(() => null);
+      }
+      await el?.dispose?.().catch(() => {});
+      if (!seen || !(r?.width > 0 && r?.height > 0)) continue;
+      if (s) bar = s.picture ? "puzzle" : s.knob ? "plain" : s.own ? "unknown" : "other";
+      if (!inner.length) continue;
+      const [[x, y], to] = [...points(), null];
+      if (!points().every(on)) away ||= Boolean(b);
+      else if (b) box = { x, y };
+      else slide = { x, y, tx: to[0], ty: to[1] };
+    }
+  }
+  return { key: String(top.load), box, passed, round: Boolean(await page.evaluate(round).catch(() => "")), away, slide, bar };
+}
+// The slide's drag on a Playwright page (its source runs in the server's own process too, pwhand.mjs CODE.slide): the
+// pointer put on the handle, pressed, moved to the target in `steps` even moves, and let go there; let go too when the
+// move fails, so no page is left with the button held.
+export async function tickDrag(page, x, y, tx, ty, steps) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(tx, ty, { steps });
+  } finally {
+    await page.mouse.up();
+  }
 }
 // p's answer, or a refusal once `until` (a time) has come.
 function within(p, until, late) {
@@ -286,27 +357,53 @@ function within(p, until, late) {
 // is made once more with scroll, and its box tapped as any; a load in `tapped` is never scrolled. Answers { outcome, line }
 // (passed, round, neither, or missed when the tap was refused or the time ran out, with the first line of why), or null
 // when the look found no box to tap or none ran.
-export async function tickOnce({ look, tap, tapped, ms = TICK_MS, wait = TICK_WAIT_MS, every = TICK_EVERY_MS }) {
+// The slide, where the caller gives slide(x, y, tx, ty): the box comes first and is looked for, scrolled to and tapped
+// exactly as with no bar on the page, and the bar has its turn on an answer with no box to tap, the load's box tapped
+// already (though it still stands) or none there. Then a plain bar on a load not slid yet (kept in `tapped` as "slide "
+// and the load's key, so a box and a bar each get their one press a load, neither's taking the other's) is slid once,
+// scrolled into the window first by a look of its own (look("bar")) when the look gave it no points, then looked at the
+// same way until its frame is gone from the page (slid) or holds a picture (puzzle); a bar that still stands when the
+// wait is over is stood, and a drag refused or out of time missed. A bar the look calls unknown, on a load not slid,
+// is looked at again every `every` ms for `draw` ms at most, and slid as any once its handle shows; one still unknown
+// then is kept the same way and answered with its line, nothing pressed. SLID has the lines.
+export async function tickOnce({ look, tap, slide, tapped, ms = TICK_MS, wait = TICK_WAIT_MS, every = TICK_EVERY_MS, draw = SLIDE_DRAW_MS }) {
   const end = Date.now() + ms;
   const late = `the browser did not answer in ${ms / 1000} s`;
   let first = await within(() => look(false), end, late).catch(() => null);
   if (first && !first.box && first.away && !tapped.has(first.key)) first = await within(() => look(true), end, late).catch(() => null);
-  if (!first?.box || tapped.has(first.key)) return null;
-  tapped.add(first.key);
+  const box = first?.box && !tapped.has(first.key) ? first.box : null;
+  // the bar's turn on look `l`: no box to tap on this answer, and its load not slid yet
+  const due = (l) => Boolean(slide && !box && l && !tapped.has(`slide ${l.key}`));
+  const bare = (l) => due(l) && !l.slide && l.bar === "unknown";
+  for (const until = Math.min(Date.now() + draw, end); bare(first) && Date.now() < until; ) {
+    await new Promise((r) => setTimeout(r, Math.max(0, Math.min(every, until - Date.now()))));
+    first = (await within(() => look(false), until, late).catch(() => null)) ?? first;
+  }
+  if (bare(first)) {
+    tapped.add(`slide ${first.key}`);
+    return { outcome: "unknown", line: SLID.unknown };
+  }
+  if (due(first) && !first.slide && first.bar === "plain") first = await within(() => look("bar"), end, late).catch(() => null);
+  const bar = due(first) ? first.slide : null;
+  if (!(box || bar)) return null;
+  tapped.add(bar ? `slide ${first.key}` : first.key);
+  const said = bar ? SLID : TICKED;
   try {
-    await within(() => tap(first.box.x, first.box.y), end, late);
+    await within(() => (bar ? slide(bar.x, bar.y, bar.tx, bar.ty) : tap(box.x, box.y)), end, late);
   } catch (err) {
     const why = String(err?.message ?? err ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "it failed";
-    return { outcome: "missed", line: TICKED.missed(why.replace(/\.+$/, "").slice(0, 200)) };
+    return { outcome: "missed", line: said.missed(why.replace(/\.+$/, "").slice(0, 200)) };
   }
   const stop = Math.min(Date.now() + wait, end);
   while (Date.now() < stop) {
     await new Promise((r) => setTimeout(r, Math.max(0, Math.min(every, stop - Date.now()))));
     const got = await within(() => look(false), stop, late).catch(() => null);
-    if (got?.passed) return { outcome: "passed", line: TICKED.passed };
-    if (got?.round) return { outcome: "round", line: TICKED.round };
+    if (bar && got && !got.bar) return { outcome: "slid", line: SLID.slid };
+    if (bar && got?.bar === "puzzle") return { outcome: "puzzle", line: SLID.puzzle };
+    if (!bar && got?.passed) return { outcome: "passed", line: TICKED.passed };
+    if (!bar && got?.round) return { outcome: "round", line: TICKED.round };
   }
-  return { outcome: "neither", line: TICKED.neither };
+  return bar ? { outcome: "stood", line: SLID.stood } : { outcome: "neither", line: TICKED.neither };
 }
 const checkOn = async (page) => {
   const c = await page.evaluate(challenge).catch(() => "");
@@ -559,12 +656,14 @@ async function show(id, page, head, maxChars = READ_CHARS, named = "", ticked = 
 // The tick on tab `id` before its answer (tickOnce): the look, and on a load of this tab's page not tapped yet
 // (state.ticked) its box tapped once by page.mouse.click, scrolled into the window first when it lies outside it (the
 // look's scroll, a literal true or false); never on a tab on the person's screen. The guard runs again
-// after a tap, before `answer(ticked)` reads the page.
+// after a tap, before `answer(ticked)` reads the page. The slide the same way: a slider check's plain bar slid once a
+// load by tickDrag, on an answer with no box to tap, scrolled into the window first by the look's scroll "bar".
 async function tickTab(id, page, deps, settings, answer) {
   if (state.hand?.id === id) return answer(null);
   if (!state.ticked.has(page)) state.ticked.set(page, new Set());
-  const look = (scroll) => tickLook(page, tickFrame, tickShown, challenge, scroll === true);
-  const t = await tickOnce({ look, tap: (x, y) => page.mouse.click(x, y), tapped: state.ticked.get(page), ...deps?.tick }).catch(() => null);
+  const look = (scroll) => tickLook(page, tickFrame, tickShown, challenge, scroll === true || scroll === "bar" ? scroll : false);
+  const slide = (x, y, tx, ty) => tickDrag(page, x, y, tx, ty, SLIDE_STEPS);
+  const t = await tickOnce({ look, tap: (x, y) => page.mouse.click(x, y), slide, tapped: state.ticked.get(page), ...deps?.tick }).catch(() => null);
   return (t && (await guard(id, page, deps, settings))) ?? answer(t);
 }
 

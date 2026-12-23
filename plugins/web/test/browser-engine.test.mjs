@@ -535,16 +535,16 @@ for (const { engine, settings, opts } of ENGINES) {
     await Promise.all(page.frames().filter((f) => f !== page.mainFrame()).map((f) => f.waitForSelector("#recaptcha-anchor")));
     const origin = await page.evaluate(() => performance.timeOrigin);
     const look = () => tickLook(page, tickFrame, tickShown, challenge);
-    assert.deepEqual(await look(), { key: `${origin} https://jobs.test/apply`, box: { x: 66, y: 138 }, passed: false, round: false, away: false });
+    assert.deepEqual(await look(), { key: `${origin} https://jobs.test/apply`, box: { x: 66, y: 138 }, passed: false, round: false, away: false, slide: null, bar: "" });
     const { got } = await asServer(page, pwLib.CODE.look());
-    assert.deepEqual(pwLib.looked(got), { key: encodeURIComponent(`${origin} https://jobs.test/apply`), box: { x: 66, y: 138 }, passed: false, round: false, away: false });
+    assert.deepEqual(pwLib.looked(got), { key: encodeURIComponent(`${origin} https://jobs.test/apply`), box: { x: 66, y: 138 }, passed: false, round: false, away: false, slide: null, bar: "" });
     const tapped = new Set();
     const t = await tickOnce({ look, tap: (x, y) => page.mouse.click(x, y), tapped });
     assert.equal(t.line, "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.");
     assert.deepEqual([...tapped], [`${origin} https://jobs.test/apply`]);
     const shown = page.frames().find((f) => f.url().includes("k=x"));
     assert.equal(await shown.evaluate(() => document.getElementById("recaptcha-anchor").getAttribute("aria-checked")), "true");
-    assert.deepEqual(await look(), { key: `${origin} https://jobs.test/apply`, box: null, passed: true, round: false, away: false });
+    assert.deepEqual(await look(), { key: `${origin} https://jobs.test/apply`, box: null, passed: true, round: false, away: false, slide: null, bar: "" });
     assert.equal(await tickOnce({ look, tap: (x, y) => page.mouse.click(x, y), tapped }), null);
   }));
 
@@ -562,9 +562,9 @@ for (const { engine, settings, opts } of ENGINES) {
     await Promise.all(page.frames().filter((f) => f !== page.mainFrame()).map((f) => f.waitForSelector("#recaptcha-anchor")));
     const key = `${await page.evaluate(() => performance.timeOrigin)} https://jobs.test/apply`;
     const look = (scroll) => tickLook(page, tickFrame, tickShown, challenge, scroll);
-    assert.deepEqual(await look(false), { key, box: null, passed: false, round: false, away: true });
+    assert.deepEqual(await look(false), { key, box: null, passed: false, round: false, away: true, slide: null, bar: "" });
     const { got } = await asServer(page, pwLib.CODE.look());
-    assert.deepEqual(pwLib.looked(got), { key: encodeURIComponent(key), box: null, passed: false, round: false, away: true });
+    assert.deepEqual(pwLib.looked(got), { key: encodeURIComponent(key), box: null, passed: false, round: false, away: true, slide: null, bar: "" });
     assert.deepEqual(await page.evaluate(() => [scrollY, innerHeight, document.querySelector("iframe").getBoundingClientRect().top]), [0, 720, 3020]);
     const taps = [];
     const tapped = new Set();
@@ -575,7 +575,124 @@ for (const { engine, settings, opts } of ENGINES) {
     assert.deepEqual([...tapped], [key]);
     const shown = page.frames().find((f) => f.url().includes("k=x"));
     assert.equal(await shown.evaluate(() => document.getElementById("recaptcha-anchor").getAttribute("aria-checked")), "true");
-    assert.deepEqual(await look(false), { key, box: null, passed: true, round: false, away: false });
+    assert.deepEqual(await look(false), { key, box: null, passed: true, round: false, away: false, slide: null, bar: "" });
+  }));
+
+  // The slide on a real page: a made-up host's form in front of which a slider check's frame stands, served at a slider
+  // check's own host through page.route (every other request refused, so nothing leaves this machine): a bar 360 wide
+  // whose handle follows a held pointer and, let go at its end, tells the page, which takes the frame away. The look
+  // names the handle's centre and the target's in the page's own points, the proxy's look reads the same, and tickOnce
+  // slides it once: one press on the handle, held moves, one let go on the target.
+  const BAR_HOST = "https://geo.captcha-delivery.com/captcha/";
+  const barFrame = ({ handle = `class="slider"`, target = `<div class="sliderTarget" style="position:absolute;right:0;top:0;width:42px;height:42px;background:#ccc"></div>`, picture = "" } = {}) => `<body style="margin:0"><p style="margin:0;height:40px">Checking</p>${picture}
+    <div class="sliderContainer" style="position:absolute;left:20px;top:182px;width:360px;height:42px;background:#eee"><div class="sliderMask" style="position:absolute;left:0;top:0;width:0;height:42px"><div ${handle} style="position:absolute;left:0;top:0;width:42px;height:42px;background:#888"></div></div>${target}<span>Slide right to go on</span></div>
+    <script>window.heard = { down: [], moves: 0, up: [] }; const k = document.querySelector(".sliderMask > div"); let from = null;
+    k.addEventListener("mousedown", (e) => { from = e.clientX; heard.down.push([e.clientX, e.clientY]); });
+    document.addEventListener("mousemove", (e) => { if (from === null) return; heard.moves++; k.style.left = Math.max(0, Math.min(318, e.clientX - from)) + "px"; });
+    document.addEventListener("mouseup", (e) => { if (from === null) return; from = null; heard.up.push([e.clientX, e.clientY]); if (parseFloat(k.style.left) >= 310) parent.postMessage(heard, "*"); else k.style.left = "0px"; });</script></body>`;
+  const barPage = async (page, frame) => {
+    await page.route("**/*", (r) => r.abort());
+    await page.route("https://jobs.test/apply", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><p>Apply</p><iframe src="${BAR_HOST}?k=x" width="400" height="300" style="position:absolute;left:440px;top:210px;border:0"></iframe><script>addEventListener("message", (e) => { window.told = e.data; document.querySelector("iframe").remove(); });</script></body>` }));
+    await page.route(`${BAR_HOST}**`, (r) => r.fulfill({ contentType: "text/html", body: frame }));
+    await page.goto("https://jobs.test/apply");
+    const bar = page.frames().find((f) => f !== page.mainFrame()) ?? (await page.waitForEvent("frameattached"));
+    await bar.waitForSelector(".sliderContainer");
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    return { bar, key: `${await page.evaluate(() => performance.timeOrigin)} https://jobs.test/apply` };
+  };
+  test(`${engine}: slide S3: the look finds a plain bar's handle and target on a real page, the proxy's look reads the same, and tickOnce slides it once: pressed on the handle, held on the way, let go on the target, the bar gone`, opts, () => run(async (page) => {
+    const { SLID, SLIDE_STEPS, tickDrag, tickFrame, tickLook, tickOnce, tickShown } = browserLib;
+    const { key } = await barPage(page, barFrame());
+    const look = (scroll) => tickLook(page, tickFrame, tickShown, challenge, scroll);
+    const plain = { box: null, passed: false, round: false, away: false, slide: { x: 481, y: 413, tx: 799, ty: 413 }, bar: "plain" };
+    assert.deepEqual(await look(false), { key, ...plain });
+    const { got } = await asServer(page, pwLib.CODE.look());
+    assert.deepEqual(pwLib.looked(got), { key: encodeURIComponent(key), ...plain });
+    const tapped = new Set();
+    const taps = [];
+    const t = await tickOnce({ look, tap: (x, y) => void taps.push([x, y]), slide: (x, y, tx, ty) => tickDrag(page, x, y, tx, ty, SLIDE_STEPS), tapped });
+    assert.deepEqual(t, { outcome: "slid", line: SLID.slid });
+    assert.deepEqual([[...tapped], taps], [[`slide ${key}`], []]);
+    const told = await page.evaluate(() => window.told);
+    assert.deepEqual([told.down, told.up], [[[41, 203]], [[359, 203]]]);
+    assert.ok(told.moves >= 2 && told.moves <= SLIDE_STEPS, `the bar heard ${told.moves} held moves`);
+    assert.deepEqual(await look(false), { key, box: null, passed: false, round: false, away: false, slide: null, bar: "" });
+    assert.equal(await tickOnce({ look, tap: () => {}, slide: () => assert.fail("slid again"), tapped }), null);
+  }));
+
+  test(`${engine}: slide S4: a bar with a picture to match is a puzzle and never slid; a handle named by its role, with no target element, is slid to the bar's right end by the proxy's own code`, opts, () => run(async (page) => {
+    const { tickFrame, tickLook, tickOnce, tickShown } = browserLib;
+    const look = (scroll) => tickLook(page, tickFrame, tickShown, challenge, scroll);
+    const puzzle = await barPage(page, barFrame({ picture: `<canvas width="280" height="130" style="display:block;margin-left:20px"></canvas>` }));
+    assert.deepEqual(await look(false), { key: puzzle.key, box: null, passed: false, round: false, away: false, slide: null, bar: "puzzle" });
+    assert.equal(await tickOnce({ look, tap: () => assert.fail("tapped"), slide: () => assert.fail("slid"), tapped: new Set() }), null);
+    assert.deepEqual(await puzzle.bar.evaluate(() => window.heard), { down: [], moves: 0, up: [] });
+    await page.unrouteAll();
+    const role = await barPage(page, barFrame({ handle: `role="slider" tabindex="0"`, target: "" }));
+    const at = { x: 481, y: 413, tx: 799, ty: 413 };
+    assert.deepEqual(await look(false), { key: role.key, box: null, passed: false, round: false, away: false, slide: at, bar: "plain" });
+    assert.equal((await asServer(page, pwLib.CODE.slide(at.x, at.y, at.tx, at.ty))).got, "ok");
+    await page.waitForFunction(() => window.told && document.querySelectorAll("iframe").length === 0);
+    assert.deepEqual(await page.evaluate(() => [window.told.down, window.told.up]), [[[41, 203]], [[359, 203]]]);
+    assert.deepEqual(await look(false), { key: role.key, box: null, passed: false, round: false, away: false, slide: null, bar: "" });
+    // the check's own page with no handle the look knows: unknown, named by tickOnce once a load with nothing pressed
+    await page.unrouteAll();
+    const bare = await barPage(page, `<body style="margin:0"><p>Checking</p><div class="sliderContainer" style="width:360px;height:42px"><span>No way on</span></div></body>`);
+    assert.deepEqual(await look(false), { key: bare.key, box: null, passed: false, round: false, away: false, slide: null, bar: "unknown" });
+    const kept = new Set();
+    const none = { look, tap: () => assert.fail("tapped"), slide: () => assert.fail("slid"), tapped: kept, draw: 60 };
+    assert.deepEqual(await tickOnce(none), { outcome: "unknown", line: browserLib.SLID.unknown });
+    assert.deepEqual([await tickOnce(none), [...kept]], [null, [`slide ${bare.key}`]]);
+  }));
+
+  // Both on one real page: a slider check's bar on the screen and a reCAPTCHA box at the bottom of a long page, below the
+  // window (tick scroll T5's page with slide S3's bar in front). The box is scrolled to and clicked first, by T5's very
+  // scroll and tap, which takes the bar off the screen; the look that scrolls for a box moves nothing for a bar; and the
+  // next tickOnce scrolls the bar's frame back into the window by the bar's own look and slides it from where it lies then.
+  test(`${engine}: slide S5: a bar on the screen and a box below the window on one real page: the box scrolled to and clicked first as with no bar there, then the bar scrolled back into the window and slid, each once`, opts, () => run(async (page) => {
+    const { SLID, SLIDE_STEPS, TICKED, tickDrag, tickFrame, tickLook, tickOnce, tickShown } = browserLib;
+    await page.route("**/*", (r) => r.abort());
+    await page.route("https://jobs.test/apply", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><p style="margin:0;height:20px">Apply</p><textarea name="g-recaptcha-response" style="display:none"></textarea><iframe id="bar" src="${BAR_HOST}?k=x" width="400" height="300" style="position:absolute;left:440px;top:210px;border:0"></iframe><div style="height:3000px"></div><iframe id="box" src="${RC}/anchor?k=x&size=normal" width="304" height="78" style="display:block;margin-left:40px;border:0"></iframe><script>addEventListener("message", (e) => { window.told = e.data; document.getElementById("bar").remove(); });</script></body>` }));
+    await page.route(`${RC}/anchor**`, (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><span id="recaptcha-anchor" role="checkbox" aria-checked="false" tabindex="0" style="position:absolute;left:12px;top:24px;width:28px;height:28px;background:#ddd" onclick="this.setAttribute('aria-checked','true')"></span></body>` }));
+    await page.route(`${BAR_HOST}**`, (r) => r.fulfill({ contentType: "text/html", body: barFrame() }));
+    await page.goto("https://jobs.test/apply");
+    await page.waitForFunction(() => document.querySelectorAll("iframe").length === 2);
+    const frameOf = async (part, selector) => {
+      const f = page.frames().find((x) => x.url().includes(part)) ?? assert.fail(`no frame of ${part}`);
+      await f.waitForSelector(selector);
+      return f;
+    };
+    const boxFrame = await frameOf("/anchor", "#recaptcha-anchor");
+    await frameOf("captcha-delivery.com", ".sliderContainer");
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const key = `${await page.evaluate(() => performance.timeOrigin)} https://jobs.test/apply`;
+    const look = (scroll) => tickLook(page, tickFrame, tickShown, challenge, scroll);
+    const at = { x: 481, y: 413, tx: 799, ty: 413 };
+    const where = () => page.evaluate(() => [scrollY, document.getElementById("box").getBoundingClientRect().top, document.getElementById("bar")?.getBoundingClientRect().top ?? null]);
+    assert.deepEqual(await look(false), { key, box: null, passed: false, round: false, away: true, slide: at, bar: "plain" });
+    assert.deepEqual(await where(), [0, 3020, 210]);
+    const taps = [];
+    const slides = [];
+    const tapped = new Set();
+    const once = () => tickOnce({ look, tap: (x, y) => (taps.push([x, y]), page.mouse.click(x, y)), slide: (x, y, tx, ty) => (slides.push([x, y, tx, ty]), tickDrag(page, x, y, tx, ty, SLIDE_STEPS)), tapped });
+    // the box first: T5's scroll and its one tap, and nothing slid
+    assert.deepEqual(await once(), { outcome: "passed", line: TICKED.passed });
+    assert.deepEqual([await where(), taps, slides, [...tapped]], [[2378, 642, -2168], [[66, 680]], [], [key]]);
+    assert.equal(await boxFrame.evaluate(() => document.getElementById("recaptcha-anchor").getAttribute("aria-checked")), "true");
+    // the bar is off the screen now: a plain bar with no points, no box away; the box's scrolling look moves nothing for it
+    const off = { key, box: null, passed: true, round: false, away: false, slide: null, bar: "plain" };
+    assert.deepEqual([await look(false), await look(true), await where()], [off, off, [2378, 642, -2168]]);
+    // the proxy's own look for a bar scrolls its frame into the window and reads its points there; then back down
+    const { got } = await asServer(page, pwLib.CODE.look("bar"));
+    assert.deepEqual([pwLib.looked(got), await where()], [{ ...off, key: encodeURIComponent(key), slide: at }, [0, 3020, 210]]);
+    await page.evaluate(() => scrollTo(0, 2378));
+    assert.deepEqual([await look(false), await where()], [off, [2378, 642, -2168]]);
+    // the bar's turn: scrolled back into the window by tickOnce's own look, slid once from where it lies then, and gone
+    assert.deepEqual(await once(), { outcome: "slid", line: SLID.slid });
+    assert.deepEqual([await where(), taps, slides, [...tapped]], [[0, 3020, null], [[66, 680]], [[481, 413, 799, 413]], [key, `slide ${key}`]]);
+    const told = await page.evaluate(() => window.told);
+    assert.deepEqual([told.down, told.up], [[[41, 203]], [[359, 203]]]);
+    assert.deepEqual([await once(), taps.length, slides.length], [null, 1, 1]);
   }));
 
   // The mouse on a real page (CODE.point, the code the proxy sends for browser_mouse): a made-up drawing board, one

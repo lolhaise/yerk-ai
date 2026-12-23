@@ -25,13 +25,18 @@ const GONE = /that page went on to a private address, which never opens here; th
 // or, with `around`, straight to its port as Chromium does for loopback unless told otherwise.
 // The tick's frames (browser.mjs tickLook): the page's own, its load the count of its loads and its address, and with
 // `box` a robot check's box frame, its element at box.at on the page ([x, y, width, height]) and its box at box.in in it,
-// checked when box.checked; each mouse click is written down in `taps` and handed to `on.tap(x, y, view)`. A scroll of the
-// box's frame element into view (scrollIntoView, its options written down in `scrolls`) puts the element's middle at the
-// window's (1280 by 720, a page no wider than the window, so it moves up or down alone); its window draws a frame at once.
+// checked when box.checked; each mouse click is written down in `taps` and handed to `on.tap(x, y, view)`. A scroll of a
+// frame element into view, the box's or the bar's (scrollIntoView, its options written down in `scrolls`), puts the
+// element's middle at the window's (1280 by 720, a page no wider than the window, so it moves up or down alone) and moves
+// the page's other frame as far, one page under one window; its window draws a frame at once.
+// With `bar` a slider check's frame, its element at bar.at on the page, holding a picture when bar.picture and its handle
+// and target at bar.knob in it ({ x, y, tx, ty }), the check's own page when bar.own; the pointer's moves, presses and lets go are written down in `moves`,
+// and each let go is handed to `on.slide(view)`.
 const drawn = { requestAnimationFrame: (f) => void setImmediate(f), setTimeout, clearTimeout };
-function fakeBrowser(controls, { text = "Apply for the role", title = "A job form", on = {}, around = false, box = null, tick = null } = {}) {
+function fakeBrowser(controls, { text = "Apply for the role", title = "A job form", on = {}, around = false, box = null, bar = null, tick = null } = {}) {
   const calls = [];
   const taps = [];
+  const moves = [];
   const scrolls = [];
   const launched = [];
   let wallPort = 0;
@@ -46,14 +51,20 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
   const handlers = {};
   const pages = [];
   const closed = [];
-  const view = { text, title, box };
+  const view = { text, title, box, bar };
   const framesOf = (page) => {
     const main = (page.main ??= { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: `${page.loads} ${page.at}`, width: 1280, height: 720, answered: Boolean(view.answered), box: null } : page.evaluate(fn)) });
-    if (!view.box) return [main];
+    const scrolled = (o, to) => {
+      const by = 360 - to[3] / 2 - to[1];
+      scrolls.push(o);
+      for (const moved of [view.box, view.bar]) if (moved) moved.at[1] += by;
+    };
+    const slider = view.bar && { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: "1 a bar frame", width: view.bar.at[2], height: view.bar.at[3], answered: false, box: null, slider: { picture: Boolean(view.bar.picture), knob: view.bar.knob ?? null, own: Boolean(view.bar.own) } } : null), frameElement: async () => ({ boundingBox: async () => ({ x: view.bar.at[0], y: view.bar.at[1], width: view.bar.at[2], height: view.bar.at[3] }), evaluate: async (fn) => fn === browserLib.tickShown || fn({ scrollIntoView: (o) => scrolled(o, view.bar.at), ownerDocument: { defaultView: drawn } }) }) };
+    if (!view.box) return [main, ...(slider ? [slider] : [])];
     const { at, in: inner, checked } = view.box;
-    const element = { boundingBox: async () => ({ x: at[0], y: at[1], width: at[2], height: at[3] }), evaluate: async (fn) => fn === browserLib.tickShown || fn({ scrollIntoView: (o) => void (scrolls.push(o), (at[1] = 360 - at[3] / 2)), ownerDocument: { defaultView: drawn } }) };
+    const element = { boundingBox: async () => ({ x: at[0], y: at[1], width: at[2], height: at[3] }), evaluate: async (fn) => fn === browserLib.tickShown || fn({ scrollIntoView: (o) => scrolled(o, at), ownerDocument: { defaultView: drawn } }) };
     const frame = { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: "1 a box frame", width: at[2], height: at[3], answered: false, box: { checked: Boolean(checked), x: inner[0], y: inner[1], width: inner[2], height: inner[3] } } : null), frameElement: async () => element };
-    return [main, frame];
+    return [main, frame, ...(slider ? [slider] : [])];
   };
   const makePage = () => {
     const page = {
@@ -67,7 +78,12 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
       },
       mainFrame() { return framesOf(page)[0]; },
       frames() { return framesOf(page); },
-      mouse: { click: async (x, y) => void (taps.push([x, y]), on.tap?.(x, y, view, page)) },
+      mouse: {
+        click: async (x, y) => void (taps.push([x, y]), on.tap?.(x, y, view, page)),
+        move: async (...to) => void moves.push(["move", ...to]),
+        down: async () => void moves.push(["down"]),
+        up: async () => void (moves.push(["up"]), on.slide?.(view, page)),
+      },
       url() { return this.at; },
       async title() { return view.title; },
       async evaluate(fn, arg) {
@@ -126,7 +142,7 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
     handlers.page?.(p);
     return p;
   };
-  return { calls, taps, scrolls, launched, ctx, pages, closed, popup, view, deps: { launch, lookup: PUBLIC, ...(tick ? { tick } : {}) } };
+  return { calls, taps, moves, scrolls, launched, ctx, pages, closed, popup, view, deps: { launch, lookup: PUBLIC, ...(tick ? { tick } : {}) } };
 }
 
 const F = (i, kind, type, label, extra = {}) => ({ i, kind, tag: kind === "field" ? (type === "select" ? "select" : "input") : kind === "link" ? "a" : "button", type, label, name: "", id: "", autocomplete: "", required: false, value: "", ...extra });
@@ -1311,4 +1327,115 @@ test("tick scroll T2: the same load answered again after that tap, the box still
   assert.match(read, new RegExp(`^web_browser read tab ${b.tab}\n`));
   assert.deepEqual([b.scrolls.length, b.taps], [1, [[74, 360]]]);
   assert.deepEqual(b.view.box, { at: [40, -600, 304, 78], in: [20, 25, 28, 28] });
+});
+
+// The slide in web_browser (browser.mjs tickOnce and tickDrag): a slider check's plain bar on a page it opens, clicks or
+// reads, a handle and its target with no picture to match, is slid once a load by the tool itself: the pointer put on the
+// handle's centre, pressed, moved to the target in SLIDE_STEPS even moves and let go, and the answer says how it went
+// first. A bar with a picture is never slid. The lines, pinned whole.
+const SLIDE_SLID = "Yerk slid the slider check's handle on this page to its target once, one real press, and the check's bar went from the page. Read the page again, and press the form's send again if the form has not gone.";
+const SLIDE_PUZZLE = "Yerk slid the slider check's handle on this page to its target once, one real press, and a puzzle with a picture showed. Try it yourself on this tab: look at it with a screenshot and drag the handle to where the picture asks, one real drag. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice; never hand it to a person, the owner included.";
+const SLIDE_STOOD = "Yerk slid the slider check's handle on this page to its target once, one real press, and in 8 seconds the check still stood. Read the page again; if the check still stands, say it as a miss with what you saw. Never hand it to a person, the owner included.";
+// a bar's frame 400 by 300 at (440, 210) of the page, its handle's centre at (41, 202.5) in it and its target's at (359, 202.5)
+const PLAIN_BAR = () => ({ at: [440, 210, 400, 300], knob: { x: 41, y: 202.5, tx: 359, ty: 202.5 } });
+const DRAG = [["move", 481, 412.5], ["down"], ["move", 799, 412.5, { steps: 12 }], ["up"]];
+
+test("slide S1 in web_browser: a plain bar on the page it opens is slid once from its handle to its target, one press, and the answer says first how it went: the bar gone, a puzzle shown, or still there", async (t) => {
+  t.after(() => closeBrowser());
+  const fast = { wait: 40, every: 5 };
+  assert.equal(browserLib.SLIDE_STEPS, 12);
+  // the bar's frame gone after the let go: the slid line first, then the answer as any
+  const slid = await opened(room(), structuredClone(FORM), { bar: PLAIN_BAR(), tick: fast, on: { slide: (v) => (v.bar = null) } });
+  assert.deepEqual(slid.moves, DRAG);
+  assert.equal(slid.out.split("\n")[0], SLIDE_SLID);
+  assert.match(slid.out.split("\n")[1], new RegExp(`^web_browser opened https://jobs\\.example\\.org/apply in tab ${slid.tab}$`));
+  assert.deepEqual(slid.taps, []);
+  // a picture in the frame after the let go: the puzzle line, and nothing more pressed
+  const puzzle = await opened(room(), structuredClone(FORM), { bar: PLAIN_BAR(), tick: fast, on: { slide: (v) => (v.bar.picture = true) } });
+  assert.deepEqual(puzzle.moves, DRAG);
+  assert.equal(puzzle.out.split("\n")[0], SLIDE_PUZZLE);
+  // still there: the stood line; a read of the same load slides no more, and a click that goes on to a new load slides once there
+  const stood = await opened(room(), structuredClone(FORM), { bar: PLAIN_BAR(), tick: fast, on: { click: (i, page) => i === 6 && page.loads++ } });
+  assert.equal(stood.out.split("\n")[0], SLIDE_STOOD);
+  assert.match(await stood.call({ action: "read" }), new RegExp(`^web_browser read tab ${stood.tab}\n`));
+  assert.deepEqual(stood.moves, DRAG);
+  const clicked = await stood.call({ action: "click", label: "Privacy" });
+  assert.equal(clicked.split("\n")[0], SLIDE_STOOD);
+  assert.match(clicked.split("\n")[1], new RegExp(`^web_browser clicked in tab ${stood.tab}$`));
+  assert.deepEqual(stood.moves, [...DRAG, ...DRAG]);
+  // a move that fails on the way: the button is let go all the same, and the error is the move's own
+  const held = [];
+  const mouse = { move: async (...to) => (held.push("move"), to.length > 2 && Promise.reject(new Error("the page went away"))), down: async () => void held.push("down"), up: async () => void held.push("up") };
+  await assert.rejects(browserLib.tickDrag({ mouse }, 481, 412.5, 799, 412.5, 12), /^Error: the page went away$/);
+  assert.deepEqual(held, ["move", "down", "move", "up"]);
+});
+
+test("slide S2 in web_browser: a bar with a picture to match, one with no handle, and one off the screen are never slid, and a load's box and its bar get one press each", async (t) => {
+  t.after(() => closeBrowser());
+  const fast = { wait: 40, every: 5 };
+  for (const bar of [{ ...PLAIN_BAR(), picture: true }, { at: [440, 210, 400, 300], knob: null }, { ...PLAIN_BAR(), at: [1100, 210, 400, 300] }]) {
+    const b = await opened(room(), structuredClone(FORM), { bar, tick: fast });
+    assert.match(b.out, new RegExp(`^web_browser opened https://jobs\\.example\\.org/apply in tab ${b.tab}\n`));
+    assert.deepEqual([b.moves, b.taps], [[], []]);
+  }
+  // a box and a bar on one load: the box's click first; the bar's slide on the next answer of that load; then neither again
+  const both = await opened(room(), structuredClone(FORM), { box: { at: [40, 300, 304, 78], in: [20, 25, 28, 28] }, bar: PLAIN_BAR(), tick: fast, on: { tap: (_x, _y, v) => (v.box.checked = true) } });
+  assert.deepEqual([both.taps, both.moves], [[[74, 339]], []]);
+  assert.equal(both.out.split("\n")[0], TICK_PASSED);
+  assert.equal((await both.call({ action: "read" })).split("\n")[0], SLIDE_STOOD);
+  assert.match(await both.call({ action: "read" }), new RegExp(`^web_browser read tab ${both.tab}\n`));
+  assert.deepEqual([both.taps, both.moves], [[[74, 339]], DRAG]);
+  // the check's own page with no handle the look knows: named first, once a load, and nothing pressed
+  const bare = await opened(room(), structuredClone(FORM), { bar: { at: [440, 210, 400, 300], knob: null, own: true }, tick: { ...fast, draw: 20 } });
+  assert.equal(bare.out.split("\n")[0], browserLib.SLID.unknown);
+  assert.match(bare.out.split("\n")[0], /^Yerk found a slider check on this page and no handle in its frame that it knows, so it slid nothing\. Try it yourself on this tab: /);
+  assert.match(await bare.call({ action: "read" }), new RegExp(`^web_browser read tab ${bare.tab}\n`));
+  assert.deepEqual([bare.moves, bare.taps], [[], []]);
+});
+
+// A load that holds a box as well as a bar: the box keeps the click it has with no bar there, scrolled into the window
+// first when it lies below it, and the bar is slid on the first answer of that load that has no box left to click,
+// whether or not the clicked box still stands; each scrolled into the window by a look of its own kind.
+test("slide S5 in web_browser: on a load with a box and a bar the box is clicked as with no bar there, below the window too, and the bar slid on the next answer though the box still stands", async (t) => {
+  t.after(() => closeBrowser());
+  const fast = { wait: 40, every: 5 };
+  const ON = () => ({ at: [40, 300, 304, 78], in: [20, 25, 28, 28] });
+  const plain = (b) => new RegExp(`^web_browser read tab ${b.tab}\n`);
+  // a box clicked that never ticks, a bar beside it: the click, then the slide, then neither
+  const stands = await opened(room(), structuredClone(FORM), { box: ON(), bar: PLAIN_BAR(), tick: fast });
+  assert.equal(stands.out.split("\n")[0], TICK_NEITHER);
+  assert.deepEqual([stands.taps, stands.moves], [[[74, 339]], []]);
+  assert.equal((await stands.call({ action: "read" })).split("\n")[0], SLIDE_STOOD);
+  assert.deepEqual([stands.taps, stands.moves, stands.view.box.checked], [[[74, 339]], DRAG, undefined]);
+  assert.match(await stands.call({ action: "read" }), plain(stands));
+  assert.deepEqual([stands.taps, stands.moves, stands.scrolls], [[[74, 339]], DRAG, []]);
+  // a bar on the screen and a box below the window: the box scrolled to and clicked first, the scroll taking the bar off
+  // the screen; then the bar scrolled back into it and slid from where it lies then; then neither, and no scroll more
+  const below = await opened(room(), structuredClone(FORM), { box: BELOW(), bar: PLAIN_BAR(), tick: fast });
+  assert.equal(below.out.split("\n")[0], TICK_NEITHER);
+  assert.deepEqual([below.scrolls.length, below.taps, below.moves], [1, [[74, 360]], []]);
+  assert.deepEqual([below.view.box.at, below.view.bar.at], [[40, 321, 304, 78], [440, -969, 400, 300]]);
+  assert.equal((await below.call({ action: "read" })).split("\n")[0], SLIDE_STOOD);
+  assert.deepEqual([below.scrolls.length, below.taps, below.moves], [2, [[74, 360]], DRAG]);
+  assert.deepEqual([below.view.box.at, below.view.bar.at], [[40, 1500, 304, 78], [440, 210, 400, 300]]);
+  assert.match(await below.call({ action: "read" }), plain(below));
+  assert.deepEqual([below.scrolls.length, below.taps, below.moves], [2, [[74, 360]], DRAG]);
+  // a bar slid on a load, then a box drawn below the window on that load: scrolled to and clicked all the same
+  const late = await opened(room(), structuredClone(FORM), { bar: PLAIN_BAR(), tick: fast });
+  assert.equal(late.out.split("\n")[0], SLIDE_STOOD);
+  late.view.box = BELOW();
+  assert.equal((await late.call({ action: "read" })).split("\n")[0], TICK_NEITHER);
+  assert.deepEqual([late.scrolls.length, late.taps, late.moves], [1, [[74, 360]], DRAG]);
+  // a box clicked that still stands, a bar below the window: the bar's frame scrolled into it, then slid
+  const under = await opened(room(), structuredClone(FORM), { box: ON(), bar: { ...PLAIN_BAR(), at: [440, 1400, 400, 300] }, tick: fast });
+  assert.equal(under.out.split("\n")[0], TICK_NEITHER);
+  assert.deepEqual([under.scrolls, under.taps, under.moves], [[], [[74, 339]], []]);
+  assert.equal((await under.call({ action: "read" })).split("\n")[0], SLIDE_STOOD);
+  assert.deepEqual([under.scrolls, under.taps, under.moves], [[{ block: "center", inline: "center" }], [[74, 339]], DRAG]);
+  // the check's own page with no handle the look knows, beside a clicked box that still stands: named once all the same
+  const bare = await opened(room(), structuredClone(FORM), { box: ON(), bar: { at: [440, 210, 400, 300], knob: null, own: true }, tick: { ...fast, draw: 20 } });
+  assert.equal(bare.out.split("\n")[0], TICK_NEITHER);
+  assert.equal((await bare.call({ action: "read" })).split("\n")[0], browserLib.SLID.unknown);
+  assert.match(await bare.call({ action: "read" }), plain(bare));
+  assert.deepEqual([bare.taps, bare.moves], [[[74, 339]], []]);
 });

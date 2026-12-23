@@ -14,7 +14,7 @@ const JPEG = Buffer.from("a frame's bytes");
 // as 1280 by 720, the emptying with `count` fields and, when the code sweeps (it names DOM.getDocument), `swept` fields
 // more, `unreached` frames and `flag(got)` (1: the tab is at about:blank); `drives` false answers that tool as unknown,
 // as a server without it does; `fail(code)` answers it as a page that threw, and `hold(code)` keeps the answer in
-// got.held until the test sends it; the tick's look (CODE.look, the scrolling one too) is answered with `look(got)`, the
+// got.held until the test sends it; the tick's look (CODE.look, the two scrolling ones too) is answered with `look(got)`, the
 // look's own code last in got.codes; the mouse's code (it names the picture's width, pw) with `point(code)`. Every other line is kept,
 // and got.order has every message in the order it came, a code as its text; got.raw has each line the client got as it came.
 function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = () => 0, fail = () => false, hold = () => false, look = () => "-", point = () => "ok" } = {}) {
@@ -32,7 +32,7 @@ function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = ()
     got.order.push(code);
     got.codes.push(code);
     const emptied = code.includes("DOM.getDocument") ? `${count}:${swept}:${unreached}:${flag(got)}` : `${count}`;
-    const out = code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : code === CODE.look?.() || code === CODE.look?.(true) ? `${MARK}:${look(got)}:${MARK}` : code.includes("const pw = ") ? `${MARK}:${point(code)}:${MARK}` : `${MARK}:ok:${MARK}`;
+    const out = code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : code === CODE.look?.() || code === CODE.look?.(true) || code === CODE.look?.("bar") ? `${MARK}:${look(got)}:${MARK}` : code.includes("const pw = ") ? `${MARK}:${point(code)}:${MARK}` : `${MARK}:ok:${MARK}`;
     const result = drives && !fail(code)
       ? { content: [{ type: "text", text: `### Ran Playwright code\n${code}\n### Result\n${JSON.stringify(out)}` }] }
       : { content: [{ type: "text", text: drives ? "### Error\nError: the page threw" : `Tool "${DRIVE}" not found` }], isError: true };
@@ -831,8 +831,9 @@ const ROUND = "Yerk ticked the robot check's box on this page once, one real cli
 const NEITHER = "Yerk ticked the robot check's box on this page once, one real click, and in 8 seconds it neither passed nor showed a picture round. Read the page again; if the check still stands, say it as a miss with what you saw. Never hand it to a person, the owner included.";
 const MISSED = (why) => `Yerk found a robot check's box on this page and could not click it: ${why}. Say it as a miss with that reason; never hand it to a person, the owner included.`;
 // The look's answer as CODE.look gives it: the load's key, the box's centre ("-" for none), passed, a picture round, and
-// whether a box shown and not ticked lies outside the window.
-const LOOK = (key, box = null, passed = 0, round = 0, away = 0) => [key, ...(box ?? ["-", "-"]), passed, round, away].join(":");
+// whether a box shown and not ticked lies outside the window; then the slide's part, a slider check's bar ("-" for none)
+// and a plain bar's handle and target ("-" four times for none).
+const LOOK = (key, box = null, passed = 0, round = 0, away = 0, bar = "-", slide = null) => [key, ...(box ?? ["-", "-"]), passed, round, away, bar, ...(slide ?? ["-", "-", "-", "-"])].join(":");
 const isLook = (c) => c === CODE.look?.();
 const isScrolling = (c) => c === CODE.look?.(true) && !isLook(c); // the look that scrolls a box outside the window into it
 const isTap = (c) => c.includes("page.mouse.click(");
@@ -927,9 +928,18 @@ test("tick scroll T3: a look that says the box is away, on a load not tapped: th
   // the flag is a literal of the shape's own, and the answer's sixth field is read as strictly as the rest
   assert.ok(CODE.look().includes(", false); return m + ") && CODE.look(true).includes(", true); return m + "), CODE.look(true));
   assert.equal(CODE.look("true"), CODE.look());
-  assert.deepEqual(looked(AWAY("k")), { key: "k", box: null, passed: false, round: false, away: true });
-  assert.deepEqual(looked(LOOK("k", BOX)), { key: "k", box: { x: 152, y: 241.5 }, passed: false, round: false, away: false });
-  for (const bad of ["k:-:-:0:0", "k:-:-:0:0:2", "k:-:-:0:0:", "k:-:-:0:0:1:0", "k:-:-:0:0:yes"]) assert.throws(() => looked(bad), /^Error: the look gave no answer$/);
+  assert.deepEqual(looked(AWAY("k")), { key: "k", box: null, passed: false, round: false, away: true, slide: null, bar: "" });
+  assert.deepEqual(looked(LOOK("k", BOX)), { key: "k", box: { x: 152, y: 241.5 }, passed: false, round: false, away: false, slide: null, bar: "" });
+  // each bad answer is a whole one, as many fields as a good one and wrong in one field alone, so none is refused for
+  // its length before that field is read: the sixth (a 2, nothing, a word, the dash of no value), then each of the five
+  // before it (passed, a picture round, either point of the box, the key). Made by LOOK, so they grow with the answer.
+  const whole = AWAY("k").split(":").length;
+  for (const bad of [LOOK("k", null, 0, 0, 2), LOOK("k", null, 0, 0, ""), LOOK("k", null, 0, 0, "yes"), LOOK("k", null, 0, 0, "-"), LOOK("k", null, 2), LOOK("k", null, 0, "yes"), LOOK("k", ["x", 3]), LOOK("k", [3, "-"]), LOOK("", null)]) {
+    assert.equal(bad.split(":").length, whole, bad);
+    assert.throws(() => looked(bad), /^Error: the look gave no answer$/, bad);
+  }
+  // a good answer with its last field cut or one field more is none either, nor any of the answer's shorter shapes
+  for (const bad of [AWAY("k").slice(0, -2), `${AWAY("k")}:-`, "k:-:-:0:0", "k:-:-:0:0:2", "k:-:-:0:0:", "k:-:-:0:0:1:0", "k:-:-:0:0:yes"]) assert.throws(() => looked(bad), /^Error: the look gave no answer$/, bad);
 });
 
 test("tick scroll T4: the same on a load already tapped: no scrolling look, and the reply goes on as it came", async () => {
@@ -984,7 +994,7 @@ rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.
   if (m.method === "tools/list") return out({ tools: [{ name: "browser_click" }, { name: "${DRIVE}" }] });
   if (m.params.name !== "${DRIVE}") return out({ content: [{ type: "text", text: "clicked " + m.params.arguments.target }] });
   const tap = m.params.arguments.code.includes("page.mouse.click(");
-  const said = tap ? "ok" : tapped ? "load-1:-:-:1:0:0" : "load-1:20:30:0:0:0";
+  const said = tap ? "ok" : tapped ? "load-1:-:-:1:0:0:-:-:-:-:-" : "load-1:20:30:0:0:0:-:-:-:-:-";
   tapped ||= tap;
   out({ content: [{ type: "text", text: "### Result\\n" + JSON.stringify(M + ":" + said + ":" + M) }] }); });`;
   const priv = mkdtempSync(join(tmpdir(), "pwhand-"));
@@ -1251,7 +1261,7 @@ test("M10 the mouse: a picture's answer with none to read, a content that is no 
 const M = ["YERK", "HAND"].join(""); const shots = ${JSON.stringify(shots)};
 rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
   if (m.params.name === "${SHOT}") return out({ content: shots[m.id] });
-  if (m.params.name === "${DRIVE}") return out({ content: [{ type: "text", text: "### Result\\n" + JSON.stringify(M + ":load-1:-:-:0:0:0:" + M) }] });
+  if (m.params.name === "${DRIVE}") return out({ content: [{ type: "text", text: "### Result\\n" + JSON.stringify(M + ":load-1:-:-:0:0:0:-:-:-:-:-:" + M) }] });
   out({ content: [{ type: "text", text: "clicked " + m.params.arguments.target }] }); });`;
   const priv = mkdtempSync(join(tmpdir(), "pwhand-"));
   const child = spawn(process.execPath, [new URL("../hand-proxy.mjs", import.meta.url).pathname, "--private", priv, "--no-hand", "--", process.execPath, "-e", server], { stdio: ["pipe", "pipe", "pipe"] });
@@ -1274,4 +1284,159 @@ rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.
     { jsonrpc: "2.0", id: 3, result: { content: [{ type: "text", text: "clicked Next" }] } },
   ]);
   assert.equal(await code, 0);
+});
+
+// The slide: a slider check's plain bar on the page a reply of the room's call comes from (a handle, its target, no
+// picture to match) is slid once a load by this proxy itself, one press from the handle to the target through one call
+// of its own, and the reply goes on with the line first. A bar with a picture is never slid. The four lines, pinned whole.
+const SLID = "Yerk slid the slider check's handle on this page to its target once, one real press, and the check's bar went from the page. Read the page again, and press the form's send again if the form has not gone.";
+const PUZZLE = "Yerk slid the slider check's handle on this page to its target once, one real press, and a puzzle with a picture showed. Try it yourself on this tab: look at it with a screenshot and drag the handle to where the picture asks, one real drag. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice; never hand it to a person, the owner included.";
+const STOOD = "Yerk slid the slider check's handle on this page to its target once, one real press, and in 8 seconds the check still stood. Read the page again; if the check still stands, say it as a miss with what you saw. Never hand it to a person, the owner included.";
+const UNSLID = (why) => `Yerk found a slider check's bar on this page and could not slide it: ${why}. Say it as a miss with that reason; never hand it to a person, the owner included.`;
+const UNKNOWN = "Yerk found a slider check on this page and no handle in its frame that it knows, so it slid nothing. Try it yourself on this tab: look at it with a screenshot and drag its handle to its target, one real drag. If it still stands after a real try, say you missed it and what you tried, a miss and never a choice; never hand it to a person, the owner included.";
+const BAR = [221, 412.5, 539, 412.5]; // a plain bar's handle and its target, in the page's own points
+const PLAIN = (key) => LOOK(key, null, 0, 0, 0, "plain", BAR);
+const isSlide = (c) => c === CODE.slide?.(...BAR);
+
+test("S1 the slide: a reply on a page with a plain bar: the look and one drag reach the server as the proxy's own calls, never the client, and the reply comes with the slid line first", async () => {
+  assert.deepEqual([browserLib.SLID.slid, browserLib.SLID.puzzle, browserLib.SLID.stood, browserLib.SLID.missed("the page threw"), browserLib.SLID.unknown], [SLID, PUZZLE, STOOD, UNSLID("the page threw"), UNKNOWN]);
+  const { p, got } = wired({ tick: true, ticks: FAST, look: (g) => (g.codes.some(isSlide) ? LOOK("load-1") : PLAIN("load-1")) });
+  const reply = await tickedOn(p, got, 1);
+  assert.deepEqual(reply, { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: SLID }, { type: "text", text: PAGE }] } });
+  assert.deepEqual(kinds(got), ["look", CODE.slide(...BAR), "look"]);
+  assert.equal(got.toClient.length, 1);
+  // the drag is browser.mjs's own, the four points and the steps literals in it: put on the handle, pressed, moved, let go
+  const code = CODE.slide(...BAR);
+  assert.ok(code.includes(`(${browserLib.tickDrag})(page, 221, 412.5, 539, 412.5, ${STEPS});`), code);
+  assert.deepEqual(["page.mouse.move(x, y)", "page.mouse.down()", "page.mouse.move(tx, ty, { steps })", "page.mouse.up()"].map((x) => code.indexOf(x) > 0), [true, true, true, true]);
+  assert.throws(() => CODE.slide(221, 412.5, "539); stop(", 412.5), /not a number/);
+  // the look's answer, its slide read as strictly as the rest
+  assert.deepEqual(looked(PLAIN("k")), { key: "k", box: null, passed: false, round: false, away: false, slide: { x: 221, y: 412.5, tx: 539, ty: 412.5 }, bar: "plain" });
+  assert.deepEqual(looked(LOOK("k", null, 0, 0, 0, "puzzle")), { key: "k", box: null, passed: false, round: false, away: false, slide: null, bar: "puzzle" });
+  for (const bad of ["k:-:-:0:0:0:plain:1:2:3", "k:-:-:0:0:0:plain:1:2:3:x", "k:-:-:0:0:0:puzzle:1:2:3:4", "k:-:-:0:0:0:bar:-:-:-:-", "k:-:-:0:0:0:plain:1:2:3:4:5", "k:-:-:0:0:0:plain:1:-:3:4"]) assert.throws(() => looked(bad), /^Error: the look gave no answer$/);
+});
+
+test("S2 the slide: a picture in the bar's frame after the drag is the puzzle line first; a bar that still stands is the stood line, the look made again and the drag once", async () => {
+  const puzzle = wired({ tick: true, ticks: FAST, look: (g) => (g.codes.some(isSlide) ? LOOK("load-1", null, 0, 0, 0, "puzzle") : PLAIN("load-1")) });
+  assert.equal((await tickedOn(puzzle.p, puzzle.got, 1, "browser_click")).result.content[0].text, PUZZLE);
+  assert.deepEqual(kinds(puzzle.got), ["look", CODE.slide(...BAR), "look"]);
+  const { p, got } = wired({ tick: true, ticks: FAST, look: () => PLAIN("load-1") });
+  const reply = await tickedOn(p, got, 1);
+  assert.deepEqual(reply.result.content, [{ type: "text", text: STOOD }, { type: "text", text: PAGE }]);
+  assert.equal(got.codes.filter(isSlide).length, 1);
+  assert.ok(got.codes.filter(isLook).length >= 3, `${got.codes.filter(isLook).length} looks`);
+  assert.equal(got.codes.some(isTap), false);
+});
+
+test("S3 the slide: a bar with a picture to match, or one with no handle, is never slid: the reply goes on as main sends it, the very line, after one look", async () => {
+  for (const bar of ["puzzle", "other"]) {
+    const { p, got } = wired({ tick: true, ticks: FAST, look: () => LOOK("load-1", null, 0, 0, 0, bar) });
+    await p.client(call(1, "browser_navigate", { url: "https://jobs.example.org/apply" }));
+    const line = '{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"the page"}]}}';
+    p.server(line);
+    await until(() => got.raw.length > 0);
+    assert.deepEqual(got.raw, [line], bar);
+    assert.deepEqual(kinds(got), ["look"], bar);
+  }
+});
+
+test("S4 the slide: a second reply on the same load slides no more, a new load is slid once, and a load's box and its bar get one press each", async () => {
+  let key = "load-1";
+  const { p, got } = wired({ tick: true, ticks: FAST, look: () => PLAIN(key) });
+  assert.equal((await tickedOn(p, got, 1)).result.content[0].text, STOOD);
+  const again = await tickedOn(p, got, 2, "browser_snapshot");
+  assert.deepEqual(again.result.content, [{ type: "text", text: PAGE }]);
+  assert.equal(got.codes.filter(isSlide).length, 1);
+  key = "load-2";
+  assert.equal((await tickedOn(p, got, 3, "browser_click")).result.content[0].text, STOOD);
+  assert.equal(got.codes.filter(isSlide).length, 2);
+  // a box first, tapped; then, on that same load, the bar a later look names with no box, slid; and neither once more
+  let now = LOOK("load-9", BOX);
+  const both = wired({ tick: true, ticks: FAST, look: () => now });
+  assert.equal((await tickedOn(both.p, both.got, 1)).result.content[0].text, NEITHER);
+  now = PLAIN("load-9");
+  assert.equal((await tickedOn(both.p, both.got, 2, "browser_snapshot")).result.content[0].text, STOOD);
+  assert.deepEqual((await tickedOn(both.p, both.got, 3, "browser_snapshot")).result.content, [{ type: "text", text: PAGE }]);
+  assert.deepEqual([both.got.codes.filter(isTap).length, both.got.codes.filter(isSlide).length], [1, 1]);
+});
+
+test("S5 the slide: a refused drag is the could-not line with its reason, and a bar off the screen on a load not slid is scrolled into it first by the look made once more", async () => {
+  const refused = wired({ tick: true, ticks: FAST, look: () => PLAIN("load-1"), fail: isSlide });
+  const reply = await tickedOn(refused.p, refused.got, 1);
+  assert.deepEqual(reply.result.content, [{ type: "text", text: UNSLID("Error: the page threw") }, { type: "text", text: PAGE }]);
+  assert.equal(refused.got.codes.filter(isSlide).length, 1);
+  // off the screen: a plain bar the look gives no points, and no box away; the look made once more is the bar's own
+  const { p, got } = wired({ tick: true, ticks: FAST, look: (g) => (g.codes.some(isSlide) ? LOOK("load-1") : g.codes.at(-1) === CODE.look("bar") ? PLAIN("load-1") : LOOK("load-1", null, 0, 0, 0, "plain")) });
+  assert.equal((await tickedOn(p, got, 1)).result.content[0].text, SLID);
+  assert.deepEqual(kinds(got), ["look", CODE.look("bar"), CODE.slide(...BAR), "look"]);
+  assert.notEqual(CODE.look("bar"), CODE.look(true));
+  assert.deepEqual(looked(LOOK("k", null, 0, 0, 0, "plain")), { key: "k", box: null, passed: false, round: false, away: false, slide: null, bar: "plain" });
+});
+
+test("S6 the slide: the check's own page with no handle the look knows is looked at again while it may still draw one, then named first, once a load, with nothing pressed; a handle drawn late is slid", async () => {
+  assert.equal(browserLib.SLIDE_DRAW_MS, 2000);
+  const SOON = { ...FAST, draw: 30 }; // looked at again for 30 ms (2 s in a room)
+  const { p, got } = wired({ tick: true, ticks: SOON, look: () => LOOK("load-1", null, 0, 0, 0, "unknown") });
+  const reply = await tickedOn(p, got, 1);
+  assert.deepEqual(reply.result.content, [{ type: "text", text: UNKNOWN }, { type: "text", text: PAGE }]);
+  const looks = got.codes.length;
+  assert.ok(looks >= 2 && got.codes.every(isLook), kinds(got).join(", "));
+  assert.deepEqual((await tickedOn(p, got, 2, "browser_snapshot")).result.content, [{ type: "text", text: PAGE }]);
+  assert.deepEqual([got.codes.length, got.codes.every(isLook)], [looks + 1, true]);
+  // the frame draws its handle after the second look: slid as any, and no unknown line
+  const late = wired({ tick: true, ticks: { ...FAST, draw: 2000 }, look: (g) => (g.codes.some(isSlide) ? LOOK("load-3") : g.codes.length < 3 ? LOOK("load-3", null, 0, 0, 0, "unknown") : PLAIN("load-3")) });
+  assert.equal((await tickedOn(late.p, late.got, 1)).result.content[0].text, SLID);
+  assert.deepEqual(kinds(late.got), ["look", "look", "look", CODE.slide(...BAR), "look"]);
+  assert.deepEqual(looked(LOOK("k", null, 0, 0, 0, "unknown")), { key: "k", box: null, passed: false, round: false, away: false, slide: null, bar: "unknown" });
+  // a bar slid on a load, then a page with no handle on that load (the check's refusal, say): no line more
+  let now = PLAIN("load-2");
+  const after = wired({ tick: true, ticks: SOON, look: () => now });
+  assert.equal((await tickedOn(after.p, after.got, 1)).result.content[0].text, STOOD);
+  now = LOOK("load-2", null, 0, 0, 0, "unknown");
+  assert.deepEqual((await tickedOn(after.p, after.got, 2, "browser_snapshot")).result.content, [{ type: "text", text: PAGE }]);
+  assert.equal(after.got.codes.filter(isSlide).length, 1);
+});
+
+// A load that holds a box as well as a bar: the box is tapped as with no bar there, scrolled into the window first when
+// the look says it is away, and the bar is slid on the first reply of that load with no box left to tap, though the
+// tapped box still stands; a bar off the screen then is scrolled into it by a look of its own, CODE.look("bar").
+const BOTH = (key, away = 0) => LOOK(key, away ? null : BOX, 0, 0, away, "plain", BAR);
+const isBarScrolling = (c) => c === CODE.look?.("bar") && !isLook(c) && !isScrolling(c);
+
+test("S7 the slide: on a load with a box and a bar the box is tapped as with no bar there, away too, and the bar slid on the next reply though the box still stands, scrolled into the window by a look of its own", async () => {
+  // a box tapped that never ticks, a bar beside it: the tap, then the slide, then neither
+  const { p, got } = wired({ tick: true, ticks: FAST, look: () => BOTH("load-1") });
+  assert.equal((await tickedOn(p, got, 1)).result.content[0].text, NEITHER);
+  assert.deepEqual([got.codes.filter(isTap).length, got.codes.filter(isSlide).length], [1, 0]);
+  const before = got.codes.length;
+  assert.deepEqual((await tickedOn(p, got, 2, "browser_snapshot")).result.content, [{ type: "text", text: STOOD }, { type: "text", text: PAGE }]);
+  assert.deepEqual(kinds(got).slice(before, before + 2), ["look", CODE.slide(...BAR)]);
+  assert.deepEqual((await tickedOn(p, got, 3, "browser_snapshot")).result.content, [{ type: "text", text: PAGE }]);
+  assert.deepEqual([got.codes.filter(isTap).length, got.codes.filter(isSlide).length, got.codes.some(isScrolling), got.codes.some(isBarScrolling)], [1, 1, false, false]);
+  // a box away and a bar on the screen, on a load with neither pressed: the box's scrolling look and its tap first
+  const below = wired({ tick: true, ticks: FAST, look: (g) => BOTH("load-2", isScrolling(g.codes.at(-1)) ? 0 : 1) });
+  assert.equal((await tickedOn(below.p, below.got, 1)).result.content[0].text, NEITHER);
+  assert.deepEqual(kinds(below.got).slice(0, 3), ["look", "scrolling look", CODE.tap(152, 241.5)]);
+  assert.equal(below.got.codes.some(isSlide), false);
+  assert.equal((await tickedOn(below.p, below.got, 2, "browser_snapshot")).result.content[0].text, STOOD);
+  assert.deepEqual([below.got.codes.filter(isScrolling).length, below.got.codes.filter(isTap).length, below.got.codes.filter(isSlide).length], [1, 1, 1]);
+  // a bar slid on a load, then a box away on that load: its scrolling look and its tap all the same
+  let now = PLAIN("load-3");
+  const late = wired({ tick: true, ticks: FAST, look: (g) => (isScrolling(g.codes.at(-1)) ? LOOK("load-3", BOX) : now) });
+  assert.equal((await tickedOn(late.p, late.got, 1)).result.content[0].text, STOOD);
+  now = AWAY("load-3");
+  const then = late.got.codes.length;
+  assert.equal((await tickedOn(late.p, late.got, 2, "browser_snapshot")).result.content[0].text, NEITHER);
+  assert.deepEqual(kinds(late.got).slice(then, then + 3), ["look", "scrolling look", CODE.tap(152, 241.5)]);
+  // a tapped box that still stands and a bar off the screen (plain, with no points): the bar's own scrolling look, then the slide
+  const off = wired({ tick: true, ticks: FAST, look: (g) => (isBarScrolling(g.codes.at(-1)) ? BOTH("load-4") : LOOK("load-4", BOX, 0, 0, 0, "plain")) });
+  assert.equal((await tickedOn(off.p, off.got, 1)).result.content[0].text, NEITHER);
+  assert.equal(off.got.codes.some(isBarScrolling), false);
+  const from = off.got.codes.length;
+  assert.equal((await tickedOn(off.p, off.got, 2, "browser_snapshot")).result.content[0].text, STOOD);
+  assert.deepEqual(off.got.codes.slice(from, from + 3), [CODE.look(), CODE.look("bar"), CODE.slide(...BAR)]);
+  assert.deepEqual([off.got.codes.filter(isBarScrolling).length, off.got.codes.some(isScrolling), off.got.codes.filter(isTap).length], [1, false, 1]);
+  // the bar's flag is a literal of the shape's own as the box's is, and no other word is one
+  assert.ok(CODE.look("bar").includes(', "bar"); return m + '), CODE.look("bar"));
+  for (const not of ["box", "Bar", "true", 1, ["bar"]]) assert.equal(CODE.look(not), CODE.look(), String(not));
 });
