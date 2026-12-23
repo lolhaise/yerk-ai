@@ -128,7 +128,8 @@ def test_capped_is_mains_assembly_byte_for_byte_with_the_switch_absent_or_false(
     of the room's own lines on the topic in both messages, and the two rows' sizes it moves;
     and on people-cost-2-2026-12-15, its two mechanics lines its only change; and on unhobble-tools-2026-12-17, its mechanics
     lines its only change; and on pilot/mechanics-recap-scope, its mechanics line its only change; and on clock-ahead-2026-12-20,
-    its mechanics line its only change): the start file,
+    its mechanics line its only change; and on harness-mends-2026-12-23, its mechanics line and the "..." its four cut lines of the
+    room's own end with its only changes): the start file,
     both messages,
     the compaction, every assembled.jsonl row, the topic rules told and every log line, the same with [limits] absent and
     false."""
@@ -185,6 +186,32 @@ def test_a_topic_rule_filed_after_the_start_rides_once_and_a_compaction_re_adds_
     text = back["hookSpecificOutput"]["additionalContext"]
     assert text.startswith("[from ") and f"\n\n{context.TOPICAL}\n{late}" in text and TOPICS[2] not in text
     assert late not in say("the launch checklist once more")                         # re-added at the compaction: told
+
+
+def test_a_held_rooms_message_past_the_hook_ceiling_says_it_is_cut_and_where_the_whole_is(tmp_path):
+    """Each part is held to its line, all but one that has none (a texting block): past Claude Code's ceiling the text lost its end, unsaid."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+
+    def sent(n: int) -> str:
+        block = "\n".join(["[texting] made up", *("x" * 99 for _ in range(n // 100)), "y" * (n % 100)])
+        return hooks.user_prompt_submit({"session_id": "s", "prompt": "hi"}, tmp_path, y.room_confs, lambda r, p: ("owner", None), y.budgets, NOW, None, ROOM,
+                                        texting=lambda room: block)["hookSpecificOutput"]["additionalContext"]
+    path = tmp_path / "rooms" / ROOM / "work" / hooks.WHOLE
+    most = 9999 - context.chars(sent(0))                       # to the last character under it, whole, as ever: no mark, no file
+    assert context.chars(sent(most)) == 9999 and "were cut" not in sent(most) and not path.exists()
+    *kept, last = sent(most + 1).split("\n")
+    whole = path.read_text()
+    assert last == (f"[cut: {context.chars(whole) - 1 - context.chars(chr(10).join(kept)):,} characters past Claude Code's 10,000 hook limit were cut; "
+                    f"the whole is at {path}]") and whole.startswith("\n".join(kept) + "\n") and whole.endswith("y" * ((most + 1) % 100) + "\n")
+    assert context.chars("\n".join([*kept, last])) <= 9999 and kept[0].startswith("[clock] ")
+
+
+def test_a_recalled_line_of_the_rooms_own_says_it_is_cut():
+    def line(text: str) -> str:
+        return hooks.render_recall([], [{"day": "2026-10-20", "time": "11:00", "role": "owner", "text": text, "cite": "memory/daily/2026-10-20.md:3"}], 3000)
+    head, tail = f"{hooks.HEADS[2]}\n- 10-20 11:00 owner: ", " (memory/daily/2026-10-20.md:3)"
+    assert line("x" * 280) == f"{head}{'x' * 280}{tail}"
+    assert line("x" * 281) == f"{head}{'x' * 277}...{tail}" and line("y" * 276 + " " + "z" * 9) == f"{head}{'y' * 276}...{tail}"
 
 
 def test_the_ceiling_cuts_at_a_line_names_the_file_and_leaves_room_for_the_approval_line(tmp_path):

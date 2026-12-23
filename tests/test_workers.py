@@ -2103,8 +2103,9 @@ def test_a_hidden_worker_starts_on_its_own_folders_and_its_accounts_token_and_on
         if walled_:
             assert env["CLAUDE_CONFIG_DIR"] == str(folder / workers.OWN_CONFIG) and (folder / workers.OWN_CONFIG).is_dir()
             assert env["UV_CACHE_DIR"] == str(s.tmp / ".cache" / "yerk" / "uv")
+            assert env["XDG_CONFIG_HOME"] == str(folder / ".config-home") and (folder / ".config-home").is_dir()
         else:
-            assert env["CLAUDE_CONFIG_DIR"] == str(s.accounts[0].config_dir) and "UV_CACHE_DIR" not in env
+            assert env["CLAUDE_CONFIG_DIR"] == str(s.accounts[0].config_dir) and "UV_CACHE_DIR" not in env and "XDG_CONFIG_HOME" not in env
             assert not (folder / workers.OWN_CONFIG).exists()
         assert (json.loads((folder / "worker.json").read_text()).get("hidden") is True) == walled_ == workers.hid(folder)
     # its spec says so from the launch, never from the start: one that waited in line launches under that moment's setting, and

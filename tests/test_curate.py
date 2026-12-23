@@ -241,11 +241,43 @@ def test_the_proposer_runs_with_no_tools_and_the_knockdown_with_read_grep_and_gl
     import subprocess
     priv, state, s, log = layer
     seen: list = []
-    monkeypatch.setattr(curate.subprocess, "run", lambda argv, **k: seen.append(argv) or subprocess.CompletedProcess(argv, 0, "ok", ""))
+    monkeypatch.setattr(curate.subprocess, "run", lambda argv, **k: seen.append(argv) or subprocess.CompletedProcess(argv, 0, '{"type": "result", "subtype": "success", "result": "ok"}', ""))
     assert curate.ask(priv, state, {}, "p", "") == "ok" and curate.ask(priv, state, {}, "p", "Read,Grep,Glob") == "ok"
     for argv, tools in zip(seen, ("", "Read,Grep,Glob")):
         assert argv[argv.index("--tools") + 1] == tools and argv[argv.index("--disallowedTools") + 1] == "Agent"
         assert argv[argv.index("--setting-sources") + 1] == "" and "--strict-mcp-config" in argv and "--allowedTools" not in argv
+
+
+def test_a_night_whose_worker_was_refused_or_failed_is_said_and_never_reads_as_one_with_nothing_new(layer, monkeypatch, capsys):
+    """An empty answer is a quiet night, since curate.md asks for one when the packs hold nothing new; a refusal and an error are not,
+    whatever their text and their exit code, and the morning's line says which."""
+    import subprocess
+    priv, state, s, log = layer
+    assert "When the packs hold nothing new, write nothing." in curate.PROMPTS.read_text()
+    good = {"type": "result", "subtype": "success", "is_error": False, "stop_reason": "end_turn", "result": "ada.md: - a line"}
+    now = {"out": "", "code": 0, "err": ""}
+    monkeypatch.setattr(curate.subprocess, "run", lambda argv, **k: now.update(argv=argv) or subprocess.CompletedProcess(argv, now["code"], now["out"], now["err"]))
+
+    def said(code=0, err="", **more):
+        now.update(out=json.dumps({**good, **more}), code=code, err=err)
+        try:
+            return curate.ask(priv, state, {}, "p", "")
+        except RuntimeError as e:
+            return e
+    assert said() == "ada.md: - a line" and now["argv"][now["argv"].index("--output-format") + 1] == "json"
+    assert said(result="") == "" == said(result=None)
+    who = "the worker on account one"
+    assert str(said(stop_reason="refusal", result="")) == f"{who} declined to answer" == str(said(1, stop_reason="refusal", is_error=True, result=""))
+    assert str(said(stop_reason="refusal", result="ada.md: - half a line")) == f"{who} declined to answer: ada.md: - half a line"
+    assert str(said(is_error=True, result="Usage limit reached")) == f"{who} gave no answer: Usage limit reached"
+    assert str(said(subtype="error_during_execution", result=None)) == f"{who} gave no answer: error_during_execution"
+    assert str(said(1, "", is_error=True, result="Usage limit reached")) == f"{who} ended 1: Usage limit reached" and str(said(3, "it broke", result="")) == f"{who} ended 3: it broke"
+    for bad in ("", "no JSON", "[1]", "7"):
+        now.update(out=bad, code=0)
+        with pytest.raises(RuntimeError, match=f"^{who} gave no answer: its output is no result$"):
+            curate.ask(priv, state, {}, "p", "")
+    now.update(out=json.dumps({**good, "stop_reason": "refusal", "result": ""}))
+    assert curate.main(priv, state, "2026-10-19") == 2 and capsys.readouterr().out == f"curate failed: RuntimeError: {who} declined to answer\n"
 
 
 def test_a_knockdown_that_rewrites_a_line_lands_neither_and_no_bench_lands_nothing(layer, monkeypatch):

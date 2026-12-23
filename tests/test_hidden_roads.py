@@ -322,7 +322,7 @@ def test_what_yerk_adds_itself_and_hands_the_curator_and_the_texting_writer_has_
     got: list[str] = []
     monkeypatch.setattr(curate, "load_accounts", lambda path: [Account("one", tmp_path / "cfg")])
     monkeypatch.setattr(curate, "busy", lambda state: set())
-    monkeypatch.setattr(curate.subprocess, "run", lambda argv, **k: got.append(k["input"]) or subprocess.CompletedProcess(argv, 0, "ok", ""))
+    monkeypatch.setattr(curate.subprocess, "run", lambda argv, **k: got.append(k["input"]) or subprocess.CompletedProcess(argv, 0, '{"type": "result", "subtype": "success", "result": "ok"}', ""))
     assert curate.ask(tmp_path, tmp_path, {}, PAGE, "") == "ok" and got == [SHOWN]
     me = SimpleNamespace(argv=["claude", "-p", "--output-format", "json"], cwd=tmp_path, cap=1.0, model="m",
                          hop=lambda argv, stdin, *a, **k: got.append(stdin) or {})

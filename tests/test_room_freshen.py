@@ -1106,6 +1106,12 @@ def test_a_tail_owed_to_the_old_session_rides_the_seed_ahead_of_the_new_one_and_
     room.rp.close()
 
 
+def test_the_note_after_a_safety_stop_says_what_happened_and_nothing_of_the_person():
+    assert REFUSAL_RECAP == ("(Yerk AI: this is a new session, so the earlier one's messages are not in this context. An automated safety check stopped a "
+                             "response there, and another model finished that turn. If asked, say that much and do not guess why. It says nothing about the "
+                             "person or about what is asked now.)")
+
+
 def test_a_tail_of_another_session_stays_out_of_the_seed_and_goes_as_ever(y, tmp_path):
     room = old_room(y, tmp_path, chan := Chan())
     (folder(tmp_path) / "copy-tail").write_text(json.dumps({"session_id": "another-session", "text": "NOT-OURS"}))
@@ -1149,7 +1155,7 @@ def test_an_ask_makes_one_copy_in_ten_minutes_three_at_most_and_the_rooms_own_co
     room.window, room.precompact_within = 1_000_000, 1.0             # the room's own copy band, as its size makes it
     say(y, room, "c", "a turn in the band CONTEXT:30000")
     wait_idle(room)
-    until(lambda: (folder(tmp_path) / "seed.json").is_file())
+    until(lambda: (folder(tmp_path) / "seed.json").is_file() and not (folder(tmp_path) / "freshen").exists())      # the mark goes a step after the seed is there
     assert len(forks(tmp_path)) == MOVE_TRIES + 1 and not (folder(tmp_path) / "freshen").exists()
     settled(room)
 

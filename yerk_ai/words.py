@@ -144,6 +144,10 @@ CLOCK_AHEAD = ("{clock}, read as this call came. The call writes a time later th
 # memory (daemon.killed_told), and yerk doctor's line where yerkd has no memory group apart from its rooms' (cgroups.handed)
 ROOM_KILLED = ("[killed] Your last commands went past the memory this room has ({most}), so the system stopped {n} of their "
                "processes; a shell says only Killed where it did. Run fewer of them at a time.")
+# the same where the room was within its own line and the one over all rooms was met (Groups.killed); {most}: ROOMS_HAVE, or "" where the unit has no such line
+ROOMS_KILLED = ("[killed] The memory all rooms share ran out{most}, so the system stopped {n} of the processes your last commands "
+                "started; a shell says only Killed where it did. Run fewer of them at a time.")
+ROOMS_HAVE = " ({most} for all of them together)"
 ROOMS_TOGETHER = ("rooms' memory: yerkd has no group apart from its rooms', so one room's heavy commands can slow or stop them "
                   "all; run it from units/yerkd.service as that file is now (systemd 254 or newer)")
 WHY = {                                   # a failed turn, in plain words: the failure class, else the outcome
@@ -1530,6 +1534,7 @@ NEED_LANDED = "\nthe {names} plug-in has it too, from each room's next session"
 NEED_DEPLOYING = WORKING + " need {n}: deploying PR {pr} onto the daemon"
 NEED_DEPLOY_AGAIN = WORKING + " need {n}: the deploy of PR {pr} waited and gave up, so it runs again\n{why}"
 NEED_LIVE = DONE + " need {n} is built and live: {ability}"
+NEED_LIVE_SETUP = "\nto set up: {what}"       # its merge's own Upgrading paragraph, in the machine room alone (Pipeline.upgrading)
 NEED_LIVE_ROOM = DONE + " need {n} is built and live: {ability}\nthis room has it from its next message, when its session starts on the new code"
 NEED_LIVE_ROOM_BARE = DONE + " need {n} is built and live\nthis room has it from its next message, when its session starts on the new code"
 # a need filed across the wall rides the open one (needs.file): built once, live with it (Pipeline.riders)

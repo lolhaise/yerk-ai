@@ -13,7 +13,7 @@ from yerk_ai.config import override, table
 from yerk_ai.engine import RoomSpec
 from yerk_ai.ledger import Ledger
 from yerk_ai.lifted.classify import FailureTable
-from yerk_ai.room import HARNESS, RESUME_RECAP, Inbound, Room, covered_by
+from yerk_ai.room import HARNESS, REFUSAL_RECAP, RESUME_RECAP, Inbound, Room, covered_by
 
 FAKE = Path(__file__).with_name("fake_claude.py")
 
@@ -616,7 +616,7 @@ def test_a_refusal_fallback_answer_stands_marked_and_the_next_turn_starts_fresh(
     second = rows_of(ledger)[-1]
     last = argvs(tmp_path)[-1]["argv"]
     assert "--session-id" in last and second["session_id"] != first["session_id"] and second["recap"] == 1
-    assert chan.replies[1][0].startswith("echo: (Yerk AI: this is a new session.") and chan.replies[1][1] == ["2"]
+    assert chan.replies[1][0] == f"echo: {REFUSAL_RECAP}\n\nagain" and chan.replies[1][1] == ["2"]     # the note whole, and its message alone after it
     assert second["fallback_model"] is None
     room.rp.close()
 

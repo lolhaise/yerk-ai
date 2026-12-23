@@ -56,8 +56,8 @@ def _account(tmp_path: Path) -> Account:
 
 
 def test_a_turn_keeps_its_own_tokens_and_dollars_measured_from_the_one_before_it(tmp_path):
-    assert used(result(0.5)) == {"tokens_in": 210, "tokens_cached": 3000, "tokens_out": 40}
-    assert used(None) == used({"type": "result"}) == {"tokens_in": None, "tokens_cached": None, "tokens_out": None}
+    assert used(result(0.5)) == {"tokens_in": 210, "tokens_written": 200, "tokens_cached": 3000, "tokens_out": 40}
+    assert used(None) == used({"type": "result"}) == {"tokens_in": None, "tokens_written": None, "tokens_cached": None, "tokens_out": None}
     rp = process(tmp_path)                                    # a fresh session: its totals start at nothing
     first, second = turn(result(0.25)), turn(result(0.75))
     assert rp.spend(first) == 0.25 and rp.spend(second) == 0.5 and second.spent == 0.75
@@ -176,7 +176,7 @@ def test_a_settled_worker_keeps_its_runs_tokens_and_dollars(tmp_path):
         {"type": "result", "subtype": "success", "result": "done", "total_cost_usd": 1.25,
          "modelUsage": {"model-a": {"inputTokens": 5, "cacheCreationInputTokens": 50, "cacheReadInputTokens": 500, "outputTokens": 7},
                         "model-b": {"inputTokens": 1, "cacheCreationInputTokens": 0, "cacheReadInputTokens": 0, "outputTokens": 2}}}]) + "\n")
-    assert run_use(folder) == {"tokens_in": 56, "tokens_cached": 500, "tokens_out": 9, "usd": 1.25}
+    assert run_use(folder) == {"tokens_in": 56, "tokens_written": 50, "tokens_cached": 500, "tokens_out": 9, "usd": 1.25}
 
 
 def ran(folder: Path, *events: dict[str, Any]) -> Path:
@@ -194,7 +194,7 @@ def run_result(total: Any, inp: Any = 3) -> dict[str, Any]:
 def test_a_worker_s_use_is_its_last_result_event_s(tmp_path):
     """A run whose stdout.jsonl holds two result events keeps the last one's figures, its whole run's."""
     f = ran(tmp_path / "w", run_result(0.25, 100), {"type": "assistant", "message": {"content": []}}, run_result(0.75, 7))
-    assert run_use(f) == {"tokens_in": 7, "tokens_cached": 0, "tokens_out": 1, "usd": 0.75}
+    assert run_use(f) == {"tokens_in": 7, "tokens_written": 0, "tokens_cached": 0, "tokens_out": 1, "usd": 0.75}
 
 
 def test_a_worker_s_total_that_is_no_number_is_no_dollar_figure(tmp_path):
@@ -207,7 +207,7 @@ def test_a_line_that_says_result_but_is_no_result_event_is_passed_over(tmp_path)
     """An event of another type with a "result" key after the run's result (a hook's or a notice's) is not the run's use."""
     f = ran(tmp_path / "w", run_result(0.5), {"type": "system", "subtype": "notice", "result": "said after",
                                               "modelUsage": {"m": {"inputTokens": 999}}, "total_cost_usd": 9.0})
-    assert run_use(f) == {"tokens_in": 3, "tokens_cached": 0, "tokens_out": 1, "usd": 0.5}
+    assert run_use(f) == {"tokens_in": 3, "tokens_written": 0, "tokens_cached": 0, "tokens_out": 1, "usd": 0.5}
 
 
 def test_run_use_takes_any_shape_a_worker_s_shell_wrote_as_no_use_never_a_raise(tmp_path):
@@ -235,11 +235,11 @@ def test_a_total_or_a_count_that_is_no_figure_is_never_written_nor_summed(tmp_pa
         assert rp.spend(turn(result(bad))) is None and rp.spent == 0.0, bad
     assert rp.spend(turn(result(0.25))) == 0.25
     for bad in (-900, float("nan"), float("inf"), "many", 2**70):
-        assert used({**result(0.5), "usage": {"input_tokens": bad}}) == {"tokens_in": None, "tokens_cached": None, "tokens_out": None}, bad
+        assert used({**result(0.5), "usage": {"input_tokens": bad}}) == {"tokens_in": None, "tokens_written": None, "tokens_cached": None, "tokens_out": None}, bad
     led = Ledger(tmp_path / "ledger.sqlite")
     for i, total in enumerate((-3.0, float("nan"), float("inf"))):
         use = run_use(ran(tmp_path / f"t{i}", run_result(total)))
-        assert use == {"tokens_in": 3, "tokens_cached": 0, "tokens_out": 1, "usd": None}, total
+        assert use == {"tokens_in": 3, "tokens_written": 0, "tokens_cached": 0, "tokens_out": 1, "usd": None}, total
         led.worker_add(id=f"t{i}", room="example-room", account="one", started=NOW - 900)
         led.worker_set(f"t{i}", finished=NOW - 300, **use)
     for i, count in enumerate((-900, float("nan"), float("inf"), 1e30)):
@@ -272,7 +272,7 @@ def test_a_worker_s_use_is_read_from_the_end_of_its_stdout_never_past_its_last_8
     last = (json.dumps(run_result(0.5)) + "\n").encode()
     (f := tmp_path / "w1").mkdir()
     (f / "stdout.jsonl").write_bytes(filler + last)
-    assert run_use(f) == {"tokens_in": 3, "tokens_cached": 0, "tokens_out": 1, "usd": 0.5}
+    assert run_use(f) == {"tokens_in": 3, "tokens_written": 0, "tokens_cached": 0, "tokens_out": 1, "usd": 0.5}
     (g := tmp_path / "w2").mkdir()
     (g / "stdout.jsonl").write_bytes(last + filler)
     assert run_use(g) == {}
@@ -476,7 +476,7 @@ def test_a_result_line_a_block_boundary_cuts_is_still_read_whole(tmp_path):
     assert len(after) == pad
     (b := tmp_path / "b").mkdir()
     (b / "stdout.jsonl").write_bytes(other * 3000 + line + after)
-    want = {"tokens_in": 3, "tokens_cached": 0, "tokens_out": 1, "usd": 0.5}
+    want = {"tokens_in": 3, "tokens_written": 0, "tokens_cached": 0, "tokens_out": 1, "usd": 0.5}
     assert run_use(a) == want and run_use(b) == want
 
 

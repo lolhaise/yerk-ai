@@ -52,7 +52,7 @@ LESSONS_ROAD = ("Each line is a lesson's summary and its file. Before a job one 
 TOLD = "topics-told.json"          # in a room's state folder: the topic rules its session was handed, each once until a compaction
 NONE = sys.maxsize                 # an uncapped install's limit for what is sent ([limits] uncapped); the budget's number stays its line
 APPROVAL = 300                     # what an uncapped message's pack leaves under the hook ceiling: the daemon's [approval] line after it
-CUT = "[uncapped: {n:,} characters past Claude Code's {cap:,} hook limit were cut; the whole is at {path}]"
+CUT = "[{what}: {n:,} characters past Claude Code's {cap:,} hook limit were cut; the whole is at {path}]"
 PAID = ("- A tool result that carries `usd` was a paid call: say its cost in the same reply, in US dollars as given, since the "
         "owner lifted the money gates on being told what each thing costs.")      # the owner's rule
 
@@ -638,20 +638,20 @@ def told_before(root: Path, room_dir: Path, sid: str, start: str | None, had: se
     return {x[0] for x in snap if len(x) > 3 and now.get(x[0]) == x[2] and seen & set(x[3])}
 
 
-def ceiling(text: str, cap: int, path: Path, tail: int = 0) -> str:
-    """An uncapped install's hook text under Claude Code's ceiling `cap` ([hook] output_cap; past it Claude Code hands the
-    model a preview and a file in the session's folder, which a room may not read): whole lines, `tail` left free, then CUT
+def ceiling(text: str, cap: int, path: Path, tail: int = 0, what: str = "uncapped") -> str:
+    """A hook text under Claude Code's ceiling `cap` ([hook] output_cap; past it Claude Code hands the model a preview and a
+    file in the session's folder, which a room may not read): whole lines, `tail` left free, then CUT, opening with `what`,
     naming how much went and `path`, a file in the room's own work folder where the whole is written."""
     if chars(text) < cap - tail:
         return text
     path.parent.mkdir(parents=True, exist_ok=True)
     write_private(path, text + "\n")
-    kept, used, room = list[str](), -1, cap - 1 - tail - chars(CUT.format(n=chars(text), cap=cap, path=path)) - 1
+    kept, used, room = list[str](), -1, cap - 1 - tail - chars(CUT.format(what=what, n=chars(text), cap=cap, path=path)) - 1
     for line in text.split("\n"):
         if (used := used + 1 + chars(line)) > room:      # each line after the first brings its newline
             break
         kept.append(line)
-    return "\n".join([*kept, CUT.format(n=chars(text) - chars("\n".join(kept)), cap=cap, path=path)])
+    return "\n".join([*kept, CUT.format(what=what, n=chars(text) - chars("\n".join(kept)), cap=cap, path=path)])
 
 
 def rode(state: Path, room: str, n: int = 20) -> tuple[int, dict[str, int]]:

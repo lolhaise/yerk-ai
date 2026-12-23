@@ -20,6 +20,7 @@
   "bound": "bbbbbbbb-0000-4000-8000-000000000002",
   "copy_tail": "{\"session_id\": \"bbbbbbbb-0000-4000-8000-000000000002\", \"text\": \"## Said after the summary above was written\\n(Yerk AI: while the summary above was being written, this room went on talking. Here is each message and the room's reply since, word for word and in order, with their times. The tool output of those turns is not included; anything they wrote to memory or to disk is there.)\\n\\n[2025-12-01 14:39:00] owner: first while it compacted\\n[2025-12-01 14:39:10] the room: one\\n\\n[2025-12-01 14:39:20] owner: second\\n[2025-12-01 14:39:30] the room: two\"}",
   "files": [
+   "compact-focus",
    "context.md",
    "copy-tail",
    "hook-header",

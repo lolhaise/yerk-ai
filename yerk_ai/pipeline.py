@@ -97,6 +97,10 @@ SENSITIVE = (
 BASE, SHA = "origin/main", re.compile(r"[0-9a-f]{7,64}")   # what a change is read against; a head git may be handed
 ON = ("checks", "reach")                                    # a need stuck so waits on its checks (`waiting`)
 LINE = "needs-line.json"                                    # the land line's heads for the box's CI (`line`)
+# a changes/ file's Upgrading paragraph (changes/README.md): to the next blank line, bullet or heading; and one that opens with there being nothing to do
+UPGRADING = re.compile(r"^(?:- )?\*\*Upgrading:\*\*[ \t]*(.*(?:\n(?![ \t]*(?:\n|$)|- |#).*)*)", re.M)
+NOTHING = re.compile(r"(?:nothing to\b|none\b)", re.I)
+SETUP_MOST = 300                                            # characters of it in the machine room's line; the need's record keeps it whole
 PAPERS = ("CHANGELOG.md", "changes", "abilities.toml", "docs/GUIDE.md", "budgets.toml", "tests/test_budget.py",   # what a fold settles, and
           *(f"docs/{n}" for n in ("commands.md", "tools.md", "settings.md", "budgets.md", "hooks.md", "units.md")))   # owndocs.pages
 
@@ -535,9 +539,11 @@ class Pipeline:
                                       (lambda x: x.get("state") in was) if was else None)
         return None if needs.refused(got) else got
 
-    async def say(self, line: str) -> None:
-        await self.y.jobs.alert(None, line, 0, owners=True)   # the owner's alone: a machine room with people has it in the log
-        log.info("%s", line)
+    async def say(self, line: str, more: str = "") -> None:
+        """`line` in the machine room, the owner's alone (a machine room with people has it in the log); `more`, a second line of its
+        own, whole beside it: an alert is cut at jobs.ALERT_MAX characters, unsaid."""
+        await self.y.jobs.alert(None, line + more, 0, owners=True, **({"most": len(line + more)} if more else {}))
+        log.info("%s", line + more)
 
     # the start, and the queue
     async def filed(self, r: dict[str, Any], room: str) -> None:
@@ -1151,14 +1157,35 @@ class Pipeline:
 
     async def live(self, r: dict[str, Any]) -> None:
         """Live: one line in the machine room, one in each room that filed it (`hear`), never a relay turn; then the needs
-        that ride it go live with it (`riders`)."""
-        await self.set(r, {"state": "live", "live_at": self.now(), "worker": ""})
+        that ride it go live with it (`riders`). What its change says an install must set up (`upgrading`) is the machine room's
+        second line and stays on the need's record, for a program to read; one that cannot be read is a log line, never the need's `live`."""
+        try:
+            what = await asyncio.to_thread(self.upgrading, r)
+        except Exception as e:
+            log.warning("needs: need %s of %s goes live, and what its change says to set up was not read: %s", r.get("n"), r.get("day"), e)
+            what = ""
+        await self.set(r, {"state": "live", "live_at": self.now(), "worker": "", **({"upgrading": what} if what else {})})
         await self.drop(r)
-        await self.say(words.NEED_LIVE.format(n=needs.called(self.y.state, r), ability=words.line(str(r["ability"]), 80)))
+        await self.say(words.NEED_LIVE.format(n=needs.called(self.y.state, r), ability=words.line(str(r["ability"]), 80)),
+                       words.NEED_LIVE_SETUP.format(what=words.line(what, SETUP_MOST)) if what else "")
         await self.hear(r)
         await self.riders()
         await self.next()
         await self.land()
+
+    def upgrading(self, r: dict[str, Any]) -> str:
+        """The Upgrading paragraph of the changes/ file the need's merge brought, on one line, whole: read at that commit in the
+        daemon's own tree, with no fetch, as `waits` reads it. "" with none, and for one that opens with there being nothing to do;
+        a merge git cannot read raises."""
+        def read(*args: str) -> str:
+            if (p := needs.git(self.tree, *args)).returncode:
+                raise OSError(words.line(words.no_paths(p.stderr).removeprefix("fatal: ") or "git gave no reason", 160))
+            return p.stdout
+        if not SHA.fullmatch(sha := str(r.get("merge") or "")):
+            raise ValueError("its record names no merge commit")
+        new = [x for x in read("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", f"{sha}^1", sha, "--", "changes/").split("\0") if x.endswith(".md")]
+        said = [" ".join(m[1].split()) for x in new if not x.endswith("/README.md") for m in UPGRADING.finditer(read("show", f"{sha}:{x}"))]
+        return " ".join(x for x in said if x and not NOTHING.match(x))
 
     async def hear(self, r: dict[str, Any]) -> None:
         """Each room that filed `r` told it is live, once, in its own words (needs.own), or by its number alone when it has

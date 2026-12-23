@@ -274,8 +274,9 @@ def test_a_hidden_worker_has_a_config_folder_and_a_uv_cache_of_its_own_never_its
     state, keys, folder, hidden = _walled(home)
     env, s = _env(home, keys), workers.Systemd(state, hidden, workers.MEMORY_MAX, "hidden", reach)
     mine = s.own(folder, env)
-    assert mine == {**env, "CLAUDE_CONFIG_DIR": str(folder / workers.OWN_CONFIG), "UV_CACHE_DIR": str(home / ".cache" / "yerk" / "uv")}
-    for d in (folder / workers.OWN_CONFIG, home / ".cache" / "yerk" / "uv"):
+    assert mine == {**env, "CLAUDE_CONFIG_DIR": str(folder / workers.OWN_CONFIG), "XDG_CONFIG_HOME": str(folder / workers.OWN_XDG),
+                    "UV_CACHE_DIR": str(home / ".cache" / "yerk" / "uv")}
+    for d in (folder / workers.OWN_CONFIG, folder / workers.OWN_XDG, home / ".cache" / "yerk" / "uv"):
         assert d.is_dir() and oct(d.stat().st_mode & 0o777) in ("0o700", "0o775", "0o755") and not d.is_symlink()
     assert oct((folder / workers.OWN_CONFIG).stat().st_mode & 0o777) == "0o700" and s.own(folder, env) == mine      # made once, kept
     monkeypatch.setenv("UV_CACHE_DIR", str(home / ".cache" / "uv"))                # whatever the daemon's own says
@@ -287,6 +288,25 @@ def test_a_hidden_worker_has_a_config_folder_and_a_uv_cache_of_its_own_never_its
     assert "UV_CACHE_DIR" in workers.ENV_KEEP                                       # claude's shell gets it
     with pytest.raises(OSError, match="no token file"):                               # its only login: without it nothing starts
         s.own(folder, {"CLAUDE_CONFIG_DIR": str(home / ".claude-acct2")})
+
+
+def test_a_hidden_workers_programs_write_their_config_in_a_folder_of_its_own_and_find_their_browsers_as_before(tmp_path, monkeypatch):
+    """A Chromium with no config folder it can write dies at its launch ("chrome_crashpad_handler: --database is required"), and the home's
+    is not there in a hidden unit: it names one of the worker's own, which its claude hands to its shell. Never XDG_CACHE_HOME, by which
+    Playwright finds the browsers the unit shows. An open worker's programs use the owner's as ever, whatever the unit's environment says."""
+    from yerk_ai.accounts import Account
+    home, reach = _home(tmp_path, monkeypatch)
+    state, keys, folder, hidden = _walled(home)
+    s = workers.Systemd(state, hidden, workers.MEMORY_MAX, "hidden", reach)
+    env, at = s.own(folder, _env(home, keys)), folder / ".config-home"
+    assert env["XDG_CONFIG_HOME"] == str(at) and at.is_dir() and at.stat().st_mode & 0o777 == 0o700 and not at.is_symlink()
+    assert "XDG_CACHE_HOME" not in env and f"BindPaths={folder}" in s.sandbox(folder, env)[1::2]
+    for k, v in {**env, "XDG_CACHE_HOME": str(home / "elsewhere")}.items():
+        monkeypatch.setenv(k, v)
+    account = Account("one", folder / workers.OWN_CONFIG)
+    got = workers.claude_env({"hidden": True}, account)
+    assert got["XDG_CONFIG_HOME"] == str(at) and "XDG_CACHE_HOME" not in got
+    assert "XDG_CONFIG_HOME" not in workers.claude_env({}, account) and "XDG_CONFIG_HOME" not in workers.ENV_KEEP      # a script job's list too
 
 
 def test_a_hidden_unit_makes_no_socket_past_the_families_it_needs_and_is_walled_from_the_owners_other_processes():

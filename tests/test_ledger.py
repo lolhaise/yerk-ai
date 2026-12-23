@@ -92,6 +92,32 @@ def test_a_ledger_from_before_the_keep_alive_count_gains_it_and_reads_null_where
     assert (new["started"], new["output_chars"], new.get("keep_alive")) == (200.0, 4, None) and set(L.COLUMNS) <= set(new)
 
 
+def test_a_ledger_from_before_the_cache_writes_were_counted_apart_gains_the_column_and_every_sum_reads_as_before(tmp_path):
+    """tokens_written, the cache writes that tokens_in holds too: a turn's and a worker's, NULL on a row from before. What `usage` reads is the same."""
+    from yerk_ai.accounts import Account
+    from yerk_ai.engine import RoomProcess, RoomSpec, Turn
+    from yerk_ai.workers import run_use
+    db = sqlite3.connect(tmp_path / "l.sqlite", isolation_level=None)
+    for table, cols, key in (("turns", L.COLUMNS, "id INTEGER PRIMARY KEY"), ("workers", L.WORKERS, "id TEXT PRIMARY KEY")):
+        db.execute(f"CREATE TABLE {table} ({key}, {', '.join(c for c in cols if c != 'tokens_written')})")
+    db.execute("INSERT INTO turns (room, account, outcome, started, tokens_in, tokens_cached, tokens_out) VALUES ('r', 'one', 'ok', 100.0, 7, 0, 1)")
+    db.execute("INSERT INTO workers (id, room, account, started, finished, tokens_in, tokens_cached, tokens_out) VALUES ('w0', 'r', 'one', 100.0, 110.0, 5, 0, 1)")
+    db.execute(f"PRAGMA user_version = {L.MIGRATIONS[-1][0]}")
+    db.close()
+    led = L.Ledger(tmp_path / "l.sqlite")
+    assert (led.rows(1)[0]["tokens_in"], led.rows(1)[0]["tokens_written"]) == (7, None) and led.worker_get("w0")["tokens_written"] is None
+    rp = RoomProcess(RoomSpec(room="r", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path, ledger=led)
+    (t := Turn(started=200.0, ended=201.0, outcome="ok", text="done")).result = {
+        "type": "result", "subtype": "success", "usage": {"input_tokens": 10, "cache_creation_input_tokens": 200, "cache_read_input_tokens": 3000, "output_tokens": 40}}
+    rp.record(t)
+    assert [led.rows(1)[0][k] for k in ("tokens_in", "tokens_written", "tokens_cached", "tokens_out")] == [210, 200, 3000, 40]
+    (tmp_path / "stdout.jsonl").write_text('{"type": "result", "subtype": "success", "modelUsage": {"a": {"inputTokens": 5, "cacheCreationInputTokens": 50, '
+                                           '"cacheReadInputTokens": 500, "outputTokens": 7}, "b": {"inputTokens": 1, "cacheCreationInputTokens": 2, "outputTokens": 1}}}\n')
+    led.worker_add(id="w1", room="r", account="one", started=300.0)
+    led.worker_set("w1", finished=310.0, **run_use(tmp_path))
+    assert [led.worker_get("w1")[k] for k in ("tokens_in", "tokens_written", "tokens_cached", "tokens_out")] == [58, 52, 500, 8]
+
+
 def test_a_ledger_made_before_the_naming_cards_gains_the_table_when_opened_at_the_version_it_had(tmp_path):
     """A ledger at this code's version made before naming_cards gains the table, its eight columns, when it opens; no step
     is run and its user_version stays as it was, so the code before the table opens it as before."""

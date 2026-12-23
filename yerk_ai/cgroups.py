@@ -111,8 +111,8 @@ class Groups:
         self.limits, self.unit = limits(conf), unit_group(OWN)
         self.lock = threading.Lock()
         self.inside: dict[str, set[object]] = {}   # room -> its processes from right before their start until they ended (leave)
-        self.told: dict[str, int] = {}             # room -> how many of the kills its group counts were told already (killed)
-        self.owed: dict[str, int] = {}             # room -> the kills of a group that is gone, not told yet
+        self.told: dict[str, tuple[int, int]] = {}      # room -> the counts of its group (_counts) as they were last asked (killed)
+        self.owed: dict[str, tuple[int, int]] = {}      # room -> what a group that is gone had counted since, not told yet
         if self.unit is not None:
             try:
                 (self.unit / "cgroup.subtree_control").write_text("+memory")     # the groups under it get memory lines of their own
@@ -156,28 +156,43 @@ class Groups:
             with self.lock:
                 self._away(at.name.removeprefix(ROOM))
 
-    def killed(self, room: str) -> int:
-        """How many of the room's processes the kernel killed for memory since this was last asked: each is told once."""
+    def killed(self, room: str) -> tuple[int, bool]:
+        """How many of the room's processes the kernel killed for memory since this was last asked, each told once, and whether the
+        room's own line was met: with none of its own (`oom` as it was) they fell to a line over it, the unit's over all rooms."""
         with self.lock:
-            now, before = self._kills(room), self.told.get(room, 0)
+            kills, ooms = self._since(room, now := self._counts(room))
             self.told[room] = now
-            return self.owed.pop(room, 0) + max(now - before, 0)
+            self.owed.pop(room, None)
+            return kills, ooms > 0
+
+    def together(self) -> int | None:
+        """What all rooms and yerkd may hold together, in bytes: the unit's own memory.max (its MemoryMax); None where it has none."""
+        with contextlib.suppress(OSError, ValueError):
+            return int((self.unit / "memory.max").read_text()) if self.unit is not None else None
+        return None
 
     def _away(self, room: str) -> None:
         """Under the lock: the room's group removed when no process of it starts or runs, its kills not told yet kept (owed). The
         kernel refuses while any process is left in it, so nothing of the room's is ever ended here."""
         if self.unit is None or self.inside.get(room):
             return
-        n = self._kills(room)
+        since = self._since(room, self._counts(room))
         with contextlib.suppress(OSError):
             (self.unit / f"{ROOM}{room}").rmdir()
-            self.owed[room] = self.owed.get(room, 0) + max(n - self.told.pop(room, 0), 0)
+            self.owed[room] = since
+            self.told.pop(room, None)
 
-    def _kills(self, room: str) -> int:
-        """The processes of the room's group the kernel killed for memory since it was made, by any line over them (oom_kill in its
-        memory.events); 0 with no group."""
+    def _since(self, room: str, now: tuple[int, int]) -> tuple[int, int]:
+        """What the room's counts `now` hold since they were last asked, those of a group that is gone with them."""
+        told, owed = self.told.get(room, (0, 0)), self.owed.get(room, (0, 0))
+        return owed[0] + max(now[0] - told[0], 0), owed[1] + max(now[1] - told[1], 0)
+
+    def _counts(self, room: str) -> tuple[int, int]:
+        """(oom_kill, oom) of the room's memory.events since its group was made: the processes of it the kernel killed for memory, by
+        any line over them, and how often its own line was met with no way out (seen 2026-12-23: a kill by the unit's line leaves
+        `oom` as it was); (0, 0) with no group."""
         with contextlib.suppress(OSError, ValueError, IndexError):
             if self.unit is not None:
                 said = (self.unit / f"{ROOM}{room}" / "memory.events").read_text().split()       # "low 0 high 0 ... oom_kill 1 ..."
-                return int(said[said.index("oom_kill") + 1])
-        return 0
+                return int(said[said.index("oom_kill") + 1]), int(said[said.index("oom") + 1])
+        return 0, 0

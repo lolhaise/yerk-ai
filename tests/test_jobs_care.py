@@ -587,6 +587,46 @@ def test_the_doctors_review_names_each_finding_once_and_writes_nothing(tmp_path)
     assert sd.calls == [] and sd.active == {"yerk-job-going.service"}
 
 
+@pytest.mark.parametrize("result", ["cut", "did not start"])
+@pytest.mark.parametrize("after, lines", [
+    ([(180, "nothing", "silent (no output)")], 0), ([(3600, "output", "delivered")], 0),                  # the next run ended well, begun inside the hour
+    (None, 1), ([], 1), ([(3601, "nothing", "silent (no output)")], 1),                                  # none at all, or one after the hour
+    ([(180, "exit 3", "alert"), (240, "nothing", "silent (no output)")], 1), ([(180, "timed out", "alert"), (240, "nothing", "silent (no output)")], 1),
+    ([(180, "stopped", "none"), (240, "nothing", "silent (no output)")], 1), ([(180, None, None)], 1),      # a person's stop is no good run, nor one still going
+    ([(180, "output", "undelivered: the daemon is not running (OSError)")], 1)])
+def test_one_run_a_restart_cut_is_no_finding_once_the_jobs_next_run_ended_well(tmp_path, result, after, lines):
+    """A restart cut one run each of three jobs that run every minute, all three clean three minutes later, and the doctor called them broken."""
+    from yerk_ai import doctor
+    now = time.time()
+    priv, state, led = review_tree(tmp_path, SCRIPT.format(n="minute", key="schedule", when="*:00") + SCRIPT.format(n="other", key="schedule", when="*:00"))
+
+    def row(job, ago, result, delivery):
+        led.job_run_add(job=job, kind="script", room="r", planned=now - ago, fired=now - ago, ended=now - ago + 1 if result else None, result=result, delivery=delivery)
+    row("minute", 7260, "nothing", "silent (no output)")                                                  # the run before it says nothing of it
+    row("minute", 7200, result, "alert")
+    row("other", 7100, "nothing", "silent (no output)")                                                   # nor does another job's
+    for late, how, went in after or []:
+        row("minute", 7200 - late, how, went)
+    if after is not None:
+        row("minute", 60, "nothing", "silent (no output)")
+    led.close()
+    said = doctor.job_review(priv, state, now, units=Units(tmp_path / "units"))
+    assert len(said) == lines and (not said or said[0].startswith(f"{W.WORKING} job minute: ") and " of its runs in the last day did not start, were cut or are not delivered" in said[0])
+
+
+def test_a_run_cut_twice_in_a_row_and_one_never_delivered_stay_findings(tmp_path):
+    from yerk_ai import doctor
+    now = time.time()
+    priv, state, led = review_tree(tmp_path, SCRIPT.format(n="twice", key="schedule", when="*:00") + SCRIPT.format(n="unheard", key="schedule", when="*:00"))
+    for job, ago, result, delivery in (("twice", 7200, "cut", "alert"), ("twice", 7100, "cut", "alert"), ("twice", 7000, "nothing", "silent (no output)"),
+                                       ("unheard", 7200, "did not start", "undelivered: the daemon is not running (OSError)"), ("unheard", 7100, "nothing", "silent (no output)")):
+        led.job_run_add(job=job, kind="script", room="r", planned=now - ago, fired=now - ago, ended=now - ago + 1, result=result, delivery=delivery)
+    led.close()
+    assert doctor.job_review(priv, state, now, units=Units(tmp_path / "units")) == [
+        f"{W.WORKING} job {n}: 1 of its runs in the last day did not start, were cut or are not delivered, the last at {W.clock(now - 7200, now)}; "
+        "`yerk status --full` and the runs' folders say why" for n in ("twice", "unheard")]
+
+
 def test_a_clean_install_has_no_job_finding_and_an_unreadable_jobs_file_or_ledger_is_said(tmp_path):
     from yerk_ai import doctor
     now = time.time()

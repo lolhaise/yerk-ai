@@ -566,6 +566,14 @@ def test_the_approval_gate_holds_then_the_owners_word_releases_it_once_ledgered_
                     "tool_input": {"room": "family", "text": "hi"}})["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+def test_a_held_call_is_told_to_finish_what_does_not_wait_for_the_word():
+    """The word may come while the turn still runs and releases the call there (the test above), so ending the turn at once only stopped the work around it."""
+    model, _ = gates.held("a public post", "git push", "approve", exact="git push origin main")
+    assert model == ("Held: a public post (`git push`) is an external action and runs only after the owner says `approve` in this room. The room has been "
+                     "shown its exact text; do not repeat it. Finish what does not depend on it, then end the turn with one short line that says what waits, "
+                     "and try the same action again once the word is said.")
+
+
 def test_a_bare_approve_never_approves_a_text_hold_and_the_rooms_other_hold_still_is(tmp_path):
     """texting-5: a held text's hold is filed in the report room's name (rule text-thread) and only a word on its card releases
     it; a bare `approve` there approves the room's newest other hold as before, and never a text, older or newer."""
@@ -843,7 +851,7 @@ def test_session_start_posts_a_reset_line_only_when_a_new_session_replaced_one(t
         ("session", "reset-quiet"), ("session", "reset")]
     hk = hooks.settings_for("http://127.0.0.1:9/hook")
     assert {k for k, v in hk.items() if v[0]["hooks"][0]["type"] == "command"} == {     # never http: a sandboxed
-        "UserPromptSubmit", "Stop", "PreToolUse", "PostToolUse", "PostToolUseFailure", "ConfigChange", "SessionStart"}
+        "UserPromptSubmit", "Stop", "PreToolUse", "PostToolUse", "PostToolUseFailure", "ConfigChange", "SessionStart", "PreCompact"}
 
 
 def test_session_start_posts_no_reset_line_for_a_room_moved_on_purpose(tmp_path):
