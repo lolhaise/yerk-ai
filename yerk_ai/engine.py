@@ -36,6 +36,7 @@ from typing import IO, Any, Callable
 
 from . import hidden, words
 from .accounts import Account, account_env
+from .cgroups import Groups, into
 from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, write_private
 from .ledger import Ledger
 from .lifted.classify import Failure, FailureTable
@@ -494,12 +495,13 @@ class RoomProcess:
     # each side question out, by its request id: its asker's own box (side); None before the first and once the stream ended
     sides: dict[str, queue.Queue[dict[str, Any] | None]] | None = None
     _sides_lock = threading.Lock()             # one for every process: held for a look at a table alone, never for a wait
+    groups: Groups | None = None               # the rooms' memory groups (the daemon's): it starts in its room's; None, in yerkd's own
 
     def __init__(self, spec: RoomSpec, account: Account, state: Path, *, ledger: Ledger | None = None,
                  failures: FailureTable | None = None, log: Path | None = None,
                  meters: Callable[[str, dict[str, Any]], None] | None = None, evidence: Any = None,
-                 told: Callable[[str, str], None] | None = None, stopping: threading.Event | None = None):
-        self.spec, self.account, self.state = spec, account, state
+                 told: Callable[[str, str], None] | None = None, stopping: threading.Event | None = None, groups: Groups | None = None):
+        self.spec, self.account, self.state, self.groups = spec, account, state, groups
         self.stopping = stopping               # set while yerkd itself stops (the daemon's): a process that ends then is cut, never failed
         self.told = told                       # (room, line): a line for the machine room by the jobs' alert route (Yerkd.alerted)
         self.projects = account.config_dir / "projects" / project_dir(spec.cwd.resolve())   # its own sessions
@@ -621,8 +623,10 @@ class RoomProcess:
                 self._note({"argv": self.argv(), "account": self.account.name, "session_id": self.session_id})
             err = open(self.stderr_path, "ab")
             self.stderr_from = self.stderr_seen = err.seek(0, os.SEEK_END)   # the file keeps every process's lines; a turn reads its own
-            self.proc = subprocess.Popen(self.argv(), cwd=self.spec.cwd, env={**account_env(self.account), **self.spec.env, "CLAUDE_CODE_MCP_ALLOWLIST_ENV": "1"},
-                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)   # a stdio server: a baseline env, not ours
+            argv, env = self.argv(), {**account_env(self.account), **self.spec.env, "CLAUDE_CODE_MCP_ALLOWLIST_ENV": "1"}   # a stdio server: a baseline env, not ours
+            if self.groups and (group := self.groups.enter(self.spec.room, self)):     # in its room's memory group before it starts
+                argv = into(group, argv, env.get("PATH"))                              # anything: what it starts is born there too
+            self.proc = subprocess.Popen(argv, cwd=self.spec.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)
         err.close()
         threading.Thread(target=self._read, name=f"read-{self.spec.room}", daemon=True).start()
         if fast_reaches(self.spec):
@@ -695,6 +699,10 @@ class RoomProcess:
             box.put(None)
         self.answers.put(None)
         self.events.put((time.time(), None))
+        if self.groups:                           # its room's memory group goes with it, closed or not (its stream ends just before it)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self.proc.wait(EXIT_WAIT)
+            self.groups.leave(self.spec.room, self)
 
     def _to_side(self, ev: dict[str, Any]) -> bool:
         """Whether this control_response is a side question's (its request id SIDE): handed to its asker's own box (side), and one
@@ -1026,6 +1034,8 @@ class RoomProcess:
                     self.proc.kill()
                     rc = self.proc.wait()
             self._note({"exit": rc})
+        if self.groups:                           # one whose start failed too: no process of it holds the group
+            self.groups.leave(self.spec.room, self)
         if self.lock:
             self.lock.release()
         if self.settings_path.name != "settings.json":

@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Coroutine
 from zoneinfo import ZoneInfo
 
-from . import (beat, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
+from . import (beat, cgroups, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
                handoff, hidden, mcp_server, memory, mentions, motion, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
                walls, watch, workers)
 from .walls import SANDBOX, WALL, around, site_packages  # noqa: F401  (moved: walls.py)
@@ -289,6 +289,7 @@ class Yerkd:
         self.handing: set[str] = set()                            # a room whose ask the box's hand command has now (handoff)
         self.hands, self.since = handoff.Units(), time.time()     # the hands' units; this start (an ask row older is rehand's)
         self.stopping = threading.Event()        # set at a stop: a transcripts run pulls and hears no more (transcripts.run)
+        self.groups = cgroups.Groups(dict(self.conf.get("rooms") or {}))   # a memory group for each room, apart from this process's own
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
         self.timing_lock = threading.Lock()
         self.flushing = False
@@ -1216,6 +1217,7 @@ class Yerkd:
         room.cite = self.day_cite                                # a long tail names its oldest exchanges by their lines
         room.told = self.alerted                                 # a restore Claude Code said on a turn's stderr, to the machine room
         room.stopping = self.stopping                            # a turn its own stop ends is a cut, never a failure
+        room.groups = self.groups                                # its processes start in the room's memory group
         self.rooms[name], self.channels[name] = room, channel
         if paged:
             self.page.add_room(room)
@@ -2357,6 +2359,15 @@ class Yerkd:
             return []
         took.withdraw, took.claim, took.stop = self.holds.withdraw, send.claim, send.cancel
         return [link.start(), took.run(), wrote.run(), tcheck.Check(conf, wrote).run(), self.holds.run(), send.run()]
+
+    def killed_told(self, room: str, sid: str) -> str:
+        """The one line that tells a room the kernel stopped processes of its own for memory, on the next message of its bound
+        session and on none after it (Groups.killed); "" with none, and for a copy's own prompt, which must not take it. Its shell
+        saw only `Killed`, and a room told nothing more starts the same run again."""
+        if self.sessions.by_session(sid) != room or not (n := self.groups.killed(room)):
+            return ""
+        log.info("room %s: the kernel stopped %d of its processes for memory, told at this message", room, n)
+        return words.ROOM_KILLED.format(n=n, most=words.size(self.groups.limits["memory.max"]))
 
     def texting_told(self, room: str) -> str:
         """The block in the `report` room's context every turn while [texting] is dry or live (J29): what texting is, that a
@@ -4640,7 +4651,7 @@ class Yerkd:
             return {}
         out = await asyncio.to_thread(hooks.user_prompt_submit, payload, self.state, self.room_confs,
                                       lambda r, p: self.rooms[r].meta_for(p), self.budgets, None, self.recall_for, name, self.rules_news,
-                                      self.taste_for, self.place_for, self.rules_topic, self.texting_told)
+                                      self.taste_for, self.place_for, self.rules_topic, self.texting_told, self.killed_told)
         if out and "hookSpecificOutput" in out and name in self.rooms:
             prompt = str(payload.get("prompt", ""))
             said = self.said_in_turn(name, sid, prompt)
@@ -4972,6 +4983,7 @@ class Yerkd:
                 await asyncio.to_thread(room.idle_compact)     # first: a room it holds is busy, so the reap leaves it open (a copy holds nothing)
                 await asyncio.to_thread(room.reap_idle)
                 await asyncio.to_thread(room.moved_sweep)      # a move past its days, or gone back: its record and copy go
+            await asyncio.to_thread(self.groups.sweep)         # a room's memory group that something it started outlived it in
             try:
                 await self.workers.reconcile()         # the backstop for a missed watch event
             except Exception:

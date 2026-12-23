@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import addons, backup, deploy, docs, emails, files, gates, hooks, jobs, logins, memindex, memory, paycards, pictures, retention, status, texts, words
+from . import addons, backup, cgroups, deploy, docs, emails, files, gates, hooks, jobs, logins, memindex, memory, paycards, pictures, retention, status, texts, words
 from . import shape as rule_shape                      # the check named "rule shape"; "layout" is the private folder's
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
@@ -545,6 +545,12 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
                       f"{int(e.get('vectors', 0)):,} vectors" + (f" and {held >> 20}M of pinned keyword pages" if held else "")
                       + "; raise MemoryHigh with `systemctl --user edit yerk-index`"] if 0 < got < need + held else [])
 
+    def apart() -> None:                                        # one memory group for yerkd and every room (cgroups.py)
+        at = retention.PROC / str(json.loads((state / "yerkd.json").read_text())["pid"]) if status.alive(state) else None
+        argv = cmd.read_bytes().split(b"\0") if at and (cmd := at / "cmdline").is_file() else []     # another program's pid by now: not said
+        if at and any(a.rpartition(b"/")[2] in deploy.YERKD for a in argv) and not cgroups.handed(at / "cgroup"):
+            found.append(f"{ORANGE} {words.ROOMS_TOGETHER}")
+
     def backfill() -> None:                                     # the meaning backfill failing cycle after cycle (F2)
         e = memory.index_status(m).get("embeddings") or {}
         if e.get("paused") and (n := int(e.get("streak", e.get("failed", 0)))) >= STUCK:     # an index from before streak: failed
@@ -636,7 +642,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
 
     for what, check in (("layout", layout), ("jobs", lambda: found.extend(job_review(private, state, now))),
                         ("workers' problems", lambda: found.extend(worker_problems(state, now))), ("classes", classes), ("tokens", tokens), ("index", index), ("hooks", hooked),
-                        ("modes", modes), ("secrets", leaks), ("browser files", browsers), ("disk", growth), ("workers' disk", plates), ("memory cap", high), ("backfill", backfill),
+                        ("modes", modes), ("secrets", leaks), ("browser files", browsers), ("disk", growth), ("workers' disk", plates), ("memory cap", high), ("rooms' memory", apart), ("backfill", backfill),
                         ("cites", cites), ("code", code), ("rule shape", ruleshape), ("lesson shape", lesson_shape), ("fit", fits),
                         ("moved in", moved), ("backup", backed), ("email name", from_line),
                         ("timers", timers)):

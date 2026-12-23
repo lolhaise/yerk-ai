@@ -260,11 +260,15 @@ def unit_text(template: str, argv: list[str], cwd: str, env: list[str]) -> str:
                   + "ExecStart=" + unit_line(*argv), text)
 
 
+YERKD = (b"yerk_ai.daemon", b"yerkd")                 # yerkd by a word of its command line: its module, its script
+
+
 def unit_of(state: Path, proc: Path = Path("/proc"), main_pid: Callable[[str], str] | None = None, of: str = "yerkd.json",
-            progs: tuple[bytes, ...] = (b"yerk_ai.daemon", b"yerkd")) -> str:
+            progs: tuple[bytes, ...] = YERKD) -> str:
     """The unit the running yerkd is, from its pid (yerkd.json; yerk-index's with `of` its index.json and `progs` its
-    module): the `.service` leaf of its cgroup (/proc/<pid>/cgroup, the unified or name=systemd line) under this
-    user's manager (user@<uid>.service, the one `systemctl --user` talks to), without the suffix, and only when that
+    module): the first `.service` in its cgroup's path (/proc/<pid>/cgroup, the unified or name=systemd line) under this
+    user's manager (user@<uid>.service, the one `systemctl --user` talks to), its last part or not, since yerkd sits in a
+    group under its unit's (cgroups.DAEMON), without the suffix, and only when that
     unit's MainPID is the pid: a yerkd started inside another program's service (a tmux, a gateway) is in its
     cgroup, and a restart of that unit restarts the other program. "" when no yerkd runs on this state folder, the
     pid is another program's by now, or yerkd is not the main process of a user service."""
@@ -278,11 +282,11 @@ def unit_of(state: Path, proc: Path = Path("/proc"), main_pid: Callable[[str], s
         return ""                                       # a pid handed to another program since
     for g in groups:
         ctrl, _, path = g.partition(":")[2].partition(":")
-        *above, leaf = path.split("/")
-        if ctrl in ("", "name=systemd") and leaf.endswith(".service") and leaf != ".service":
-            unit = leaf.removesuffix(".service")
-            if f"user@{os.getuid()}.service" not in above:
+        services = [p for p in path.split("/") if p.endswith(".service") and p != ".service"]
+        if ctrl in ("", "name=systemd") and services:
+            if (manager := f"user@{os.getuid()}.service") not in services[:-1]:
                 return ""                               # the system manager's, or another user's
+            unit = services[services.index(manager) + 1].removesuffix(".service")
             shown = (main_pid or (lambda u: Systemd(u).show("MainPID")))(unit)
             return unit if shown == str(pid) else ""    # yerkd is a child of the unit's own program
     return ""

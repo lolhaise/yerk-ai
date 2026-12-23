@@ -7,7 +7,8 @@ which on a box in use holds transcripts, and the box's own bwrap never runs over
 Every test's ability finds each program its `programs` names, a stand-in in a folder made once: no state line reads which programs the
 box has (a test of the lookup gives its own folder). No test starts the box's own sweep, which a worker's start does with the workers'
 disk nearly full (a test of that start gives its own systemd). Every test's hand runs as the test's own child, never a unit of the box's
-systemd (Hands below): it outlives the daemon object as a unit outlives yerkd, and any still running ends with the test."""
+systemd (Hands below): it outlives the daemon object as a unit outlives yerkd, and any still running ends with the test. Every test's
+yerkd was handed no memory group: none is made for a room in the box's own cgroup tree (tests/test_cgroups.py makes up a tree)."""
 import contextlib
 import gc
 import os
@@ -17,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import abilities, doctor, handoff, science, usage, workers
+from yerk_ai import abilities, cgroups, doctor, handoff, science, usage, workers
 from yerk_ai.channels import page
 
 
@@ -53,6 +54,11 @@ def timers_enabled(monkeypatch):
 def no_sweep(monkeypatch):
     real = workers.systemctl
     monkeypatch.setattr(workers, "systemctl", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "") if "yerk-retention.service" in a else real(*a, **k))
+
+
+@pytest.fixture(autouse=True)
+def no_groups(monkeypatch):
+    monkeypatch.setattr(cgroups, "OWN", Path("/nonexistent/cgroup"))
 
 
 @pytest.fixture(autouse=True)
