@@ -486,7 +486,8 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         """A new room for a person, when the owner asks (a test room, one for someone new): a private Discord channel
         NAME-on-yerk (`name`: lowercase letters, digits, hyphens) with `person` let in (a Discord user id; the owner's own for
         a test the owner plays), sealed, with a new persona and rulebook and the wall of `like`, a person room (default the
-        last one); `voice`, a file of its instructions in your work folder or one your sandbox writes; `who`, one sentence on
+        last one; its shell trusted, its tools and sandbox table too, so none is written into rooms.toml after); `voice`, a
+        file of its instructions in your work folder or one your sandbox writes; `who`, one sentence on
         who the person is to the owner. It answers at once as a rule. `said`: the owner's own words in this turn
         asking it, three or more; none on their standing word for `like`, a room for the owner alone, a few a day, which
         `standing` on or off with `like` and `said` keeps or takes back (no `like`: the list). Say its `line`."""

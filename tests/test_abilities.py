@@ -653,6 +653,20 @@ def test_a_room_asked_for_a_new_channel_to_try_a_room_in_hears_the_new_room_way(
     assert hooks.render_recall([e for e in found if e["key"] == "new-room"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
 
 
+def test_a_room_asked_for_a_new_room_with_the_tools_of_the_room_it_is_made_like_hears_the_like_tools_way(tmp_path):
+    """need-2026-12-23-214: rooms made like a room whose shell is trusted came out with Read, Grep and Glob and no sandbox table,
+    and the lines written into rooms.toml after the make waited for yerkd's next start. Asked that way, a room gets the like-tools
+    entry: the new block holds that room's tools and its own sandbox table, and the room is served with them at once."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("can the spare ones come with the tools of the room it is made like?", y.memory, TAB)
+    assert "like-tools" in [e["key"] for e in found]
+    text = next(e["text"] for e in found if e["key"] == "like-tools")
+    assert "starts with that room's tools and its own sandbox table" in text and "no restart to read one" in text
+    assert "A room made like one with no trusted shell gets Read, Grep and Glob and no table as before" in text
+    assert hooks.render_recall([e for e in found if e["key"] == "like-tools"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    assert "like-tools" in tomllib.loads(table("abilities.toml").read_text())["menu"]["core"]["abilities"]
+
+
 def test_a_room_asked_to_keep_files_in_its_own_folder_hears_the_person_writes_way(tmp_path):
     """need-2026-12-12-187: a person's room, made with Read, Grep and Glob alone, was asked to keep a few files in a folder of
     its work folder and found no tool that writes one. Asked that way, a room gets the person-writes entry: Write and Edit
