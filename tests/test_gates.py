@@ -567,11 +567,12 @@ def test_the_approval_gate_holds_then_the_owners_word_releases_it_once_ledgered_
 
 
 def test_a_held_call_is_told_to_finish_what_does_not_wait_for_the_word():
-    """The word may come while the turn still runs and releases the call there (the test above), so ending the turn at once only stopped the work around it."""
+    """The word may come while the turn still runs and releases the call there (the test above), so ending the turn at once only stopped the work around it.
+    No second action meanwhile: with two held, a plain go-ahead releases neither and a bare approve the newer one."""
     model, _ = gates.held("a public post", "git push", "approve", exact="git push origin main")
     assert model == ("Held: a public post (`git push`) is an external action and runs only after the owner says `approve` in this room. The room has been "
-                     "shown its exact text; do not repeat it. Finish what does not depend on it, then end the turn with one short line that says what waits, "
-                     "and try the same action again once the word is said.")
+                     "shown its exact text; do not repeat it. Finish what needs no such word and try no second external action yet, then end the turn with "
+                     "one short line that says what waits, and try the same action again once the word is said.")
 
 
 def test_a_bare_approve_never_approves_a_text_hold_and_the_rooms_other_hold_still_is(tmp_path):

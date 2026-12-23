@@ -13,7 +13,8 @@
 - `yerk curate` says so when the model declined or ended in an error. Either read as a night with nothing to add.
 - A message cut at Claude Code's hook limit ends with how much was cut and the file that holds the whole, in every room, and a
   recalled line of the room's own that is cut ends in `...`. Both were cut unsaid.
-- A held call tells the room to finish what does not wait for the word before it ends its turn; it said to end the turn at once.
+- A held call tells the room to finish what does not wait for the word before it ends its turn, and to try no second action that
+  would be held too; it said to end the turn at once.
 - The mechanics and the line ahead of a message that comes in mid-turn say one thing: its sender can see it reached the room, and
   a short answer may go out at once with `send`. The mechanics said the sender cannot see it.
 - The note a new session starts with after a safety check stopped a response says that this is what happened, and that it says
