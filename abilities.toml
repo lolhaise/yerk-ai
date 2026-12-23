@@ -3177,6 +3177,26 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["where am i now", "is my location on", "where is the phone now", "am i already there", "why is there no place line"]
 
+# need-2026-12-23-215: a service whose customers each have a sealed room promised them a button that deletes their account. Its
+# script could erase the site's own data, and nothing took the person out of what Yerk keeps: the room's folder, its transcripts,
+# its lines in the shared day logs and the index made from them, the ledger, its saved logins, the messages in its channel.
+[abilities.room-erase]
+state = "built"
+what = "Erases the person in one customer room for real and leaves the room standing as a new one: `yerk room erase ROOM`, a command a script runs with no model, the last step of a \"delete my account\" button."
+how = [
+  "What goes: the room's session, everything in its folder under the state folder (work, inbox, outbox, tmp, context, the assembled logs, its settings), its stream logs, its Claude Code transcripts in every account, the folders of the workers and job runs started for it, what the nightly sweep moved of those into the trash, its saved logins, its rows in every ledger table, its lines in the day logs with the attachment lines under them, the recall index's entries made from those lines and from its inbox with their vectors, and every message in its channel.",
+  "What stays: the room's block in rooms.toml, its layer, its channel and the web sender its override names, so the next person can have it; and every line another room wrote about the person.",
+  "Hard to misuse: only a room named customer-NN-on-yerk that rooms.toml holds, with people and sealed, never an owner's room; with no --go it is a dry run that prints a count a kind and never a word, a name or a path, and writes nothing; `--go ROOM`, the name typed a second time, does it; refused while a turn runs or waits there or a worker runs for it.",
+  "Under a running yerkd the room leaves every table first, so no message reaches it while its files go, and it is served again by a start's own steps once every kind reads back empty: the room that answers next never held a word.",
+  "Safe to run again: each kind is erased by what is there now, so a run that died half way is run again and takes the rest; one that left anything exits 1 and leaves the room unanswered until a run ends clean.",
+  "The last lines say what is left and why: the backups from before, with the night the last one ages out, a layer a restore left in the trash, and the jobs still booked for the room, which `yerk schedule remove` ends.",
+]
+tier = "free"
+needs = "a sealed room named customer-NN-on-yerk; for its channel's messages the bot's token and the Manage Messages permission there"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["delete my account", "erase this customer", "erase a customer room", "forget everything about this person", "what is left after an erase"]
+
 # [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
 
 [menu.browser]
@@ -3417,6 +3437,7 @@ abilities = [
   "remember",
   "retention",
   "room-admin",
+  "room-erase",
   "room-files",
   "room-people",
   "room-settings",
