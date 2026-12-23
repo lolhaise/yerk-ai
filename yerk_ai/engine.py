@@ -625,7 +625,7 @@ class RoomProcess:
             self.stderr_from = self.stderr_seen = err.seek(0, os.SEEK_END)   # the file keeps every process's lines; a turn reads its own
             argv, env = self.argv(), {**account_env(self.account), **self.spec.env, "CLAUDE_CODE_MCP_ALLOWLIST_ENV": "1"}   # a stdio server: a baseline env, not ours
             if self.groups and (group := self.groups.enter(self.spec.room, self)):     # in its room's memory group before it starts
-                argv = into(group, argv, env.get("PATH"))                              # anything: what it starts is born there too
+                argv, env = into(group, argv, env)                                     # anything: what it starts is born there too
             self.proc = subprocess.Popen(argv, cwd=self.spec.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)
         err.close()
         threading.Thread(target=self._read, name=f"read-{self.spec.room}", daemon=True).start()

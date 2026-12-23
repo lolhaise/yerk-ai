@@ -18,11 +18,11 @@ Timeout 10 s. It runs the gates in order (gates.py): hardline, trash (a delete r
 
 ## PostToolUse
 
-Timeout 10 s. It times the call into the tool_times ledger, and a result holding a character a screen does not show (a TAG character, a bidirectional control: hidden.answer) it answers with that result, in its own shape, without them, which the model reads in its place; a result with none goes on as it came.
+Timeout 10 s. It times the call into the tool_times ledger, and a result holding a character a screen does not show (a TAG character, a bidirectional control: hidden.answer) it answers with that result, in its own shape, without them, which the model reads in its place; a result with none goes on as it came; beside either, once, that the kernel stopped processes of the room's for memory (words.ROOM_KILLED), which its next message says when no call came after.
 
 ## PostToolUseFailure
 
-Timeout 10 s. It times the call, and a rewritten delete whose trash command failed is ledgered with one line for the room.
+Timeout 10 s. It times the call, and a rewritten delete whose trash command failed is ledgered with one line for the room; beside the error, the same line on processes stopped for memory.
 
 ## ConfigChange
 

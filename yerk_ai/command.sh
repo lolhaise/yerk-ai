@@ -1,0 +1,1 @@
+: "Yerk AI: a room's shell command goes first when its memory is full (yerk_ai/cgroups.py)"; { read -r _yerk </proc/self/oom_score_adj && [ "$_yerk" -lt 300 ] && echo 300 >|/proc/self/oom_score_adj; unset _yerk; } 2>/dev/null || :

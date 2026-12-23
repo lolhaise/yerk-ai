@@ -1,5 +1,5 @@
 """A memory group (cgroup v2) for each room's processes, apart from yerkd's own, so a room whose shell takes more memory than a
-room is given slows itself or loses a process of its own, and nobody else.
+room is given loses one of its own commands, and nobody else anything.
 
 Two rules of the kernel make the shape. memory.high slows a process by its own group's line and by the line of every group above
 it, so the lines sit on the rooms' groups, with none on the unit. And a group holds processes or hands its controllers to the
@@ -8,6 +8,14 @@ and starts yerkd in one under it, DAEMON (DelegateSubgroup=, systemd 254). Besid
 Code starts and takes it away once no process of the room is left in it. On 2026-12-22 yerkd and its rooms still shared one group
 under one MemoryHigh: one room's browser tests took it there, the kernel slowed all of it, yerkd's event loop too, and with no
 beat for 30 s systemd stopped yerkd and cut every turn that ran.
+
+Whom a kill takes is the kernel's choice: the process with the most memory, its oom_score_adj counted in as so many thousandths of
+all that the full group may hold, swap too. systemd gives every process of a unit the same one, so the largest went, and that could
+be a room's Claude Code, its turn with it, or yerkd, every room with it. So there are three steps, 100 apart: yerkd at 100
+(OOMScoreAdjust= in its unit), a room's Claude Code and its add-ons at 200 (JOIN), each shell command of the room at 300 (COMMAND). A
+step weighs a tenth of what the group may hold, half a GB in a room of 4 GB and 1 GB of swap: a Claude Code larger than every command
+by more than that goes first all the same (one holds 0.2 to 0.33 GB, 2026-12-22). A process may always raise its own; one that stands
+higher already is left where it is.
 
 A yerkd with no such group over it (started by hand, an older systemd, a container) starts its rooms as it did, in its own group,
 and `yerk doctor` says so (handed)."""
@@ -27,13 +35,22 @@ log = logging.getLogger("yerk.cgroups")
 ROOT, OWN = Path("/sys/fs/cgroup"), Path("/proc/self/cgroup")     # cgroup v2's tree; the group this process is in
 DAEMON, ROOM = "daemon", "room-"         # yerkd's own group (units/yerkd.service's DelegateSubgroup); a room's is ROOM and its name
 SIZE, SUFFIXES = re.compile(r"(0|[1-9][0-9]*)([KMGT]?)"), ("", "K", "M", "G", "T")     # a size as systemd reads one, base 1024
-# [rooms] in yerkd.toml: each key's file in a room's group, and its default. A room open and idle holds about 0.5 GB with its
-# add-ons, so only a heavy run meets one
-LIMITS = {"memory_high": ("memory.high", "3G"), "memory_max": ("memory.max", "4G"), "swap_max": ("memory.swap.max", "1G")}
+# [rooms] in yerkd.toml: each key's file in a room's group, and its default, None for no line at all. A room open and idle holds
+# about 0.5 GB with its add-ons, so only a heavy run meets one. No memory.high by default: past it a room is held at a crawl (11 MB in
+# 17 s, measured), its tests fail on their own clocks, a gate's call runs out of time, and nothing tells it why; past memory.max it
+# loses a command at once and is told (daemon.killed_told)
+LIMITS: dict[str, tuple[str, str | None]] = {"memory_high": ("memory.high", None), "memory_max": ("memory.max", "4G"),
+                                             "swap_max": ("memory.swap.max", "1G")}
+# what Claude Code runs ahead of each shell command of the room, in that command's own shell, sandboxed or not (CLAUDE_ENV_FILE; a hook
+# and an add-on never): it raises that shell, and so all the command starts, to 300. One line, since each line of it moves the line
+# numbers in the room's shell errors by one, and with no comment after it, since the command may follow on the same line
+COMMAND = Path(__file__).with_name("command.sh")
 # what a room's Claude Code is started through: this shell writes its own pid into the group, then becomes Claude Code under that
 # pid, so nothing the room starts was ever outside. Popen's preexec_fn would run Python between the fork and the exec, where a lock
-# another of yerkd's threads held stays held for good. A write refused never costs the turn: said on stderr, and it runs in yerkd's
-JOIN = '{ echo $$ >"$0"; } 2>/dev/null || echo "yerk: not in the memory group of its room, in that of yerkd" >&2; exec "$@"'
+# another of yerkd's threads held stays held for good. A write refused never costs the turn: said on stderr, and it runs in yerkd's.
+# On the way it raises itself to 200, over yerkd's 100 and under a command's 300; that refused is said nowhere
+JOIN = ('{ echo $$ >"$0"; } 2>/dev/null || echo "yerk: not in the memory group of its room, in that of yerkd" >&2; '
+        '{ read -r _yerk </proc/self/oom_score_adj && [ "$_yerk" -lt 200 ] && echo 200 >/proc/self/oom_score_adj; } 2>/dev/null; exec "$@"')
 
 
 def size_of(value: Any) -> int | None:
@@ -44,14 +61,18 @@ def size_of(value: Any) -> int | None:
 
 
 def limits(conf: dict[str, Any]) -> dict[str, int]:
-    """[rooms]'s three sizes, in bytes, by the kernel's file each is written to. One that is no size is said in the log and the
-    default used; swap_max alone may be 0, no swap at all: a 0 in either other would stop every room at its start."""
+    """[rooms]'s sizes, in bytes, by the kernel's file each is written to; memory_high's is there only where an install sets it. One
+    that is no size is said in the log and the default used; swap_max alone may be 0, no swap at all: a 0 in either other would stop
+    every room at its start."""
     out: dict[str, int] = {}
     for key, (name, usual) in LIMITS.items():
-        if (n := size_of(value := conf.get(key, usual))) is None or n == 0 and key != "swap_max":
-            log.warning("rooms: %s %r is not a size; a room gets %s", key, value, usual)
+        if (value := conf.get(key, usual)) is None:
+            continue
+        if (n := size_of(value)) is None or n == 0 and key != "swap_max":
+            log.warning("rooms: %s %r is not a size; a room gets %s", key, value, usual or "none")
             n = size_of(usual)
-        out[name] = int(n or 0)
+        if n is not None:
+            out[name] = n
     return out
 
 
@@ -72,12 +93,13 @@ def handed(own: Path) -> bool:
     return False
 
 
-def into(group: Path, argv: list[str], path: str | None) -> list[str]:
-    """`argv` started in `group` (JOIN). Its program is looked for first, on the PATH it will have (`path`): a missing one is the
-    start's own error, as Popen gives it, never a process that starts and ends with code 127."""
-    if shutil.which(argv[0], path=path) is None:
+def into(group: Path, argv: list[str], env: dict[str, str]) -> tuple[list[str], dict[str, str]]:
+    """`argv` and `env` of a Claude Code as it is started in `group` (JOIN), each of its shell commands to run COMMAND first. Its
+    program is looked for before that, on the PATH it will have (`env`'s): a missing one is the start's own error, as Popen gives it,
+    never a process that starts and ends with code 127."""
+    if shutil.which(argv[0], path=env.get("PATH")) is None:
         raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), argv[0])
-    return ["/bin/sh", "-c", JOIN, str(group / "cgroup.procs"), *argv]
+    return ["/bin/sh", "-c", JOIN, str(group / "cgroup.procs"), *argv], {**env, "CLAUDE_ENV_FILE": str(COMMAND)}
 
 
 class Groups:
@@ -99,7 +121,7 @@ class Groups:
                 self.unit = None
 
     def enter(self, room: str, who: object) -> Path | None:
-        """The room's group, its three lines written as it is made, for `who`, a process of the room's about to start; None where
+        """The room's group, its lines written as it is made, for `who`, a process of the room's about to start; None where
         there is none to make it in or the kernel refuses it: that process starts as it did, in yerkd's own group. One that stands is
         taken as it is: writing a line below what a group holds makes the writer take that memory back first, here with every other
         room waiting on the lock."""

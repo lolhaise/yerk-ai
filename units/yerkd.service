@@ -12,14 +12,19 @@
 # hands the unit's group to yerkd, and DelegateSubgroup=daemon (systemd 254 or newer) starts yerkd in `daemon`, a group under it:
 # yerkd and what it runs for itself. Beside it yerkd makes `room-<name>` as a room's Claude Code starts, for that, its add-on
 # servers and all its shell starts, and removes it when the last of them has ended. A room's lines are [rooms] in yerkd.toml: past
-# memory_high (3G) the kernel slows that room, past memory_max (4G) and swap_max (1G) it kills a process of that room, the one
-# using the most, and the room is told. Workers are units of their own. On an older systemd, or with these two lines out, every
-# room runs in yerkd's own group and `yerk doctor` says so.
+# memory_max (4G) and swap_max (1G) the kernel kills a process of that room, and the room is told in the same turn; memory_high, a
+# line that slows a room, is none unless set. Workers are units of their own. On an older systemd, or with these two lines out,
+# every room runs in yerkd's own group and `yerk doctor` says so.
+#
+# OOMScoreAdjust=100: whom a kill takes. The kernel picks the process with the most memory, its oom_score_adj counted in as
+# thousandths of all the full group may hold. systemd gives every process of a user's unit 200, yerkd too, so the largest went, and
+# yerkd is often that one: every room with it. At 100 yerkd goes last; yerkd starts each room's Claude Code and its add-ons at
+# 200 and each shell command of a room at 300, so a command goes first. A user's own systemd stands at 100 and can go no lower.
 #
 # No MemoryHigh here: the kernel slows a process by the line of its own group and of every group above it, so one on the unit
 # slows yerkd with its rooms. At MemoryHigh=4G one room's browser tests did (2026-12-22): no beat for 30 s, and the watchdog
 # stopped yerkd in the middle of a turn. MemoryMax=8G is the hard ceiling over all of them, for a leak or two rooms at their
-# memory_max at once: there the kernel kills the largest process under the unit. An open room at rest is about 500M (its Claude
+# memory_max at once: there the kernel kills a process of a room's, by the same order. An open room at rest is about 500M (its Claude
 # Code 235 to 303 MB, a web server 76 to 141 MB, a hands server 81 to 90 MB, 2026-11-10) and yerkd 250M, so 8G is fifteen of them;
 # past that, raise it. OOMPolicy=continue: a process killed for memory ends alone. systemd's own default, stop, ends the whole
 # unit, yerkd and every room, for one kill anywhere under it.
@@ -49,6 +54,7 @@ PrivateTmp=yes
 Delegate=memory
 DelegateSubgroup=daemon
 OOMPolicy=continue
+OOMScoreAdjust=100
 MemoryMax=8G
 Environment=YERK_PRIVATE=%h/yerk-private
 Environment=YERK_STATE=%h/.local/state/yerk

@@ -2361,12 +2361,13 @@ class Yerkd:
         return [link.start(), took.run(), wrote.run(), tcheck.Check(conf, wrote).run(), self.holds.run(), send.run()]
 
     def killed_told(self, room: str, sid: str) -> str:
-        """The one line that tells a room the kernel stopped processes of its own for memory, on the next message of its bound
-        session and on none after it (Groups.killed); "" with none, and for a copy's own prompt, which must not take it. Its shell
-        saw only `Killed`, and a room told nothing more starts the same run again."""
+        """The one line that tells a room the kernel stopped processes of its own for memory: beside the next tool call of its bound
+        session to come back, so in the turn that ran them, or on its next message when no call came after, and never twice
+        (Groups.killed); "" with none, and for a copy's own call or prompt, which must not take it. Its shell saw only `Killed`, and a
+        room told nothing more starts the same run again."""
         if self.sessions.by_session(sid) != room or not (n := self.groups.killed(room)):
             return ""
-        log.info("room %s: the kernel stopped %d of its processes for memory, told at this message", room, n)
+        log.info("room %s: the kernel stopped %d of its processes for memory, told now", room, n)
         return words.ROOM_KILLED.format(n=n, most=words.size(self.groups.limits["memory.max"]))
 
     def texting_told(self, room: str) -> str:
@@ -4565,7 +4566,10 @@ class Yerkd:
                 if (use := str(payload.get("tool_use_id") or "")) in self.uses and not (failed and room.closing):   # a call let
                     self.uses.discard(use)        # through on a word is back; one the stop itself cut off is not, and may have run
                     await asyncio.to_thread(self.ledger.released_ended, use)
-            return hidden.answer(payload)     # a result with a character a screen does not show, in its own shape without it; a failure's: {}
+            out = hidden.answer(payload)      # a result with a character a screen does not show, in its own shape without it; a failure's: {}
+            if name and (line := await asyncio.to_thread(self.killed_told, name, sid)):     # off the loop: it waits for the groups' lock
+                out = {"hookSpecificOutput": {"hookEventName": event, **out.get("hookSpecificOutput", {}), "additionalContext": line}}
+            return out
         if event == "Stop":
             active, refused = bool(payload.get("stop_hook_active")), False
             reason = room.stop_check(active) if room else None

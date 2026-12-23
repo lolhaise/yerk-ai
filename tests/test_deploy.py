@@ -981,9 +981,17 @@ def test_t5_the_unit_hands_yerkd_a_memory_group_of_its_own_and_no_line_on_the_un
     assert cgroups.DAEMON == said["DelegateSubgroup"]                    # the name yerkd knows its own group by
 
 
-def test_the_unit_file_slows_the_rooms_before_any_ceiling_kills_one():
-    """A room's own lines do it (cgroups.LIMITS), that room's alone: slowed far above what one open at rest holds, well before its
-    ceiling; and one room at its ceiling is half the unit's at most, the hard one, for a leak only."""
+def test_2t4_the_unit_starts_yerkd_under_every_room_in_the_kernels_order_of_a_kill():
+    """At the unit's own ceiling the kernel takes a process of a room's, whose steps are 200 and 300 (cgroups.JOIN and COMMAND), and
+    not yerkd with every room: systemd would start it at 200, where the largest goes, and that was yerkd."""
+    text = (deploy.REPO / "units" / "yerkd.service").read_text()
+    assert re.findall(r"(?m)^OOMScoreAdjust=(.*)$", text) == ["100"]
+    assert text.index("[Service]") < text.index("\nOOMScoreAdjust=") < text.index("[Install]")
+
+
+def test_a_rooms_own_ceiling_is_far_above_an_open_rooms_need_and_met_before_the_units():
+    """The lines a room gets with nothing set (cgroups.LIMITS): none that slows it, a ceiling well above what one open at rest holds;
+    and one room at its ceiling is half the unit's at most, the hard one, for a leak only."""
     from yerk_ai import cgroups
     text = (deploy.REPO / "units" / "yerkd.service").read_text()
     unit = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
@@ -992,8 +1000,8 @@ def test_the_unit_file_slows_the_rooms_before_any_ceiling_kills_one():
         v = re.search(rf"(?m)^{key}=(\d+)([KMG])$", text)
         return int(v[1]) * unit[v[2]] if v else 0
     room = cgroups.limits({})
-    assert room["memory.high"] >= (100 + 5 * 307) << 20                # what yerkd and five open rooms were read at, for one room
-    assert room["memory.max"] >= room["memory.high"] + (1 << 30)
+    assert "memory.high" not in room and "MemoryHigh" not in re.findall(r"(?m)^(\w+)=", text)
+    assert room["memory.max"] >= ((100 + 5 * 307) << 20) + (1 << 30)   # over what yerkd and five open rooms were read at, for one room
     assert size("MemoryMax") >= 2 * room["memory.max"] > 0             # the hard ceiling is for a leak only
 
 

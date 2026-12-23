@@ -49,8 +49,10 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
     "a call that writes a clock time later than now runs and is told the time now beside its result",
     "PostToolUse": "times the call into the tool_times ledger, and a result holding a character a screen does not show (a TAG "
     "character, a bidirectional control: hidden.answer) it answers with that result, in its own shape, without them, which the model "
-    "reads in its place; a result with none goes on as it came",
-    "PostToolUseFailure": "times the call, and a rewritten delete whose trash command failed is ledgered with one line for the room",
+    "reads in its place; a result with none goes on as it came; beside either, once, that the kernel stopped processes of the room's for "
+    "memory (words.ROOM_KILLED), which its next message says when no call came after",
+    "PostToolUseFailure": "times the call, and a rewritten delete whose trash command failed is ledgered with one line for the room; "
+    "beside the error, the same line on processes stopped for memory",
     "ConfigChange": "writes the tamper row (who, what, when, the hashes before and after), never blocks",
     "Stop": "runs the rule checks, no judge, each bouncing the turn once: an image never read, a voice note never transcribed, a "
     "video never watched or a picture never filed; a turn ending with nothing visible; a final text that only reports a filing; a "
