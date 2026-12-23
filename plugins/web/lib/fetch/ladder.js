@@ -18,7 +18,7 @@ import { writtenQuestion } from "./commons.js";
 import { registrableDomain, siteGroupFor } from "./contexts.js";
 import { judgePage } from "./detect.js";
 import { documentKind } from "./document.js";
-import { collapse, extractHtml, extractMarkdown, markdownToText } from "./extract.js";
+import { collapse, extractHtml, extractMarkdown, markdownToText, titlesOf } from "./extract.js";
 import { runSessionRung, wallFromNavError } from "./l3.js";
 import { closeLocalBrowser, localBrowserPresent, localBrowserRung, localBrowserState, localCooldownFor, localFetchRung, localTrawlRung, markLocalBlocked, rememberRead, siteMemoryPlan, takeLocalSlot } from "./local.js";
 import { appendCallLog, hostOf, isPrivateHost, ownBrowserHost, recordUsage, resolveSettings, syncProjectUsage } from "./util.js";
@@ -145,8 +145,13 @@ export function describeWall(wall, told = false) {
   return [`The ladder ended on "${wall}".`, "maybe", "Retry, or open it in the owner's own browser."];
 }
 
+// The clock on reading a page a Browserbase rung brought (extractHtml's `clockMs`): what the climb has left, so a slow page's
+// answer still comes inside the room's limit, which stands 10 s past the climb (tools.mjs `capMs`): 5 s at the least, and the
+// plain-text read's 3 s after them. The free rungs keep 15 s of the climb and more for what follows, and need none.
+const readMs = (left) => Math.max(5000, left());
+
 // ---- one Fetch rung (L1 or L2) ----------------------------------------------
-async function fetchRung({ rung, url, proxies, timeoutMs, settings, apiKey, extractMode, signal, fetchImpl }) {
+async function fetchRung({ rung, url, proxies, timeoutMs, settings, apiKey, extractMode, signal, fetchImpl, left }) {
   const t0 = Date.now();
   let format = settings.fetchFormat;
   let res;
@@ -189,7 +194,7 @@ async function fetchRung({ rung, url, proxies, timeoutMs, settings, apiKey, extr
   const isHtml = /html|xml/.test(ctype) || (!ctype && /^\s*</.test(content));
   let ex;
   if (format === "markdown" && !/^\s*</.test(content)) ex = extractMarkdown(content, { extractMode });
-  else if (isHtml) ex = await extractHtml(content, { url: finalUrl, extractMode });
+  else if (isHtml) ex = await extractHtml(content, { url: finalUrl, extractMode, clockMs: readMs(left) });
   else {
     // JSON, plain text, markdown served by the site: pass through as-is.
     const text = collapse(content);
@@ -209,7 +214,7 @@ async function fetchRung({ rung, url, proxies, timeoutMs, settings, apiKey, extr
 }
 
 // ---- L3 ---------------------------------------------------------------------
-async function sessionRung({ url, hostname, settings, apiKey, projectId, extractMode, budgetMs, signal, fetchImpl, blockPictures = false, proxies }) {
+async function sessionRung({ url, hostname, settings, apiKey, projectId, extractMode, budgetMs, signal, fetchImpl, blockPictures = false, proxies, left }) {
   const t0 = Date.now();
   const run = await runSessionRung({ base: settings.apiBaseUrl, apiKey, projectId, url, hostname, settings, budgetMs, signal, fetchImpl, blockPictures, proxiesOverride: proxies });
   const ms = Date.now() - t0;
@@ -224,7 +229,7 @@ async function sessionRung({ url, hostname, settings, apiKey, projectId, extract
     const wall = wallFromNavError(p.navError);
     return { rung: "L3", ok: false, wall, outcome: `nav:${wall}`, status: p.status, ms, ...extra };
   }
-  let ex = await extractHtml(p.html || "", { url: p.finalUrl || url, extractMode });
+  let ex = await extractHtml(p.html || "", { url: p.finalUrl || url, extractMode, clockMs: readMs(left) });
   // Rendered innerText beats a weak Readability pass on app-like pages.
   const inner = collapse(p.innerText || "");
   if (inner.length > (ex.articleChars || 0) * 1.5 && inner.length > 200) {
@@ -238,7 +243,7 @@ async function sessionRung({ url, hostname, settings, apiKey, projectId, extract
   // v2 (2026-09-28 19:5x): test EVERY title candidate, not the first truthy one. On that retailer the live
   // document.title is "General PDP Template | <shop>" while the extracted <title>/og:title reads
   // "undefined | <shop>"; `p.title || ex.title` picked the former and the 04:12 proof stayed red.
-  const titleCandidates = [p.title, ex.title, ...Array.from(String(p.html || "").matchAll(/<title[^>]*>([\s\S]*?)<\/title>/gi), (m) => m[1]), ...Array.from(String(p.html || "").matchAll(/<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']*)["']/gi), (m) => m[1])];
+  const titleCandidates = [p.title, ex.title, ...titlesOf(p.html)];
   if (titleCandidates.some((t) => /^\s*(undefined|null|\[object Object\])\b/i.test(String(t || "")) || /^\s*General PDP Template\b/i.test(String(t || "")))) {
     return { rung: "L3", ok: false, wall: "empty", outcome: "thin:render_empty", status: p.status, ms, ...extra };
   }
@@ -496,7 +501,7 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
   // The caller's cap on the whole climb, when it is the tighter one (tools.mjs: 10 s inside the room's limit on this server).
   let total = Math.min(settings.totalMaxSeconds * 1000, executionContext?.capMs || Infinity);
   const left = () => total - (clock() - startedTick);
-  const common = { url, settings, apiKey: creds.apiKey, extractMode, signal, fetchImpl };
+  const common = { url, settings, apiKey: creds.apiKey, extractMode, signal, fetchImpl, left };
 
   // l3FirstHosts (2026-09-27): sites that serve a JavaScript shell with enough boilerplate to pass every
   // text check (a retailer's product pages: a 70 KB "General PDP Template" whose only text is the
@@ -647,7 +652,7 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
     // host's memory says proxies were needed (until its daily retry) or the proxied pass would lose its time.
     if (settings.l3NoProxyFirst && !proxiesNeeded && left() > settings.l3NoProxyReserveMs + 15000) {
       const budgetMs = Math.min(settings.l3NoProxyMaxSeconds * 1000, left() - settings.l3NoProxyReserveMs);
-      const r3n = guard(guestGate(await sessionRung({ url, hostname: parsed.hostname, settings, apiKey: creds.apiKey, projectId: creds.projectId, extractMode, budgetMs, signal, fetchImpl, blockPictures: false, proxies: false })));
+      const r3n = guard(guestGate(await sessionRung({ url, hostname: parsed.hostname, settings, apiKey: creds.apiKey, projectId: creds.projectId, extractMode, budgetMs, signal, fetchImpl, blockPictures: false, proxies: false, left })));
       r3n.rung = "L3n";
       attempts.push(r3n);
       syncProjectUsage(settings, creds, fetchImpl);
@@ -661,7 +666,7 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
     let blockPictures = settings.l3BlockPictures;
     for (let pass = 0; pass < 2; pass++) {
       const budgetMs = Math.min(settings.l3MaxSeconds * 1000, left() - 1000);
-      const r3 = guard(guestGate(await sessionRung({ url, hostname: parsed.hostname, settings, apiKey: creds.apiKey, projectId: creds.projectId, extractMode, budgetMs, signal, fetchImpl, blockPictures })));
+      const r3 = guard(guestGate(await sessionRung({ url, hostname: parsed.hostname, settings, apiKey: creds.apiKey, projectId: creds.projectId, extractMode, budgetMs, signal, fetchImpl, blockPictures, left })));
       attempts.push(r3);
       r3.settled?.then(() => syncProjectUsage(settings, creds, fetchImpl)).catch(() => {});
       if (r3.ok) {

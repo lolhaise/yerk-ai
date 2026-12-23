@@ -663,6 +663,7 @@ def test_the_turn_end_compaction_waits_for_a_healthy_copy_while_a_turn_still_fit
         say(y, room, "1", "CONTEXT:874665 hello")
         wait_idle(room)
         fork = room.fork
+        started(tmp_path)                                     # the copy's /compact has reached it, whatever the load
         say(y, room, "2", "CONTEXT:917284 and")
         wait_idle(room)
         assert compactions(tmp_path) == 1 and room.fork is fork and not room.busy      # only the copy's /compact

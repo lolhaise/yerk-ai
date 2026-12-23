@@ -19,7 +19,7 @@ import { takeWindow } from "../common.mjs";
 import { readAnswers, writtenQuestion } from "./commons.js";
 import { detectChallenge, judgePage, saysNotThere } from "./detect.js";
 import { DOCUMENT_CAP, documentKind, mayBeDocument } from "./document.js";
-import { collapse, extractHtml } from "./extract.js";
+import { collapse, extractHtml, titlesOf } from "./extract.js";
 import { isPrivateHost, ownBrowserHost, readJson, recordUsage, sleep, writeJsonAtomic } from "./util.js";
 
 const CHROME_MAJOR = "146";
@@ -220,7 +220,7 @@ export async function judgeRendered({ p, url, settings, extractMode, rung }) {
     ex = { ...ex, content: extractMode === "text" ? inner : inner.split("\n").filter(Boolean).join("\n\n"), articleChars: inner.length, extractor: "innertext" };
   }
   const judged = judgePage({ status: p.status, html: p.html || "", finalUrl: p.finalUrl || url, ex, minVisibleChars: settings.minVisibleChars, hardFloor: settings.minVisibleCharsHard });
-  const titleCandidates = [p.title, ex.title, ...Array.from(String(p.html || "").matchAll(/<title[^>]*>([\s\S]*?)<\/title>/gi), (m) => m[1]), ...Array.from(String(p.html || "").matchAll(/<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']*)["']/gi), (m) => m[1])];
+  const titleCandidates = [p.title, ex.title, ...titlesOf(p.html)];
   if (titleCandidates.some((t) => /^\s*(undefined|null|\[object Object\])\b/i.test(String(t || "")) || /^\s*General PDP Template\b/i.test(String(t || "")))) {
     return { rung, ok: false, wall: "empty", outcome: "thin:render_empty", status: p.status, verdict: "thin", why: "render_empty", ex, finalUrl: p.finalUrl || url };
   }
