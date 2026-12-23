@@ -1219,7 +1219,8 @@ class Yerkd:
                     compact=(self.window(name), float(s.get("idle_compact_at", 0)), 60 * float(s.get("idle_compact_after", 0)),
                              float(s.get("idle_compact_within", 0))), precompact=float(s.get("precompact_within", 0)),
                     copy=(int(s.get("copy_tail", 12000)), int(s.get("copy_room", 30000))), midturn=midturn,
-                    focus=self.focus(name), pack=lambda: self.first_pack(name))   # built at its write
+                    focus=self.focus(name), pack=lambda: self.first_pack(name),   # built at its write
+                    copy_first=float(s.get("copy_first_at", 0)))
         room.cite = self.day_cite                                # a long tail names its oldest exchanges by their lines
         room.told = self.alerted                                 # a restore Claude Code said on a turn's stderr, to the machine room
         room.stopping = self.stopping                            # a turn its own stop ends is a cut, never a failure

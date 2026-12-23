@@ -18,6 +18,7 @@ One `[rooms.NAME]` table a room; `yerk doctor` names any other key as a typo.
 - `class`: the class the room's day-log lines carry: private, room or shared (default: private in an owner room, room in any other)
 - `compact_focus`: what the room's compactions are told to keep and to let go, the text after /compact (unset: Yerk AI's own, which lists only the messages since the last summary, so a summary does not grow each time; a text here replaces all of it; empty or false: none)
 - `compact_window`: tokens the session keeps before Claude Code compacts (unset: budgets.toml [session]; 0: the model's own)
+- `copy_first_at`: the share of compact_window from which a turn of Yerk AI's own (a note, a watch's finding, a worker's report) waits, five minutes at most, until a copy of the session is compacted and taken, so it runs on the small session; a person's message never waits for it (unset: budgets.toml [session]; 0, the default there: never)
 - `daily_notes`: the room's day-log folder (default memory/daily)
 - `effort`: passed as --effort: low, medium, high, xhigh or max (unset: the model's own default)
 - `gates_off`: the approval rules this owner room does without, by name (gates.py EXTERNAL); an owner room carries [defaults] gates_off unless it sets its own; a room with people refuses the key and keeps every rule

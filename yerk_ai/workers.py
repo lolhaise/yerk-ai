@@ -2848,8 +2848,8 @@ class Workers:
 
     # harness turns: one at a time per room, in order, each alone, when the room is idle
     def ask(self, room: str, msg: Inbound) -> None:
-        """Queue a harness turn for `room`; it runs when the room is idle and no other harness turn
-        of this daemon is running there."""
+        """Queue a harness turn for `room`; it runs when the room is idle, no other harness turn
+        of this daemon is running there and no copy of the room's session is to be waited for (copying)."""
         self.waiting.setdefault(room, []).append(msg)
         self.pump(room)
 
@@ -2857,7 +2857,7 @@ class Workers:
         q, room = self.waiting.get(name), self.rooms.get(name)
         if not q or room is None or self.asked.get(name):
             return
-        if room.idle_reason(self.conf.idle_seconds):
+        if room.idle_reason(self.conf.idle_seconds) or self.copying(q, room):
             return
         msg = q.pop(0)
         done = msg.then
@@ -2874,6 +2874,30 @@ class Workers:
             self.ledger.worker_set(msg.id.removeprefix("relay-"), relay="sent", relay_note=f"inbound {msg.id}")
         room.submit(msg)
         log.info("harness turn %s asked in %s", msg.id, name)
+
+    def copying(self, q: list[Inbound], room: Any) -> bool:
+        """The room's next harness turn waits for a copy of its session (Room.copy_first, a room with `copy_first_at` alone), and
+        the rest of the line behind it. Nothing waits while the line holds a turn a restart cut (its row says it began): that one
+        runs at once on its own whole session, since it was in the middle of something and a summary could lose which step it had
+        done. A report that waits says so in its row."""
+        if not getattr(room, "copy_first_at", 0) or any(self.begun(m) for m in q):
+            return False
+        try:
+            why = room.copy_first(q[0].id)
+        except Exception:                                # a copy is never worth the turn, nor the loop that looks at every room
+            log.exception("room %s: no copy could be made ahead of %s, so it starts", room.name, q[0].id)
+            why = ""
+        if not why:
+            return False
+        wid = q[0].id.removeprefix("relay-")
+        if wid != q[0].id and (self.ledger.worker_get(wid) or {}).get("relay") == "sent":
+            self.ledger.worker_set(wid, relay="waiting", relay_note=f"inbound {q[0].id}, waiting: {why}")
+        return True
+
+    def begun(self, msg: Inbound) -> bool:
+        """A harness turn taken up again: one a restart cut, planned (its row's `cut_turn`) or not (its attempts)."""
+        row = self.ledger.inbound_get(msg.id) or {}
+        return bool(msg.attempt or msg.cut or row.get("attempts") or row.get("cut_turn"))
 
     async def _pumper(self) -> None:
         while True:

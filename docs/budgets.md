@@ -593,6 +593,10 @@ A turn that ends short of that, within `precompact_within` of the window under C
 
 - `copy_room = 30000`
 
+2026-12-23: a turn nobody waits for (Yerk AI's own: a note, a watch's finding, a worker's report) that is next in a session holding this share of its window or more starts only once a copy of the session was made and taken, so it runs on the small session; every one behind it waits too, in its order. A person's message never waits for it: it runs at once on the live session, the copy goes on, and the turn that waits comes after. One copy for one turn, five minutes at most, and a turn taken up again after a restart cut it never waits. On 2026-12-23 a long turn ended at 878,889 of a 1,000,000 window, its copy started at once, and ten such turns ran on the live session in the next 73 s: at 942,184 the copy was dropped and the session compacted with the room held 110 s, a message waiting 75 s of it. A copy there takes 109 s at the median of 19 and 205 s at most, which is the wait's price, so 0, off, is the default and a room's own key in rooms.toml turns it on.
+
+- `copy_first_at = 0`
+
 ## [relay]
 
 A worker's end, told in its room (DESIGN 6, decision 11): the harness line the room's session gets (the outcome, the report path, the report's start) and the most the relay reply may be.

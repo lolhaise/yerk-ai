@@ -39,6 +39,9 @@ adapter's event loop.
   compaction waits for it as long as a turn still fits under the line ([session] copy_room). With a room's
   `precompact_midturn` on (off by default; `log` only says it would), a turn whose call reaches that band mid-turn starts
   the copy at that call (_midturn), its own exchange first in the tail, said to be one request already answered.
+- With a room's `copy_first_at` set (0, off, by default) a turn nobody waits for, Yerk AI's own (a note, a watch's finding, a
+  worker's report), next in a session that holds that share of its window, starts only once the copy that compacts is taken, so
+  it runs on the small session (copy_first; workers.pump holds it). A person's message never waits for it.
 - Each turn owns one card (card.py), fed from the stream; every outbound part carries the turn's
   key. A turn that was sent an image and never read it is bounced once at Stop, naming the file;
   a working turn answering a person that ends with nothing visible in the room bounces once,
@@ -281,6 +284,7 @@ SEED_NO_LAST = "(Yerk AI: the summary's last line speaks of messages kept after 
 MOVE_WHY = "asked to move to a new session"   # yerk room freshen's copy, in the copy's line
 MOVE_TRIES, MOVE_RETRY_S = 3, 600               # the copies an ask makes at most (the command's own try the first), so far apart
 MIDTURN = ("off", "log", "on")            # [session] precompact_midturn: a copy started mid-turn (Room._midturn); off by default
+COPY_FIRST_MOST = 300.0                   # seconds a turn of Yerk AI's own waits for a copy, at most (Room.copy_first)
 
 
 class Channel(Protocol):
@@ -315,7 +319,7 @@ class Room:
                  idle_seconds: float = 1800.0, turn_timeout: float = 900.0, log_dir: Any = None,
                  meters: Meters | None = None, compact: tuple[int, float, float, float] = (0, 0.0, 0.0, 0.0),
                  precompact: float = 0.0, copy: tuple[int, int] = (12000, 30000), midturn: str = "off", focus: str = "",
-                 pack: Callable[[], str] | None = None):
+                 pack: Callable[[], str] | None = None, copy_first: float = 0.0):
         self.name, self.conf, self.spec, self.accounts, self.channel = name, conf, spec, accounts, channel
         self.state, self.ledger, self.failures, self.cooldowns = state, ledger, failures, cooldowns
         self.idle_seconds, self.turn_timeout, self.log_dir, self.meters = idle_seconds, turn_timeout, log_dir, meters
@@ -386,6 +390,8 @@ class Room:
         self.midturn = midturn if midturn in MIDTURN[1:] else "off"   # the copy started mid-turn too (_midturn): log, on, else off
         self.midturn_said, self.midturn_at = False, 0   # ... at most once a turn, and the most a call of this turn started at
         self.midturn_of = ""                      # the key of the turn the copy in flight was made in, mid-turn ("": none)
+        self.copy_first_at = copy_first           # a share of the window from which Yerk AI's own next turn waits for a copy
+        self.first: tuple[str, float, RoomProcess | None] = ("", 0.0, None)   # (copy_first; 0 is off): its id, since when, which copy
         self.exited = threading.Event()           # clear while reap_idle or respec closes the process: _start waits for it,
         self.exited.set()                         # since the closing process holds its session's lock until it is gone
         self.cite: Callable[[str, float], str] | None = None   # a message's day-log cite (the daemon's), for a long tail
@@ -1044,6 +1050,36 @@ class Room:
                 return "a turn was running"
             if self.last_human is not None and now - self.last_human < seconds:
                 return f"a human message {now - self.last_human:.0f} s ago (under {seconds:g} s)"
+        return ""
+
+    def copy_first(self, mid: str, now: float | None = None) -> str:
+        """Why Yerk AI's own next turn (`mid`: a note, a watch's finding, a worker's report) waits, "" when it starts: the session
+        holds `copy_first_at` of its window or more and a copy of it compacts or waits to be taken, so the turn runs on the small
+        session that copy becomes. Asked by the pump, which holds those turns (workers.pump), with the room idle: nobody waits for
+        one, and each that runs meanwhile grows the live session (seen live: ten in 73 s took it from 878,889 to 942,184, nearer
+        Claude Code's line than `copy_room`, so the copy was dropped after 77 s and the session compacted with the room held, a
+        message waiting 75 s). A person's message never comes here: it runs at once (submit), the copy goes on, and the turn that
+        waits comes after it. One copy for one turn and COPY_FIRST_MOST seconds at most: past that, or once its copy failed or was
+        dropped, the turn starts on the live session."""
+        if not self.copy_first_at or not self.window or self.context < self.copy_first_at * self.window:
+            return ""
+        now = time.time() if now is None else now
+        with self.lock:
+            if self.busy or self.queue:           # a message that came since the pump looked
+                return "a turn was running"
+            copy = self.fork or (self.ready[0] if self.ready else None)
+            who, since, its = self.first
+            if who != mid:                        # its first look
+                if copy is None:
+                    return ""
+                self.first = (mid, now, copy)
+                log.info("room %s: %s, a turn of Yerk AI's own, waits for the copy that compacts, the session at %d of its %d tokens",
+                         self.name, mid, self.context, self.window)
+                return "a copy of its session compacts first"
+            if copy is not None and copy is its and now - since < COPY_FIRST_MOST:
+                return "a copy of its session compacts first"
+        log.info("room %s: %s waited %.0f s for a copy and starts on the live session: %s", self.name, mid, now - since,
+                 "the copy failed or was dropped" if copy is None or copy is not its else "the copy is not done")
         return ""
 
     def submit(self, msg: Inbound) -> str:

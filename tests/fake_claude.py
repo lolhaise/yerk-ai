@@ -41,6 +41,15 @@ message and a success result echoing the text. Variations:
   per size, each its message_start with that usage, then its assistant tool_use with it and the tool's result; with
   FAKE_CLAUDE_GROW_GATE set, each call waits after its message_start (up to 20 s) for a line of that file no call used yet
   (FAKE_CLAUDE_GROW_GATE.used counts them, across processes): a turn of several calls whose size grows, held at the test's pace
+- FAKE_CLAUDE_SIZES=<a folder>: each session's size is kept there by its id (a --fork-session's starts at its origin's, CONTEXT:N sets
+  it, a /compact sets it to its post_tokens), so one message grows whatever session it runs on. A line of the message's own starting
+  STEPS:N1,N2,... is a job of that many steps, each one tool call that grows the session by its figure (its message_start, its
+  assistant tool_use, its result), then TELL:N, the answer's own call, which grows it by N (TELL:N alone is a turn with no tool). As a
+  step's tool ends, each line waiting on stdin is taken in: replayed, and named in the answer ("did 1 2, left 3: and also ..."), as
+  Claude Code takes a queued message between two tool calls. One that starts with FAKE_CLAUDE_HANDS_OVER ends the job after that
+  step, what is left kept with the session (a fork takes it along); a line starting with FAKE_CLAUDE_GOES_ON goes on with it, NO_REPLY
+  when nothing is left, and so does the first of the two when it comes as a message of its own. A step waits for the gate above when
+  one is set; a step that ends at FAKE_CLAUDE_TOOL_AT tokens or more waits for a line, 5 s at most
 - a line containing AUTO_COMPACT: before its answer, Claude Code's own compaction inside the turn as 2.1.316 streams it:
   status compacting, FAKE_CLAUDE_COMPACT_SLOW seconds, status null (compact_result success), a compact_boundary (trigger
   auto, post_tokens FAKE_CLAUDE_POST, else 20000)
@@ -342,6 +351,7 @@ def answer(text):
         if os.environ.get("FAKE_CLAUDE_TRANSCRIPT"):
             transcribed(Path(os.environ["FAKE_CLAUDE_TRANSCRIPT"]).read_text().replace("{sid}", sid).replace(
                 "{now}", time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now := time.time())) + f".{int(now * 1000) % 1000:03d}Z"))
+        size(int(os.environ.get("FAKE_CLAUDE_POST") or 20000))
         out({"type": "system", "subtype": "compact_boundary", "session_id": sid, "uuid": str(uuid.uuid4()),
              "compact_metadata": {"trigger": "manual", "post_tokens": int(os.environ.get("FAKE_CLAUDE_POST") or 20000)}})
         return result("")                 # 2.1.304 answers /compact with no text (the live ledger's rows 513, 514)
@@ -386,6 +396,7 @@ def answer(text):
     reply = "\nNO_REPLY\n" if "READ_ALONG" in text else "echo: " + text
     n = int(text.split("CONTEXT:")[-1].split()[0]) if "CONTEXT:" in text else 0     # the last: a copy's tail ahead names earlier ones
     if n:                                      # the call's size as it starts, ahead of every other event of it
+        size(n)
         out(started({"input_tokens": 2, "cache_read_input_tokens": n - 2}))
     out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": reply}}})
     out({"type": "assistant", "message": {"content": [{"type": "text", "text": reply}],
@@ -403,6 +414,18 @@ def started(usage, parent=None):
             "event": {"type": "message_start", "message": {"usage": usage}}}
 
 
+def gated(gate, n):
+    end = time.time() + 20
+    while gate and time.time() < end:          # a line of the gate no call used yet: this call goes on
+        used = Path(gate + ".used")
+        if (len(Path(gate).read_text().splitlines()) if os.path.exists(gate) else 0) > (
+                len(used.read_text().splitlines()) if used.exists() else 0):
+            with open(used, "a") as f:
+                f.write(f"{n}\n")
+            break
+        time.sleep(0.02)
+
+
 def grow(text):
     """GROW:N1,N2,...: one tool call per size ahead of the answer, each held after its message_start while a gate says so."""
     sizes = [int(x) for x in [x for x in text.splitlines() if x.startswith("GROW:")][-1].split()[0][5:].split(",")]
@@ -410,20 +433,83 @@ def grow(text):
     for i, n in enumerate(sizes):
         usage = {"input_tokens": 2, "cache_read_input_tokens": n - 2}
         out(started(usage))
-        end = time.time() + 20
-        while gate and time.time() < end:      # a line of the gate no call used yet: this call goes on
-            used = Path(gate + ".used")
-            if (len(Path(gate).read_text().splitlines()) if os.path.exists(gate) else 0) > (
-                    len(used.read_text().splitlines()) if used.exists() else 0):
-                with open(used, "a") as f:
-                    f.write(f"{n}\n")
-                break
-            time.sleep(0.02)
+        gated(gate, n)
         tid = f"toolu_grow{i}"
         out({"type": "assistant", "session_id": sid, "message": {"content": [
             {"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": f"echo step {i}"}}], "usage": usage}})
         out({"type": "user", "session_id": sid, "message": {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": tid, "content": f"step {i}"}]}})
+
+
+def kept(name, value=None):
+    """FAKE_CLAUDE_SIZES: what the folder keeps of this session under `name`, a fork's its origin's until it has its own; set to `value`."""
+    folder = os.environ.get("FAKE_CLAUDE_SIZES")
+    if folder and value is not None:
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        Path(folder, f"{sid}.{name}").write_text(json.dumps(value))
+    origin = Path(argv[argv.index("--resume") + 1]).stem if "--resume" in argv else sid
+    for who in (sid, origin) if folder else ():
+        if (f := Path(folder, f"{who}.{name}")).is_file():
+            return json.loads(f.read_text())
+    return None
+
+
+def size(n=None):
+    return kept("size", n) or 0
+
+
+def taken_in():
+    """Each line waiting on stdin as a tool's run ends, read from the pipe itself as MERGE reads it: replayed, its text back."""
+    got, texts = b"", []
+    while (select.select([sys.stdin], [], [], 0)[0] or got and not got.endswith(b"\n")) and (chunk := os.read(sys.stdin.fileno(), 1 << 16)):
+        got += chunk
+    for x in got.decode().splitlines():
+        if (msg := json.loads(x)).get("type") == "control_request":
+            control(x + "\n", msg)
+            continue
+        replay(msg)
+        texts.append(msg["message"]["content"])
+    return texts
+
+
+def steps(text):
+    """STEPS:N1,N2,... and TELL:N (the last line of the message's own that starts with one), or what a job handed over left."""
+    over, on = (os.environ.get(x) or "\0" for x in ("FAKE_CLAUDE_HANDS_OVER", "FAKE_CLAUDE_GOES_ON"))
+    own = [x for x in text.splitlines() if x.startswith(("STEPS:", "TELL:"))]
+    if own:
+        said = dict(x.split(":", 1) for x in own[-1].split() if x.startswith(("STEPS:", "TELL:")))
+        todo, tell = [[i, int(x)] for i, x in enumerate(filter(None, said.get("STEPS", "").split(",")), 1)], int(said.get("TELL") or 0)
+    elif text.split("\n\n")[-1].startswith((over, on)) and (left := kept("left")):
+        todo, tell = left
+    else:
+        todo, tell = [], None
+    kept("left", [])
+    did, also, gate = [], [], os.environ.get("FAKE_CLAUDE_GROW_GATE", "")
+    while todo:
+        i, grows = todo.pop(0)
+        usage = {"input_tokens": 2, "cache_read_input_tokens": size(size() + grows) - 2}
+        out(started(usage))
+        out({"type": "assistant", "session_id": sid, "message": {"content": [
+            {"type": "tool_use", "id": f"toolu_step{i}", "name": "Bash", "input": {"command": f"echo step {i}"}}], "usage": usage}})
+        if gate:
+            gated(gate, size())
+        elif size() >= int(os.environ.get("FAKE_CLAUDE_TOOL_AT") or 1 << 60):
+            select.select([sys.stdin], [], [], 5)
+        out({"type": "user", "session_id": sid, "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": f"toolu_step{i}", "content": f"step {i}"}]}})
+        did.append(i)
+        also += (more := taken_in())
+        if any(x.startswith(over) for x in more):
+            kept("left", [todo, tell])
+            break
+    n = size(size() + (tell or 0) * (not todo))
+    reply = "NO_REPLY" if tell is None else " ".join(["did", *map(str, did)]) + (
+        f", left {' '.join(str(i) for i, _ in todo)}" if todo else "") + "".join(f": and also {x}" for x in also if not x.startswith(over))
+    usage = {"input_tokens": 2, "cache_read_input_tokens": n - 2}
+    out(started(usage))
+    out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": reply}}})
+    out({"type": "assistant", "message": {"content": [{"type": "text", "text": reply}], "usage": usage}})
+    return result(reply)
 
 
 def notice_turn(status, text, tasks=("bg1",)):
@@ -518,6 +604,10 @@ while True:
                     control(more, ask)
     if any(x.startswith("GROW:") for x in text.splitlines()):
         grow(text)
+    if any(x.startswith(("STEPS:", "TELL:")) for x in text.splitlines()) or text.split("\n\n")[-1].startswith(tuple(
+            os.environ.get(x) or "\0" for x in ("FAKE_CLAUDE_HANDS_OVER", "FAKE_CLAUDE_GOES_ON"))):
+        steps(text)
+        continue
     answer(text)
     if "BACKGROUND" in text:                   # the notice turn lands while the room asks nothing
         notice_turn("completed", "The render finished.")
