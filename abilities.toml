@@ -3149,6 +3149,21 @@ free_path = "this is the free path"
 asked_as = ["send it to the other assistant's channel", "post it in its thread", "tell the other bot in that channel",
             "put it in the other assistant's thread", "a note in another channel of the other assistant's"]
 
+[abilities.place-known]
+state = "built"
+what = "An owner room always reads what is known of where the owner's phone is: at a place the owner has named, at none of them, or not known, with how old the last fix is."
+how = [
+  "The `[place]` line comes with every message of the owner's once `yerkd.toml` [location] names a place: `near` a named place, `at no named place` for a fresh fix outside them all, or `not known` with the newest fix's age once it is past `stale_after`, and with no fix on file.",
+  "Never left out: a room handed no line could not tell a phone on the road from a phone that stopped sending, and its only way to learn which was to read the fixes file, coordinates and all.",
+  "A phone silent for two days is the daily doctor's line: the last fix's day and the file's name, the same words each morning, until fixes come again or the table is taken out.",
+  "Only read: the fixes come from the owner's own watcher, which Yerk neither starts nor asks for a fix; no coordinate is said, and no person's room or message gets a word of it.",
+]
+tier = "free"
+needs = "a phone watcher of the owner's own writing fixes to the file `yerkd.toml` [location] names, and a places table that names a place"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["where am i now", "is my location on", "where is the phone now", "am i already there", "why is there no place line"]
+
 # [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
 
 [menu.browser]
@@ -3378,6 +3393,7 @@ abilities = [
   "person-logins",
   "person-writes",
   "pictures",
+  "place-known",
   "plugin-code",
   "prompt-diff",
   "read-memory",

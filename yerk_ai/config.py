@@ -273,7 +273,7 @@ YERKD_WORDS = {
                "embeddings_key": "the provider key file for meaning search (default secrets/openai.key; none there: keywords only)"},
     "location": {"file": "the phone's fixes, one JSON fix a line (ts_iso, lat, lon, speed_mps), only read",
                  "places": "the named places, {\"places\": [{\"label\", \"lat\", \"lon\", \"radius_m\"}]}, only read",
-                 "stale_after": "no place part when the newest fix is older than this (default 3h)"},
+                 "stale_after": "the place part says not known when the newest fix is older than this (default 3h)"},
     "workers": {"root": "where workers' folders go (default <state>/workers)", "cap_minutes": "minutes before a worker is stopped (default 65)",
                 "memory_max": "a worker's memory ceiling, bytes or a whole number with K, M, G or T after it, with no swap past it: "
                               "the kernel kills the process inside the worker using the most memory and the worker goes on; anything "

@@ -593,8 +593,19 @@ WATCH_HELD ="{n} more {findings} held back {since}; the newest is below. "
 WATCH_KIND = "script that tells the room, at most {wakes} turns an hour"     # yerk jobs list, yerk schedule list
 JOB_CARD = "its card stays when the room has nothing to add"     # ... after the kind of a job with card = true
 TELL_NO_ROOM = "room {room!r} is not in rooms.toml, so the watch (deliver = \"tell\") has no room to tell"
-# where the owner is (location.py): an owner room's per-message line, and the day's places as one day-log line
+# where the owner is (location.py): an owner room's per-message line, and the day's places as one day-log line. The line
+# comes with every message once the table names a place: a room handed none cannot tell a phone outside every named place
+# from a phone that stopped sending, and goes reading the fixes itself, so each of the two is said in words
 PLACE = "[place] near {place}, {ago}, {state}"
+PLACE_UNNAMED = "[place] at no named place, {ago}, {state}"
+PLACE_UNKNOWN = "[place] not known: the phone's last fix was {ago}"
+PLACE_NO_FIX = "[place] not known: the phone has sent no fix"
+# the daily doctor's line for a phone that stopped sending (location.stopped): it names the last fix's day, never its age,
+# so it reads the same every morning and the morning diff alerts on it once, then counts it as known
+FEED_STOPPED = ("location: no fix from the phone since {day}, so no room knows where you are; start what writes {file}, "
+                "or take [location] out of yerkd.toml")
+FEED_EMPTY = ("location: no fix from the phone in {file}, so no room knows where you are; start what writes it, "
+              "or take [location] out of yerkd.toml")
 PLACES_DAY = "the owner's places from the phone, first and last fix at each: {stays}"
 
 

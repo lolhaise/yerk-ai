@@ -126,7 +126,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 
 - `file`: the phone's fixes, one JSON fix a line (ts_iso, lat, lon, speed_mps), only read
 - `places`: the named places, {"places": [{"label", "lat", "lon", "radius_m"}]}, only read
-- `stale_after`: no place part when the newest fix is older than this (default 3h)
+- `stale_after`: the place part says not known when the newest fix is older than this (default 3h)
 
 ### [workers]
 
