@@ -463,6 +463,8 @@ The parts every message carries, one cap each: the clock line, the metadata line
 
 2026-10-23: an owner room's `[place]` line, where the owner's phone last was (location.py, yerkd.toml [location]): one short line, "[place] near <a label of the places table>, 7 min ago, stationary", none when the newest fix is past `stale_after` or at no named place, and never in a person's room or on a person's message. The owner's longest label makes it 90; 150 leaves a longer label room (a place line used only when asked went unused).
 
+2026-12-23: the line is no longer left out for those two. A fresh fix at no named place reads "[place] at no named place, 5 min ago, moving", and a newest fix past `stale_after` reads "[place] not known: the phone's last fix was 9 days ago" (with no fix on file, "the phone has sent no fix"). Each is shorter than the longest named line, so 150 stands.
+
 - `place = 150`
 
 ## [hook]

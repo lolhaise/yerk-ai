@@ -2,7 +2,10 @@
 [location]): the `place` line a message to one of your own rooms carries, and the day's places as one line in the day log
 (`yerk location day`, a nightly script job). The fixes file and the places table are only read, and nothing goes to the
 network: a fix is named by the nearest row of the places table whose radius holds it, the way the watcher that writes the
-fixes names them, never by a lookup; a fix at no named place is no place, so no coordinate is ever said or filed."""
+fixes names them, never by a lookup; a fix at no named place is said as that, so no coordinate is ever said or filed.
+The line never goes missing while the table names a place: a phone whose newest fix is too old is said as not known with
+the fix's age, and one silent for SILENT is the daily doctor's line (stopped), so a feed that stopped, broken or switched
+off, is told at the first daily run after SILENT, without a guess at which."""
 from __future__ import annotations
 
 import json
@@ -21,6 +24,7 @@ LABEL, ROLE = "location", "place"     # the day-log line's room label and author
 MOVING_MPS, MOVED_M = 2.0, 150.0      # moving: faster than 2 m/s, or 150 m from the fix before (the watcher's rule)
 GAP = timedelta(minutes=30)           # a stay at one place ends at a gap this long between two of its fixes
 TAIL = 16384                          # bytes read from the end of the fixes file for the newest two
+SILENT = timedelta(days=2)            # no fix for this long is a feed that stopped, never a phone asleep or in the air
 
 
 @dataclass(frozen=True)
@@ -91,20 +95,44 @@ def name(f: Fix, table: list[tuple[str, float, float, float]]) -> str:
     return min(hits)[1] if hits else ""
 
 
-def part(loc: Location | None, room: dict[str, Any], now: datetime) -> str:
-    """An owner room's `place` line: the newest fix's place, how long ago, moving or not; "" in any other room, with no
-    [location] table or no readable file, past `stale_after`, or when the newest fix is at no named place."""
-    if loc is None or str(room.get("privacy", "owner")) != "owner":
-        return ""
+def newest(loc: Location) -> list[Fix]:
+    """The fixes at the file's end, the newest last; none with no readable file. A tail that holds no fix (rows with a time
+    and no point, a watcher's misses) is doubled until one does or the file is read whole, so a phone with a fix on file is
+    never said to have sent none."""
     try:
-        got = fixes(loc.file, TAIL)
+        size, tail = loc.file.stat().st_size, TAIL
+        while not (got := fixes(loc.file, tail)) and tail < size:
+            tail *= 2
+        return got
     except OSError:
+        return []
+
+
+def part(loc: Location | None, room: dict[str, Any], now: datetime) -> str:
+    """An owner room's `place` line: the newest fix's place, how long ago, moving or not; a fresh fix outside every named
+    place said as that, never as a coordinate; and past `stale_after`, or with no fix on file, that the place is not known
+    and how old the newest fix is. A room handed no line could not tell the last two apart. "" in any other room, with no
+    [location] table, and while its places table names no place (nothing to be at)."""
+    if loc is None or str(room.get("privacy", "owner")) != "owner" or not (table := places(loc.places)):
         return ""
-    if not got or now - got[-1].at > loc.stale or not (here := name(got[-1], places(loc.places))):
-        return ""
+    if not (got := newest(loc)):
+        return words.PLACE_NO_FIX
     f, before = got[-1], got[-2] if len(got) > 1 else None
+    if now - f.at > loc.stale:
+        return words.PLACE_UNKNOWN.format(ago=words.since((now - f.at).total_seconds()))
     moving = (f.speed or 0) > MOVING_MPS or (before is not None and metres(f, before.lat, before.lon) > MOVED_M)
-    return words.PLACE.format(place=here, ago=words.ago((now - f.at).total_seconds()), state="moving" if moving else "stationary")
+    return (words.PLACE if (here := name(f, table)) else words.PLACE_UNNAMED).format(
+        place=here, ago=words.ago((now - f.at).total_seconds()), state="moving" if moving else "stationary")
+
+
+def stopped(loc: Location, now: datetime) -> str:
+    """The daily doctor's line for a phone that stopped sending: no fix on file, or the newest older than SILENT; "" while
+    fixes come. Every owner room's line has said `not known` since `stale_after`; this tells the owner, once a day's run,
+    and leaves the cause open: the file cannot say whether what writes it broke or was switched off."""
+    if (got := newest(loc)) and now - got[-1].at <= SILENT:
+        return ""
+    return (words.FEED_STOPPED.format(day=words.short_day(got[-1].at.timestamp()), file=loc.file.name) if got
+            else words.FEED_EMPTY.format(file=loc.file.name))
 
 
 def stays(got: list[Fix], table: list[tuple[str, float, float, float]], on: date, tz: tzinfo) -> list[tuple[datetime, datetime, str]]:

@@ -150,8 +150,8 @@ def test_the_ten_turns_in_line_behind_a_long_one_wait_for_its_copy_and_a_persons
         pumping(y, lambda: all(state(y, m) == "answered" for m in TEN))
         wait_idle(room)
     small = SMALL
-    assert turns(y)[2:] == [(None, "compacted", SMALL), *((m, "ok", small := small + n) for m, n in TEN.items())]
-    assert turns(y)[:2] == [("1", "ok", 878889), ("2", "ok", 880089)]
+    assert turns(y, "ok") == [("1", "ok", 878889), ("2", "ok", 880089), *((m, "ok", small := small + n) for m, n in TEN.items())]
+    assert turns(y, "compacted") == [(None, "compacted", SMALL)]       # its row is stamped as the /compact came back: ahead of "2" or after it
     assert room.context == small == 194740 and bound(tmp_path) == room.rp.session_id != live
     assert compactions(tmp_path) == 1 and not held(caplog) and not lines(caplog, "is dropped")
     assert lines(caplog, f"room {ROOM}: watch-1, a turn of Yerk AI's own, waits for the copy that compacts, the session at 878889 of its "
