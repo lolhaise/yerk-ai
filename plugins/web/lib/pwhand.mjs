@@ -24,6 +24,9 @@
 // for a robot check's box on the page (CODE.look) and, on a load not tapped yet, tap it once (CODE.tap) and look again;
 // a box off the screen on a load not tapped yet is scrolled into it first by the look made once more (CODE.look(true));
 // then the reply goes on with the tick's line first, or as it came when the look found no box to tap.
+// The slide, in the same look and time: a slider check's plain bar the look names (a handle, its target, no picture) is
+// slid once a load by one call more (CODE.slide, browser.mjs tickDrag in STEPS even moves), and the reply opens with how
+// that went; a bar with a picture is left to the room and browser_mouse.
 // The mouse (need 209), with `point` on: one more tool, browser_mouse, answered by this proxy through one call of its own
 // (CODE.point): the pointer moved, clicked, dragged, pressed or let go at a point of the server's current tab, for what
 // no element names (a canvas, a map, a slider, a picture in another site's frame), where browser_click and browser_drag
@@ -34,7 +37,7 @@
 // takes the page's own points as they are. A window of another shape than the picture, or a point off it, is refused in
 // words with nothing pressed. A held pointer goes in a straight line in STEPS even moves, since a page that follows a
 // drag listens for them; nothing in it is made to look like a hand. Refused like any call while a hand holds the tab.
-import { challenge, TICK_MS, tickFrame, tickLook, tickOnce, tickShown } from "./browser.mjs";
+import { challenge, TICK_MS, tickDrag, tickFrame, tickLook, tickOnce, tickShown } from "./browser.mjs";
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 import { hiddenOut } from "./hidden.mjs";
 
@@ -132,7 +135,8 @@ export const CODE = {
   blank: () => shape(`await page.goto("about:blank", { waitUntil: "commit", timeout: 10000 }); ${OK}`),
   // the tick's look (browser.mjs tickLook, its in-page functions its arguments, then its scroll as the literal true when
   // `scroll` is true, else false): the load's key as a URI component (no colon in it), the box's centre or "-:-", then
-  // passed, a picture round and away (a box off the screen) as 1 or 0
+  // passed, a picture round and away (a box off the screen) as 1 or 0; then the slide's part: the slider check's bar
+  // ("plain", "puzzle", "other", or "-" for none) and a plain bar's handle and target, four numbers or four "-"
   // the mouse: the window's size read first, then each point scaled from a picture of it `pw` by `ph` to the page's own
   // points (pw 0: they are the page's already); a window of another shape than the picture answers moved and a point off
   // the window off, nothing pressed; else the action, a held pointer's way in STEPS even moves, and ok with the window's
@@ -149,15 +153,19 @@ export const CODE = {
     if (!Object.hasOwn(acts, action)) throw new Error("not an action");
     return shape(`const v = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); const pw = ${num(pw)}, ph = ${num(ph)}; const size = ":" + v.width + ":" + v.height + ":"; if (pw && Math.abs(v.width * ph - v.height * pw) > 0.02 * v.height * pw) return m + ":moved" + size + m; const at = (x, y) => (pw ? [Math.round((x * v.width) / pw), Math.round((y * v.height) / ph)] : [Math.round(x), Math.round(y)]); const a = at(${num(x)}, ${num(y)}), b = at(${num(tx)}, ${num(ty)}); if ([a, b].some((q) => q[0] < 0 || q[1] < 0 || q[0] > v.width || q[1] > v.height)) return m + ":off" + size + m; ${acts[action]} return m + ":ok" + size + a.join(":") + ":" + b.join(":") + ":" + m;`);
   },
-  look: (scroll) => shape(`const r = await (${tickLook})(page, ${tickFrame}, ${tickShown}, ${challenge}, ${scroll === true ? "true" : "false"}); return m + ":" + [encodeURIComponent(r.key), r.box ? r.box.x : "-", r.box ? r.box.y : "-", r.passed ? 1 : 0, r.round ? 1 : 0, r.away ? 1 : 0].join(":") + ":" + m;`),
+  look: (scroll) => shape(`const r = await (${tickLook})(page, ${tickFrame}, ${tickShown}, ${challenge}, ${scroll === true ? "true" : "false"}); return m + ":" + [encodeURIComponent(r.key), r.box ? r.box.x : "-", r.box ? r.box.y : "-", r.passed ? 1 : 0, r.round ? 1 : 0, r.away ? 1 : 0, r.bar || "-", ...(r.slide ? [r.slide.x, r.slide.y, r.slide.tx, r.slide.ty] : ["-", "-", "-", "-"])].join(":") + ":" + m;`),
+  // the slide's drag (browser.mjs tickDrag): pressed at the handle, on to the target in STEPS even moves, let go there
+  slide: (x, y, tx, ty) => shape(`await (${tickDrag})(page, ${num(x)}, ${num(y)}, ${num(tx)}, ${num(ty)}, ${STEPS}); ${OK}`),
 };
 // The look's answer as CODE.look gives it, as tickOnce reads it; any other answer throws.
 export function looked(text) {
-  const [key, x, y, passed, round, away, ...more] = String(text).split(":");
+  const [key, x, y, passed, round, away, bar, ...to] = String(text).split(":");
   const number = (v) => /^-?[0-9]+(?:\.[0-9]+)?(?:e[-+]?[0-9]+)?$/i.test(v);
   const none = x === "-" && y === "-";
-  if (more.length || !key || !(none || (number(x) && number(y))) || ![passed, round, away].every((v) => v === "0" || v === "1")) throw new Error("the look gave no answer");
-  return { key, box: none ? null : { x: Number(x), y: Number(y) }, passed: passed === "1", round: round === "1", away: away === "1" };
+  const still = to.every((v) => v === "-");
+  if (to.length !== 4 || !key || !(none || (number(x) && number(y))) || ![passed, round, away].every((v) => v === "0" || v === "1") || !["-", "plain", "puzzle", "other"].includes(bar) || !(still || (bar === "plain" && to.every(number)))) throw new Error("the look gave no answer");
+  const [sx, sy, tx, ty] = to.map(Number);
+  return { key, box: none ? null : { x: Number(x), y: Number(y) }, passed: passed === "1", round: round === "1", away: away === "1", slide: still ? null : { x: sx, y: sy, tx, ty }, bar: bar === "-" ? "" : bar };
 }
 // The size of a picture from its first bytes, given as base64: a PNG's from its header, a JPEG's from its first frame
 // header (the first 64 KB are read, past its tables); null for anything else, what is no text included. No picture is
@@ -510,12 +518,14 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
 
   // The tick on a reply of the room's call: held while this proxy's own calls look and tap (their answers never reach the
   // client; TICK_MS at most in all, a refusal or a time run out the could-not line, never an end of the proxy), then sent
-  // on with the line first, the note of a hand's end after it; with no box tapped, as it came.
+  // on with the line first, the note of a hand's end after it; with no box tapped, as it came. The slide in its place,
+  // the same way, where the look found a slider check's plain bar and no box.
   async function held(msg, line, name) {
     ticking++;
     const look = async (scroll) => looked(marked(await run(CODE.look(scroll === true))));
     const tap = async (x, y) => void marked(await run(CODE.tap(x, y)));
-    const t = await tickOnce({ look, tap, tapped, ms: TICK_MS, ...deps.tick }).catch(() => null);
+    const slide = async (x, y, tx, ty) => void marked(await run(CODE.slide(x, y, tx, ty)));
+    const t = await tickOnce({ look, tap, slide, tapped, ms: TICK_MS, ...deps.tick }).catch(() => null);
     ticking--;
     const note = notes.get(msg.id);
     notes.delete(msg.id);

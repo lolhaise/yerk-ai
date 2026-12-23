@@ -2697,6 +2697,26 @@ free_path = "this is the free path"
 asked_as = ["click at a point", "click by x and y", "drag by x and y", "drag by coordinates", "drag on a canvas", "move a slider",
             "drag a picture in a frame", "mouse down and up at a point", "browser_drag has no element to drop on"]
 
+# need-2026-12-23-212: a room sending a filled form met a slider check's plain bar in front of it, a handle to drag to its
+# target with no picture to match, and made no drag, though its browser had a pointer for one: whether to try was left
+# to the room, as a robot check's box was before the browser began to click it.
+[abilities.slider-check]
+state = "built"
+what = "Slides a slider check's plain bar itself, in a room's own browser: when a page shows such a bar (DataDome's: a handle at one end, its target at the other, no picture to match), web_browser, or the web plug-in's hand proxy in front of a room's Playwright MCP server, drags the handle to its target once a page load, one real press, and the answer opens with a line saying how that went; a puzzle with a picture stays the room's to try."
+how = [
+  "The look the browser makes for a robot check's box, after an open, a click or a read in web_browser and on the page each of the room's calls answers from behind the proxy, names the bar too: a frame of the check's own host shown on the page, its handle (an element of class slider or of role slider) and its target (the bar's element of class sliderTarget, else the bar's right end) both on the screen, and no canvas or large image in that frame.",
+  "The slide: the pointer put on the handle's centre, pressed, moved to the target in a straight line of 12 even moves and let go there; then the page is looked at every 250 ms for 8 seconds at most, all of it within the 15 seconds an answer may wait.",
+  "The answer's first line says how it went: the bar went from the page (read the page, and press the form's send again if the form has not gone), a puzzle with a picture showed (the room tries it on that tab), the bar still stood after 8 seconds, or it could not be slid, with why. A check still there after a real try is said as a miss and never handed to a person, the owner included.",
+  "Once a page load, never a second slide on the same load, and a robot check's box on that load keeps its own one click; a bar off the screen on a load not slid yet is scrolled into the window first, and nothing is slid while a tab is on the person's screen.",
+  "It is a plain pointer: no picture is matched, no outside service is asked, nothing about the browser is hidden or changed and no path is made to look like a hand's, so a check that judges how the pointer went may still refuse it, and the line says what the page then showed.",
+]
+tier = "free"
+needs = "web_browser, or a stdio Playwright MCP server in the room's mcp tables with hand = true or tick = true, one that answers browser_run_code_unsafe, and node on the daemon's PATH"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["slider captcha", "slider check", "slide to verify", "slide right to verify", "drag the slider to verify", "slide the bar",
+            "datadome", "slider robot check", "slide puzzle with no picture"]
+
 # need-2026-12-13-191: a room whose person reaches it from a website, on a device of their own at home, was to hand them a
 # tab for a step only they could do, and the hand's link was the view's own address: the box's tailnet or its network,
 # which that device is on neither of. A tunnel alone did not mend it, since the link named the view's own address and a
@@ -3163,6 +3183,7 @@ abilities = [
   "form-hand",
   "browser-hand",
   "browser-mouse",
+  "slider-check",
   "hand-anywhere",
   "bookings-guest",
   "commons-answers",
