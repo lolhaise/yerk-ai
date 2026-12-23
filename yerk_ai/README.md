@@ -7,7 +7,9 @@ The program itself: the Python package behind the `yerk`, `yerkd`, `yerk-index` 
 - `__init__.py`: Marks the folder as the yerk_ai Python package and holds its version number.
 - `accounts.py`: Loads the Claude Code accounts from accounts.toml, rests one that fails and picks the next.
 - `beat.py`: Tells systemd the daemon is alive while its event loop answers, and records when the loop is held up.
+- `cgroups.py`: Gives each room's processes a memory group of their own, and settles which of them is killed first when it is full.
 - `cli.py`: The `yerk` command: every subcommand and its flags.
+- `command.sh`: The one line Claude Code runs ahead of each shell command of a room, so that command is killed for memory first.
 - `config.py`: Where Yerk AI keeps things and how it reads them: its own tables, the private folder, the state folder.
 - `daemon.py`: yerkd, the background service that runs every room, its tools and its hooks.
 - `engine.py`: Runs each room's long-lived Claude Code process and talks to it in Claude Code's headless protocol.

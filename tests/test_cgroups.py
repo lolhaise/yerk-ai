@@ -2,14 +2,19 @@
 yerkd's start readies its unit's group, a room's Claude Code is in its room's group before it starts anything, with the three
 numbers of [rooms], and the group goes once its last process has ended (T1); with no such group over yerkd every room starts as
 before and the doctor says so (T2); a process the kernel killed for memory is told to its room once, at its next message (T4).
-The finder's and the unit file's own tests are in test_deploy.py (T3, T5). Every room, account and folder here is made up."""
+The finder's and the unit file's own tests are in test_deploy.py (T3, T5). Part two, test_2t...: the same line beside the next tool
+call of the turn it fell in (2T1, 2T2), whom a kill takes, a command before Claude Code before yerkd (2T3; the unit's own line, 2T4, in
+test_deploy.py), no line that slows a room unless set (2T5), and yerkd's own minute (2T6). Every room, account and folder is made up."""
 import asyncio
+import contextlib
 import errno
 import json
 import os
 import shutil
 import signal
 import subprocess
+import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from fake_channel import ConsoleChannel
-from yerk_ai import cgroups, context, doctor, hooks, retention, words
+from yerk_ai import cgroups, context, doctor, hidden, hooks, retention, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, rooms
 from yerk_ai.daemon import Yerkd
@@ -110,14 +115,15 @@ def test_t1_yerkds_start_readies_its_units_group_and_a_rooms_claude_code_is_in_i
     until(lambda: not group.exists())
 
 
-def test_t1_with_no_rooms_table_a_room_gets_3_gb_4_gb_and_1_gb_of_swap_and_what_is_no_size_is_said_and_never_written(unit, caplog):
-    usual = {"memory.high": 3 << 30, "memory.max": 4 << 30, "memory.swap.max": 1 << 30}
+def test_t1_with_no_rooms_table_a_room_gets_4_gb_and_1_gb_of_swap_and_what_is_no_size_is_said_and_never_written(unit, caplog):
+    usual = {"memory.max": 4 << 30, "memory.swap.max": 1 << 30}
     assert cgroups.limits({}) == usual and not caplog.text
     assert cgroups.limits({"memory_high": 1 << 30, "memory_max": "2g", "swap_max": 0}) == {
         "memory.high": 1 << 30, "memory.max": 2 << 30, "memory.swap.max": 0} and not caplog.text
     for bad in ("lots", "max", "50%", "1.5G", -1, 0, True, "9" * 30):
-        assert cgroups.limits({"memory_max": bad}) == usual and f"rooms: memory_max {bad!r} is not a size; a room gets 4G" in caplog.text
-        caplog.clear()
+        for key, gets in (("memory_max", "4G"), ("memory_high", "none")):
+            assert cgroups.limits({key: bad}) == usual and f"rooms: {key} {bad!r} is not a size; a room gets {gets}" in caplog.text
+            caplog.clear()
 
 
 def test_t1_the_group_stays_for_a_rooms_second_process_and_goes_when_the_last_ends_by_itself_with_nobody_closing_it(unit, tmp_path):
@@ -145,8 +151,8 @@ def test_t1_a_group_made_for_a_process_about_to_join_is_never_taken_from_under_i
     And a group that stands is not written to again: over a room past its line, that would hold every other room up."""
     groups, group, ending, starting = cgroups.Groups({}), unit / f"room-{ROOM}", object(), object()
     assert groups.enter(ROOM, ending) == group
-    (group / "memory.high").write_text("as it stands")
-    assert groups.enter(ROOM, starting) == group and (group / "memory.high").read_text() == "as it stands"
+    (group / "memory.max").write_text("as it stands")
+    assert groups.enter(ROOM, starting) == group and (group / "memory.max").read_text() == "as it stands"
     groups.leave(ROOM, ending)
     groups.leave(ROOM, ending)                                    # its reader and its close both say so
     groups.sweep()
@@ -313,3 +319,159 @@ def test_t4_the_line_is_a_part_of_its_own_in_what_yerk_map_reads_back_beside_the
     assert context.hook_parts("UserPromptSubmit", said)["killed"] == len(line) and "recall" not in context.hook_parts("UserPromptSubmit", said)
     row = json.loads((tmp_path / "rooms" / ROOM / "assembled.jsonl").read_text().splitlines()[-1])
     assert row["parts"]["killed"] == len(line)
+
+
+# part two
+ADJ = Path("/proc/self/oom_score_adj")       # what the kernel counts onto a process's memory as it picks whom to kill
+linux = pytest.mark.skipif(not ADJ.is_file(), reason="the kernel's order of killing is Linux's")
+
+
+def called(y, event, sid="sid-1", auth=None, **more):
+    """What yerkd's own hook answers as a tool call of the room's came back."""
+    more = more or ({"error": "Exit code 137\nKilled"} if event == "PostToolUseFailure" else {"tool_response": {"stdout": "", "stderr": "Killed"}})
+    return asyncio.run(y.hook({"hook_event_name": event, "session_id": sid, "tool_name": "Bash", "tool_use_id": "toolu_1", **more}, auth))
+
+
+def beside(event, n):
+    return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": KILLED.format(n=n)}}
+
+
+@pytest.mark.parametrize("event", ["PostToolUseFailure", "PostToolUse"])
+def test_2t1_a_kill_is_told_beside_the_next_tool_call_to_come_back_once_and_at_the_next_message_when_none_did(unit, tmp_path, monkeypatch, event):
+    """In the turn that ran the command, whether its call failed (the shell itself killed) or not (a child of it was). One count for both
+    places, read in a thread: a wait for the groups' lock there never holds the event loop."""
+    y = daemon(tmp_path)
+    for name, sid in ((ROOM, "sid-1"), (OTHER, "sid-2")):
+        y.add_room(name, ConsoleChannel())
+        SessionTable(y.state / "sessions.json").bind(name, sid, "one")
+    group, killed, on_loop = unit / f"room-{ROOM}", y.groups.killed, []
+    monkeypatch.setattr(y.groups, "killed", lambda room: on_loop.append(threading.current_thread() is threading.main_thread()) or killed(room))
+    assert called(y, event) == {}                                 # no group yet
+    events(group, 0)
+    assert called(y, event) == {}
+    events(group, 2)
+    assert called(y, event, "sid-2") == {}                        # another room's never
+    assert called(y, event, "sid-copy", {"kind": "room", "room": ROOM}) == {}       # nor a copy of its session compacting: it takes nothing
+    assert called(y, event) == beside(event, 2)
+    assert called(y, event) == {} and told(y) == []
+    events(group, 3)
+    assert told(y) == [KILLED.format(n=1)] and called(y, event) == {}
+    events(group, 5)
+    assert called(y, event) == beside(event, 2) and told(y) == [] == told(y)
+    assert len(on_loop) > 8 and not any(on_loop)
+
+
+def test_2t2_a_result_with_a_character_taken_out_keeps_that_beside_the_line(unit, tmp_path):
+    y = daemon(tmp_path)
+    y.add_room(ROOM, ConsoleChannel())
+    SessionTable(y.state / "sessions.json").bind(ROOM, "sid-1", "one")
+    events(unit / f"room-{ROOM}", 1)
+    got = {"stdout": "a pl" + chr(0x202E) + "an" + chr(0xE0041), "stderr": "Killed", "interrupted": False}
+    clean = {"updatedToolOutput": {"stdout": "a plan", "stderr": "Killed", "interrupted": False}}
+    assert hidden.answer({"hook_event_name": "PostToolUse", "tool_response": got}) == {"hookSpecificOutput": {"hookEventName": "PostToolUse", **clean}}
+    assert called(y, "PostToolUse", tool_response=got)["hookSpecificOutput"] == {**beside("PostToolUse", 1)["hookSpecificOutput"], **clean}
+    assert called(y, "PostToolUse", tool_response=got)["hookSpecificOutput"] == {"hookEventName": "PostToolUse", **clean}
+
+
+@pytest.fixture
+def low():
+    """The test stands where yerkd does under its unit, at 100, for as long as it runs, and gives what it then stands at: the suite is often at
+    200 already, where a raise to 200 would show nothing. The kernel lets a process go down again, but never under what root last gave the
+    session it is of (100 for a user's own systemd). Where that is over 100 the test stays as it is and holds the raises to what they
+    are, never a step down."""
+    was = ADJ.read_text()
+    with contextlib.suppress(PermissionError):
+        ADJ.write_text("100")
+    yield int(ADJ.read_text())
+    ADJ.write_text(was)
+
+
+@linux
+def test_2t3_a_rooms_command_stands_first_in_the_order_of_a_kill_its_claude_code_and_add_ons_next_and_yerkd_last(unit, tmp_path, monkeypatch, low):
+    """What the kernel reads of each, a stand-in Claude Code started by the whole road: the stand-in itself, an add-on it starts, and a
+    command run as Claude Code 2.1.354 runs one, in one shell the text of the file CLAUDE_ENV_FILE names, a line end, the command."""
+    said = tmp_path / "said"
+    (claude := tmp_path / "claude").write_text(f"""#!{sys.executable}
+import json, os, subprocess, sys
+own, ask, ahead = open("{ADJ}").read(), "cat {ADJ}", os.environ.get("CLAUDE_ENV_FILE")
+def run(*argv):
+    p = subprocess.run(argv, capture_output=True, text=True)
+    return p.stdout + p.stderr
+text = open(ahead).read().rstrip() + "\\n" if ahead else ""
+rows = [ahead, own, run("sh", "-c", ask), *(run(sh, "-c", text + ask) for sh in {[s for s in ("bash", "zsh") if shutil.which(s)]})]
+open("{said}.part", "w").write(json.dumps(rows))
+os.rename("{said}.part", "{said}")
+os.execv("{FAKE}", ["{FAKE}", *sys.argv[1:]])
+""")
+    claude.chmod(0o700)
+    monkeypatch.setenv("YERK_CLAUDE", str(claude))
+    for groups, ahead, steps in ((cgroups.Groups({}), str(cgroups.COMMAND), (200, 300)), (None, None, (0, 0))):   # no group: no raise either
+        rp = process(tmp_path, groups)
+        try:
+            rp.start(fresh=True)
+            until(said.is_file)
+            named, *stands = json.loads(said.read_text())
+            most = [f"{max(low, n)}\n" for n in steps]
+            assert (named, stands[:2], set(stands[2:])) == (ahead, [most[0]] * 2, {most[1]})
+            assert rp.ask("the plan for the week", 20).text == "echo: the plan for the week"
+        finally:
+            rp.close()
+        said.unlink()
+    assert ADJ.read_text() == f"{low}\n"                          # yerkd itself stays where its unit put it
+
+
+@linux
+def test_2t3_a_raise_the_kernel_refuses_costs_nothing_and_says_nothing_and_one_that_stands_higher_is_never_let_down(tmp_path):
+    ahead = cgroups.COMMAND.read_text()
+    assert ahead.count("\n") == 1 and "#" not in ahead            # each line more moves the line numbers in a room's shell errors; a
+    (locked := tmp_path / "locked").write_text("100\n")           # comment would take a command that follows on the same line with it
+    locked.chmod(0o400)
+    run = ["bash", "-c", 'echo "it ran, ${_yerk-nothing left}"; echo its own words >&2; exit 3']
+    for at in (locked, tmp_path / "none"):                        # a write refused; no /proc at all
+        for argv in (["sh", "-c", cgroups.JOIN.replace(str(ADJ), str(at)), str(tmp_path / "procs"), *run], [*run[:2], ahead.replace(str(ADJ), str(at)) + run[2]]):
+            p = subprocess.run(argv, capture_output=True, text=True)
+            assert (p.stdout, p.stderr, p.returncode) == ("it ran, nothing left\n", "its own words\n", 3)
+    argv, env = cgroups.into(tmp_path, ["bash", "-c", f"{ahead}cat {ADJ}"], dict(os.environ))
+    p = subprocess.run(["sh", "-c", f'echo 400 >{ADJ}; exec "$@"', "sh", *argv], env=env, capture_output=True, text=True)
+    assert (p.stdout, p.stderr) == ("400\n", "")
+
+
+def test_2t5_no_line_slows_a_room_unless_the_install_sets_one(unit, tmp_path):
+    for n, (table, high) in enumerate((("", None), ('[rooms]\nmemory_max = "2G"\n', None), ('[rooms]\nmemory_high = "3G"\n', str(3 << 30)))):
+        (at := tmp_path / str(n)).mkdir()
+        y, who = daemon(at, table), object()
+        group = y.groups.enter(ROOM, who)
+        lines = {f.name: f.read_text() for f in group.iterdir()}
+        assert lines.pop("memory.high", None) == high and sorted(lines) == ["memory.max", "memory.swap.max"], table
+        y.groups.leave(ROOM, who)
+        assert not group.exists()
+
+
+def test_2t6_yerkds_own_minute_takes_a_group_away_once_what_a_room_left_running_in_it_has_ended(unit, tmp_path, monkeypatch):
+    """Yerkd.reap itself, its minute cut to 0.01 s: the group stands through whole passes while a process is in it, and goes after."""
+    y, group = daemon(tmp_path), unit / f"room-{ROOM}"
+    left = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    group.mkdir()
+    (group / "cgroup.procs").write_text(f"{left.pid}\n")
+    passes, sweep = [], y.groups.sweep
+    monkeypatch.setattr(y.groups, "sweep", lambda: passes.append(sweep()))
+
+    async def minutes():
+        async def come(test):
+            while not test():
+                await asyncio.sleep(0.01)
+        task = asyncio.create_task(y.reap(0.01))
+        try:
+            await asyncio.wait_for(come(lambda: len(passes) > 1), 20)
+            assert group.is_dir() and up(left.pid)
+            left.kill()
+            left.wait()
+            await asyncio.wait_for(come(lambda: not group.exists()), 20)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    try:
+        asyncio.run(minutes())
+    finally:
+        left.kill()
+        left.wait()
