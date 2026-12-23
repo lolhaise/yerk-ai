@@ -302,8 +302,12 @@ async function asServer(page, code) {
 // The person's tap on the element the page's own world names, then their text, through the hand's own code.
 async function person(page, frame, find, text) {
   const box = await (await frame.evaluateHandle(find)).asElement().boundingBox();
-  await asServer(page, CODE.tap(box.x + box.width / 2, box.y + box.height / 2));
-  if (text !== undefined) await asServer(page, CODE.text(text));
+  const tap = () => asServer(page, CODE.tap(box.x + box.width / 2, box.y + box.height / 2));
+  await tap();
+  if (text === undefined) return;
+  // another site's frame takes a tap only once the browser has drawn it, which a person sees and this does not: again until it has the keyboard
+  for (let k = 0; k < 25 && !(await frame.evaluate(() => document.hasFocus())); k++) (await sleep(80), await tap());
+  await asServer(page, CODE.text(text));
 }
 const valueIn = (frame, find) => frame.evaluate(find);
 const pwOf = () => document.getElementById("pw").value;
