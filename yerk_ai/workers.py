@@ -126,7 +126,7 @@ from .engine import CRASHED, Turn, claude_bin, count_of, total_of
 from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
 from .ledger import Ledger
 from .lifted.classify import FailureTable
-from .room import GO_ON, CardText, Inbound, go_on
+from .room import GO_ON, CardText, Inbound, begun, go_on
 from .usage import reset_at
 
 log = logging.getLogger("yerk.workers")
@@ -2854,9 +2854,10 @@ class Workers:
         self.pump(room)
 
     def ask_next(self, room: str, msg: Inbound) -> None:
-        """ask, ahead of every other harness turn in the room's line: what goes on with a long turn that was asked to end (Room._rest).
-        From the room's thread as that turn ends, so it takes its place on the loop, before the pump that end asks for. A /stop that
-        came as the turn ended stops this too; a loop that is gone (yerkd stopping) leaves its row open for the next start."""
+        """ask, ahead of every other harness turn in the room's line but one a restart cut (cut_first): what goes on with a long turn that
+        was asked to end (Room._rest). From the room's thread as that turn ends, so it takes its place on the loop, before the pump that
+        end asks for. A /stop that came as the turn ended stops this too; a loop that is gone (yerkd stopping) leaves its row open for the
+        next start."""
         def first() -> None:
             if getattr(self.rooms.get(room), "stopped", False):
                 self.ledger.inbound_set(msg.id, state="stopped", note="/stop")
@@ -2897,12 +2898,14 @@ class Workers:
             self.waiting.setdefault(name, []).insert(0, msg)
 
     def pump(self, name: str) -> None:
+        """The room, idle, starts one harness turn of its line: the first a restart cut, wherever it stands (cut_first), else the front,
+        unless that one waits for a copy of the session (copying)."""
         q, room = self.waiting.get(name), self.rooms.get(name)
-        if not q or room is None or self.asked.get(name):
+        if not q or room is None or self.asked.get(name) or room.idle_reason(self.conf.idle_seconds):
             return
-        if room.idle_reason(self.conf.idle_seconds) or self.copying(q, room):
+        if (at := self.cut_first(q, room)) is None and self.copying(q, room):
             return
-        msg = q.pop(0)
+        msg = q.pop(at or 0)
         done = msg.then
 
         def then(state: str, ids: list[str], chars: int) -> None:
@@ -2918,12 +2921,21 @@ class Workers:
         room.submit(msg)
         log.info("harness turn %s asked in %s", msg.id, name)
 
+    def cut_first(self, q: list[Inbound], room: Any) -> int | None:
+        """Where the first turn a restart cut stands in the line of a room with `copy_first_at` or `handover_at` (None: none does, or the
+        room has neither and its line keeps its order). It goes ahead of every other, what a long turn left too (ask_next), and never
+        waits for a copy: it runs at once on its own whole session, since it was in the middle of something and a summary could lose
+        which step it had done. The turns come back one at a time after a restart, so one never begun can stand ahead of it (seen
+        live: a note waiting for its copy when the turn that was cut came back behind it. Nothing waited while that one stood in
+        line, so the note and twice what it left ran on the big session, each asked to end at its first step, and the cut one last)."""
+        if not getattr(room, "copy_first_at", 0) and not getattr(room, "handover_at", 0):
+            return None
+        return next((i for i, m in enumerate(q) if begun(self.ledger, m)), None)
+
     def copying(self, q: list[Inbound], room: Any) -> bool:
-        """The room's next harness turn waits for a copy of its session (Room.copy_first, a room with `copy_first_at` alone), and
-        the rest of the line behind it. Nothing waits while the line holds a turn a restart cut (its row says it began): that one
-        runs at once on its own whole session, since it was in the middle of something and a summary could lose which step it had
-        done. A report that waits says so in its row."""
-        if not getattr(room, "copy_first_at", 0) or any(self.begun(m) for m in q):
+        """The turn at the front of the room's line, one never begun (cut_first), waits for a copy of its session (Room.copy_first, a room
+        with `copy_first_at` alone), and the rest of the line behind it. A report that waits says so in its row."""
+        if not getattr(room, "copy_first_at", 0):
             return False
         try:
             why = room.copy_first(q[0].id)
@@ -2936,11 +2948,6 @@ class Workers:
         if wid != q[0].id and (self.ledger.worker_get(wid) or {}).get("relay") == "sent":
             self.ledger.worker_set(wid, relay="waiting", relay_note=f"inbound {q[0].id}, waiting: {why}")
         return True
-
-    def begun(self, msg: Inbound) -> bool:
-        """A harness turn taken up again: one a restart cut, planned (its row's `cut_turn`) or not (its attempts)."""
-        row = self.ledger.inbound_get(msg.id) or {}
-        return bool(msg.attempt or msg.cut or row.get("attempts") or row.get("cut_turn"))
 
     async def _pumper(self) -> None:
         while True:

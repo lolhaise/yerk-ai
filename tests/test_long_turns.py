@@ -92,6 +92,12 @@ def own(y, mid, text, **k):
     y.workers.ask(ROOM, Inbound(mid, "yerk", text, cap=1500, alone=True, **k))
 
 
+def cut(y, mid, **how):
+    """The row a restart leaves of a turn it cut: a planned stop marks it and puts its attempts back, a crash leaves them (`attempts=1`)."""
+    y.ledger.inbound_add(mid, ROOM, {"relay": "worker"}.get(kind := mid.partition("-")[0], kind), "yerk", 9)
+    y.ledger.inbound_set(mid, state="running", **(how or {"cut_turn": "0123456789ab"}))
+
+
 def look(y, n=3):
     """The pump's loop looks at the room `n` times (its 5 s cut short); submit is in the same call, so what it starts has started."""
     for _ in range(n):
@@ -305,7 +311,7 @@ def test_a_copy_that_fails_or_takes_over_five_minutes_lets_the_turn_start_on_the
         assert len(lines(caplog, "starts on the live session: the copy is not done")) == 1
 
 
-def test_a_turn_taken_up_again_after_a_restart_never_waits_nor_does_what_stands_ahead_of_it(y, gate):
+def test_a_turn_taken_up_again_after_a_restart_never_waits_and_goes_ahead_of_one_that_does(y, gate):
     """It was in the middle of something, and a summary could lose which step it had done: it runs at once on its own whole session.
     Its row says it began, whether a planned stop cut it (`cut_turn`, its attempts put back) or a crash did (its attempts)."""
     room = room_in(y)
@@ -326,11 +332,76 @@ def test_a_turn_taken_up_again_after_a_restart_never_waits_nor_does_what_stands_
     assert state(y, "watch-2") == "received" and not room.busy    # one never begun waits,
     y.ledger.inbound_add("note-2", ROOM, "note", "yerk", 9)
     y.ledger.inbound_set("note-2", state="running", cut_turn="0123456789ab")
-    own(y, "note-2", "TELL:6 on with it")                     # until one that began stands in line behind it: both go, in order
+    assert y.workers.copying([*y.workers.waiting[ROOM], Inbound("note-2", "yerk", "TELL:6 on with it", alone=True)], room)
+    own(y, "note-2", "TELL:6 on with it")                     # also while one that began stands behind it: that one goes, at once,
     assert room.busy
-    pumping(y, lambda: state(y, "note-2") == "answered")
+    until(lambda: state(y, "note-2") == "answered")
     wait_idle(room)
-    assert [t[0] for t in turns(y)][-2:] == ["watch-2", "note-2"] and room.rp.session_id == live and room.fork is not None
+    look(y)                                                   # and the one that waits goes on waiting for the same copy
+    assert state(y, "watch-2") == "received" and not room.busy and room.context == 820009
+    assert room.rp.session_id == live and room.fork is not None
+    gate.set()
+    pumping(y, lambda: state(y, "watch-2") == "answered")
+    wait_idle(room)
+    assert [t[0] for t in turns(y, "ok")][-2:] == ["note-2", "watch-2"] and room.rp.session_id != live and room.context == SMALL + 5
+
+
+FOUR = ("note-1", "watch-1", "note-2", "relay-aaaa01")        # a line that formed while a message was answered, in the order they came
+
+
+@pytest.mark.parametrize("cuts, order", [
+    ({"note-2": {}}, ("note-2", "note-1", "watch-1", "relay-aaaa01")),
+    ({"watch-1": {"attempts": 1}, "relay-aaaa01": {}}, ("watch-1", "relay-aaaa01", "note-1", "note-2"))],
+    ids=["the third of four", "the second, by a crash, and the last"])
+def test_a_turn_a_restart_cut_goes_first_from_anywhere_in_the_line_and_the_others_wait_for_one_copy_in_their_order(
+        y, tmp_path, paced, gate, cuts, order):
+    """Those that began go at once on their whole session, in their own order. The others wait for the copy, whatever stood behind them, and
+    run on the small one."""
+    room = room_in(y)
+    say(y, room, "1", "CONTEXT:700000 hello")
+    wait_idle(room)
+    live, n = room.rp.session_id, len(cuts)
+    say(y, room, "2", "STEPS:1000 TELL:0 and this?")
+    for mid in FOUR:
+        if mid in cuts:
+            cut(y, mid, **cuts[mid])
+        own(y, mid, "TELL:10 a line")
+    assert [m.id for m in y.workers.waiting[ROOM]] == list(FOUR)
+    paced()
+    pumping(y, lambda: all(state(y, m) == "answered" for m in cuts))
+    wait_idle(room)
+    look(y)
+    assert not room.busy and room.fork is not None and room.rp.session_id == live
+    assert [state(y, m) for m in order[n:]] == ["received"] * (4 - n)
+    gate.set()
+    pumping(y, lambda: all(state(y, m) == "answered" for m in FOUR))
+    wait_idle(room)
+    assert turns(y, "ok") == [("1", "ok", 700000), ("2", "ok", 701000), *((m, "ok", 701010 + 10 * i) for i, m in enumerate(order[:n])),
+                              *((m, "ok", SMALL + 10 + 10 * i) for i, m in enumerate(order[n:]))]
+    assert compactions(tmp_path) == 1
+
+
+@pytest.mark.parametrize("over, order", [(0, FOUR), (0.65, ("note-2", "note-1", "watch-1", "relay-aaaa01"))],
+                         ids=["neither setting", "handover_at alone"])
+def test_with_neither_setting_the_line_and_the_log_are_the_ones_there_were_whatever_a_restart_cut(y, tmp_path, paced, caplog, over, order):
+    """The same four in a room with neither key, its third cut by a restart: they run in the order they came. Green before this change too.
+    With `handover_at` alone nothing is there to wait for, and the one that was cut goes first all the same."""
+    y.room_confs[ROOM]["handover_at"] = over
+    room = room_in(y, 0)
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        say(y, room, "1", "CONTEXT:700000 hello")
+        wait_idle(room)
+        say(y, room, "2", "STEPS:1000 TELL:0 and this?")
+        cut(y, "note-2")
+        for mid in FOUR:
+            own(y, mid, "TELL:10 a line")
+        paced()
+        pumping(y, lambda: all(state(y, m) == "answered" for m in FOUR))
+        wait_idle(room)
+    assert turns(y) == [("1", "ok", 700000), ("2", "ok", 701000), *((m, "ok", 701010 + 10 * i) for i, m in enumerate(order))]
+    assert [m for m in caplog.messages if m.startswith((f"room {ROOM}:", "harness"))] == [f"harness turn {m} asked in {ROOM}" for m in order]
+    assert compactions(tmp_path) == 0
 
 
 def test_the_share_is_read_as_the_idle_compactions_is_and_under_it_or_at_none_nothing_waits(y, gate, caplog):
@@ -471,6 +542,141 @@ def test_a_long_turn_a_restart_cut_is_taken_up_at_once_asked_to_end_once_and_goe
     assert lines(caplog, f"room {ROOM}: a turn of Yerk AI's own started a call at 655000 of its 1000000 tokens, asked to end after this step")
 
 
+def test_after_a_restart_the_turn_it_cut_goes_first_and_is_the_one_turn_asked_on_the_big_session(
+        long, tmp_path, paced, gate, monkeypatch, caplog):
+    """Seen live, on its sizes. A note's turn had its copy first and was asked to hand over at 650,195; a restart cut it at 656,651. The next
+    yerkd asked another note first, one never begun: it waited, the room's process starting for its copy, and the one that was cut came
+    back into the line behind it. Then nothing waited any more: the other ran on the big session, and so did what it left, twice, each
+    asked to end at its first step. Three turns were asked, three posts went out in two minutes, the session was at 704,753, and the
+    turn that was cut was still in line. Here it goes first, at once on its own session, and is asked at its first step; what it left waits
+    for the one copy and runs on the small session, and the other note after it."""
+    monkeypatch.setenv("FAKE_CLAUDE_HANDS_OVER", "")          # its session was still at the step it was on as the restart came
+    monkeypatch.setenv("FAKE_CLAUDE_POST", "130456")
+    gate.set()
+    room = room_in(long)
+    say(long, room, "1", "CONTEXT:576406 hello")
+    wait_idle(room)
+    own(long, "note-1", "STEPS:519739,6456,1 TELL:0 the long job")
+    pumping(long, lambda: room.handed)
+    own(long, "note-2", "STEPS:20000 TELL:0 the other job")
+    paced()
+    until(lambda: size_of(tmp_path, room) == 656651 and len(room.card.rows) == 2)
+    live = room.rp.session_id
+    assert room.shutdown()
+    wait_idle(room)
+    assert [(r["state"], bool(r["cut_turn"])) for r in map(long.ledger.inbound_get, ("note-1", "note-2"))] == [("running", True), ("received", False)]
+    assert turns(long)[-1][2] == 656651 and compactions(tmp_path) == written(long, HANDS_OVER) == 1
+
+    monkeypatch.setenv("FAKE_CLAUDE_HANDS_OVER", HANDS_OVER)
+    monkeypatch.setenv("FAKE_CLAUDE_POST", "131857")
+    monkeypatch.delenv("FAKE_CLAUDE_GROW_GATE")
+    gate.clear()
+    again, room = restarted(long, tmp_path, chan := Talk())
+    with caplog.at_level(logging.INFO):
+        own(again, "note-2", "STEPS:23797,10915,13390 TELL:0 the other job")
+        assert room.busy and state(again, "note-2") == "received"          # the process starts, for the copy
+        own(again, "note-1", "STEPS:9000,12000,15000 TELL:0 on with it")
+        assert [m.id for m in again.workers.waiting[ROOM]] == ["note-2", "note-1"]
+        pumping(again, lambda: state(again, "note-1") == "answered")
+        wait_idle(room)
+        look(again)
+        assert not room.busy and room.fork is not None and rest(again) == [state(again, "note-2")] == ["received"]    # both wait for it
+        gate.set()
+        pumping(again, lambda: state(again, "note-2") == "answered")
+        wait_idle(room)
+    asked = next(r for r in again.ledger.rows(20) if (r["inbound"] or "").startswith("note-1,"))
+    assert (asked["session_id"], asked["note"]) == (live, "asked to hand over at 665651 of 1000000 tokens")
+    assert turns(again, "ok")[1:] == [(f"note-1,handover-{(key := asked['turn_key'])}", "ok", 665651), (f"go-on-{key}", "ok", 131857 + 27000),
+                                      ("note-2", "ok", 131857 + 27000 + 48102)]
+    assert chan.replies == ["did 1, left 2 3", "did 2 3", "did 1 2 3"]
+    assert written(again, HANDS_OVER) == compactions(tmp_path) == 2 and written(again, GOES_ON) == 1     # one of each since the restart
+    assert not held(caplog)
+
+
+def test_a_turn_a_restart_cut_goes_ahead_of_what_a_long_turn_left(long, paced, gate):
+    """One never begun had started when the turn that was cut came back: it is not taken back, and what it leaves goes to the front of the
+    line, but for the one that was cut."""
+    room = room_in(long)
+    say(long, room, "1", "CONTEXT:490000 hello")
+    wait_idle(room)
+    own(long, "note-2", "STEPS:162000 TELL:0 the job")
+    own(long, "watch-1", "TELL:20 found")
+    cut(long, "note-1")
+    own(long, "note-1", "TELL:700 on with it")
+    until(lambda: room.handed)
+    paced(9)
+    until(lambda: state(long, "note-2") == "answered")
+    wait_idle(room)
+    assert [m.id.partition("-")[0] for m in long.workers.waiting[ROOM]] == ["go", "watch", "note"]
+    look(long, 1)
+    until(lambda: not room.busy)
+    look(long)
+    assert not room.busy and room.fork is not None and state(long, "note-1") == "answered"
+    assert rest(long) == [state(long, "watch-1")] == ["received"]
+    gate.set()
+    pumping(long, lambda: state(long, "watch-1") == "answered")
+    wait_idle(room)
+    assert [(t[0].partition("-")[0], t[2]) for t in turns(long, "ok")] == [
+        ("1", 490000), ("note", 652000), ("note", 652700), ("go", SMALL), ("watch", SMALL + 20)]
+
+
+@pytest.mark.parametrize("starts, steps, asked, said", [
+    (690000, (50000, 49999, 1, 20000), 790000, ["did 1 2 3, left 4", "did 4"]),
+    (650000, (99999, 1, 5000), 750000, ["did 1 2, left 3", "did 3"]),
+    (649999, (1, 5000), 650000, ["did 1, left 2", "did 2"])], ids=["past the level", "at the level", "under it"])
+def test_a_turn_that_starts_past_the_level_with_no_copy_is_asked_once_it_grew_by_a_tenth_of_the_window(
+        long, monkeypatch, paced, starts, steps, asked, said):
+    """Every copy fails here, so each turn runs on the live session. One that starts at the level or past it is not asked at its first step,
+    or it would end there, post, and leave a turn that does the same, a step at a time; one that starts under it is asked at the level.
+    What each leaves starts past the level too, and its one step is far from a tenth of the window: it is not asked."""
+    monkeypatch.setenv("FAKE_CLAUDE_COMPACT_FAIL", "1")
+    room = room_in(long, chan=(chan := Talk()))
+    say(long, room, "1", f"CONTEXT:{starts} hello")
+    wait_idle(room)
+    own(long, "note-1", f"STEPS:{','.join(map(str, steps))} TELL:0 the job")
+    paced(len(steps) - 2)                                     # up to the step it is asked at
+    pumping(long, lambda: room.handed)
+    paced(9)
+    until(lambda: state(long, "note-1") == "answered")
+    row = next(r for r in long.ledger.rows(20) if (r["inbound"] or "").startswith("note-1"))
+    assert row["note"] == f"asked to hand over at {asked} of 1000000 tokens"
+    pumping(long, lambda: rest(long) and rest(long)[0] == "answered")
+    wait_idle(room)
+    assert written(long, HANDS_OVER) == 1 and rest(long) == ["answered"]
+    assert chan.replies[1:] == said and room.context == starts + sum(steps)
+
+
+@pytest.mark.parametrize("how", [{"cut_turn": "0123456789ab"}, {"attempts": 1}], ids=["a planned stop cut it", "a crash did"])
+def test_a_turn_taken_up_again_past_the_level_is_asked_at_its_first_step(long, paced, gate, how):
+    """As before: it is in the middle of its work, on a session of any size, and what it leaves has a copy made for it. The message of a note
+    a crash cut says nothing of it: its row does."""
+    room = room_in(long)
+    say(long, room, "1", "CONTEXT:690000 hello")
+    wait_idle(room)
+    cut(long, "note-1", **how)
+    own(long, "note-1", "STEPS:10000,5000 TELL:0 on with it")
+    until(lambda: room.handed)
+    paced(9)
+    until(lambda: state(long, "note-1") == "answered")
+    wait_idle(room)
+    assert long.ledger.rows(1)[0]["note"] == "asked to hand over at 700000 of 1000000 tokens" and rest(long) == ["received"]
+
+
+def test_a_turn_whose_session_is_small_again_is_asked_at_the_level_wherever_it_started(long, paced):
+    """It starts past the level, and a new session takes the big one's place as it starts: what counts is the session it runs on."""
+    room = room_in(long)
+    say(long, room, "1", "CONTEXT:700000 hello")
+    wait_idle(room)
+    room.fresh_next, live = "(a recap)", room.rp.session_id
+    own(long, "note-1", "STEPS:640000,10000,5000 TELL:0 the job")
+    paced()
+    until(lambda: room.handed)
+    paced(9)
+    until(lambda: state(long, "note-1") == "answered")
+    wait_idle(room)
+    assert room.rp.session_id != live and long.ledger.rows(1)[0]["note"] == "asked to hand over at 650000 of 1000000 tokens"
+
+
 def test_a_turn_is_asked_once_however_many_of_its_calls_start_past_the_level(long, monkeypatch):
     """This session reads the line and works on: it is not asked again, and one message goes on with it all the same."""
     monkeypatch.setenv("FAKE_CLAUDE_HANDS_OVER", "")
@@ -500,10 +706,10 @@ def test_a_turn_that_goes_on_past_the_level_is_asked_like_any_other_and_nothing_
 
 
 def test_a_turn_that_goes_on_only_to_look_ends_there_even_where_no_copy_can_be_made(long, monkeypatch):
-    """Every copy fails, so what goes on runs on the big session: its one look is past the level, so it is asked, and its NO_REPLY says
-    nothing is left. That ends it, or each such turn would bring the next one for good."""
+    """Every copy fails, so what goes on runs on the big session: its one look, a big one, is a tenth of the window past its start, so it is
+    asked, and its NO_REPLY says nothing is left. That ends it, or each such turn would bring the next one for good."""
     monkeypatch.setenv("FAKE_CLAUDE_COMPACT_FAIL", "1")
-    monkeypatch.setenv("FAKE_CLAUDE_LOOKS", "100")
+    monkeypatch.setenv("FAKE_CLAUDE_LOOKS", "100000")
     room = room_in(long, chan=(chan := Talk()))
     say(long, room, "1", "CONTEXT:490000 hello")
     wait_idle(room)
