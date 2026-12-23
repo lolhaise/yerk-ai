@@ -140,6 +140,12 @@ STEP_UNSAID = ("This command came with no `description`, so its row on the room'
 CLOCK_AHEAD = ("{clock}, read as this call came. The call writes a time later than that: a time set down as passed is one read "
                "from a clock, a length of time is two such reads apart, and a time planned ahead stands as it is. Nothing here "
                "needs a reply.")
+# what a room is told beside its next message when the kernel stopped processes of its own for memory (daemon.killed_told), and
+# yerk doctor's line where yerkd has no memory group apart from its rooms' (cgroups.handed)
+ROOM_KILLED = ("[killed] Your last commands went past the memory this room has ({most}), so the system stopped {n} of their "
+               "processes; a shell says only Killed where it did. Run fewer of them at a time.")
+ROOMS_TOGETHER = ("rooms' memory: yerkd has no group apart from its rooms', so one room's heavy commands can slow or stop them "
+                  "all; run it from units/yerkd.service as that file is now (systemd 254 or newer)")
 WHY = {                                   # a failed turn, in plain words: the failure class, else the outcome
     "auth": "the account's login was refused", "quota": "out of usage on every account",
     "transient": "Claude was busy; ask again", "overflow": "the conversation is too long",

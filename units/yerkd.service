@@ -8,16 +8,21 @@
 # Restart=on-failure starts it again. Without them a frozen yerkd stays "active" while no room
 # answers (freezes of up to 61 s went unseen that way), and nothing but a person notices.
 #
-# Memory covers yerkd and the room processes it starts (workers are units of their own). yerkd idled
-# at 89 MB (/status, 2026-10-18) and held 230 MB on 2026-11-10; each open room's Claude Code read 201 to
-# 307 MB here (2026-10-18) and 235 to 303 MB on 2026-11-10, with its add-on servers beside it (a web
-# server 76 to 141 MB, a hands server 81 to 90 MB). So a room with two add-ons is sized at 500M and yerkd
-# at 250M. MemoryHigh=4G is seven such rooms open at once: past it the kernel reclaims and slows the unit,
-# and kills nothing. At 2G a nine-room install sat at its line (2026-11-10: a peak of 2,050 MB, 1,887
-# reclaim events and 333 MB in swap in the 2.5 hours after a start). MemoryMax=8G is the hard ceiling for
-# a leak only: there the OOM killer takes the largest process, a room's Claude Code, mid-turn, so it sits
-# far above what the rooms need. For each room kept open past seven, raise MemoryHigh by 500M and keep
-# MemoryMax at twice it.
+# Memory: one group for yerkd and one for each room, so a room's heavy run never slows yerkd or another room. Delegate=memory
+# hands the unit's group to yerkd, and DelegateSubgroup=daemon (systemd 254 or newer) starts yerkd in `daemon`, a group under it:
+# yerkd and what it runs for itself. Beside it yerkd makes `room-<name>` as a room's Claude Code starts, for that, its add-on
+# servers and all its shell starts, and removes it when the last of them has ended. A room's lines are [rooms] in yerkd.toml: past
+# memory_high (3G) the kernel slows that room, past memory_max (4G) and swap_max (1G) it kills a process of that room, the one
+# using the most, and the room is told. Workers are units of their own. On an older systemd, or with these two lines out, every
+# room runs in yerkd's own group and `yerk doctor` says so.
+#
+# No MemoryHigh here: the kernel slows a process by the line of its own group and of every group above it, so one on the unit
+# slows yerkd with its rooms. At MemoryHigh=4G one room's browser tests did (2026-12-22): no beat for 30 s, and the watchdog
+# stopped yerkd in the middle of a turn. MemoryMax=8G is the hard ceiling over all of them, for a leak or two rooms at their
+# memory_max at once: there the kernel kills the largest process under the unit. An open room at rest is about 500M (its Claude
+# Code 235 to 303 MB, a web server 76 to 141 MB, a hands server 81 to 90 MB, 2026-11-10) and yerkd 250M, so 8G is fifteen of them;
+# past that, raise it. OOMPolicy=continue: a process killed for memory ends alone. systemd's own default, stop, ends the whole
+# unit, yerkd and every room, for one kill anywhere under it.
 #
 # `yerk deploy --unit` moves a daemon started by systemd-run onto this file under its own name, with
 # its command, folder and environment; `yerk deploy` restarts it after that (docs/GUIDE.md, Install as a service).
@@ -41,7 +46,9 @@ KillMode=mixed
 TimeoutStopSec=30
 NoNewPrivileges=yes
 PrivateTmp=yes
-MemoryHigh=4G
+Delegate=memory
+DelegateSubgroup=daemon
+OOMPolicy=continue
 MemoryMax=8G
 Environment=YERK_PRIVATE=%h/yerk-private
 Environment=YERK_STATE=%h/.local/state/yerk

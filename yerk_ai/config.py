@@ -306,6 +306,14 @@ YERKD_WORDS = {
                            "what ended workers left there before its days until 40 percent is free: caches and .trash first, then the big "
                            "folders of those that ended clean, their whole folders, and last those of workers that were cut. "
                            "Taken out again, the workers there are still followed, read and swept (default none)"},
+    "rooms": {"memory_high": "the memory the processes of one room share (its Claude Code, its add-ons, all its shell starts) before "
+                             "the kernel slows them, that room's alone: bytes or a whole number with K, M, G or T after it; anything "
+                             "else is not a size and the default is used (default 3G)",
+              "memory_max": "the memory they share at most, a size as memory_high is: past it the kernel kills a process of that room, "
+                            "the one using the most, never another room's or yerkd's, and the room is told so once, at its next "
+                            "message (default 4G)",
+              "swap_max": "the swap they share beside memory_max, a size too, 0 for none (default 1G). All three hold where yerkd's unit "
+                          "gives it a memory group of its own, as units/yerkd.service does; `yerk doctor` says where it does not"},
     "sites": {"room": "the room that owns the outside site families (yerk_ai/sites.py, `yerk sites`): their largest asks and each "
                       "pause reach it as the lines `yerk sites pending` prints, and it or the owner alone lifts a pause or seeds a "
                       "standing grant. No [sites] table: the keeper is off and every caller runs on its own rules alone (default none)",

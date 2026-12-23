@@ -953,15 +953,48 @@ def test_with_no_status_before_the_deploy_the_proof_wants_every_room_in_rooms_to
     assert f"{words.DONE} rooms served: 2 of 2" in out and f.commit == ids[0]
 
 
+def test_t3_the_finder_reads_the_units_name_wherever_it_stands_in_the_path(tmp_path):
+    """yerkd sits in a group under its unit's (units/yerkd.service, DelegateSubgroup=daemon), and in the unit's own on an older
+    systemd: the unit is the first service under this user's manager, its path's last part or not. A yerkd a system unit runs, or one
+    in a terminal of its own, is in no unit of theirs, and systemd is asked nothing."""
+    (tmp_path / "yerkd.json").write_text(json.dumps({"pid": os.getpid()}))
+    uid, asked = os.getuid(), []
+    app = f"/user.slice/user-{uid}.slice/user" + chr(64) + f"{uid}.service/app.slice"
+
+    def found(path, pid=os.getpid()):
+        asked.clear()
+        return deploy.unit_of(tmp_path, planted_proc(tmp_path, f"0::{path}\n"), lambda u: asked.append(u) or str(pid)), list(asked)
+    for path in (f"{app}/yerkd-test.service/daemon", f"{app}/yerkd-test.service", f"{app}/a.slice/yerkd-test.service/daemon",
+                 f"{app}/yerkd-test.service/room-b.service"):
+        assert found(path) == ("yerkd-test", ["yerkd-test"]), path
+        assert found(path, 1) == ("", ["yerkd-test"]), path              # a child of the unit's own program: never that unit
+    for path in ("/system.slice/yerkd-test.service/daemon", f"{app}/yerkd-test.scope", f"{app}/.service", "/"):
+        assert found(path) == ("", []), path
+
+
+def test_t5_the_unit_hands_yerkd_a_memory_group_of_its_own_and_no_line_on_the_unit_slows_it_with_its_rooms():
+    text = (deploy.REPO / "units" / "yerkd.service").read_text()
+    said = dict(x.split("=", 1) for x in text.splitlines() if "=" in x and not x.startswith("#"))
+    assert (said.get("Delegate"), said.get("DelegateSubgroup"), said.get("OOMPolicy")) == ("memory", "daemon", "continue")
+    assert "MemoryHigh" not in said and (said["MemoryMax"], said["WatchdogSec"]) == ("8G", "30")
+    from yerk_ai import cgroups
+    assert cgroups.DAEMON == said["DelegateSubgroup"]                    # the name yerkd knows its own group by
+
+
 def test_the_unit_file_slows_the_rooms_before_any_ceiling_kills_one():
+    """A room's own lines do it (cgroups.LIMITS), that room's alone: slowed far above what one open at rest holds, well before its
+    ceiling; and one room at its ceiling is half the unit's at most, the hard one, for a leak only."""
+    from yerk_ai import cgroups
     text = (deploy.REPO / "units" / "yerkd.service").read_text()
     unit = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
 
     def size(key):
         v = re.search(rf"(?m)^{key}=(\d+)([KMG])$", text)
         return int(v[1]) * unit[v[2]] if v else 0
-    assert size("MemoryHigh") >= (100 + 5 * 307) << 20                 # yerkd idle plus five rooms at the most read here
-    assert size("MemoryMax") >= 2 * size("MemoryHigh") > 0             # the hard ceiling is for a leak only
+    room = cgroups.limits({})
+    assert room["memory.high"] >= (100 + 5 * 307) << 20                # what yerkd and five open rooms were read at, for one room
+    assert room["memory.max"] >= room["memory.high"] + (1 << 30)
+    assert size("MemoryMax") >= 2 * room["memory.max"] > 0             # the hard ceiling is for a leak only
 
 
 def test_ready_goes_out_only_once_the_port_listens(tmp_path):

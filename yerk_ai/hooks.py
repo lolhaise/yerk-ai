@@ -113,7 +113,7 @@ def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, di
                        recall: Recall | None = None, room: str | None = None, news: Callable[[str, str], str] | None = None,
                        taste: Callable[[str], str] | None = None, place: Callable[[str, datetime], str] | None = None,
                        ride: Callable[[str, str, str, int], tuple[str, list[str]]] | None = None,
-                       texting: Callable[[str], str] | None = None) -> dict[str, Any]:
+                       texting: Callable[[str], str] | None = None, killed: Callable[[str, str], str] | None = None) -> dict[str, Any]:
     sid = str(payload.get("session_id", ""))
     room = room or SessionTable(state / "sessions.json").by_session(sid)
     if room is None or room not in rooms:
@@ -129,6 +129,8 @@ def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, di
                                 place(room, now) if place and sender != "person" else "")    # never on a person's message
     if texting and (block := texting(room)):        # room -> texting's own block, the report room's alone (J29), or ""
         parts.append(context.Part("texting", block, None, context.chars(block)))
+    if killed and (line := killed(room, sid)):      # (room, session) -> what of its own the kernel stopped for memory, once, or ""
+        parts.append(context.Part("killed", line, None, context.chars(line)))
     whole = context.uncapped(budgets)      # [limits] uncapped: no part held to its line, the hook ceiling the one cut
     told, cap = news(room, sid) if news else "", int(budgets["per_message"]["on_hit"]["rules"])     # (room, session) -> the rules block
     rode, jobs = ride(room, sid, said_text, (context.NONE if whole else cap) - context.chars(told) - 1) if ride else ("", [])   # the topic rules it names
