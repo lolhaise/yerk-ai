@@ -41,11 +41,13 @@ adapter's event loop.
   the copy at that call (_midturn), its own exchange first in the tail, said to be one request already answered.
 - With a room's `copy_first_at` set (0, off, by default) a turn nobody waits for, Yerk AI's own (a note, a watch's finding, a
   worker's report), next in a session that holds that share of its window, starts only once a copy was made, compacted and taken,
-  so it runs on the small session (copy_first; workers.pump holds it). A person's message never waits for it.
+  so it runs on the small session (copy_first; workers.pump holds it). A person's message never waits for it, nor does a turn a
+  restart cut, which goes ahead of Yerk AI's others (workers.cut_first).
 - With a room's `handover_at` set (0, off, by default) a long turn Yerk AI's own messages started is asked once, at the first tool
   step of a call that started at that share of the window or more, to finish that step and end (_hand_over: words.HAND_OVER, a line
   written into the running turn as a fold is); what it left goes on by itself as the room's next turn (_rest: words.GO_ON, ahead of
-  Yerk AI's other turns), which copy_first gives a small session. A turn a person's message started is never asked.
+  Yerk AI's other turns but one a restart cut), which copy_first gives a small session. A turn that starts there or past it, no copy
+  having come, is asked a tenth of the window later (_ask_from). A turn a person's message started is never asked.
 - Each turn owns one card (card.py), fed from the stream; every outbound part carries the turn's
   key. A turn that was sent an image and never read it is bounced once at Stop, naming the file;
   a working turn answering a person that ends with nothing visible in the room bounces once,
@@ -299,6 +301,13 @@ def go_on(turn: str, made: str, cap: int = 0) -> Inbound:
     return Inbound(f"{GO_ON}-{turn}", HARNESS, words.GO_ON, cap=cap, alone=True, made=made, held=words.GO_ON_HELD)
 
 
+def begun(ledger: Ledger, m: Inbound) -> bool:
+    """A turn taken up again: one a restart cut, planned (its row's `cut_turn`) or not (its attempts). Read before its message is written
+    again, which clears the first. The row says it for every kind; a note a crash cut comes back with nothing on the message itself."""
+    row = ledger.inbound_get(m.id) or {}
+    return bool(m.attempt or m.cut or row.get("attempts") or row.get("cut_turn"))
+
+
 def asks(m: Inbound) -> bool:
     """The line that asks a running turn to end (Room._hand_over): said into that turn alone, so it has no row and never runs again."""
     return m.sender == HARNESS and m.id.startswith("handover-")
@@ -413,6 +422,7 @@ class Room:
         self.own = False                          # Yerk AI's own messages alone started the result being read
         self.handed: Inbound | None = None        # the line that asked it to end, until a result took it in
         self.handed_at = 0                        # ... and the size it was asked at, for that result's row
+        self.ask_from = 0.0                       # the size from which the running turn is asked (_ask_from)
         self.rest: Inbound | None = None          # what goes on with it, its row written, until its reply is out (_rest)
         self.ask_next: Callable[[str, Inbound], None] | None = None   # that message's way to the head of the line (the daemon's workers)
         self.exited = threading.Event()           # clear while reap_idle or respec closes the process: _start waits for it,
@@ -1974,7 +1984,10 @@ class Room:
         self.card_made.add(self.rp.spec.audience if self.rp else "")   # this turn's thread: the process whose stream it reads
         if self.card.feed(ev) | self._lost(turn, ev):
             self._show()
-        if self.handover_at and self.own and self.handed is None and self.window and turn.reached >= self.handover_at * self.window and (
+        level = self.handover_at * self.window
+        if 0 < turn.reached < level:              # its session is small again: a new one, or Claude Code compacted it inside the turn
+            self.ask_from = level
+        if level and self.own and self.handed is None and turn.reached >= self.ask_from and (
                 ev.get("type") == "assistant" and not ev.get("parent_tool_use_id")
                 and any(c.get("type") == "tool_use" for c in (ev.get("message") or {}).get("content") or [])):
             try:
@@ -2030,8 +2043,18 @@ class Room:
             if self.fork is not None:
                 self.overtook, self.midturn_of = 1, self.turn_key
 
+    def _ask_from(self, batch: list[Inbound]) -> float:
+        """The size from which the turn of `batch`, about to start, is asked to hand over: `handover_at` of the window. One that starts
+        there or past it had no copy (it failed, or took over COPY_FIRST_MOST), so it is asked once it has grown by a tenth of the
+        window: at its first step it would end there, and post, and what it left would do the same, for as long as the copies fail.
+        One taken up again after a restart cut it (begun) is asked from `handover_at` on: what it leaves has a copy made for it."""
+        level = self.handover_at * self.window
+        if not level or self.context < level or any(begun(self.ledger, m) for m in batch):
+            return level
+        return self.context + self.window / 10
+
     def _hand_over(self, turn: Turn) -> None:
-        """A turn Yerk AI's own messages started has a call that started at `handover_at` of the window or more: it is asked, once, to
+        """A turn Yerk AI's own messages started has a call that started at `ask_from` or more (_ask_from): it is asked, once, to
         finish the step it is on and end (words.HAND_OVER), so it ends far from Claude Code's line, and the rest goes on as a turn of
         its own (_rest). Seen live: such turns grew by up to 759,231 tokens, and one ended past the copy's whole band, the room held.
         The line goes to stdin as a fold does, and Claude Code takes it in as that step's tool ends. Written at a tool step alone,
@@ -2111,6 +2134,7 @@ class Room:
             self.to_open, self.stopped, self.turning = {}, False, True
             self.midturn_said, self.midturn_at = False, 0   # a copy mid-turn: at most one a turn (_midturn)
             self.own, self.handed, self.handed_at = all(m.sender == HARNESS for m in batch), None, 0   # and one ask to end (_hand_over)
+            self.ask_from = self._ask_from(batch)
             self.halt.clear()
             self.answering = {m.id for m in batch}
             self.overtook += self.fork is not None   # it runs at once on the live session; a copy compacting goes on (_precompact)
