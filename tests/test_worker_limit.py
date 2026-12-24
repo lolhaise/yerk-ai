@@ -18,7 +18,7 @@ from test_needs_pipeline import host_tmp, pipe, row  # noqa: F401
 from test_people_workers import go, people
 from test_pictures import Rec
 
-from yerk_ai import config, jobs, words
+from yerk_ai import config, jobs, words, workers
 
 FABLE, OPUS = "claude-fable-5-2", "claude-opus-5-5"
 TEXT = "You've reached your Fable limit. Switch to another model"
@@ -188,6 +188,19 @@ def test_a_worker_started_by_hand_is_marked_so_keeps_its_rest_and_is_never_moved
     dies(y, wid)
     assert rests(y, NORTH) == {f"rate_limit:{FABLE}": RESET}
     assert others(y, wid) == [] and rooms["example-room"].lines == [] and relayed(y, wid)
+
+
+# T6b: one started with no card (the tool's `card` false): its room waits on its id and reads how it ended
+def test_a_worker_started_with_no_card_keeps_its_rest_is_never_moved_and_nothing_of_it_is_posted(clocked):  # noqa: F811
+    y, rec, hub, units, rooms, weeks = clocked
+    three(y)
+    wid = start(y, card=False)
+    assert spec(y, wid)["card"] is False
+    dies(y, wid)
+    assert rests(y, NORTH) == {f"rate_limit:{FABLE}": RESET}
+    dead = y.ledger.worker_get(wid)
+    assert others(y, wid) == [] and rooms["example-room"].lines == [] and rooms["example-room"].cards == [] and not relayed(y, wid)
+    assert (dead["exit"], dead["relay"], dead["relay_note"]) == ("died", "skipped", workers.NO_CARD)
 
 
 # T7, D3: every account out of its model: its room's rooms.toml model, on the first account free for it

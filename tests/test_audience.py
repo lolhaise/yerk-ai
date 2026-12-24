@@ -1150,7 +1150,9 @@ def test_w8_tool_a_report_made_for_one_audience_is_read_by_no_session_made_for_a
         conf.update(FAMILY)                                # inside that session's turn, 22 dropped again (in place)
         got = await w.handle("r", {"action": "report", "id": out["id"]}, people=True)
         listed = await w.handle("r", {"action": "list"}, people=True)
+        waited.append(await w.handle("r", {"action": "wait", "id": out["id"]}, people=True))   # the tool's other read of a report
         return out["id"], row, caller, got, listed
+    waited: list = []
     wid, row, caller, got, listed = asyncio.run(go())
     room.shutdown()
     mine = next(r for r in listed["workers"] if r["id"] == wid)
@@ -1161,6 +1163,7 @@ def test_w8_tool_a_report_made_for_one_audience_is_read_by_no_session_made_for_a
     assert briefed_by == A and caller == B, (names.get(briefed_by), names.get(caller))
     assert not in_report, "the room's worker tool gave a report made for A to a session made for B"
     assert not in_list, "the room's worker tool listed the first line of a report made for A to a session made for B"
+    assert waited == [{"ok": False, "line": words.WORKER_HELD.format(id=wid)}], "a wait gave a report made for A to a session made for B"
 
 
 def told(s, tmp_path, conf, inside, unstamped=False):
@@ -1204,11 +1207,14 @@ def test_a_session_made_for_who_briefed_a_worker_reads_none_of_its_report_once_i
         caller = room.rp.spec.audience
         conf.clear()
         conf.update(BOTH)                                  # 22 added in that session's turn: the room answers B
+        waited.append(await w.handle("r", {"action": "wait", "id": wid}, people=True))
         return caller, await w.handle("r", {"action": "report", "id": wid}, people=True), await w.handle("r", {"action": "list"}, people=True)
+    waited: list = []
     row, (caller, got, listed) = told(setup, tmp_path, conf, inside)
     mine = next(r for r in listed["workers"] if r["id"] == row["id"])
     assert row["relay"] == "relayed" and caller == audience("r", FAMILY)             # told in the session that briefed it
     assert got == {"ok": False, "line": words.WORKER_HELD.format(id=row["id"])} and WORD not in got["line"]
+    assert waited == [got]                                                           # a wait for it: held as its report is
     assert mine["result"] == "" and WORD not in json.dumps(listed)
     assert WORD in wk.report(setup.ledger, row["id"])["text"]                        # the owner's command line reads it whole
 
@@ -1221,15 +1227,19 @@ def test_a_session_with_no_audience_recorded_reads_through_the_tool_as_the_owner
     async def inside(w, wid, room):
         assert room.rp.spec.audience == ""
         people = bool(before)
+        waited.append(await w.handle("r", {"action": "wait", "id": wid}, people=people))
         return await w.handle("r", {"action": "report", "id": wid}, people=people), await w.handle("r", {"action": "list"}, people=people)
+    waited: list = []
     row, (got, listed) = told(setup, tmp_path, dict(before), inside, unstamped=True)
     mine = next(r for r in listed["workers"] if r["id"] == row["id"])
     assert json.loads((Path(row["staging"]) / "worker.json").read_text())["audience"] == audience("r", before)
     if given:
         assert got["ok"] and WORD in got["text"] and WORD in mine["result"]
+        assert waited == [{**got, "said": "finished"}]                               # a wait: its report, and its last message
     else:
         assert got == {"ok": False, "line": words.WORKER_HELD.format(id=row["id"])} and mine["result"] == ""
         assert WORD not in json.dumps(got) and WORD not in json.dumps(listed)
+        assert waited == [got]                                                       # a wait: the same line, no word of it
 
 
 @pytest.mark.parametrize("before,made,held", [({}, OWNER_AUDIENCE, False), ({}, "family", True), (FAMILY, "family", True)],

@@ -83,12 +83,37 @@ def line(text: str, n: int = PHONE) -> str:
     return text.rstrip(" ,;:") + "..."
 
 
+# a line's code marks, as Discord reads them: an escaped character, code closed by as many marks as opened it, or marks that
+# nothing closes; each run of marks is taken once (`++`), so a long one costs its length, never the square of it
+CODE = re.compile(r"\\[^0-9A-Za-z\s]|(`++).*?(?<!`)\1(?!`)|(?P<open>`+)")
+
+
+def unclosed(text: str) -> re.Match[str] | None:
+    """The first code mark in `text` that nothing after it closes."""
+    return next((m for m in CODE.finditer(text) if m["open"]), None)
+
+
+def closed(text: str) -> str:
+    """A card's line with its code closed at its end, before a cut's "...": a mark left open pairs with the next one on the
+    card, and every line between the two reads as code (2026-12-23: a result cut inside its quote took the checklist and the
+    footer with it). A mark with nothing after it goes."""
+    if (m := unclosed(text)) is None:
+        return text
+    dots = "..." if text.endswith("...") else ""
+    code = text[m.end():].removesuffix("...").replace("`", "").rstrip()
+    return f"{text[:m.start()]}`{code}`{dots}" if code else text[:m.start()].rstrip() + dots
+
+
 def wrap(text: str, n: int = PHONE) -> list[str]:
     """`text` in two lines of `n` phone columns at most, broken at a word, the second held by line(): a worker card's
-    one-line result, whole when it fits two (need 100 of 2026-11-16: cut at one, a forecast's line lost its number)."""
+    one-line result, whole when it fits two (need 100 of 2026-11-16: cut at one, a forecast's line lost its number). Code
+    the break falls in is closed before it and opened again after it."""
     ws = str(text).split()
     j = next((j for j in range(len(ws), 0, -1) if width(" ".join(ws[:j])) <= n), 1)   # the most words the first takes
-    return [x for x in (line(" ".join(ws[:j]), n), line(" ".join(ws[j:]), n)) if x]
+    first, rest = " ".join(ws[:j]), " ".join(ws[j:])
+    if m := unclosed(first):
+        rest = m[0] + rest
+    return [x for x in (closed(line(first, n)), closed(line(rest, n))) if x]
 
 
 def named(template: str, name: str, cols: int = PHONE, **facts: Any) -> str:
@@ -116,7 +141,7 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
         "zoom": "zooming in on {what}", "show": "putting {what} on your screen", "picture": "drawing with {what}",
         "todowrite": "updating the plan", "task": "handing off {what}", "agent": "handing off {what}", "toolsearch": "loading a tool"}
 WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "stop": "stopping worker {id}",
-               "report": "reading worker {id}'s report"}
+               "report": "reading worker {id}'s report", "wait": "waiting for worker {id}"}
 JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "list": "listing the jobs",
             "standing": "the owner's standing word on jobs"}
 # a config call's row, by its kind alone: no argument's text is ever on it (a `file` or a `name` can hold an address or a key)
@@ -434,6 +459,12 @@ FOLD = ("\"{text}\" came in while you were answering, and your reply does not sa
         "name, the thing), so the person can see it was read; a correction replaces the question it corrects.")
 FILLER = frozenset("yes no ok okay yeah yep nah nope ty thx thanks pls lol nvm sure cool bet idk wait hmm same".split())   # no content
 WORKER_OWN_ROOM = "a room starts workers for itself only, not for {room}"
+# a worker started with no card (`worker` start's `card` false, need 216): what its start answers, and what a `wait` that
+# ran its whole time says of one still going (`so_far`: its time against its cap, or what it waits for)
+WORKER_NO_CARD = "no card and no relay: nothing of it is posted, so its result is yours alone, from `worker` wait with its id"
+WORKER_WAIT_ON = "worker {id} has not ended yet ({so_far}): call wait again for its result"
+# and one that cannot start at once (as many as may of its room's run, or the PC is held and the room is not the owner's)
+WORKER_NO_CARD_NOT_NOW = "no short check can start right now: look it over yourself in this turn, or wait for one of yours that runs"
 # a room with people behind its own wall (Yerkd.people) starts its own workers within these limits (Workers.handle)
 WORKER_HERE_ACCOUNT = "a worker from this room takes no account: start it again without one"
 WORKER_HERE_MODEL = "a worker from this room runs on this room's own model: start it again without one"
@@ -552,6 +583,7 @@ WAITING_PC, PC_ROOM = "waiting for room on the PC", "starts by itself when the P
 PAST_NOW = "started past the PC's hold, as asked"   # a start given `now` (the tool, `yerk worker start --now`)
 WORKER_MOVED = "{was} was busy with {by}, so it started on {to}"   # its account full for its kind, another free (Workers.start, next_in_line)
 WORKER_PAST_LINE = "{was} was busy with {by}, so it started on {to} past the line, on the owner's word"   # given `now`, every account full
+WORKER_PAST_SHORT = "{was} was busy with {by}, so it started on {to} past the line, as a short check with no card does"
 PAST_MOST = "started past the hold after {span}"     # held past [workers] hold_most
 WORKER_HOLD_REFUSED = NOT_DONE + " {key} {path} is not used, so no worker's start waits on it: {why}"   # once a daemon run
 
