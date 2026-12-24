@@ -304,6 +304,7 @@ def connect(db: Path, *, readonly: bool, deadline: float | None = None) -> sqlit
         conn = sqlite3.connect(db, timeout=5.0, isolation_level=None)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA secure_delete=ON")               # what a pass deletes or moves is zeroed where it stood (yerk room erase)
     conn.execute("PRAGMA cache_size=-16000")                  # 16 MB of page cache, the whole budget
     if deadline is not None:
         conn.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 2000)

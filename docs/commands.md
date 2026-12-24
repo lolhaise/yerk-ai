@@ -30,9 +30,9 @@ find or make a Discord room's test webhook (URL to a 0600 file)
 
 ### yerk room ACTION ROOM
 
-act on a running yerkd's room (close, compact; stop: its running turn ends now and for good, as /stop; new: its next message starts a fresh session, as /new; freshen: its next copy moves to a fresh session seeded with its summary, --back undoes it), add one (a Discord chat moved in), or print the address of its live page (page)
+act on a running yerkd's room (close, compact; stop: its running turn ends now and for good, as /stop; new: its next message starts a fresh session, as /new; freshen: its next copy moves to a fresh session seeded with its summary, --back undoes it), add one (a Discord chat moved in), print the address of its live page (page), or erase the person in a sealed room (erase: everything Yerk keeps of them, the room left standing as new; a dry run that prints counts until --go names the room again)
 
-- `ACTION`: one of close, compact, stop, new, freshen, add, page
+- `ACTION`: one of close, compact, stop, new, freshen, add, page, erase
 - `ROOM`: the room; add: NAME, for a room NAME-on-yerk
 - `--from SOURCE`: add: discord:<channel or thread id>, the chat that moves in (none: a new room, a channel of its own and no history)
 - `--person PERSON`: add: a person room, for this Discord user id, behind the wall
@@ -41,9 +41,10 @@ act on a running yerkd's room (close, compact; stop: its running turn ends now a
 - `--like LIKE`: add: the room it is made like (default: the last of its kind in rooms.toml)
 - `--dry-run`: add: read and print; write and send nothing
 - `--here`: page: the box's own 127.0.0.1 address, where [page] listen or address names the host other screens reach
+- `--go ROOM`: erase: the room's name a second time, which does it; without it a dry run
 - `--back`: freshen: back to the session the room was moved from
 - `--if-unanswered`: freshen --back: refused when the room answered any turn since the move
-- `--private PRIVATE`: add: private folder (default: $YERK_PRIVATE, else the fake example layer)
+- `--private PRIVATE`: add, erase: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
 ### yerk import SOURCE

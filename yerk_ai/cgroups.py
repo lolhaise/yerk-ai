@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -170,6 +171,24 @@ class Groups:
         with contextlib.suppress(OSError, ValueError):
             return int((self.unit / "memory.max").read_text()) if self.unit is not None else None
         return None
+
+    def end(self, room: str, wait: float = 5.0) -> bool:
+        """Every process still in the room's group ended now, and the group gone with them: what its shell left running would write
+        on in a folder whose person is erased (Yerkd.ended, its Claude Code over already). True once none is left there; with no group
+        of its own there is nothing to ask."""
+        at = self.unit / f"{ROOM}{room}" if self.unit is not None else None
+        if at is None or not at.is_dir():
+            return True
+        with contextlib.suppress(OSError):
+            (at / "cgroup.kill").write_text("1")
+        end = time.monotonic() + wait
+        with contextlib.suppress(FileNotFoundError):              # gone with its last process (leave, sweep)
+            while (at / "cgroup.procs").read_text().split():
+                if time.monotonic() > end:
+                    return False
+                time.sleep(0.02)
+        self.leave(room, None)
+        return True
 
     def _away(self, room: str) -> None:
         """Under the lock: the room's group removed when no process of it starts or runs, its kills not told yet kept (owed). The

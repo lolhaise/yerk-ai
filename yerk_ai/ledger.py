@@ -242,6 +242,7 @@ class Ledger:
         # under load, paid by every hook call); a crash still leaves the file consistent
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.execute("PRAGMA secure_delete=ON")     # a row changed or deleted is zeroed where it stood: `yerk room erase` finds no copy
         self.db.execute("PRAGMA busy_timeout=5000")    # the CLI, the units and the daemon all write it
         if (v := self.version()) > MIGRATIONS[-1][0]:   # a downgrade: refused with one line before anything is written
             raise SystemExit(f"the ledger {path} is schema version {v}, newer than this code's {MIGRATIONS[-1][0]}: run the "

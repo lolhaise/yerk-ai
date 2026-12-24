@@ -178,6 +178,16 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
+@dataclasses.dataclass
+class Held:
+    """A room `yerk room erase` holds (Yerkd.room_erase): the block it is served by again, the word that says which hold this is,
+    whether this yerkd ran it before, and its Room while a process of it has not ended."""
+    conf: dict[str, Any]
+    token: str
+    ran: bool
+    room: Room | None = None
+
+
 class Yerkd:
     def __init__(self, private: Path, state: Path, *, port: int = 0, idle_minutes: float = 30.0,
                  only_account: Account | None = None, log_dir: Path | None = None):
@@ -241,6 +251,7 @@ class Yerkd:
         self.pastes: dict[str, tuple[tuple[str, memory.Heard | None], dict[str, tuple[str, str]]]] = {}   # room -> ((today, who it answers), its blocks)
         self.paste_lock = threading.Lock()
         self.rooms_lock = asyncio.Lock()     # rooms.toml's writers here, new_room and setup: each reads what the last one wrote
+        self.erasing: dict[str, Held] = {}   # a room `yerk room erase` holds, out of every table until it is served again (room_erase)
         # a worker's unit never sees the install's secret, any room's folder (each room's token, settings and override)
         # or the private layer's secrets/ (every provider key: money is the daemon's to spend, through its tools, their
         # gates and the ledger). The first two exist before the first unit, since a hidden path that is missing fails its
@@ -292,7 +303,7 @@ class Yerkd:
         self.groups = cgroups.Groups(dict(self.conf.get("rooms") or {}))   # a memory group for each room, apart from this process's own
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
         self.timing_lock = threading.Lock()
-        self.flushing = False
+        self.flushing, self.flush_lock = False, threading.Lock()   # the second: held while a batch is written, so a hold can wait for it
         self.beat = beat.Beat(self.ledger, beat.folder(state, self.memory.root), pids=self.room_pids)
         self.started, self.commit = time.time(), deploy.head(REPO)   # what runs, for yerk deploy's proof
         self.link: Any = None                                         # the channel adapter: is it connected
@@ -507,20 +518,151 @@ class Yerkd:
                 await self.jobs.alert(None, folded, 0)
         return "served", words.NEW_ROOM_SERVED
 
-    def room_drop(self, name: str) -> None:
-        """room_take and room_serve of room `name` undone, whatever they reached (serve_new alone): no message reaches it, its process
-        ends and none starts after, and every table is as it was before it. Who it answers stays on record, where the start that
-        serves it finds the same."""
+    async def room_erase(self, name: str, step: str, token: str = "") -> dict[str, Any]:
+        """`yerk room erase ROOM --go ROOM` around its own work (erase.py), under rooms_lock. "hold" (erase_hold): the room out of
+        every table with nothing of it running, while its person's files go. "serve" (erase_serve): a Room made for it again once they
+        went, by the hold `token` names and no other."""
+        if step not in ("hold", "serve"):
+            return {"ok": False, "line": ""}
+        async with self.rooms_lock:
+            return await (self.erase_hold(name) if step == "hold" else self.erase_serve(name, token))
+
+    async def erase_hold(self, name: str) -> dict[str, Any]:
+        """A room that may be erased (erase.refusal), with no turn running or waiting, no transcripts being read and no worker running
+        for it, held: it leaves every table on the loop (room_drop: no message reaches it and no process of it starts) with no await
+        after the last look at whether it is turning, and what the daemon keeps of it in memory goes with it (forget). Its process
+        ends on a thread, so no other room waits for that, and the answer comes once it is over: the hold's token and its time. Its
+        block as rooms.toml has it now is judged first as a start judges it, so no room is held that could not be served again. One
+        held already is held anew, under a token of its own: a run that died half way, or whose serve failed, is run again. One this
+        yerkd does not run (made since, or a serve that failed) is held the same."""
+        from . import erase
+        if (no := await asyncio.to_thread(erase.refusal, self.private, name)):
+            return {"ok": False, "line": no}
+        if self.stopping.is_set() or getattr(self.link, "add_room", None) is None:
+            return {"ok": False, "line": words.ERASE_NO_CHANNEL.format(room=name)}
+
+        def moving() -> str:
+            """What of the room still goes, "" for nothing. A message whose files are still being saved is in the ledger alone."""
+            if (r := self.rooms.get(name)) is not None:
+                with r.lock:
+                    if r.busy or r.inflight or r.pending or r.queue:
+                        return words.ERASE_BUSY
+            if self.ledger.inbound_open(name):
+                return words.ERASE_BUSY
+            if name in self.transcribing:              # a run of the `transcripts` tool writes into its folder until it ends
+                return words.ERASE_READING
+            return words.ERASE_WORKER if name in self.workers.starting or any(str(w["room"]) == name for w in self.ledger.workers(running=True)) else ""
+        if (why := moving()):
+            return {"ok": False, "line": why.format(room=name)}
+        conf, no = await asyncio.to_thread(self.judged, name)
+        if no:
+            return {"ok": False, "line": words.ERASE_UNFIT.format(room=name, why=no)}
+        if (why := moving()):                          # one came while its block was judged: nothing was dropped
+            return {"ok": False, "line": why.format(room=name)}
+        was = self.erasing.get(name)                   # no await from the look to here: no turn began between them
+        self.forget(name)
+        room = self.room_drop(name, False) or (was.room if was else None)
+        held = self.erasing[name] = Held(conf, secrets.token_hex(8), room is not None or bool(was and was.ran), room)
+        if room is not None:
+            if not await asyncio.to_thread(self.ended, room):
+                return {"ok": False, "line": words.ERASE_ENDING.format(room=name)}
+            held.room = None
+        await asyncio.to_thread(self.untimed, name)
+        log.info("erase: room %s held, out of every table until it is served again", name)
+        return {"ok": True, "line": "", "token": held.token, "at": time.time()}
+
+    async def erase_serve(self, name: str, token: str) -> dict[str, Any]:
+        """The held room served again, by a start's own steps (room_take, room_serve), or by serve_new's where this yerkd had not run
+        it: `served`, whether the room is in the daemon's table as this answers, never that nothing was held. `anew`: the hold `token`
+        names is not here (yerkd started again since, or another run holds it), so nothing says when the Room there was made. A serve
+        that fails keeps the hold, and the next run tries it again. No other room's wall is made again (rewall): a wall from before
+        the hold names this room, and so does one a process was given meanwhile (walled reads the rooms held)."""
+        if (held := self.erasing.get(name)) is None or held.token != token or name in self.rooms:
+            return {"ok": False, "anew": True, "served": name in self.rooms, "line": ""}
+        try:
+            self.forget(name)                          # what came in for it meanwhile, a late hook's row among it
+            await asyncio.to_thread(self.reread)
+            if (dc := self.link) is None or not held.ran:
+                what, why = await self.serve_new(name)
+                if what != "served":
+                    raise RuntimeError(why or "no channel up to serve it on")
+            else:
+                self.room_take(name, held.conf)
+                await asyncio.to_thread(walls.tmp_emptied, self.state, name)
+                if not self.owner(name) and logins.apart(name):            # its logins went: its browser reads a file made again
+                    await self.browsers([name])
+                    await asyncio.to_thread(self.relogin, name)
+                dc.rooms, dc.names, dc.people, dc.sites = dict(dc.rooms), dict(dc.names), dict(dc.people), dict(dc.sites)
+                self.room_serve(name, held.conf, dc)
+                dc.assistants = self.bots(self.room_confs)
+            if name not in self.rooms:
+                raise RuntimeError("it is in no table of this yerkd")
+        except (SystemExit, Exception):
+            log.exception("erase: room %s could not be served again: held until the next run, or a restart, serves it", name)
+            self.room_drop(name, False)
+            return {"ok": False, "served": False, "line": words.ERASE_SERVE}
+        del self.erasing[name]
+        log.info("erase: room %s served again as a new room", name)
+        return {"ok": True, "served": name in self.rooms, "line": ""}
+
+    def ended(self, room: Room) -> bool:
+        """Every process a dropped room made, its copies too, over, and what its shell left running with them (cgroups.Groups.end),
+        waited for on the calling thread, never the loop's: False for one that has not ended a minute on."""
+        room.shutdown()
+        with room.lock:
+            up = list(room.procs)
+        return room.gone(up) and self.groups.end(room.name)
+
+    def untimed(self, name: str) -> None:
+        """No timing row of room `name` waits to be written, and a batch that was on its way is in the ledger (flush_times)."""
+        with self.flush_lock, self.timing_lock:
+            self.timing = [(t, r) for t, r in self.timing if r.get("room") != name]
+
+    def reread(self) -> None:
+        """What the daemon keeps of the shared day logs and of the lists made from them (memory, mentions, due), read again off the
+        files as they are now."""
+        memory.forget_days()
+        with contextlib.suppress(OSError, ValueError, KeyError):   # a list that does not read is read again at the next message
+            self.names.load()
+        self.owed.load()
+
+    def forget(self, name: str) -> None:
+        """What the daemon keeps in memory of what was said in room `name`, out of every table keyed by the room or holding it, on the
+        loop: the daemon's own, then those of its workers, its jobs, its adapter and its pages. What room_take and room_serve wrote
+        is room_drop's."""
+        for kept in (self.pastes, self.transcribing, self.workers.waiting, self.workers.asked, self.workers.starting, self.jobs.added, self.jobs.added_for):
+            kept.pop(name, None)
+        for said in (self.handing, self.folders_said):
+            said.discard(name)
+        with self.timing_lock:
+            self.timing = [(t, r) for t, r in self.timing if r.get("room") != name]
+        for i in [i for i, v in self.rewrites.items() if v[0] == name]:
+            del self.rewrites[i]
+        self.released -= {x for x in self.released if x[0] == name}
+        w = self.workers
+        for i in {*(i for i, r in w.unread.items() if r.get("room") == name), *(i for i, v in w.tokens.items() if v[1] == name)}:
+            for of in (w.unread, w.tokens, w.heard_by, w.seen):
+                of.pop(i, None)
+        if (out := getattr(self.link, "forget", None)) is not None:
+            out(name, frozenset().union(*(ids for n, ids in self.listed.items() if n != name)))
+        self.page.forget(name)
+
+    def room_drop(self, name: str, ends: bool = True) -> Room | None:
+        """room_take and room_serve of room `name` undone, whatever they reached (serve_new, room_erase): no message reaches it, none
+        of its processes starts after, and every table is as it was before it. Its process ends here (serve_new's room has none yet);
+        with `ends` False that is the caller's, on a thread, for the Room given back, and what was typed on its page and not sent is
+        dropped. Who it answers stays on record, where the start that serves it finds the same."""
         if (drop := getattr(self.channels.get(name), "drop_room", None)) is not None:
             drop(name)
         if (room := self.rooms.get(name)) is not None:
-            room.shutdown()
-        self.page.drop_room(name)
+            (room.shutdown if ends else room.closes)()
+        self.page.drop_room(name, ends)
         for kept in (self.rooms, self.channels, self.room_confs, self.read_dirs, self.scoped, self.listed, self.room_gates, self.people_paths,
                      self.daily.rooms):
             kept.pop(name, None)
         memory.INBOXES.pop((self.state / "rooms" / name / "work" / "inbox").resolve(), None)
         self.room_set()
+        return room
 
     def worker_reach(self) -> list[tuple[Path, str]]:
         """What a worker's unit gets back of a hidden home ([workers] home), read at each start: Yerk's own checkout and each
@@ -674,9 +816,11 @@ class Yerkd:
             r.respec("the rooms' data-science Python was built")
 
     def walled(self, name: str) -> list[Path]:
-        """What a trusted room's shell never reads or writes, at each process start (walls.walled)."""
-        return walls.walled(name, self.room_confs, self.private, self.state, self.memory.scope.roots, self.read_dirs, self.accounts,
-                            scratch=self.workers.conf.scratch)
+        """What a trusted room's shell never reads or writes, at each process start (walls.walled), a room held for its erase
+        among the others: it is in no table then and is served again with no wall made anew (erase_serve)."""
+        held = {n: h.conf for n, h in self.erasing.items()}
+        return walls.walled(name, {**self.room_confs, **held}, self.private, self.state, self.memory.scope.roots,
+                            {**self.read_dirs, **{n: self.reads(n, c) for n, c in held.items()}}, self.accounts, scratch=self.workers.conf.scratch)
 
     def wall(self, name: str, tmp: Path | None = None) -> dict[str, Any]:
         """A trusted room's sandbox (walls.wall), from what this daemon reads of the room; `tmp`, the temp folder spec_for made it."""
@@ -4481,7 +4625,9 @@ class Yerkd:
             self.ledger.hold_shown(hold)
 
     def time_row(self, table: str, row: dict[str, Any]) -> None:
-        """Queue a timing row; one flush per batch runs on a thread, beside the hook's answer."""
+        """Queue a timing row; one flush per batch runs on a thread, beside the hook's answer. None of a room held for its erase."""
+        if row.get("room") in self.erasing:
+            return
         with self.timing_lock:
             self.timing.append((table, row))
             if self.flushing:
@@ -4492,12 +4638,13 @@ class Yerkd:
         task.add_done_callback(self.later.discard)
 
     def flush_times(self) -> None:
-        with self.timing_lock:
-            rows, self.timing, self.flushing = self.timing, [], False
-        try:
-            self.ledger.many(rows)
-        except Exception:
-            log.exception("hook: %d timing rows were not written", len(rows))
+        with self.flush_lock:
+            with self.timing_lock:
+                rows, self.timing, self.flushing = self.timing, [], False
+            try:
+                self.ledger.many(rows)
+            except Exception:
+                log.exception("hook: %d timing rows were not written", len(rows))
 
     async def hook(self, payload: dict[str, Any], auth: dict[str, str] | None = None) -> dict[str, Any]:
         """Every hook event, timed: the daemon's own time per call goes to the hook_calls ledger, so
@@ -4905,6 +5052,8 @@ class Yerkd:
                 return {"ok": False, "error": f"no machine room {name!r} runs here"}
             ids = await self.channels[name].send_text(name, str(req.get("text", "")), key=str(req.get("key") or "") or None)
             return {"ok": bool(ids), "message_ids": ids}
+        if isinstance(payload.get("erase"), dict):      # `yerk room erase ROOM --go ROOM`: the room held, then served again (room_erase)
+            return await self.room_erase(*(str(payload["erase"].get(k) or "") for k in ("room", "step", "token")))
         if "new" in payload:                            # `yerk room new ROOM`: /new's own (room_new)
             return await self.room_new(str(payload["new"]))
         if "stop" in payload:                           # `yerk room stop ROOM`: /stop's own (room_stop), from the box

@@ -1993,6 +1993,14 @@ _PAST_DAYS: dict[Path, tuple[tuple[int, int], list[str], dict[tuple[str, str], l
 _PAST_LOCK = threading.Lock()
 
 
+def forget_days() -> None:
+    """The past days' lines and the rules' triggers this process keeps, dropped, so each is read again off its file (an erase cut
+    lines out of the day logs: Yerkd.reread)."""
+    with _PAST_LOCK:
+        _PAST_DAYS.clear()
+    triggers.cache_clear()
+
+
 def _day_lines(f: Path, room: str, rid: str, today: bool) -> tuple[list[str], list[tuple[int, Line]]]:
     """A day log's lines and, parsed, the ones naming the room by id or name (a day log holds every chat's lines: the
     substring first). A past day's are kept while its size and modification time hold and read again when either changes;

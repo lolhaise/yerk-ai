@@ -696,12 +696,20 @@ class Page:
                 found = name
         return found
 
-    def drop_room(self, name: str) -> None:
-        """The room's page off now: what the owner typed last goes to the room, its tabs' feeds end and its key opens
-        nothing; the key file stays, so the address is the same when it comes back on."""
+    def drop_room(self, name: str, said: bool = True) -> None:
+        """The room's page off now: what the owner typed last goes to the room (`said`; else nowhere, Yerkd.room_drop), its tabs'
+        feeds end and its key opens nothing; the key file stays, so the address is the same when it comes back on."""
         if name in self.sheets:
-            self.flush(name)
+            if said:
+                self.flush(name)
+            elif (quiet := self.sheets[name].quiet) is not None:
+                quiet.cancel()
             self._push(self.sheets.pop(name), {"closing": True})
+
+    def forget(self, name: str) -> None:
+        """No one-time address of the room's page opens it any more, and no tab's paint of it is waited for (Yerkd.forget)."""
+        self.tickets = {t: v for t, v in self.tickets.items() if v[0] != name}
+        self.paints = {k: v for k, v in self.paints.items() if v[0] != name}
 
     def ticket(self, room: str, port: int, base: str = "") -> str:
         """A one-time address of the room's page, for the opener: a ticket good once within TICKET_SECONDS where the key

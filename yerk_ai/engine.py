@@ -274,15 +274,25 @@ class SessionTable:
         """Set fields of a room's row under the lock; the row is created when missing."""
         return dict(self._write(room, fields)[room])
 
-    def _write(self, room: str | None, fields: dict[str, Any]) -> dict[str, dict[str, Any]]:
-        """Under the lock: the table read again, `fields` set on `room`'s row (None: no change), every
+    def drop(self, room: str) -> bool:
+        """A room's row out of the table under the lock (`yerk room erase`): its next start binds a new session and no token
+        or transcript of the old one is on file. True when it had one."""
+        had = room in self._read()
+        if had:
+            self._write(room, {}, drop=True)
+        return had
+
+    def _write(self, room: str | None, fields: dict[str, Any], drop: bool = False) -> dict[str, dict[str, Any]]:
+        """Under the lock: the table read again, `fields` set on `room`'s row (None: no change; `drop`: the row out), every
         plain token hashed, the whole table written."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             data = self._read()
-            if room is not None:
+            if drop:
+                data.pop(str(room), None)
+            elif room is not None:
                 data[room] = {**dict(data.get(room) or {}), **fields}
             data = hashed(data)
             write_private(self.path, json.dumps(data, indent=1))
