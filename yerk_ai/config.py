@@ -501,7 +501,8 @@ YERKD_WORDS = {
                               "for (default 60)", "proof_seconds": "how long the proof may take (default 60)"},
     "retention": {"logs": "days the daemon's logs keep", "assembled": "days the rooms' assembled.jsonl keep",
                   "transcripts": "days Claude Code's transcripts keep", "ledger": "days of the ledger's timing rows",
-                  "jobs": "days a job run's folder keeps after the run ended; a run still undelivered, or a watch's finding held, keeps it",
+                  "jobs": "days a job run's folder keeps after the run ended; a run still undelivered, or a watch's finding held, keeps "
+                          "it, and a script's run that ended well and said nothing leaves none, its row alone",
                   "workers": "days a finished worker's folder keeps",
                   "pytest": "days a finished worker's pytest temp folders (pytest-of-*) keep, then deleted where they stand, never through "
                             "the trash; the rest of its folder keeps `workers` days",

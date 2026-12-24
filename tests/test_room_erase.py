@@ -32,7 +32,7 @@ from test_discord import Attachment, Msg
 from test_jobs import FakeSystemd
 from test_served_now import CHANNEL, HERS, HOME, PERSON, PLAIN, WALLED, Process, asit, box, until  # noqa: F401  (a daemon started on a made-up install)
 
-from yerk_ai import cli, deploy, doctor, erase, jobs, memindex, memory, move, needs, retention, status, words
+from yerk_ai import cli, deploy, doctor, erase, jobs, logins, memindex, memory, move, needs, retention, status, words
 from yerk_ai.channels.page import said_file
 from yerk_ai.config import read_secret, write_private
 from yerk_ai.engine import SessionTable, project_dir
@@ -397,13 +397,14 @@ def test_a_worker_that_stood_on_the_workers_disk_goes_ground_first_and_record_la
     with monkeypatch.context() as m:
         refusing(m, g)
         code, out = run(home, ROOM, ROOM)
-    assert code == 1 and words.ERASE_FAILED.format(what=words.ERASE_KINDS["workers"], left=9) in out
+    assert code == 1 and words.ERASE_FAILED.format(what=words.ERASE_KINDS["workers"], left=2) in out, "two workers, each once"
+    assert sum(erase.count(p) for p in (g, rec, *spots)) == 9, "a delete refused at the first place touched none of the others"
     assert json.loads((rec / "worker.json").read_text()) == {"ground": str(g)}, "the record went before the ground it names"
     assert (g / "built" / "notes.md").is_file() and sql(home, "SELECT count(*) FROM workers WHERE room = ?", ROOM)[1] == [(2,)]
     went = refusing(monkeypatch)
     code, out = run(home, ROOM, ROOM)
     assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DOWN.format(room=ROOM)}"
-    assert words.ERASE_GONE.format(what=words.ERASE_KINDS["workers"], n=9) in out
+    assert words.ERASE_GONE.format(what=words.ERASE_KINDS["workers"], n=2) in out
     assert not any(p.exists() for p in (g, rec, *spots)) and (other / "s.jsonl").read_text() == "another worker's\n"
     assert went.index(g) < went.index(spots[0]) < went.index(spots[1]) < went.index(rec) and went.index(spots[2]) < went.index(rec)
     assert went.index(spots[3]) < went.index(spots[4]), "a record in the trash names its ground too: its transcripts go first"
@@ -439,9 +440,9 @@ def test_a_folder_outside_the_workers_root_and_a_ground_that_is_a_link_are_count
     (told := home.cfg / "projects" / project_dir(hers.resolve())).mkdir()
     (told / "s.jsonl").write_text("the other customer's\n")
     before = snap(far, aim, rec, shown, hers, told)
-    assert words.ERASE_ROW.format(what=words.ERASE_KINDS["workers"], n=5) in run(home)[1]
+    assert words.ERASE_ROW.format(what=words.ERASE_KINDS["workers"], n=3) in run(home)[1]
     code, out = run(home, ROOM, ROOM)
-    assert code == 1 and words.ERASE_KEPT.format(what=words.ERASE_KINDS["workers"], n=5, left=5) in out
+    assert code == 1 and words.ERASE_KEPT.format(what=words.ERASE_KINDS["workers"], n=3, left=3) in out
     assert words.ERASE_KEPT.format(what=words.ERASE_KINDS["ledger"], n=10, left=3) in out
     assert snap(far, aim, rec, shown, hers, told) == before and link.is_symlink() and alias.is_symlink(), "a folder that is no worker's of this install, or behind a link, was touched"
     link.unlink()
@@ -671,6 +672,73 @@ def test_h_the_trash_is_listed_once_a_pass_however_many_runs_the_room_has(home, 
     assert run(home, ROOM, ROOM)[0] == 0
 
 
+def test_it_counts_the_runs_of_its_booked_jobs_and_workers_and_never_their_files(home):
+    """"files of its workers and job runs" and a number in the tens of thousands was read as that many files of the person's: a room used
+    for an hour, with a job every minute."""
+    book(home, WATCH)
+    for i in range(3):
+        assert len(list(fire(home, "a-watch", at=time.time() - 600 + i).iterdir())) == 2
+    shutil.rmtree(fire(home, "a-watch", at=time.time() - 500))                        # one that ended well and said nothing: its row, no folder
+    (stray := home.state / "jobs" / "a-watch" / "20260101-010101").mkdir()            # a run no row names
+    for f in ("stdout", "stderr"):
+        (stray / f).write_text("")
+    for f in ("PROMPT.md", "TASKS.md", "stdout.jsonl"):                               # its one worker, four files in all
+        (home.state / "workers" / "000000" / f).write_text("marmalade\n")
+    assert "runs of its booked jobs and workers: 5" in run(home)[1]
+    code, out = run(home, ROOM, ROOM)
+    assert code == 0 and "runs of its booked jobs and workers: 5 erased" in out and not stray.exists()
+    assert sql(home, "SELECT count(*) FROM job_runs WHERE room = ?", ROOM)[1] == [(0,)], "a row whose folder went with its run is erased as any"
+    assert not any("files of its workers" in ln for ln in out)
+    assert "runs of its booked jobs and workers: 0" in run(home)[1]
+
+
+def test_an_empty_file_is_no_saved_login_and_anything_with_a_byte_in_it_or_no_plain_file_is_counted_until_it_is_gone(home):
+    """Serving a person's room makes its browser's file, empty, before its browser starts: the erased room read "saved logins: 1"."""
+    own, said = home.priv / "secrets" / "rooms" / ROOM, words.ERASE_KINDS["logins"]
+    assert run(home, ROOM, ROOM)[0] == 0 and logins.ready(home.priv, ROOM) and [p.stat().st_size for p in own.iterdir()] == [0]
+    assert words.ERASE_ROW.format(what=said, n=0) in run(home)[1]
+    code, out = run(home, ROOM, ROOM)
+    assert code == 0 and words.ERASE_GONE.format(what=said, n=0) in out and not own.exists(), "it goes with the rest and is not counted"
+    logins.ready(home.priv, ROOM)
+    (own / ".shop.x.login.tmp").write_text("s")                                       # one byte of a login a power cut left half written
+    (own / "old.login").symlink_to(home.tmp / "nowhere")
+    assert words.ERASE_ROW.format(what=said, n=2) in run(home)[1]
+    shutil.rmtree(own)
+    own.symlink_to(empty := home.tmp / "elsewhere")
+    empty.mkdir()
+    (empty / "browser.env").write_text("")
+    assert words.ERASE_ROW.format(what=said, n=1) in run(home)[1], "the folder a link: counted as what stands, never looked into"
+
+
+def test_a_run_s_folder_that_goes_as_the_erase_looks_at_it_or_deletes_it_is_no_error_and_the_rest_goes(home, monkeypatch):
+    """A script job goes on firing while the room is held, and a run that ended well and said nothing takes its folder with it; the
+    nightly sweep takes one that stood. Each here goes between two looks of the erase's, with another after it that must go too."""
+    book(home, WATCH)
+    first, second = (fire(home, "a-watch", at=time.time() - 60 + i) for i in range(2))
+    (stray := home.state / "jobs" / "a-watch" / "20260101-010101").mkdir()            # two no row names
+    (after := home.state / "jobs" / "a-watch" / "20260101-010102").mkdir()
+    link, opened, went = Path.is_symlink, retention.opened, []
+
+    def at(p, one):
+        if p == one and p.is_dir():
+            went.append(p)
+            shutil.rmtree(p)
+
+    def is_symlink(self):
+        at(self, stray)
+        return link(self)
+
+    def opens(path, *a):
+        at(path, first)
+        return opened(path, *a)
+    with monkeypatch.context() as m:
+        m.setattr(Path, "is_symlink", is_symlink)                                     # the last look at it before its time is read
+        m.setattr(retention, "opened", opens)                                         # the last step before it is deleted
+        code, out = run(home, ROOM, ROOM)
+    assert went == [first, stray] and code == 0 and not second.exists() and not after.exists(), out
+    assert words.ERASE_GONE.format(what=words.ERASE_KINDS["workers"], n=4) in out, "its worker, the two its rows name and the stray that stood"
+
+
 # the daemon's half
 @pytest.fixture
 def served(monkeypatch, request):
@@ -739,6 +807,15 @@ def test_yerkd_holds_the_room_out_of_every_table_while_its_files_go_and_serves_i
     for at in before:
         assert after[at] == before[at], at
     assert not asyncio.run(y.room_erase(ROOM, "serve"))["ok"], "nothing held says nothing of when the Room there was made"
+
+
+def test_a_room_erased_and_served_again_reads_no_saved_login_though_its_browser_s_file_stands_empty(served):
+    (own := served.priv / "secrets" / "rooms" / ROOM).mkdir(parents=True, exist_ok=True)
+    (own / "shop.login").write_text('{"site": "shop.example", "user": "nell", "password": "s3cret"}')
+    assert served.erase() == 0 and served.out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}", served.out
+    assert [(p.name, p.stat().st_size) for p in own.iterdir()] == [("browser.env", 0)], "the serve makes it, as a start does"
+    out = []
+    assert erase.main(served.priv, served.state, ROOM, say=out.append) == 0 and "saved logins: 0" in out, out
 
 
 def test_what_starts_while_the_hold_judges_the_room_s_block_is_a_refusal_and_nothing_is_dropped(served, monkeypatch):

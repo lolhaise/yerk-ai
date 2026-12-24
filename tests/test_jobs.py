@@ -424,8 +424,89 @@ def test_a_script_jobs_three_exit_cases_deliver_stay_silent_and_alert(setup, tmp
     env = (Path(runs["envy"]["folder"]) / "stdout").read_text()
     assert "TZ=UTC" in env and "YERK_JOB=envy" in env and "YERK_ROOM=r" in env and "PATH=" in env
     assert not any(x.startswith(("CLAUDE", "ANTHROPIC", "YERK_TOKEN", "SSH_AUTH")) for x in env.splitlines())
-    for r in runs.values():
-        assert r["fired"] >= r["planned"] and r["ended"] >= r["fired"] and (Path(r["folder"]) / "stderr").is_file()
+    for r in runs.values():                               # the run that ended well and said nothing left no folder, every other did
+        assert r["fired"] >= r["planned"] and r["ended"] >= r["fired"] and (Path(r["folder"]) / "stderr").is_file() == (r["job"] != "quiet")
+
+
+def script(name, command, extra=""):
+    return f'[jobs.{name}]\nkind = "script"\nschedule = "*:00"\ntz = "UTC"\nroom = "r"\n{extra}command = {json.dumps(command)}\n\n'
+
+
+def runner(setup, tmp_path, table):
+    """A daemon's jobs on the runner's own ledger with the table synced, and `run(name)`: that job's run as its unit makes it, handed to
+    that daemon (or to `handoff`), its row and its folder."""
+    s, rec, ops = setup, Rec(), Rec()
+    j, w, sd, priv, state = manager(setup, tmp_path, {"r": s.room(), "ops": s.room("ops")}, {"r": rec, "ops": ops}, conf={"ops_room": "ops"})
+    s.ledger.__init__(state / "ledger.sqlite")
+    j.ledger = w.ledger = s.ledger
+    jobs.sync(write_jobs(priv / "jobs.toml", table), sd, ENV)
+
+    def run(name, handoff=lambda p: asyncio.run(j.handle("", p["job"])), now=None):
+        jobs.run(name, priv, state, units=sd, handoff=handoff, now=now)
+        row = s.ledger.job_runs(job=name, limit=1)[0]
+        return row, Path(row["folder"])
+    return NS(j=j, w=w, sd=sd, priv=priv, state=state, rec=rec, ops=ops, ledger=s.ledger, run=run)
+
+
+def down(payload):
+    raise ConnectionRefusedError("no daemon")
+
+
+def test_a_script_run_that_ended_well_and_said_nothing_leaves_its_row_and_no_folder(setup, tmp_path):
+    """Two empty files in a folder for 14 days, a minute's job after a minute's job: over half a million files on one install. The row
+    stays as it was, with the folder it had; the job's own folder and what is in it (its taking, a watch's memory) stay too."""
+    v = runner(setup, tmp_path, script("plain", "true") + script("hushed", ":", 'deliver = "silent"\n') + watch("looks", 'echo x >> "$YERK_WATCH_STATE/seen"')
+               + '[jobs.once]\nkind = "script"\nat = "2030-03-09 09:00"\ntz = "UTC"\nroom = "r"\ncommand = "true"\n')
+    for name in ("plain", "hushed", "looks", "once"):
+        r, folder = v.run(name)
+        assert not folder.exists() and folder.parent == v.state / "jobs" / name and folder.parent.is_dir(), name
+        assert (r["exit"], r["result"], r["delivery"], r["chars"], r["message_ids"]) == ("exited 0", "nothing", "silent (no output)", 0, "") and r["ended"], name
+    assert jobs.taken(v.state, "plain") and (v.state / "jobs" / "looks" / "watch" / "seen").read_text() == "x\n"
+    assert "[jobs.once]" not in (v.priv / "jobs.toml").read_text() and "once" not in v.sd.ours(), "a one-shot leaves the file as before"
+    assert v.rec.sent == v.ops.notified == []
+
+
+@pytest.mark.parametrize("command, extra, result, files", [
+    ("exit 3", "", "exit 3", {"stdout": "", "stderr": ""}),                                       # failed, and said nothing
+    ("sleep 30", "cap = 0.005\n", "timed out", {"stdout": "", "stderr": ""}),                     # cut at its cap
+    ("echo hello", "", "output", {"stdout": "hello\n", "stderr": ""}),                            # said something
+    ("echo hello", 'deliver = "silent"\n', "output", {"stdout": "hello\n", "stderr": ""}),       # and nobody was told
+    ("echo", "", "nothing", {"stdout": "\n", "stderr": ""}),                                      # an empty line alone is a byte of its own
+    ("echo a warning >&2", "", "nothing", {"stdout": "", "stderr": "a warning\n"}),               # ended well, and said a word nobody is told
+    ("touch mark", "", "nothing", {"stdout": "", "stderr": "", "mark": ""}),                      # a file of its own, empty or not, is the script's
+    ("rm stderr; ln -s /dev/null stderr", "", "nothing", {"stdout": "", "stderr": ""})])          # no file of the run's
+def test_a_script_run_that_failed_was_cut_or_left_anything_keeps_its_folder(setup, tmp_path, command, extra, result, files):
+    v = runner(setup, tmp_path, script("kettle", command, extra))
+    r, folder = v.run("kettle")
+    assert r["result"] == result and {p.name: p.read_text() for p in folder.iterdir()} == files
+
+
+def test_a_run_whose_words_are_not_delivered_or_are_held_keeps_its_folder_and_so_does_one_no_daemon_took_until_that_is_settled(setup, tmp_path, monkeypatch):
+    v = runner(setup, tmp_path, script("kettle", "true") + script("bad", "exit 3") + script("held", "echo hello"))
+    made = v.j.workers.answering("r")
+    jobs.stamp(v.state, "held", "r", made, jobs.taken(v.state, "held"))
+    monkeypatch.setattr(v.w, "answering", lambda room: "others")                    # who the room answers changed since: the words are held
+    r, folder = v.run("held")
+    assert str(r["delivery"]).startswith("held: ") and (folder / "stdout").read_text() == "hello\n"
+    r, kept = v.run("kettle", down)
+    assert (r["exit"], r["result"], r["delivery"]) == ("exited 0", "nothing", "undelivered: the daemon is not running (ConnectionRefusedError)")
+    b, failed = v.run("bad", down)
+    assert {p.name for p in kept.iterdir()} == {p.name for p in failed.iterdir()} == {"stdout", "stderr"}, "the next start reads them"
+    asyncio.run(v.j.reattach())
+    r, b = v.ledger.job_run_get(r["id"]), v.ledger.job_run_get(b["id"])
+    assert r["delivery"] == b["delivery"] == "silent (late; no output or deliver = silent)" and r["result"] == b["result"] == "nothing"
+    assert jobs.quiet(r) and not jobs.quiet(b), "a run that failed while no daemon was up reads silent and nothing too: its exit says it did not end well"
+    for k, v_ in (("kind", "agent"), ("ended", None), ("exit", "exited 1"), ("exit", "stopped"), ("result", "output"), ("result", None),
+                  ("delivery", None), ("delivery", "undelivered: x"), ("delivery", "held: x"), ("delivery", "delivered"), ("delivery", "alert")):
+        assert not jobs.quiet({**r, k: v_}), (k, v_)
+
+
+def test_a_folder_that_will_not_go_costs_the_run_nothing(setup, tmp_path, monkeypatch):
+    v = runner(setup, tmp_path, script("kettle", "true"))
+    monkeypatch.setattr(jobs, "cleared", lambda *a: (_ for _ in ()).throw(PermissionError("not this one")))
+    assert jobs.run("kettle", v.priv, v.state, units=v.sd, handoff=lambda p: asyncio.run(v.j.handle("", p["job"]))) == 0
+    r, = v.ledger.job_runs()
+    assert (r["result"], r["delivery"]) == ("nothing", "silent (no output)") and Path(r["folder"]).is_dir(), "the night's sweep takes it"
 
 
 def test_a_script_run_with_no_daemon_is_ledgered_undelivered_and_delivered_late_at_the_next_start(setup, tmp_path):

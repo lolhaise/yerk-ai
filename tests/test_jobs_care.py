@@ -15,7 +15,7 @@ import pytest
 from yerk_ai import cli, jobs
 from yerk_ai import words as W
 
-from test_jobs import ENV, FakeSystemd, Rec, manager, write_jobs
+from test_jobs import ENV, FakeSystemd, Rec, manager, runner, script, write_jobs
 from test_workers import ended, setup, told  # noqa: F401  (the worker fixture: fake units, fake claude, a room)
 
 SCRIPT = '[jobs.{n}]\nkind = "script"\n{key} = "{when}"\ntz = "UTC"\nroom = "r"\ncommand = "sleep 600"\n'
@@ -585,6 +585,33 @@ def test_the_doctors_review_names_each_finding_once_and_writes_nothing(tmp_path)
         f"{W.WORKING} watch shop: 1 of its findings held more than a day, the oldest from {W.clock(now - 90000, now)}; a daemon start tells them"]
     assert last and hashes(priv, state, tmp_path / "units") == before              # nothing written, no -wal left behind
     assert sd.calls == [] and sd.active == {"yerk-job-going.service"}
+
+
+def test_everything_that_reads_a_runs_folder_stands_with_an_empty_runs_folder_gone(setup, tmp_path):
+    """A run that ended well and said nothing leaves its row and no folder. Over that row: a start's own passes and its sweep, the doctor's
+    review, its modes and its growth, `yerk jobs` and its stop, `yerk status`'s job lines, the morning diff and the nightly sweep."""
+    from yerk_ai import doctor, morning, retention
+    from yerk_ai.accounts import Cooldowns, load_accounts
+    v = runner(setup, tmp_path, script("kettle", "true") + script("bad", "exit 3"))
+    (v.priv / "rooms.toml").write_text('[rooms.r]\nmodel = "m"\ntimezone = "UTC"\n\n[rooms.ops]\nmodel = "m"\ntimezone = "UTC"\n')
+    (v.priv / "accounts.toml").write_text(f'[accounts]\none = {{ config_dir = "{tmp_path / 'cfg1'}" }}\n')
+    (_, stands), (good, gone) = v.run("bad"), v.run("kettle")
+    assert not gone.exists() and stands.is_dir()
+    rows, path = v.ledger.job_runs(), v.priv / "jobs.toml"
+    again = jobs.Jobs(v.priv, v.state, v.ledger, {"ops_room": "ops"}, v.j.rooms, v.j.channels, v.j.room_confs, {}, v.w, units=v.sd)
+    asyncio.run(again.reattach())
+    assert v.ledger.job_runs() == rows and v.rec.sent == [] and len(v.ops.notified) == 1, "a start tells nothing of it and changes nothing"
+    review = doctor.job_review(v.priv, v.state, time.time() + 1, units=v.sd)
+    assert len(review) == 1 and "job bad:" in review[0], "the good run is no finding, and the failed one's folder says why"
+    assert [p for p, _ in doctor.exposed(v.state) if "kettle/" in p] == [] and doctor.used(v.state) > 0
+    assert any("kettle: next" in x for x in jobs.schedule_list(path, v.sd)["lines"]) and any("kettle" in x for x in jobs.status_lines(path, v.sd))
+    idle = jobs.stop_script(path, v.sd, v.j.env(), v.ledger, v.j.jobs()["kettle"], "the command line")
+    assert idle["error"] == W.JOB_IDLE.format(name="kettle", next=jobs.next_fire(v.j.jobs()["kettle"], v.sd), last=jobs.when_text(good["fired"], "UTC"))
+    lines, _ = morning.build(v.priv, v.state, load_accounts(v.priv / "accounts.toml"), Cooldowns(v.state / "cooldowns.json"), v.ledger,
+                             {"started": time.time(), "units": []}, time.time() + 1)
+    assert not any("kettle" in x for x in lines) and any("bad failing since" in x for x in lines)
+    swept = retention.run(v.priv, v.state)
+    assert "error" not in swept and "empty_runs" not in swept["kinds"] and stands.is_dir() and v.ledger.job_runs() == rows
 
 
 @pytest.mark.parametrize("result", ["cut", "did not start"])

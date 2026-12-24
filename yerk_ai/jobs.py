@@ -26,7 +26,8 @@ and read_memory where [workers] yerk_tools gives workers those; never send, text
 session is told `[reminder NAME due]` and its `message` in a harness turn of its own and says it in its voice (no worker, shell, account or cap).
 `deliver = "silent"` keeps a job's output and relay out of the room (the ledger has them);
 a failure still alerts. Every run is a row in the ledger's job_runs table: the job, when it was
-planned and when it fired, how it ended, what was delivered or why nothing was.
+planned and when it fired, how it ended, what was delivered or why nothing was. What a run printed is in its folder,
+<state>/jobs/NAME/<when>/; a script's run that ended well and said nothing leaves its row and no folder (quiet, cleared).
 
 The `schedule` tool (in every room) and `yerk schedule` add a one-shot or a recurring job, remove
 one, or list them: they write the jobs file and sync, and answer with the next fire time read back
@@ -43,6 +44,8 @@ import logging
 import os
 import re
 import secrets
+import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -145,8 +148,8 @@ KEYS: dict[str, str] = {        # every key of a [jobs.NAME] table, in plain wor
                "job's zone, YERK_JOB and YERK_JOB_DIR set (a watch's YERK_WATCH_STATE too: a folder of the job's own, "
                "0700, the same every run, where its script keeps what it has seen; Yerk never reads it), YERK_PRIVATE and "
                "YERK_STATE as the unit has them and this install's `yerk` first on PATH, so a `yerk` line runs on this "
-               "install's folders; exit 0 with output posts it (a watch: tells it), exit 0 with nothing posts nothing, "
-               "anything else alerts",
+               "install's folders; exit 0 with output posts it (a watch: tells it), exit 0 with nothing posts nothing "
+               "and leaves no folder of the run (YERK_JOB_DIR) where the script wrote no file there, anything else alerts",
     "message": "agent jobs: the brief the worker gets, written as the whole job; its last message is what the room "
                "hears, and exactly NO_REPLY means nothing is posted. Notes: the text the room is told when it is due",
 }
@@ -854,6 +857,32 @@ def run_script(job: Job, folder: Path) -> dict[str, Any]:
             "stderr_tail": tail[-1][:200] if tail else "", "seconds": round(time.time() - t0, 3)}
 
 
+def quiet(r: dict[str, Any]) -> bool:
+    """Whether a run's own row says it ended well and said nothing: a script's, exit 0, no output, its silence settled at its end or by a
+    later start (reattach). Its exit is asked, not its result alone: one that failed while no daemon was up reads "nothing" and silent too."""
+    return (r["kind"], r["exit"], r["result"]) == ("script", "exited 0", "nothing") and bool(r["ended"]) and str(r["delivery"]).startswith("silent")
+
+
+def cleared(folder: Path, dry: bool = False, free: Callable[[list[os.stat_result]], bool] = lambda found: True) -> int | None:
+    """The folder of a quiet run deleted where it stands, never through a trash, and the disk that gave back (`dry`: would give). None, with
+    nothing of it touched, where it holds anything but the run's own two files, each a plain file with no byte in it as it is read here,
+    where it is a link, or where it or a file in it is not `free`. Read and emptied through the folder held open."""
+    if folder.is_symlink():
+        return None
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        found, here = {n: os.stat(n, dir_fd=fd, follow_symlinks=False) for n in os.listdir(fd)}, os.fstat(fd)
+        if not found.keys() <= {"stdout", "stderr"} or any(s.st_size or not stat.S_ISREG(s.st_mode) for s in found.values()) or not free([here, *found.values()]):
+            return None
+        for name in found if not dry else ():
+            os.unlink(name, dir_fd=fd)
+    finally:
+        os.close(fd)
+    if not dry:
+        folder.rmdir()
+    return here.st_blocks * 512
+
+
 def capped(text: str, where: str = "the run's folder") -> str:
     """A script's output as its room gets it: OUTPUT_MAX characters at most, a cut said with where the whole of it is."""
     if len(text := text.strip()) <= OUTPUT_MAX:
@@ -1074,6 +1103,9 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
             ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start", delivery=f"undelivered: {why}")
         print(f"job {name}: {why}", file=sys.stderr)
         rc = rc or 1
+    with suppress(OSError, sqlite3.Error):      # ended well and said nothing, by its row read back now: the row stays, and no folder of two
+        if (row := ledger.job_run_get(run_id)) and quiet(row):       # empty files; one that will not go now goes at night (retention.run)
+            cleared(folder)
     kept = job.kind != "agent" or bool(out.get("ok")) or keep(folder, job)     # not taken: its definition kept first (0600)
     if job.when == "at" and kept and not (gen and taken(state, name) == gen):     # the name is another taking's now, or none's
         log.info("job %s: one-shot fired; its name is not this run's taking now, so the jobs file is left as it is", name)
