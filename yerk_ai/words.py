@@ -2496,30 +2496,49 @@ FRESHEN_LATER = ("a copy compacts as a turn ends; then the next message starts a
                  "(the ask is kept across a restart)")
 FRESHEN_COPYING = "the copy compacting now is moved once it is done; the next message after that starts a new session"
 FRESHEN_NO_ROOM = "no room named {room}"
-# yerk room erase ROOM (erase.py): every line a count, never a word, a name or a path of the person's
-ERASE_NOT_CUSTOMER = "not erased: {room} is no customer room (customer-NN-on-yerk), and no other room's person is erased this way"
-ERASE_NO_ROOM = "not erased: rooms.toml has no room {room}"
-ERASE_NOT_SEALED = "not erased: {room} is not a sealed room with people (a privacy other than owner, and sealed = true)"
-ERASE_TWICE = "not erased: --go takes the room's name a second time: yerk room erase {room} --go {room}"
-ERASE_BUSY = "not erased: a turn runs or waits in {room}; run it again once it has ended"
-ERASE_WORKER = "not erased: a worker still runs for {room}; run it again once it has ended"
-ERASE_NO_ANSWER = "not erased: yerkd runs and did not answer, so whether a turn runs in {room} is not known"
-ERASE_UNFIT = "not erased: Yerk would not start {room} again as rooms.toml has it now: {why}"
+# yerk room erase ROOM (erase.py): every line a count, never a word, a name or a path of the person's. The first says which it is,
+# each in its own words: never erased (NO_SETTING to TWICE), refused for now (BUSY to UNFIT), erased and served (DONE; DOWN with no
+# yerkd up), erased but not served yet (UNSERVED), something left (LEFT)
+ERASE_NO_SETTING = "never erased: [erase] rooms in yerkd.toml names no room, so {room} may not be"
+ERASE_NOT_LISTED = "never erased: [erase] rooms in yerkd.toml does not name {room}"
+ERASE_NO_ROOM = "never erased: rooms.toml has no room {room}"
+ERASE_NOT_SEALED = "never erased: {room} is not a sealed room with people (a privacy other than owner, and sealed = true)"
+ERASE_TWICE = "never erased like this: --go takes the room's name a second time: yerk room erase {room} --go {room}"
+ERASE_BUSY = "refused for now: a turn runs or waits in {room}; run it again once it has ended"
+ERASE_WORKER = "refused for now: a worker still runs for {room}; run it again once it has ended"
+ERASE_READING = "refused for now: videos' transcripts are still being read for {room}; run it again once they are"
+ERASE_RUN = "refused for now: a job's run for {room} from before still goes; run it again once it has ended"
+ERASE_ENDING = "refused for now: a process of {room} has not ended yet; run it again"
+ERASE_TWO = "refused for now: an erase of {room} runs already"
+ERASE_NO_ANSWER = "refused for now: yerkd runs and did not answer, so whether a turn runs in {room} is not known; run it again"
+ERASE_NO_LOOK = "refused for now: whether anything runs for {room} could not be read; run it again"
+ERASE_NO_NOTE = "refused for now: nothing could be written in Yerk's state folder, so nothing of {room} went; run it again"
+ERASE_NO_CHANNEL = "refused for now: yerkd has no channel up to serve {room} on again; run it again once it has"
+ERASE_UNFIT = "refused for now: Yerk would not start {room} again as rooms.toml has it now: {why}"
 ERASE_DRY = "{room}: a dry run, nothing erased"
 ERASE_GO = "to erase it: yerk room erase {room} --go {room}"
-ERASE_DONE = "{room} erased: it stands as a new room"
+ERASE_DONE = "{room} erased and served: it stands as a new room"
+ERASE_DOWN = "{room} erased: no yerkd runs, and its next start serves it as a new room"
+ERASE_UNSERVED = "{room} erased, but not served yet: {why}"
+ERASE_SERVE = "yerkd could not serve it again; run this again, or restart yerkd"
+ERASE_SILENT = "yerkd runs and did not answer; run this again once it does"
+ERASE_ROUNDS = "yerkd started again each of the {n} times its files went; run this again"
 ERASE_LEFT = "{room} not all erased: {n} left, below; run it again"
 ERASE_ROW, ERASE_GONE, ERASE_KEPT = "{what}: {n}", "{what}: {n} erased", "{what}: {n} erased, {left} left"
-ERASE_UNREAD, ERASE_FAILED = "{what}: not read", "{what}: not erased, {left} left"
-ERASE_KINDS = {"session": "its session", "folder": "files in its folder", "moved": "files a moved chat brought", "logs": "log files", "transcripts": "transcript files",
-               "workers": "files of its workers and job runs", "trash": "copies in the trash", "logins": "saved logins",
-               "ledger": "ledger rows", "daylog": "day log lines", "index": "recall index entries", "channel": "channel messages"}
-ERASE_JOBS = "scheduled jobs: {n} left, each yours to end: yerk schedule list, then yerk schedule remove NAME"
+ERASE_UNREAD, ERASE_FAILED, ERASE_NONE = "{what}: not read", "{what}: not erased, {left} left", "{what}: none left"
+ERASE_KINDS = {"jobs": "notes and agent jobs booked for it", "session": "its session", "doctor": "copies the doctor made", "told": "report lines that name its files",
+               "folder": "files in its folder", "moved": "files a moved chat brought", "logs": "log files", "transcripts": "transcript files",
+               "workers": "files of its workers and job runs", "trash": "copies in the trash", "page": "its page's key and kept words", "logins": "saved logins",
+               "needs": "needs it filed", "ledger": "ledger rows", "daylog": "day log lines", "index": "recall index entries",
+               "channel": "channel messages and threads"}
+ERASE_NEED = "(erased with the room that asked)"      # a need whose words were an erased room's, in needs.json and on its day's page
+ERASE_OTHERS = "lines other rooms wrote about the person stay as they are"
+ERASE_SCRIPTS = "scheduled script jobs: {n} stay, the install's own"
+ERASE_LAYER = "its layer stays as it is, and the room could write in it: look there before the next person has the room"
 ERASE_BACKUPS = "backups: {n} from before now hold the room as it was; the last goes on the night of {day} (the newest {keep} are kept)"
 ERASE_NO_BACKUPS = "backups: none hold it"
 ERASE_RESTORES = "the trash: {n} restored layer(s) hold it too; the sweep deletes the last by {day}"
 ERASE_HELD = "the room is not answered until this has run to its end: run it again"
-ERASE_RESTART = "the room could not be served again here: a restart of yerkd serves it"
 # yerk room freshen ROOM --back (Room.back)
 BACK_BUSY = "a turn is running: ask again when it ends"
 BACK_NONE = "this room has not moved: there is no session to go back to"

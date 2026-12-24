@@ -30,7 +30,7 @@ find or make a Discord room's test webhook (URL to a 0600 file)
 
 ### yerk room ACTION ROOM
 
-act on a running yerkd's room (close, compact; stop: its running turn ends now and for good, as /stop; new: its next message starts a fresh session, as /new; freshen: its next copy moves to a fresh session seeded with its summary, --back undoes it), add one (a Discord chat moved in), print the address of its live page (page), or erase the person in a customer room (erase: everything Yerk keeps of them, the room left standing as new; a dry run that prints counts until --go names the room again)
+act on a running yerkd's room (close, compact; stop: its running turn ends now and for good, as /stop; new: its next message starts a fresh session, as /new; freshen: its next copy moves to a fresh session seeded with its summary, --back undoes it), add one (a Discord chat moved in), print the address of its live page (page), or erase the person in a sealed room (erase: everything Yerk keeps of them, the room left standing as new; a dry run that prints counts until --go names the room again)
 
 - `ACTION`: one of close, compact, stop, new, freshen, add, page, erase
 - `ROOM`: the room; add: NAME, for a room NAME-on-yerk

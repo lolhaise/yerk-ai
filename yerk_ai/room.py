@@ -1805,6 +1805,12 @@ class Room:
             rp.end_now()
         return True
 
+    def closes(self) -> None:
+        """Nothing starts or is written in the room from here: shutdown's own first step, which waits for nothing (Yerkd.room_drop)."""
+        with self.lock:
+            self.closing = True
+            self.halt.set()
+
     def shutdown(self, asked: bool = False) -> bool:
         """A daemon stop (SIGTERM): the room's process ends now, a turn mid-run cut with it. Its messages stay `running` in the
         ledger, never a `failed` row and never a notice, and each is marked with the turn's key, its attempts back to what they

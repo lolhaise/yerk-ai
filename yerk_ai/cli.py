@@ -107,7 +107,7 @@ def cmd_room(a: argparse.Namespace) -> int:
         import asyncio
         from . import move
         return asyncio.run(move.imports(a) if a.cmd == "import" else move.add(a))
-    if a.action == "erase":                     # a customer room's person out of everything Yerk keeps (erase.py); a dry run with no --go
+    if a.action == "erase":                     # a sealed room's person out of everything Yerk keeps (erase.py); a dry run with no --go
         from . import erase
         return erase.main(private_dir(a.private), state_dir(a.state), a.room, a.go)
     if a.action == "page":                      # the room's live page: its address, the key in the fragment (channels/page.py)
@@ -1094,7 +1094,7 @@ def parser() -> argparse.ArgumentParser:
     r = sub.add_parser("room", help="act on a running yerkd's room (close, compact; stop: its running turn ends now and for good, as "
                        "/stop; new: its next message starts a fresh session, as /new; freshen: its next copy moves to a fresh "
                        "session seeded with its summary, --back undoes it), add one (a Discord chat moved in), print the "
-                       "address of its live page (page), or erase the person in a customer room (erase: everything Yerk keeps of "
+                       "address of its live page (page), or erase the person in a sealed room (erase: everything Yerk keeps of "
                        "them, the room left standing as new; a dry run that prints counts until --go names the room again)")
     r.add_argument("action", choices=["close", "compact", "stop", "new", "freshen", "add", "page", "erase"])
     r.add_argument("room", help="the room; add: NAME, for a room NAME-on-yerk")

@@ -513,3 +513,32 @@ def test_2t6_yerkds_own_minute_takes_a_group_away_once_what_a_room_left_running_
     finally:
         left.kill()
         left.wait()
+
+
+def test_what_a_room_s_shell_left_running_ends_with_its_group_when_the_room_is_erased_and_no_other_room_s_does(unit, monkeypatch):
+    """Groups.end (Yerkd.ended): the room's Claude Code is over, a server its shell started is not; the kernel's part is played here."""
+    groups, real, left = cgroups.Groups({}), Path.write_text, {}
+    for room in (ROOM, OTHER):
+        assert (at := groups.enter(room, room)) is not None
+        left[room] = subprocess.Popen(["sleep", "60"])
+        (at / "cgroup.procs").write_text(f"{left[room].pid}\n")
+        groups.leave(room, room)
+        assert at.is_dir(), "its server keeps the group"
+
+    def write(self, text, *a, **kw):
+        if self.name == "cgroup.kill" and text == "1":
+            for p in (self.parent / "cgroup.procs").read_text().split():
+                os.kill(int(p), signal.SIGKILL)
+                next(x for x in left.values() if x.pid == int(p)).wait()
+            return real(self.parent / "cgroup.procs", "")
+        return real(self, text, *a, **kw)
+    monkeypatch.setattr(Path, "write_text", write)
+    try:
+        assert groups.end(ROOM) and left[ROOM].poll() is not None and not (unit / f"{cgroups.ROOM}{ROOM}").exists()
+        assert left[OTHER].poll() is None and (unit / f"{cgroups.ROOM}{OTHER}").is_dir() and groups.end("no-such-room")
+        monkeypatch.setattr(Path, "write_text", lambda self, text, *a, **kw: 1 if self.name == "cgroup.kill" else real(self, text, *a, **kw))
+        assert not groups.end(OTHER, wait=0.05), "one the kernel does not end is said, never passed over"
+    finally:
+        for p in left.values():
+            p.kill()
+            p.wait()

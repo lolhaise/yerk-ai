@@ -1,14 +1,14 @@
-"""Checks `yerk room erase ROOM` (erase.py): the person in one customer room taken out of everything Yerk keeps of them, the
-room left standing as a new one. The case behind it: a service whose customers each have a sealed room promised them a button
-that deletes their account, and its script could erase the site's own data but had no way to take the person out of Yerk: the
-room's folder, its transcripts, its lines in the shared day logs, the recall index made from them, the ledger, its saved
-logins, the messages in its channel. Covered: the rooms it never erases, whatever is typed; a dry run that prints counts and
-never a word and writes nothing; `--go ROOM` taking every kind out while another customer's room, another room's line about
-the person and the room's own block and web sender stay byte for byte; the refusals while a turn or a worker runs; a run that
-died half way run again; the read-back that says what is left and why; a worker's or a job run's folder that would not go, or is not this command's to
-delete, read back as left with the row that names it kept to find it by; a worker that stood on the workers' disk, its ground first
-and its record last; and the daemon's half, the room out of every table
-while its files go and served again as a start serves it. Every room, person, file and id here is made up."""
+"""Checks `yerk room erase ROOM` (erase.py): the person in one sealed room taken out of everything Yerk keeps of them, the room
+left standing as a new one. The case behind it: a service whose customers each have a sealed room promised them a button that
+deletes their account; a script with no model runs this as its last step and hands the room to the next person on exit 0. So
+exit 0 has to be true, and it has to be possible on an install in use. Covered: the rooms it never erases, whatever is typed
+([erase] rooms, and the walls no list widens); a dry run that prints counts, never a word, and writes nothing; `--go ROOM` taking
+every kind out while another person's room, another room's line about the person and the room's own block and web sender stay byte
+for byte; the refusals; a run that died half way run again; a worker's or a job run's folder that would not go read back as left,
+its row kept to find it by; a worker's ground on the workers' disk; the jobs booked for the room, its notes ended and the install's
+script jobs left to fire; the daemon's half, the room held off every table with its process ended on a thread, and served again by
+the hold this run was given or not at all; and the sweep: the person's words put wherever Yerk writes for a room, by its own
+writers, then looked for in every file and in everything the daemon holds. Every room, person, file and id here is made up."""
 from __future__ import annotations
 
 import asyncio
@@ -18,20 +18,29 @@ import json
 import os
 import shutil
 import sqlite3
+import threading
+import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+import discord
 import pytest
 from discord.utils import time_snowflake
-from test_served_now import CHANNEL, HERS, HOME, PERSON, PLAIN, Process, asit, box  # noqa: F401  (a daemon started on a made-up install)
+from test_discord import Attachment, Msg
+from test_jobs import FakeSystemd
+from test_served_now import CHANNEL, HERS, HOME, PERSON, PLAIN, WALLED, Process, asit, box, until  # noqa: F401  (a daemon started on a made-up install)
 
-from yerk_ai import cli, erase, jobs, memindex, memory, move, status, words
+from yerk_ai import cli, deploy, doctor, erase, jobs, memindex, memory, move, needs, retention, status, words
+from yerk_ai.channels.page import said_file
+from yerk_ai.config import read_secret, write_private
 from yerk_ai.engine import SessionTable, project_dir
 from yerk_ai.ledger import Ledger
 
-ROOM, OTHER, OPEN_ROOM, GUEST, OWNER_ROOM = "customer-71-on-yerk", "customer-72-on-yerk", "customer-73-on-yerk", "guest-room", "example-room"
+ROOM, OTHER, OPEN_ROOM, GUEST, OWNER_ROOM = "oak-room", "elm-room", "ash-room", "yew-room", "example-room"
 CH = {ROOM: 31, OTHER: 32, OPEN_ROOM: 33, GUEST: 34, OWNER_ROOM: 30}
+LISTED = '\n[erase]\nrooms = ["oak-room", "e?m-*", "ash-room", "example-*", "her-room"]\n'     # names and patterns, an owner's and an unsealed room's too
 THEIRS = ("marmalade", "harbour", "tulip", "kettle", "lantern", "s3cret", "nell", "plum")     # the person's words, names and file names
 NOW = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
 
@@ -47,9 +56,35 @@ def snap(*roots):
 
 
 class Http:
-    """Discord's REST as the erase asks it: a channel's messages newest first, many deleted in one call or one."""
+    """Discord's REST as the erase asks it: a channel's messages newest first, many deleted in one call or one, and the threads
+    under it (`under`: id to where it reads one, open, or archived, public or private), a page of one thread at a time."""
     def __init__(self, ids):
-        self.ids, self.calls = [str(i) for i in ids], []
+        self.ids, self.calls, self.under, self.refuse = [str(i) for i in ids], [], {}, False
+
+    async def get_channel(self, channel):
+        return {"id": str(channel), "guild_id": "5", "type": 0}
+
+    async def get_active_threads(self, guild):
+        assert guild == "5"
+        return {"threads": [{"id": t, "parent_id": str(CH[ROOM])} for t, at in self.under.items() if at == "open"] + [{"id": "8001", "parent_id": "9"}]}
+
+    async def archived(self, at, before, limit):
+        got = sorted((t for t, x in self.under.items() if x == at and (before is None or t < before)), reverse=True)
+        return {"threads": [{"id": t, "thread_metadata": {"archive_timestamp": t}} for t in got[:1]], "has_more": len(got) > 1}
+
+    async def get_public_archived_threads(self, channel, before=None, limit=50):
+        return await self.archived("public", before, limit)
+
+    async def get_private_archived_threads(self, channel, before=None, limit=50):
+        if self.refuse:
+            raise discord.Forbidden(NS(status=403, reason="Forbidden"), "Missing Permissions")
+        return await self.archived("private", before, limit)
+
+    async def get_joined_private_archived_threads(self, channel, before=None, limit=50):
+        return await self.archived("private", before, limit)
+
+    async def delete_channel(self, thread):
+        del self.under[thread]
 
     async def logs_from(self, channel, limit, before=None):
         assert str(channel) == str(CH[ROOM])
@@ -66,14 +101,14 @@ class Http:
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    """An install with an owner room, two sealed customer rooms that each hold a person, a customer room left unsealed and a
-    sealed room of another name; everything Yerk keeps of a room is there for both customers, and Discord is a list."""
+    """An install with an owner room, two sealed rooms that each hold a person, one left unsealed and a sealed one [erase] rooms
+    does not name; everything Yerk keeps of a room is there for both persons, Discord is a list and systemd a folder."""
     priv, state, cfg = tmp_path / "private", tmp_path / "state", tmp_path / "cfg"
     sealed = 'privacy = "family"\nsealed = true\npeople = [41]\ntools = ["Read"]\n'
     (priv / "secrets").mkdir(parents=True)
     (priv / "rooms.toml").write_text(block(OWNER_ROOM, 'privacy = "owner"\n') + block(ROOM, sealed) + block(OTHER, sealed)
                                      + block(OPEN_ROOM, 'privacy = "family"\npeople = [41]\n') + block(GUEST, sealed))
-    (priv / "yerkd.toml").write_text('[discord]\ntoken_file = "discord.token"\nowner = 7\n\n[memory]\ntimezone = "UTC"\n')
+    (priv / "yerkd.toml").write_text('[discord]\ntoken_file = "discord.token"\nowner = 7\n\n[memory]\ntimezone = "UTC"\n' + LISTED)
     (priv / "discord.token").write_text("not-a-token\n")
     (priv / "accounts.toml").write_text(f'[accounts]\none = {{ config_dir = "{cfg}", order = 1 }}\n')
     (priv / "jobs.toml").write_text("")
@@ -99,7 +134,7 @@ def home(tmp_path, monkeypatch):
                     f"trash/2026-01-08/projects/{proj.name}/old.jsonl", f"trash/scratch/2026-01-08/rooms/{room}/work/big.bin"):
             (f := state / rel).parent.mkdir(parents=True, exist_ok=True)
             f.write_text("marmalade\n")
-        (brought := priv / f"{room.removesuffix('-on-yerk')}-attachments").mkdir()
+        (brought := priv / f"{room}-attachments").mkdir()
         (brought / "old-letter.txt").write_text("lantern\n")
         (own := priv / "secrets" / "rooms" / room).mkdir(parents=True)
         (own / "shop.login").write_text('{"site": "shop.example", "user": "nell", "password": "s3cret"}')
@@ -144,9 +179,12 @@ def home(tmp_path, monkeypatch):
         async def close():
             http.closed = True
         return NS(http=http, close=close)
+    http.under = {"7001": "open", "7002": "public", "7003": "public", "7004": "private"}
+    units = FakeSystemd(tmp_path / "units")
     monkeypatch.setattr(move, "login", login)
     monkeypatch.setattr(status, "alive", lambda state: False)
-    return NS(priv=priv, state=state, cfg=cfg, tmp=tmp_path, http=http, m=m)
+    monkeypatch.setattr(jobs, "Systemd", lambda: units)
+    return NS(priv=priv, state=state, cfg=cfg, tmp=tmp_path, http=http, m=m, units=units)
 
 
 def run(home, room=ROOM, go=""):
@@ -177,10 +215,10 @@ def lines_of(home, room=None):
             if room is None or f" {room}#discord:{CH[room]} " in ln]
 
 
-@pytest.mark.parametrize("room, why", [(OWNER_ROOM, words.ERASE_NOT_CUSTOMER), (GUEST, words.ERASE_NOT_CUSTOMER), ("customer-7-on-yerk", words.ERASE_NOT_CUSTOMER),
-                                       (f"{ROOM}/../{OWNER_ROOM}", words.ERASE_NOT_CUSTOMER), ("customer-79-on-yerk", words.ERASE_NO_ROOM),
-                                       (OPEN_ROOM, words.ERASE_NOT_SEALED)])
-def test_an_owner_s_room_a_room_of_another_name_and_a_customer_room_left_unsealed_are_never_erased_whatever_is_typed(home, room, why):
+@pytest.mark.parametrize("room, why", [(GUEST, words.ERASE_NOT_LISTED), ("oak-rooms", words.ERASE_NOT_LISTED), ("OAK-ROOM", words.ERASE_NOT_LISTED),
+                                       (f"example-/../{OWNER_ROOM}", words.ERASE_NOT_LISTED), ("elm-hall", words.ERASE_NO_ROOM),
+                                       (OWNER_ROOM, words.ERASE_NOT_SEALED), (OPEN_ROOM, words.ERASE_NOT_SEALED)])
+def test_an_owner_s_room_an_unsealed_one_and_one_the_setting_does_not_name_are_never_erased_whatever_is_typed(home, room, why):
     before = snap(home.tmp)
     for go in ("", room):
         code, out = run(home, room, go)
@@ -204,12 +242,13 @@ def test_with_no_go_it_is_a_dry_run_that_prints_a_count_a_kind_and_never_a_word_
     assert snap(home.tmp) == before and len(home.http.ids) == 153 and home.http.calls == []
     assert out[0] == f"{words.WORKING} {words.ERASE_DRY.format(room=ROOM)}" and out[-1] == words.ERASE_GO.format(room=ROOM)
     got = dict(ln.rsplit(": ", 1) for ln in out[1:1 + len(erase.KINDS)])
-    assert got == {words.ERASE_KINDS[k]: str(n) for k, n in (("session", 1), ("folder", 11), ("moved", 1), ("logs", 3), ("transcripts", 1), ("workers", 1),
-                                                             ("trash", 6), ("logins", 2), ("ledger", 8), ("daylog", 4), ("channel", 153))} | {
+    assert got == {words.ERASE_KINDS[k]: str(n) for k, n in (("jobs", 0), ("session", 1), ("doctor", 0), ("told", 0), ("folder", 11), ("moved", 1), ("logs", 3),
+                                                             ("transcripts", 1), ("workers", 1), ("trash", 6), ("page", 0), ("logins", 2), ("needs", 0),
+                                                             ("ledger", 8), ("daylog", 4), ("channel", 157))} | {
         words.ERASE_KINDS["index"]: got[words.ERASE_KINDS["index"]]}
-    assert int(got[words.ERASE_KINDS["index"]]) >= 3
+    assert int(got[words.ERASE_KINDS["index"]]) >= 3 and words.ERASE_OTHERS in out
     assert not any(w in ln.lower() for ln in out for w in THEIRS), "a dry run said a word of the person's"
-    assert not any("/" in ln.replace("customer-NN", "") for ln in out), "a dry run said a path"
+    assert not any("/" in ln for ln in out), "a dry run said a path"
 
 
 def test_go_with_the_name_typed_again_takes_the_person_out_of_everything_and_leaves_the_room_and_every_other_room_as_they_were(home):
@@ -217,15 +256,16 @@ def test_go_with_the_name_typed_again_takes_the_person_out_of_everything_and_lea
     kept_lines = [ln for ln in lines_of(home) if ln not in lines_of(home, ROOM) and "harbour-plan.txt, text" not in ln]
     assert len(lines_of(home, ROOM)) == 3 and len(lines_of(home, OTHER)) == 1
     code, out = run(home, ROOM, ROOM)
-    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}"
+    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DOWN.format(room=ROOM)}"
     assert words.ERASE_BACKUPS.format(n=2, day="Jan 16", keep=7) in out, "the night the last backup from before now ages out"
+    assert words.ERASE_OTHERS in out, "that another room's lines about the person stay is always said"
     assert not any(w in ln.lower() for ln in out for w in THEIRS) and all(" left" not in ln for ln in out[:-1])
     # the room stands as a new one: its block, its web sender, nothing else
     assert (home.priv / "rooms.toml").read_bytes() == block_was
     assert {k.rsplit("/", 1)[1]: v for k, v in of(home, ROOM).items()} == {"override.json": json.dumps({"sites": [{"id": "61", "name": "a-page"}]}).encode()}
     assert ROOM not in SessionTable(home.state / "sessions.json").load() and OTHER in SessionTable(home.state / "sessions.json").load()
     assert not (home.priv / "secrets" / "rooms" / ROOM).exists() and not (home.state / "workers" / "000000").exists()
-    assert list((home.priv / "customer-71-attachments").iterdir()) == [] and (home.priv / "customer-72-attachments" / "old-letter.txt").is_file()
+    assert list((home.priv / f"{ROOM}-attachments").iterdir()) == [] and (home.priv / f"{OTHER}-attachments" / "old-letter.txt").is_file()
     assert set(ledger_of(home, ROOM).values()) == {0}
     with gzip.open(home.state / "trash" / "2026-01-08" / "ledger" / "outbound.jsonl.gz", "rt") as z:
         assert [json.loads(ln)["room"] for ln in z] == [OTHER]
@@ -247,12 +287,13 @@ def test_go_with_the_name_typed_again_takes_the_person_out_of_everything_and_lea
     assert not erase.stash(erase.Case(home.priv, home.state, ROOM, {})).exists()
     # its channel: those under 14 days old a hundred a call, the older one by one
     assert home.http.ids == [] and home.http.calls == [("many", 100), ("many", 50), ("one", 1), ("one", 1), ("one", 1)] and home.http.closed
+    assert home.http.under == {}, "each thread under it, open or archived, is a channel of its own: deleted too"
     # and nothing of any other room moved
     assert of(home, OTHER) == other and ledger_of(home, OTHER) == others
     assert sorted(p.name for p in (home.tmp / "yerk-backups").iterdir()) == ["yerk-20260108-041000.tar", "yerk-20260109-041000.tar"]
     # a second run finds nothing and says so
     code, again = run(home, ROOM, ROOM)
-    assert code == 0 and again[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}"
+    assert code == 0 and again[0] == f"{words.DONE} {words.ERASE_DOWN.format(room=ROOM)}"
     assert again[1:1 + len(erase.KINDS)] == [words.ERASE_GONE.format(what=words.ERASE_KINDS[k], n=0) for k in erase.KINDS]
 
 
@@ -283,7 +324,7 @@ def test_a_run_that_died_half_way_says_what_is_left_and_the_next_run_takes_the_r
     assert not any(w in ln.lower() for ln in out for w in THEIRS), "the error's own words name a file of the person's"
     monkeypatch.setitem(erase.KINDS, "ledger", real)
     code, out = run(home, ROOM, ROOM)
-    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}" and set(ledger_of(home, ROOM).values()) == {0}
+    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DOWN.format(room=ROOM)}" and set(ledger_of(home, ROOM).values()) == {0}
     assert words.ERASE_GONE.format(what=words.ERASE_KINDS["ledger"], n=8) in out
 
 
@@ -332,7 +373,7 @@ def test_a_worker_s_or_a_job_run_s_folder_that_will_not_go_reads_back_as_left_an
     assert (home.state / "workers" / "000000").exists() == (table == "workers")
     assert not any(w in ln.lower() for ln in out for w in THEIRS)
     code, out = run(home, ROOM, ROOM)
-    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}" and not stays.exists(), "the next run found it by its row"
+    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DOWN.format(room=ROOM)}" and not stays.exists(), "the next run found it by its row"
     assert words.ERASE_GONE.format(what=words.ERASE_KINDS["workers"], n=1) in out and words.ERASE_GONE.format(what=words.ERASE_KINDS["ledger"], n=1) in out
     assert sql(home, f"SELECT count(*) FROM {table} WHERE room = ?", ROOM)[1] == [(0,)] and sql(home, "SELECT count(*) FROM message_links WHERE tbl = 'job_runs'")[1] == [(0,)]
 
@@ -361,7 +402,7 @@ def test_a_worker_that_stood_on_the_workers_disk_goes_ground_first_and_record_la
     assert (g / "built" / "notes.md").is_file() and sql(home, "SELECT count(*) FROM workers WHERE room = ?", ROOM)[1] == [(2,)]
     went = refusing(monkeypatch)
     code, out = run(home, ROOM, ROOM)
-    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}"
+    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DOWN.format(room=ROOM)}"
     assert words.ERASE_GONE.format(what=words.ERASE_KINDS["workers"], n=9) in out
     assert not any(p.exists() for p in (g, rec, *spots)) and (other / "s.jsonl").read_text() == "another worker's\n"
     assert went.index(g) < went.index(spots[0]) < went.index(spots[1]) < went.index(rec) and went.index(spots[2]) < went.index(rec)
@@ -392,26 +433,23 @@ def test_a_folder_outside_the_workers_root_and_a_ground_that_is_a_link_are_count
     with open(home.priv / "yerkd.toml", "a") as f:
         f.write(f'\n[workers]\nroot = "{far.parent}"\n')
     code, out = run(home, ROOM, ROOM)
-    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}" and not far.exists() and not rec.exists()
+    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DOWN.format(room=ROOM)}" and not far.exists() and not rec.exists()
     assert snap(aim, shown, hers, told) == {k: v for k, v in before.items() if not k.startswith((f"{far}/", f"{rec}/"))}, "what a link aimed at is never the room's"
     assert sql(home, "SELECT count(*) FROM workers WHERE room = ?", ROOM)[1] == [(0,)]
 
 
-def test_a_channel_that_cannot_be_read_and_a_job_still_booked_for_the_room_are_said_as_left(home, monkeypatch):
+def test_a_channel_that_cannot_be_read_is_said_as_left_and_the_private_threads_the_bot_is_not_in_are_no_error(home, monkeypatch):
     async def down(private, d):
         raise OSError("no network")
-    monkeypatch.setattr(move, "login", down)
-    (home.priv / "jobs.toml").write_text(f'[jobs.a-reminder]\nkind = "note"\nschedule = "Mon *-*-* 10:00:00"\ntz = "UTC"\nroom = "{ROOM}"\n'
-                                         f'message = "the plum jam"\n[jobs.another]\nkind = "note"\nschedule = "Mon *-*-* 10:00:00"\ntz = "UTC"\n'
-                                         f'room = "{OTHER}"\nmessage = "the plum jam"\n')
-    assert set(jobs.load(home.priv / "jobs.toml")[0]) == {"a-reminder", "another"}
-    code, out = run(home)
-    assert code == 0 and words.ERASE_UNREAD.format(what=words.ERASE_KINDS["channel"]) in out and words.ERASE_JOBS.format(n=1) in out
-    code, out = run(home, ROOM, ROOM)
-    assert code == 1 and out[0] == f"{words.NOT_DONE} {words.ERASE_LEFT.format(room=ROOM, n=2)}"
-    assert words.ERASE_UNREAD.format(what=words.ERASE_KINDS["channel"]) in out and words.ERASE_JOBS.format(n=1) in out
-    assert "plum" not in "\n".join(out) and "a-reminder" not in "\n".join(out)
-    assert (home.priv / "jobs.toml").read_text().count("[jobs.") == 2, "a job is never ended here"
+    with monkeypatch.context() as m:
+        m.setattr(move, "login", down)
+        code, out = run(home)
+        assert code == 0 and words.ERASE_UNREAD.format(what=words.ERASE_KINDS["channel"]) in out
+        code, out = run(home, ROOM, ROOM)
+        assert code == 1 and out[0] == f"{words.NOT_DONE} {words.ERASE_LEFT.format(room=ROOM, n=1)}"
+        assert words.ERASE_UNREAD.format(what=words.ERASE_KINDS["channel"]) in out
+    home.http.refuse = True                                # no Manage Threads: the private archived ones it is in are read by the other road
+    assert run(home, ROOM, ROOM)[0] == 0 and home.http.under == {} and home.http.ids == []
 
 
 def test_a_room_s_folder_that_is_a_link_is_never_followed_and_reads_back_as_left(home):
@@ -425,7 +463,8 @@ def test_a_room_s_folder_that_is_a_link_is_never_followed_and_reads_back_as_left
 
 
 def test_under_a_running_yerkd_the_room_is_held_first_served_again_only_once_all_read_back_empty_and_a_refusal_erases_nothing(home, monkeypatch):
-    asked, answer = [], {"hold": {"ok": False, "line": words.ERASE_BUSY.format(room=ROOM)}, "serve": {"ok": True, "line": ""}}
+    asked, answer = [], {"hold": {"ok": False, "line": words.ERASE_BUSY.format(room=ROOM)}, "serve": {"ok": True, "served": True, "line": ""}}
+    monkeypatch.setattr(erase, "WAIT", 0.0)
 
     def control(state, payload, timeout=0.0, **kw):
         asked.append(payload)
@@ -434,20 +473,24 @@ def test_under_a_running_yerkd_the_room_is_held_first_served_again_only_once_all
     monkeypatch.setattr(jobs, "post_control", control)
     before = snap(home.tmp)
     assert run(home, ROOM, ROOM) == (1, [f"{words.NOT_DONE} {words.ERASE_BUSY.format(room=ROOM)}"])
-    assert snap(home.tmp) == before and asked == [{"erase": {"room": ROOM, "step": "hold"}}], "yerkd said a turn runs: nothing erased"
+    assert snap(home.tmp) == before and asked == [{"erase": {"room": ROOM, "step": "hold", "token": ""}}], "yerkd said a turn runs: nothing erased"
     assert run(home)[0] == 0 and len(asked) == 1, "a dry run asks yerkd for nothing"
-    answer["hold"] = {"ok": True, "line": ""}
+    answer["hold"] = {"ok": True, "line": "", "token": "a-hold", "at": time.time()}
     real = erase.KINDS["logins"]
     monkeypatch.setitem(erase.KINDS, "logins", lambda c, go: real(c, False))
     code, out = run(home, ROOM, ROOM)
     assert code == 1 and words.ERASE_HELD in out and [p["erase"]["step"] for p in asked[1:]] == ["hold"], "something is left: the room stays held"
     monkeypatch.setitem(erase.KINDS, "logins", real)
-    answer["serve"] = {"ok": False, "line": words.ERASE_RESTART}
+    answer["serve"] = {"ok": False, "served": False, "line": words.ERASE_SERVE}
     code, out = run(home, ROOM, ROOM)
-    assert code == 1 and out[-1] == words.ERASE_RESTART and [p["erase"]["step"] for p in asked[2:]] == ["hold", "serve"]
-    answer["serve"] = {"ok": True, "line": ""}
+    assert code == 1 and out[0] == f"{words.NOT_DONE} {words.ERASE_UNSERVED.format(room=ROOM, why=words.ERASE_SERVE)}"
+    assert [p["erase"]["step"] for p in asked[2:]] == ["hold", "serve"]
+    answer["serve"] = {"ok": True, "served": False, "line": ""}
+    assert run(home, ROOM, ROOM)[0] == 1, "an ok with no room in yerkd's table is no exit 0"
+    answer["serve"] = {"ok": True, "served": True, "line": ""}
     code, out = run(home, ROOM, ROOM)
-    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}" and asked[-1] == {"erase": {"room": ROOM, "step": "serve"}}
+    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}"
+    assert asked[-1] == {"erase": {"room": ROOM, "step": "serve", "token": "a-hold"}}, "the hold it was given, and no other, is what it asks to end"
 
     def silent(state, payload, timeout=0.0, **kw):
         raise OSError("no answer")
@@ -467,36 +510,566 @@ def test_a_yerkd_that_holds_its_lock_and_cannot_be_asked_is_a_refusal_never_an_e
     assert run(home, ROOM, ROOM)[0] == 0
 
 
+# the jobs booked for the room
+def job(name, kind, room, more):
+    return f'[jobs.{name}]\nkind = "{kind}"\nschedule = "Mon *-*-* 10:00:00"\ntz = "UTC"\nroom = "{room}"\n{more}\n'
+
+
+def book(home, *jobs_):
+    """jobs.toml with these jobs in it, their timers on, each job's folder there with a run of it in it."""
+    path = home.priv / "jobs.toml"
+    path.write_text("".join(jobs_))
+    jobs.sync(path, home.units, jobs.env_for(home.priv, home.state))
+    return path
+
+
+def fire(home, name, at=None):
+    """One run of a job as its unit makes it (jobs.run), with nothing up to hand it to: its row and its folder."""
+    jobs.run(name, home.priv, home.state, units=home.units, handoff=lambda p: {"ok": True}, now=at)
+    return Path(sql(home, "SELECT folder FROM job_runs ORDER BY id DESC LIMIT 1")[1][0][0])
+
+
+WATCH = job("a-watch", "script", ROOM, 'command = "true"\ncap = 1')
+NOTE, AGENT, HERS_TOO = job("plum-reminder", "note", ROOM, 'message = "the plum jam"'), job("plum-agent", "agent", ROOM, 'message = "look at the plum jam"'), \
+    job("another", "note", OTHER, 'message = "the plum jam"')
+
+
+def test_b_a_standing_script_job_stays_and_is_said_and_a_note_and_an_agent_job_go_with_their_timers_and_folders(home):
+    path = book(home, WATCH, NOTE, AGENT, HERS_TOO)
+    old, told = fire(home, "a-watch", at=time.time() - 60), fire(home, "plum-reminder", at=time.time() - 50)
+    assert (told / "message").read_text() == "the plum jam" and set(home.units.ours()) == {"a-watch", "plum-reminder", "plum-agent", "another"}
+    assert words.ERASE_ROW.format(what=words.ERASE_KINDS["jobs"], n=2) in run(home)[1] and path.read_text().count("[jobs.") == 4
+    code, out = run(home, ROOM, ROOM)
+    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DOWN.format(room=ROOM)}", "a script job booked for the room is no reason to say it is not erased"
+    assert out.count(words.ERASE_SCRIPTS.format(n=1)) == 1 and words.ERASE_GONE.format(what=words.ERASE_KINDS["jobs"], n=2) in out
+    assert set(jobs.load(path)[0]) == {"a-watch", "another"} and "plum-" not in path.read_text() and set(home.units.ours()) == {"a-watch", "another"}
+    assert not (home.state / "jobs" / "plum-reminder").exists() and not old.exists() and "plum" not in "\n".join(out)
+    assert run(home, ROOM, ROOM)[0] == 0
+
+
+def test_b_a_note_whose_timer_could_not_be_ended_counts_until_a_run_ends_it(home, monkeypatch):
+    path = book(home, WATCH, NOTE)
+    with monkeypatch.context() as m:
+        m.setattr(jobs, "sync", lambda *a, **k: (_ for _ in ()).throw(OSError("systemd did not answer about plum-reminder")))
+        code, out = run(home, ROOM, ROOM)
+    assert code == 1 and words.ERASE_FAILED.format(what=words.ERASE_KINDS["jobs"], left=1) in out, "its line went and its timer stands"
+    assert "plum-reminder" not in path.read_text() and "plum-reminder" in home.units.ours() and "plum" not in "\n".join(out)
+    code, out = run(home, ROOM, ROOM)
+    assert code == 0 and home.units.ours() == ["a-watch"], "the next run finds it though its line is gone"
+
+
+def test_c_what_the_script_job_fires_while_the_room_is_held_is_neither_erased_nor_counted(home, monkeypatch):
+    book(home, WATCH)
+    before, new, logs, daylog = fire(home, "a-watch", at=time.time() - 60), [], erase.KINDS["logs"], erase.KINDS["session"]
+
+    def between(c, go):                                    # as its timer fires it: once between two kinds of the erase
+        if go:
+            new.append(fire(home, "a-watch"))
+        return logs(c, go)
+
+    def after(c, go):                                      # and once between the erase and the read-back
+        if not go:
+            new.append(fire(home, "a-watch", at=time.time() + 1))
+        return daylog(c, go)
+    monkeypatch.setitem(erase.KINDS, "logs", between)
+    monkeypatch.setitem(erase.KINDS, "session", after)
+    code, out = run(home, ROOM, ROOM)
+    assert code == 0 and out[0] == f"{words.DONE} {words.ERASE_DOWN.format(room=ROOM)}", out
+    rows = {r[0] for r in sql(home, "SELECT folder FROM job_runs WHERE room = ?", ROOM)[1]}
+    assert len(new) == 2 and rows == {str(p) for p in new} and all((p / "stdout").is_file() for p in new) and not before.exists()
+
+
+@pytest.mark.parametrize("ends", [True, False])
+def test_c_a_run_still_going_at_the_hold_is_waited_for_and_one_that_never_ends_is_a_refusal_for_now(home, monkeypatch, ends):
+    book(home, WATCH)
+    going = fire(home, "a-watch", at=time.time() - 60)
+    sql(home, "UPDATE job_runs SET ended = NULL")
+    asked = []
+
+    def running(unit):
+        asked.append(unit)
+        return unit == "yerk-job-a-watch.service" and (not ends or len(asked) < 4)
+    monkeypatch.setattr(home.units, "running", running)
+    monkeypatch.setattr(erase, "WAIT", 5.0 if ends else 0.3)
+
+    def stands():                                          # the ledger by its rows: its file changes as an open connection's log is folded in
+        return {k: v for k, v in snap(home.tmp).items() if "ledger.sqlite" not in k}, ledger_of(home, ROOM), sql(home, "SELECT count(*) FROM job_runs")[1]
+    before = stands()
+    code, out = run(home, ROOM, ROOM)
+    if ends:
+        assert code == 0 and len(asked) == 4 and not going.exists()
+    else:
+        assert (code, out) == (1, [f"{words.NOT_DONE} {words.ERASE_RUN.format(room=ROOM)}"]) and stands() == before
+        monkeypatch.setattr(home.units, "running", lambda unit: False)
+        assert run(home, ROOM, ROOM)[0] == 0, "a row with no end whose unit does not run is over: a power cut left it"
+
+
+def test_what_cannot_be_read_is_never_taken_for_empty_and_with_nowhere_to_note_what_goes_nothing_does(home, monkeypatch):
+    (table := home.state / "sessions.json").write_bytes(was := b"\0" * 40)         # as a power cut leaves one
+    code, out = run(home, ROOM, ROOM)
+    assert code == 1 and words.ERASE_UNREAD.format(what=words.ERASE_KINDS["session"]) in out and table.read_bytes() == was
+    table.write_text("{}")
+    with monkeypatch.context() as m:
+        m.setattr(erase, "asked", lambda *a: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")))
+        assert run(home, ROOM, ROOM) == (1, [f"{words.NOT_DONE} {words.ERASE_NO_LOOK.format(room=ROOM)}"])
+    (home.state / "rooms" / ROOM / "work").mkdir()
+    (home.state / "rooms" / ROOM / "work" / "new.md").write_text("marmalade\n")
+    book(home, NOTE)
+    with monkeypatch.context() as m:
+        m.setattr(erase, "note", lambda *a: (_ for _ in ()).throw(OSError("no space left")))
+        assert run(home, ROOM, ROOM) == (1, [f"{words.NOT_DONE} {words.ERASE_NO_NOTE.format(room=ROOM)}"])
+    assert (home.state / "rooms" / ROOM / "work" / "new.md").is_file() and run(home, ROOM, ROOM)[0] == 0
+
+
+def test_h_the_trash_is_listed_once_a_pass_however_many_runs_the_room_has(home, monkeypatch):
+    book(home, WATCH)
+    top, seen = str(home.state / "trash"), []
+
+    def listing(real):
+        def at(p="."):
+            seen.append(str(p)) if str(p).startswith(top) else None
+            return real(p)
+        return at
+    led = Ledger(home.state / "ledger.sqlite")
+
+    def runs_(lo, hi):
+        for i in range(lo, hi):
+            (f := home.state / "jobs" / "a-watch" / f"20260101-{i:06}").mkdir(parents=True)
+            led.job_run_add(job="a-watch", kind="script", room=ROOM, unit="yerk-job-a-watch", planned=1.0, fired=1.0, ended=2.0, folder=str(f))
+
+    def counted():
+        c = erase.Case(home.priv, home.state, ROOM, {"channel": f"discord:{CH[ROOM]}"})
+        with monkeypatch.context() as m:
+            m.setattr(erase.os, "listdir", listing(os.listdir))
+            m.setattr(erase.os, "scandir", listing(os.scandir))
+            seen.clear()
+            c.new()
+            n = erase.started(c, False)
+            return n, len(seen)
+    runs_(0, 3)
+    few = counted()
+    runs_(3, 300)
+    many = counted()
+    assert (few[0], many[0]) == (1 + 3, 1 + 300) and few[1] == many[1] > 0, (few, many)
+    led.close()
+    assert run(home, ROOM, ROOM)[0] == 0
+
+
+# the daemon's half
 @pytest.fixture
 def served(monkeypatch, request):
-    """test_served_now's install with a sealed customer room in it, served by its start."""
+    """test_served_now's install with two sealed rooms of a person each in it, served by its start, [erase] rooms naming both; Discord
+    a list, systemd a folder; `erase()` is the command run beside the daemon `y`, whichever stands when it asks."""
     monkeypatch.setitem(CHANNEL, ROOM, 25)
+    monkeypatch.setitem(CHANNEL, OTHER, 26)
+    monkeypatch.setitem(CH, ROOM, 25)
     b = request.getfixturevalue("box")
-    (lay := b.priv / "layers" / ROOM).mkdir(parents=True)
-    for f in ("persona.md", "rulebook.md"):
-        shutil.copy(b.priv / f, lay / f)
-    b.add((PERSON + PLAIN).format(name=ROOM, ch=25, who=41))
+    for name, ch, who in ((OTHER, 26, 42), (ROOM, 25, 41)):        # the room erased last in the file: served again, it is last in every table
+        (lay := b.priv / "layers" / name).mkdir(parents=True)
+        for f in ("persona.md", "rulebook.md"):
+            shutil.copy(b.priv / f, lay / f)
+        b.add((PERSON + PLAIN).format(name=name, ch=ch, who=who))
+        b.chans[ch] = type(b.chans[21])(ch)
+    with open(b.priv / "yerkd.toml", "a") as f:
+        f.write(LISTED)
+    b.cfg = b.home.parent / "cfg1"
+    (b.priv / "accounts.toml").write_text(f'[accounts]\none = {{ config_dir = "{b.cfg}", order = 1 }}\n')
+    (b.priv / "jobs.toml").write_text("")
+    b.http, b.units, b.asked, b.out = Http([]), FakeSystemd(b.home / "units"), [], []
+
+    async def login(private, d):
+        async def close():
+            pass
+        return NS(http=b.http, close=close)
+
+    def control(state, payload, timeout=0.0, **kw):
+        b.asked.append(payload["erase"]["step"])
+        return asyncio.run(b.y.control(payload))
+    monkeypatch.setattr(move, "login", login)
+    monkeypatch.setattr(jobs, "Systemd", lambda: b.units)
+    monkeypatch.setattr(jobs, "post_control", control)
+    monkeypatch.setattr(status, "alive", lambda state: True)
+    b.y = b.start()
+
+    def go(room=ROOM):
+        b.out.clear()
+        return erase.main(b.priv, b.state, room, room, say=b.out.append)
+    b.erase = go
     return b
 
 
 def test_yerkd_holds_the_room_out_of_every_table_while_its_files_go_and_serves_it_again_as_a_start_serves_it(served):
-    y = served.start()
+    y = served.y
     was, before = y.rooms[ROOM], asit(y)
-    for other in (HOME, HERS):
-        assert asyncio.run(y.control({"erase": {"room": other, "step": "hold"}})) == {"ok": False, "line": words.ERASE_NOT_CUSTOMER.format(room=other)}
+    for other, why in ((HOME, words.ERASE_NOT_SEALED), (WALLED, words.ERASE_NOT_LISTED)):
+        assert asyncio.run(y.control({"erase": {"room": other, "step": "hold"}})) == {"ok": False, "line": why.format(room=other)}
         assert other in y.rooms and not y.erasing
     was.busy = True
     assert asyncio.run(y.room_erase(ROOM, "hold")) == {"ok": False, "line": words.ERASE_BUSY.format(room=ROOM)} and y.rooms[ROOM] is was
     was.busy = False
     was.rp = proc = Process()
-    assert asyncio.run(y.control({"erase": {"room": ROOM, "step": "hold"}})) == {"ok": True, "line": ""}
+    got = asyncio.run(y.control({"erase": {"room": ROOM, "step": "hold"}}))
+    assert got["ok"] and got["token"] and got["at"] <= time.time()
     assert ROOM not in y.rooms and ROOM not in y.room_confs and ROOM not in y.link.names and 25 not in y.link.rooms and proc.closed
-    assert list(y.erasing) == [ROOM] and asyncio.run(y.room_erase(ROOM, "hold")) == {"ok": True, "line": ""}, "a hold asked twice holds once"
-    assert asyncio.run(y.control({"erase": {"room": ROOM, "step": "serve"}})) == {"ok": True, "line": ""}
+    again = asyncio.run(y.room_erase(ROOM, "hold"))
+    assert list(y.erasing) == [ROOM] and again["ok"] and again["token"] != got["token"], "a hold asked again is that run's own"
+    late = asyncio.run(y.control({"erase": {"room": ROOM, "step": "serve", "token": got["token"]}}))
+    assert late == {"ok": False, "anew": True, "served": False, "line": ""} and ROOM not in y.rooms, "a hold that is not this one ends nothing"
+    assert asyncio.run(y.control({"erase": {"room": ROOM, "step": "serve", "token": again["token"]}})) == {"ok": True, "served": True, "line": ""}
     assert y.rooms[ROOM] is not was and y.link.rooms[25] is y.rooms[ROOM] and y.link.names[ROOM] == 25 and not y.erasing
     assert y.rooms[ROOM].rp is None and not y.rooms[ROOM].closing
     after = asit(y)
     assert set(after) == set(before)
     for at in before:
         assert after[at] == before[at], at
-    assert asyncio.run(y.room_erase(ROOM, "serve")) == {"ok": True, "line": ""}, "nothing held: nothing to serve"
+    assert not asyncio.run(y.room_erase(ROOM, "serve"))["ok"], "nothing held says nothing of when the Room there was made"
+
+
+def test_what_starts_while_the_hold_judges_the_room_s_block_is_a_refusal_and_nothing_is_dropped(served, monkeypatch):
+    """A message whose file is still being saved is in the ledger and not in the room yet: held then, the file would land after the erase."""
+    y, real = served.y, served.y.judged
+    for start, end, why in ((lambda: y.ledger.inbound_add("991", ROOM, "discord", "person", 4), lambda: y.ledger.inbound_set("991", state="answered"), words.ERASE_BUSY),
+                            (lambda: y.ledger.worker_add(id="0000b1", room=ROOM, started=1.0), lambda: y.ledger.worker_set("0000b1", finished=2.0), words.ERASE_WORKER),
+                            (lambda: y.transcribing.update({ROOM: ("a", 1, "")}), lambda: y.transcribing.clear(), words.ERASE_READING)):
+        with monkeypatch.context() as m:
+            m.setattr(y, "judged", lambda name, start=start: (start(), real(name))[1])
+            assert asyncio.run(y.room_erase(ROOM, "hold")) == {"ok": False, "line": why.format(room=ROOM)} and ROOM in y.rooms and not y.erasing
+        end()
+    assert asyncio.run(y.room_erase(ROOM, "hold"))["ok"]
+
+
+def test_a_wall_built_while_a_room_is_held_names_it_so_its_serve_makes_no_wall_again(served, monkeypatch):
+    y, seen = served.y, []
+    monkeypatch.setattr("yerk_ai.walls.walled", lambda name, confs, private, state, roots, dirs, accounts, **kw: seen.append((set(confs), set(dirs))) or [])
+    y.walled(HOME)
+    was = seen[-1]
+    assert asyncio.run(y.room_erase(ROOM, "hold"))["ok"] and ROOM not in y.room_confs
+    seen.clear()                                           # the hold's own look at the room's block asks for a wall too
+    y.walled(HOME)
+    assert seen == [was] and ROOM in was[0] & was[1]
+
+
+def test_d_the_process_ends_on_a_thread_the_loop_goes_on_meanwhile_and_the_hold_answers_once_it_is_over(served):
+    """The process ends when the loop has come round for 0.6 s while it was asked to, or after 3 s of a loop that stands still."""
+    y, went, begun = served.y, threading.Event(), threading.Event()
+
+    def ends():
+        begun.set()
+        went.wait(3.0)
+    y.rooms[ROOM].rp = proc = Process(ends)
+
+    async def go():
+        gaps, last, asked = [], time.monotonic(), asyncio.ensure_future(y.room_erase(ROOM, "hold"))
+        while not asked.done():
+            await asyncio.sleep(0.005)
+            gaps.append(time.monotonic() - last)
+            last = time.monotonic()
+            if begun.is_set() and sum(gaps) > 0.6 and not went.is_set():
+                assert ROOM not in y.rooms and not proc.closed, "the room is out of every table before its process is over"
+                went.set()
+        return max(gaps), asked.result()
+    gap, got = asyncio.run(go())
+    assert gap < 0.5, f"yerkd's loop stood still for {gap:.1f} s"
+    assert got["ok"] and proc.closed
+
+
+def test_d_a_process_that_will_not_end_is_a_refusal_for_now_and_the_next_hold_waits_for_the_same_one(served, monkeypatch):
+    y, room = served.y, served.y.rooms[ROOM]
+    over = [False, False, True]
+    room.procs = [NS(over=lambda: over[0])]
+    monkeypatch.setattr(room, "gone", lambda up: over.pop(0) if up else True)
+    assert asyncio.run(y.room_erase(ROOM, "hold")) == {"ok": False, "line": words.ERASE_ENDING.format(room=ROOM)}
+    assert ROOM not in y.rooms and not asyncio.run(y.room_erase(ROOM, "hold"))["ok"]
+    assert asyncio.run(y.room_erase(ROOM, "hold"))["ok"] and y.erasing[ROOM].room is None, "and nothing of the old Room is kept"
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_e_a_serve_that_fails_says_so_in_its_own_line_and_the_next_run_serves_the_room(served, monkeypatch, restart):
+    y = served.y
+    real, was = y.room_serve, y.rooms[ROOM]
+    monkeypatch.setattr(y, "room_serve", lambda *a: (_ for _ in ()).throw(RuntimeError("the channel is not there")))
+    assert served.erase() == 1
+    assert served.out[0] == f"{words.NOT_DONE} {words.ERASE_UNSERVED.format(room=ROOM, why=words.ERASE_SERVE)}" and " left" not in served.out[0]
+    assert ROOM not in y.rooms and ROOM in y.erasing, "the hold stays, so the next run tries the serve again"
+    assert served.erase() == 1 and served.out[0].endswith(words.ERASE_SERVE), "erased is not served: no exit 0 while nobody serves it"
+    if restart:
+        served.y = y = served.start()
+    else:
+        monkeypatch.setattr(y, "room_serve", real)
+    assert served.erase() == 0 and served.out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}"
+    assert y.rooms[ROOM] is not was and y.link.names[ROOM] == 25 and not y.erasing
+
+
+def test_f_yerkd_started_again_between_the_hold_and_the_serve_sends_the_command_round_again(served, monkeypatch):
+    real, made, last = jobs.post_control, [], {}
+    channel = erase.KINDS["channel"]
+
+    def control(state, payload, timeout=0.0, **kw):
+        if payload["erase"]["step"] == "serve" and len(made) < served.restarts:
+            served.y = served.start()                      # a deploy lands here: its start makes the Room from what stands
+            made.append(served.y.rooms[ROOM])
+        return real(state, payload, timeout, **kw)
+
+    def gone(c, go):
+        last["went"] = time.monotonic()                    # the last kind of each pass: every file went before this
+        last["there"] = served.y.rooms.get(ROOM)
+        return channel(c, go)
+    monkeypatch.setattr(jobs, "post_control", control)
+    monkeypatch.setitem(erase.KINDS, "channel", gone)
+    served.restarts = 1
+    assert served.erase() == 0 and served.asked == ["hold", "serve", "hold", "serve"]
+    assert served.out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}" and len(made) == 1
+    assert served.y.rooms[ROOM] is not made[0] and last["there"] is None, "the Room that stands was made after the last file went, with none there as they did"
+    made.clear()
+    served.asked.clear()
+    served.restarts = 9
+    assert served.erase() == 1 and served.asked == ["hold", "serve"] * erase.ROUNDS and len(made) == erase.ROUNDS == 3
+    assert served.out[0] == f"{words.NOT_DONE} {words.ERASE_UNSERVED.format(room=ROOM, why=words.ERASE_ROUNDS.format(n=3))}"
+
+
+def test_f_a_yerkd_that_starts_or_stops_while_the_files_go_is_no_false_word_either_way(served, monkeypatch):
+    up = iter([False, True, True, True, True])                # down at the hold, up once every file went: its Room is made of what stood
+    monkeypatch.setattr(status, "alive", lambda state: next(up))
+    assert served.erase() == 0 and served.asked == ["hold", "serve"] and served.out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}"
+    alive = [True]
+    monkeypatch.setattr(status, "alive", lambda state: alive[0])
+    real = jobs.post_control
+
+    def stops(state, payload, timeout=0.0, **kw):
+        if payload["erase"]["step"] == "serve":
+            alive[0] = False
+            raise ConnectionRefusedError
+        return real(state, payload, timeout, **kw)
+    monkeypatch.setattr(jobs, "post_control", stops)
+    assert served.erase() == 0 and served.out[0] == f"{words.DONE} {words.ERASE_DOWN.format(room=ROOM)}"
+
+
+def test_g_with_no_erase_rooms_set_every_room_is_refused_by_the_command_and_by_yerkd_and_a_list_never_widens_the_walls(served):
+    y, conf = served.y, served.priv / "yerkd.toml"
+    listed = conf.read_text()
+    for text in (listed.replace(LISTED, ""), listed.replace(LISTED, "\n[erase]\nrooms = []\n"), listed.replace(LISTED, '\n[erase]\nrooms = "*"\n')):
+        conf.write_text(text)                              # read as the file is now, a running yerkd's side too; a bare string is no list
+        for room in (ROOM, OTHER, HOME, HERS):
+            assert served.erase(room) == 2 and served.out == [f"{words.NOT_DONE} {words.ERASE_NO_SETTING.format(room=room)}"]
+            assert asyncio.run(y.room_erase(room, "hold")) == {"ok": False, "line": words.ERASE_NO_SETTING.format(room=room)}
+    assert "[erase] rooms" in words.ERASE_NO_SETTING and "yerkd.toml" in words.ERASE_NO_SETTING
+    conf.write_text(listed.replace(LISTED, '\n[erase]\nrooms = ["*"]\n'))
+    (served.priv / "rooms.toml").write_text((served.priv / "rooms.toml").read_text().replace("sealed = true\npeople = [42]", "sealed = false\npeople = [42]"))
+    for room in (HOME, OTHER):
+        assert served.erase(room) == 2 and served.out == [f"{words.NOT_DONE} {words.ERASE_NOT_SEALED.format(room=room)}"]
+        assert asyncio.run(y.room_erase(room, "hold"))["ok"] is False
+    assert set(y.rooms) >= {ROOM, OTHER, HOME, HERS} and not y.erasing and served.asked == []
+
+
+def test_a_row_the_ledger_changes_or_deletes_leaves_no_copy_of_it_in_its_file(tmp_path):
+    """yerkd's own writes, before any erase: what they leave in a page's unused space no later delete of the row would find."""
+    led = Ledger(tmp_path / "ledger.sqlite")
+    for i in range(12):
+        led.db.execute("INSERT INTO deliveries (key, room, body, state) VALUES (?, ?, ?, 'pending')", (f"k{i}", ROOM, f"quillwort {i} " * 9))
+        led.db.execute("UPDATE deliveries SET state = 'sent', note = ? WHERE key = ?", ("n" * 40 * (i + 1), f"k{i}"))
+    led.db.execute("DELETE FROM deliveries")
+    led.checkpoint()
+    led.close()
+    assert b"quillwort" not in (tmp_path / "ledger.sqlite").read_bytes()
+
+
+def test_two_erases_of_one_room_never_run_at_once_and_a_transcripts_run_is_waited_for(served):
+    (served.state / "locks").mkdir(exist_ok=True)
+    with open(served.state / "locks" / f"erase-{ROOM}.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        assert served.erase() == 1 and served.out == [f"{words.NOT_DONE} {words.ERASE_TWO.format(room=ROOM)}"] and served.asked == []
+    served.y.transcribing[ROOM] = ("a-profile", 3, "")
+    assert served.erase() == 1 and served.out == [f"{words.NOT_DONE} {words.ERASE_READING.format(room=ROOM)}"] and ROOM in served.y.rooms
+    del served.y.transcribing[ROOM]
+    assert served.erase() == 0
+
+
+
+# the sweep: the person's words wherever Yerk writes for a room, by its own writers, then looked for everywhere
+SAID = {ROOM: "quillwort", OTHER: "saxifrage"}                    # in every word of each person's: found by it, whatever place it is in
+SIDS = {ROOM: "0c0c0c0c-0001-4000-8000-000000000001", OTHER: "0c0c0c0c-0002-4000-8000-000000000002"}
+
+
+def filled(b, room, who, n):
+    """The words of one room's person in every place Yerk keeps one: by its own writer where a test can call it, by hand where only
+    Claude Code, a crash or another person's tool writes it. `n`: 0 or 1, for ids of its own."""
+    y, w, state, priv, rdir = b.y, SAID[room], b.state, b.priv, b.state / "rooms" / room
+    ch, units = b.chans[CHANNEL[room]], b.units
+
+    async def turn(mid, text, files=()):
+        y.link.loop = asyncio.get_running_loop()
+        y.link.people = {**y.link.people, ch.id: frozenset({who})}
+        await y.link.on_message(Msg(ch, mid, text, author=who, attachments=files, name=f"{w}-name"))
+        await until(lambda: y.ledger.inbound_get(str(mid))["state"] == "answered" and not y.rooms[room].busy, 30)
+    asyncio.run(turn(9000 + n, f"my {w} order is late", [Attachment(f"{w}-plan.txt", f"the {w} plan\nkey {KEY}\n".encode(), "text/plain")]))
+    # the transcript Claude Code writes, and what it keeps of the session beside it
+    sid = str(y.sessions.load()[room]["session_id"])
+    proj = b.cfg / "projects" / project_dir((rdir / "work").resolve())
+    for p in (proj / f"{SIDS[room]}.jsonl", proj / f"{sid}.jsonl", b.cfg / "file-history" / SIDS[room] / "ab12@v1", b.cfg / "session-env" / sid / "hook-1.sh",
+              b.cfg / "todos" / f"{sid}-agent-{sid}.json"):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"text": f"the {w} order"}) + "\n")
+    (b.cfg / "sessions").mkdir(exist_ok=True)
+    (b.cfg / "sessions" / f"40{n}.json").write_text(json.dumps({"pid": 4, "cwd": str((rdir / "work").resolve()), "name": f"the {w} order"}))
+    y.sessions.update(room, transcript=str(proj / f"{sid}.jsonl"))
+    # a worker, and the jobs booked for the room, each run by its own unit's step
+    wid = f"0000a{n}"
+    y.ledger.worker_add(id=wid, room=room, staging=str(state / "workers" / wid), brief=f"look at the {w} order", started=1.0, finished=2.0, exit="done", session_id=sid)
+    (state / "workers" / wid).mkdir(parents=True)
+    (state / "workers" / wid / "REPORT.md").write_text(f"the {w} order\n")
+    path = priv / "jobs.toml"
+    path.write_text(path.read_text() + job(f"watch-{n}", "script", room, f'command = "echo the {w} order"\ncap = 1\ndeliver = "silent"')
+                    .replace(f'"echo the {w} order"', '"cat words"') + job(f"{w}-note", "note", room, f'message = "ask about the {w} jam"'))
+    jobs.sync(path, units, jobs.env_for(priv, state))
+    for name, at in ((f"watch-{n}", 60), (f"{w}-note", 50)):
+        (f := state / "jobs" / name / time.strftime("%Y%m%d-%H%M%S", time.localtime(t := time.time() - at))).mkdir(parents=True)
+        (f / "words").write_text(f"the {w} order\n")
+        jobs.run(name, priv, state, units=units, handoff=lambda p: asyncio.run(y.control(p)), now=t)
+    for r in y.ledger.inbound_open(room):                          # the note's own turn, which this daemon's workers never start
+        y.ledger.inbound_set(str(r["message_id"]), state="answered")
+    (state / "logs").mkdir(exist_ok=True)                          # the stream log, and a night's archive of it
+    (state / "logs" / f"{room}.jsonl").write_text(f"the {w} order\n")
+    with gzip.open(state / "logs" / f"{room}.2026-01-02.jsonl.gz", "wt") as z:
+        z.write(f"the {w} order\n")
+    # the paste rule's view, off yesterday's day log, and the rest of what the daemon keeps in memory
+    y.daily.capture(room, f"77{n}", "person", f"```\n{w} = 1\nprint({w})\n{w} += 2\n```", when=datetime.now(timezone.utc) - timedelta(days=1))
+    y.earlier_blocks(room)
+    y.pastes.setdefault(room, (("", None), {}))[1][f"{w}-block"] = (w, "a-cite")
+    y.timing.append(("hook_calls", {"t": 1.0, "room": room, "session_id": sid, "turn": "", "event": "Stop", "ms": 1.0, "outcome": f"{w} waits to be written"}))
+    y.rewrites[f"use-{n}"] = (room, f"trash {w}-plan.txt", f"{w}-plan.txt")
+    y.released.add((room, f"{w} released"))
+    y.workers.waiting[room] = [NS(id="1", text=f"the {w} report is in")]
+    y.workers.unread[wid] = dict(y.ledger.worker_get(wid))
+    y.link.known[who] = f"{w}-name"
+    y.link.want[room], y.link.shown[room], y.link.checks[(room, f"{w}-key")] = f"the {w} card", f"the {w} card", y.rooms[room].fits_kept
+    y.page.tickets[f"ticket-{n}"] = (f"{room}", time.monotonic() + 60)
+    # its page's key and kept words, its settings, its saved logins, a moved chat's file, a need it filed
+    read_secret(y.page.key_file(room), create=True)
+    write_private(said_file(state, f"page-{room}-17000{n}"), f"typed: the {w} order")
+    over = json.loads((rdir / "override.json").read_text()) if (rdir / "override.json").is_file() else {}
+    write_private(rdir / "override.json", json.dumps({**over, "sites": [{"id": "61", "name": "a-page"}], "people": [{"id": str(who), "name": f"{w}-name"}]}))
+    (own := priv / "secrets" / "rooms" / room).mkdir(parents=True, exist_ok=True)
+    (own / "shop.login").write_text(json.dumps({"user": f"{w}-name", "password": f"{w}-pass"}))
+    from yerk_ai import context
+    (brought := context.attachments_dir(priv, room, y.room_confs[room])).mkdir(parents=True, exist_ok=True)
+    (brought / f"{w}-letter.txt").write_text(f"dear {w}\n")
+    assert needs.file(y.memory, state, room, f"90{n}", f"to track the {w} order", f"looked for {w}", f"a reader of {w} files", mine=lambda r: False)["ok"]
+
+
+KEY = "sk-" + "ant-api03-" + "Zq9" * 12                          # a made-up key, built from pieces: what the doctor's scrub looks for
+
+
+def crashed(b):
+    """A power cut in the middle of a line of the day log, of each room's assembled log and transcript, then the doctor's own repair,
+    its scrub, the sweep's own move into the trash, and a deploy's copy of the ledger: each copies what it is about to change."""
+    day = sorted(b.y.memory.daily.glob("*.md"))[-1]
+    sessions = SessionTable(b.state / "sessions.json").load()
+    for room, w in SAID.items():
+        with open(day, "a") as f:
+            f.write(f"- 10:00:00 {room}#discord:{CHANNEL[room]} person: the {w} order\0\0\0\n\0\0\0- 10:00:01 {room}#discord:{CHANNEL[room]} person: {w} key {KEY}\n")
+        for p in (b.state / "rooms" / room / "assembled.jsonl", Path(sessions[room]["transcript"])):
+            with open(p, "a") as f:
+                f.write(json.dumps({"text": f"{w} lived"}) + "\0\0\n")
+    assert len(doctor.repair(b.priv, b.state, b.y.memory, set())) == 5
+    assert any("scrubbed" in ln for ln in doctor.scrub(b.priv, b.state))
+    doctor.save(b.state, time.time(), [], {"at": 1.0, "findings": [f"a key, first rooms/{r}/work/inbox/9000-{w}-plan.txt:2" for r, w in SAID.items()]})
+    (b.state / "morning").mkdir()
+    (b.state / "morning" / "2026-01-02.txt").write_text("".join(f"a key, first rooms/{r}/work/inbox/{w}-plan.txt:2\n" for r, w in SAID.items()))
+    deploy.keep(b.y.ledger, b.state, {"version": 1})
+    (aside := b.state / "trash" / "2026-01-02" / "deploy-ledger-101010").mkdir(parents=True)
+    shutil.copy(b.state / deploy.KEPT / "before.sqlite", aside / "ledger.sqlite")
+
+
+def swept(b, monkeypatch):
+    """The nightly sweep itself, on a night far enough ahead that all there is now goes into its trash."""
+    (b.home / "proc" / "self" / "fd").mkdir(parents=True)          # no process holds a file open, a room's own closed as when it is idle
+    for room in (ROOM, OTHER):
+        b.y.rooms[room].respec("idle")
+    with monkeypatch.context() as m:
+        m.setattr(status, "alive", lambda state: False)
+        r = retention.run(b.priv, b.state, now=time.time() + 100 * 86400, proc=b.home / "proc")
+    assert not r.get("error") and {"jobs", "workers", "transcripts", "ledger"} <= set(r["kinds"]), r
+
+
+def found_in(b, word):
+    """Every file under the install and the account's folder that holds `word`, by its place to how often: its bytes as UTF-8 and
+    UTF-16, gzip opened, a database and its log as raw bytes, and its own path."""
+    out = {}
+    for top in (b.home, b.cfg):
+        for p in (p for p in sorted(top.rglob("*")) if p.is_file() and not p.is_symlink()):
+            data = gzip.decompress(p.read_bytes()) if p.suffix == ".gz" and p.read_bytes()[:2] == b"\x1f\x8b" else p.read_bytes()
+            if n := data.count(word.encode()) + data.count(word.encode("utf-16-le")) + str(p.relative_to(b.home.parent)).count(word):
+                out[str(p.relative_to(b.home.parent))] = n
+    return out
+
+
+def reaches(y, word):
+    """Every string or bytes the daemon holds that says `word`, by the way to it: its attributes, tables, sets, dataclasses and slots,
+    the objects a kept callback or method is of, each once; modules, classes and plain functions are not walked."""
+    out, seen, todo = [], set(), deque([("yerkd", y)])
+    while todo:
+        at, o = todo.popleft()
+        if id(o) in seen or isinstance(o, (type, type(os), type(lambda: 0), int, float, type(None))):
+            continue
+        seen.add(id(o))
+        if isinstance(o, (str, bytes)):
+            out += [at] if (word if isinstance(o, str) else word.encode()) in o else []
+            continue
+        if isinstance(o, dict):
+            todo += [(f"{at}[{k!r:.40}]", x) for k, v in list(o.items()) for x in (k, v)]
+        elif isinstance(o, (list, tuple, set, frozenset, deque)):
+            todo += [(f"{at}[]", x) for x in list(o)]
+        todo += [(f"{at}.{k}", v) for k, v in list(getattr(o, "__dict__", {}).items())]
+        todo += [(f"{at}.{k}", getattr(o, k)) for c in type(o).__mro__ for k in ([c.__slots__] if isinstance(getattr(c, "__slots__", ()), str) else getattr(c, "__slots__", ()))
+                 if hasattr(o, k)]
+        todo += [(f"{at}.{k}", getattr(o, k)) for k in ("__self__", "func", "args", "keywords", "_args", "_callback") if getattr(o, k, None) is not None]
+        if isinstance(o, asyncio.Future) and o.done() and not o.cancelled() and o.exception() is None:
+            todo.append((f"{at}.result", o.result()))
+    return out
+
+
+# where the person's words stand before the erase, so a writer that moved or stopped writing is seen here and not passed over: files, by
+# a part of their place, then what the daemon holds
+PLACES = (f"rooms/{ROOM}/work/inbox/", f"rooms/{ROOM}/assembled.jsonl", f"rooms/{ROOM}/override.json", f"logs/{ROOM}.jsonl", f"logs/{ROOM}.2026",
+          "cfg1/projects/", "cfg1/file-history/", "cfg1/session-env/", "cfg1/todos/", "cfg1/sessions/", "state/workers/", "state/jobs/watch-", "/message",
+          "private/jobs.toml", "home/units/", "state/needs.json", "rules-proposals/", "memory/daily/", "memory/index.sqlite", "state/ledger.sqlite",
+          "deploy-ledger/before.sqlite", "/deploy-ledger-", "state/doctor.json", "state/morning/", "secrets/pages/", f"secrets/rooms/{ROOM}/", f"{ROOM}-attachments/",
+          "/doctor/oak-room.assembled", "/doctor/-", "backups/doctor-", "backups/scrub-", "/9000.", "/workers/", "/jobs/watch-", "/ledger/", f"/logs/{ROOM}", "/projects/-")
+HELD = ("yerkd.pastes", "yerkd.timing", "yerkd.rewrites", "yerkd.released", "yerkd.rooms", "yerkd.link.known", "yerkd.link.want", "yerkd.link.shown",
+        "yerkd.workers.waiting", "yerkd.workers.unread")
+
+# the one kind of file that may still say a word of the person's, each with why
+STAYS = {"home/yerk-backups/yerk-20260102-041000.tar": "a backup from before: it ages out, and the last lines say when"}
+
+
+def test_a_no_file_and_nothing_the_daemon_holds_says_a_word_of_the_person_s_and_every_one_of_the_other_s_is_still_there(served, monkeypatch):
+    b, w, theirs = served, SAID[ROOM], SAID[OTHER]
+    for n, room in enumerate((ROOM, OTHER)):
+        filled(b, room, 41 + n, n)
+    swept(b, monkeypatch)
+    for n, room in enumerate((ROOM, OTHER)):                        # and all of it again, so each place is there and in the trash
+        jobs.schedule_remove(b.priv / "jobs.toml", b.units, jobs.env_for(b.priv, b.state), f"{SAID[room]}-note")
+        filled(b, room, 41 + n, n + 2)
+    crashed(b)
+    b.y.daily.capture(HOME, "880", "owner", f"{ROOM} asked about a late order", when=datetime(2026, 1, 1, 12, tzinfo=timezone.utc))
+    (b.home / "yerk-backups").mkdir(exist_ok=True)
+    (b.home / "yerk-backups" / "yerk-20260102-041000.tar").write_text(f"the {w} order\n")
+    idx = memindex.Index(b.y.memory.index_db, b.y.memory.scope)
+    idx.sync()
+    idx.close()
+    before, other, held = found_in(b, w), found_in(b, theirs), {x for x in reaches(b.y, theirs) if "units.calls" not in x}
+    assert all(any(at in k for k in before) for at in PLACES), [at for at in PLACES if not any(at in k for k in before)]
+    assert all(any(at in k for k in reaches(b.y, w)) for at in HELD), [at for at in HELD if not any(at in k for k in reaches(b.y, w))]
+    assert b.erase() == 0, b.out
+    assert b.out[0] == f"{words.DONE} {words.ERASE_DONE.format(room=ROOM)}"
+    assert {k: n for k, n in found_in(b, w).items() if k not in STAYS} == {}, "a place Yerk writes for a room that the erase does not look at"
+    b.units.calls.clear()                                           # the stand-ins' own records: what systemd was asked, and Discord's
+    b.chans[CHANNEL[ROOM]].sent.clear()                             # side of the channel, which the erase empties by its REST (b.http)
+    assert reaches(b.y, w) == [], "yerkd still holds a word of the person's"
+    after = found_in(b, theirs)
+    assert {k: n for k, n in other.items() if after.get(k) != n and ".sqlite" not in k} == {}, "a word of the other person's went"
+    assert {k for k in other if ".sqlite" in k and "-" not in Path(k).suffix} <= set(after) and held <= set(reaches(b.y, theirs))
+    assert found_in(b, f"{ROOM} asked about a late order"), "a line another room wrote about the person is not touched"
+    keys = [b.y.page.key_file(r) for r in (ROOM, OTHER)]
+    assert [k.is_file() for k in keys] == [False, True], "the key an address the last person held was made of opens nothing of the next one's"
+    assert not any(x in ln for ln in b.out for x in (w, theirs, "/"))
