@@ -410,6 +410,22 @@ def test_a_worker_that_stood_on_the_workers_disk_goes_ground_first_and_record_la
     assert sql(home, "SELECT count(*) FROM workers WHERE room = ?", ROOM)[1] == [(0,)]
 
 
+def test_what_claude_code_kept_in_an_account_taken_out_since_goes_too_where_its_folder_holds_the_transcripts_the_others_share(home):
+    """An account's `projects` is often a link to another's, so a session goes on when the room changes accounts; that other one is taken
+    out of accounts.toml, and its folder still holds the copies of each file the sessions it ran had changed."""
+    old, mine, theirs = home.tmp / "cfg-out", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "bbbbbbbb-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    old.mkdir()
+    (home.cfg / "projects").rename(old / "projects")
+    (home.cfg / "projects").symlink_to(old / "projects")
+    for d in (old, home.cfg):
+        for sid in (mine, theirs):
+            (f := d / "file-history" / sid / "ab12@v1").parent.mkdir(parents=True)
+            f.write_text("marmalade\n")
+    code, _ = run(home, ROOM, ROOM)
+    assert code == 0 and [(d / "file-history" / mine).exists() for d in (old, home.cfg)] == [False, False]
+    assert all((d / "file-history" / theirs / "ab12@v1").read_text() == "marmalade\n" for d in (old, home.cfg)), "another room's session"
+
+
 def test_a_folder_outside_the_workers_root_and_a_ground_that_is_a_link_are_counted_never_deleted_and_keep_their_rows(home):
     rec, far, aim, link = home.state / "workers" / "000000", home.tmp / "far" / "000007", home.tmp / "aim", home.tmp / "disk" / "000000"
     for d in (far, aim, link.parent, shown := home.cfg / "projects" / project_dir(aim.resolve())):

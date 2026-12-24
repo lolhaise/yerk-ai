@@ -33,7 +33,8 @@ every message in its channel and every thread under it, by Discord's REST.
 
 Never touched, and the last lines say so (rest): what other rooms wrote about the person; the install's script jobs; the backups,
 with the night the last one from before now ages out; a layer a restore moved into the trash. Not said there: <state>/heard keeps a
-hash of who the room answered and no word of anyone's. Both SQLite files are written with secure_delete, so what a row held is
+hash of who the room answered and no word of anyone's; and an account taken out of accounts.toml, which nothing names any more, is
+looked in only where the others' transcripts lie in its folder. Both SQLite files are written with secure_delete, so what a row held is
 zeroed where it stood; a file written by a Yerk from before that may still have an old copy of a row in its unused space, which
 no program reads: `yerk-index --rebuild` writes the index anew, and a VACUUM with yerkd stopped the ledger."""
 from __future__ import annotations
@@ -111,8 +112,10 @@ class Case:
         self.rid, self.rdir, self.db = room_id(room, conf), state / "rooms" / room, state / "ledger.sqlite"
         self.m = memory.settings(private, state, keep=False)
         accounts = load_accounts(private / "accounts.toml") if (private / "accounts.toml").is_file() else []
-        self.homes = sorted({a.config_dir.resolve() for a in accounts})
         self.projects = sorted({(a.config_dir / "projects").resolve() for a in accounts})     # accounts that share one, once
+        # each account's folder, and the one its transcripts really lie in: accounts that share theirs by a link often share those of one
+        # taken out of accounts.toml since, whose folder still holds what Claude Code kept of the sessions it ran (beside)
+        self.homes = sorted({a.config_dir.resolve() for a in accounts} | {p.parent for p in self.projects})
         self.work = (self.rdir / "work").resolve()
         self.project = project_dir(self.work)
         own = dict((load_toml(f) if (f := private / "yerkd.toml").is_file() else {}).get("workers") or {})
@@ -358,8 +361,8 @@ def sessions(c: Case) -> set[str]:
 
 
 def beside(c: Case, ids: set[str]) -> list[Path]:
-    """What Claude Code keeps of those sessions in each account's folder beside its transcripts: its copies of every file a
-    session changed (file-history) and the rest of SIDE, named by the session's id, and the record of a process that is over whose
+    """What Claude Code keeps of those sessions beside its transcripts, in each account's folder and where they are shared in that
+    one too (Case.homes): its copies of every file a session changed (file-history) and the rest of SIDE, named by the session's id, and the record of a process that is over whose
     folder was the room's (sessions/PID.json, with the session's name)."""
     out = dict[Path, None]()
     for home in c.homes:
