@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import cli, context, curate, hooks, morning, retention, words
+from yerk_ai import cli, context, curate, hooks, morning, rehearse, retention, words
 from yerk_ai.accounts import Cooldowns, load_accounts
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.engine import project_dir
@@ -1083,6 +1083,30 @@ def test_the_layer_of_a_rehearsal_goes_once_nobody_holds_its_lock_and_one_in_use
     (state / retention.LAST).write_text(json.dumps(r | {"kinds": {"rehearsals": [3, 20480]}}))             # a size of the test's own, as above
     assert "rehearsals 20 KB deleted" in retention.line(state, NOW)[1]
     assert retention.run(priv, state, now=NOW)["kinds"]["rehearsals"][0] == 1 and not used.exists(), "its lock went: the next sweep takes it"
+
+
+def test_what_a_rehearsal_said_goes_past_its_week_counted_with_the_layers_and_a_younger_one_or_no_file_of_its_stays(tmp_path, capsys):
+    """Only the next rehearsal's start took one: on an install that rehearses no more they stood for good, the owner's own data."""
+    priv, state, projects, led = layer(tmp_path / "in")
+    at, days = state / "rehearse", rehearse.KEPT_DAYS
+    past = [put(at / f"2026101{i}-040000-1234567a-abcdefgh.txt", "a customer's rows " * 1000, days + 0.1) for i in (1, 2)]
+    past.append(put(at / "need-2026-10-12-3-ab12cd.txt", "", days + 9))                   # the pipeline's own, of a run cut off as it began
+    stays = [put(at / "20261014-050000-1234567a-abcdefgh.txt", "x", days - 0.1), put(at / "notes.md", "a person's", 99), put(at / "a.txt" / "x", "in a folder", 99)]
+    ago(at / "a.txt", 99)
+    (link := at / "link.txt").symlink_to(aim := put(tmp_path / "aim.txt", "elsewhere", 99))
+    left, given = a_layer(state), 0
+    given = freed(left, *past)
+    (none := tmp_path / "proc" / "self" / "fd").mkdir(parents=True)
+    before = files(tmp_path)
+    assert retention.main(priv, state, dry=True, now=NOW, proc=none.parents[1]) == 0
+    assert files(tmp_path) == before and f"rehearsals: 4 would be deleted, {words.size(given)}\n" in capsys.readouterr().out
+    assert retention.main(priv, state, now=NOW, proc=none.parents[1]) == 0
+    r = json.loads((state / retention.LAST).read_text())
+    assert r["kinds"] == {"rehearsals": [4, given]} and "error" not in r and f"rehearsals: 4 deleted, {words.size(given)}\n" in capsys.readouterr().out
+    assert not any(p.exists() for p in (*past, left)) and all(p.exists() for p in stays) and link.is_symlink() and aim.is_file() and trashed(state) == []
+    ago(stays[0], days + 1)
+    with open(stays[0]):                                   # one a process reads stays that night
+        assert "rehearsals" not in retention.run(priv, state, now=NOW)["kinds"] and stays[0].is_file()
 
 
 def test_a_layer_that_will_not_go_is_said_after_the_rest_and_one_a_process_reads_stays_that_night(tmp_path, monkeypatch):

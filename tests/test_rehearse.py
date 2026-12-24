@@ -349,6 +349,23 @@ def test_a_layer_is_never_seen_between_its_folder_and_its_lock(tmp_path):
     assert rehearse.layers(tmp_path / "state") == {top: False} and rehearse.layers(tmp_path / "another") == {}
 
 
+def test_a_start_clears_what_a_killed_run_left_and_no_folder_that_is_no_layer(tmp_path):
+    """The one rule on what a layer is (laid), read by a start, the night's sweep and an erase: its name and what it holds. A start cleared
+    every folder beside its own: a person's folder there was emptied, and a link's aim given a lock."""
+    base = tmp_path / "state-rehearse"
+    left = [write(base / "4242-ab_12xyz" / "lock", "").parent, write(base / "77-0a1b2c3d" / "held" / "0" / "ledger.sqlite", "rows").parents[2]]     # whole; half gone, its lock first
+    theirs = [write(base / "2026-december" / "notes.md", "a person's"), write(base / "notes" / "lock", "a layer's lock, another's name"),
+              write(base / "12-abcdefgh" / "notes.md", "a layer's name, another's file"), write(base / "a-file", "x"), write(tmp_path / "aim" / "x.md", "elsewhere")]
+    (link := base / "31-abcdefgh").symlink_to(theirs[-1].parent)
+    (shut := base / "9-abcdefgh").mkdir(mode=0o300)         # one this user may not read, which kept every rehearsal and sweep from its work
+    before = seen(*(p.parent for p in theirs if p.parent != base), theirs[3])
+    with rehearse.layer(base) as (top, _):
+        assert not any(p.exists() for p in left) and rehearse.layers(tmp_path / "state") == {top: True}
+        assert seen(*(p.parent for p in theirs if p.parent != base), theirs[3]) == before and link.is_symlink() and shut.is_dir()
+    assert not top.exists() and all(p.is_file() for p in theirs)
+    shut.chmod(0o700)
+
+
 def test_no_run_sees_a_layer_wherever_the_state_folder_stands(made, sandbox, capfdbinary, monkeypatch):
     """An erase in there waits for each rehearsal that goes, so for the one it is in; one left by another run is read only to it."""
     look = f"import os; print(os.listdir({str(made.base.parent)!r}), os.path.isdir({str(made.base)!r}) and os.listdir({str(made.base)!r}))"

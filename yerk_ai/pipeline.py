@@ -31,6 +31,13 @@ itself this way: one need at a time (two open PRs that change the same lines con
   later step finds the needs that wait (`waits`: the paths its head changes against its merge base with origin/main, read by
   git in the daemon's own tree; a change git cannot read waits too). The list is the running daemon's, never the PR's, and
   this file is on it. A person releases one as any held need: merges it and runs `yerk needs done`, and the deploy follows.
+- The rehearsal (2026-12-24: a delete passed every test and two cold reads and could never have finished on a real install):
+  before that hold the change is run for real over this install, every write thrown away (rehearse.py), by the command the cold
+  read names on its second line (needs.rehearsal): `rehearsing` until the unit the tick starts for it (yerk-rehearse-<id>) has
+  ended, at [needs] rehearse_minutes at the latest (0: none, the hold as it was). Exit 0 is that hold, the run ahead of its why
+  and in `deeper`; any other exit, or the cap, a fix worker (it counts toward the cap), told the command, the exit and `frames`,
+  nothing else of the output, the owner's own data; nothing ran, or no command named, that hold with `not rehearsed`; cut off
+  by a stop nobody asked for, once more, then that hold.
 - A plug-in branch (need 36 of 2026-11-02, needs.plugins): the cold read and a fix worker are handed the need's branch in
   a plug-in's own repository at its head then (`heads`); the merge checks each lands as a fast-forward before GitHub's and
   lands it after (needs.land), in the checkout the rooms run; one that cannot land holds the need, said with why.
@@ -50,7 +57,7 @@ itself this way: one need at a time (two open PRs that change the same lines con
   (`line`); [needs] test_slots gives the landing need's workers a test slot of their own (hold.py, `slots`).
 - The hold ([needs] hold, hold.py; empty, as shipped, is none): while the machine's own file says it is in use, the pipeline
   starts nothing of its own, no builder (a new need is queued, the queue waits, a failed builder's second start is queued), no
-  fix worker (a cold read's fix first is owed), no cold read and no deploy; workers already running go on, and each waiting
+  fix worker (a cold read's fix first is owed), no cold read, no rehearsal and no deploy; what runs already goes on, and each waiting
   step starts on the first tick after the hold ends. The hand road (`yerk needs build`, `yerk deploy`) is never held. A hold's
   beginning and end are one line each (`turn`), kept in KEPT so a daemon restart says neither twice. What the hold's folder
   holds decides only whether a need worker is shown it and waits on it (hold.alone), never whether the pipeline holds, and
@@ -61,26 +68,30 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib.util
 import json
 import logging
 import math
 import os
 import re
+import shlex
 import subprocess
 import sys
 import textwrap
 import time
 import uuid
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from . import github, hold, jobs, needs, words, workers
+from . import github, hold, jobs, needs, rehearse, words, workers
 from .accounts import Account
 from .config import REPO, flag, write_private
 
 log = logging.getLogger("yerk.needs")
 EVERY, NO_PR, READ_CAP = 120.0, 20 * 60.0, 30.0       # the watch's tick; no PR this long after the build; a reader's and a fixer's minutes
 REACH = 240.0                                         # [needs] reach_minutes: a head with no status this long is stuck
+REHEARSE, REHEARSAL = 15.0, "yerk-rehearse-"          # [needs] rehearse_minutes; a rehearsal's unit
 LIVE_POLL, LIVE_CAP = 5.0, 20 * 60.0                  # a need's line to a room in a turn: looked at every 5 s, posted at 20 min at the latest
 UNIT, KEPT = "yerk-deploy-", "needs-hold.json"            # the deploy unit; the pipeline's own record of a hold (Pipeline.turn)
 RED = ("failure", "error")
@@ -96,6 +107,11 @@ SENSITIVE = (
     "plugin:hands")                                                   # it drives the owner's own browser
 BASE, SHA = "origin/main", re.compile(r"[0-9a-f]{7,64}")   # what a change is read against; a head git may be handed
 ON = ("checks", "reach")                                    # a need stuck so waits on its checks (`waiting`)
+# a rehearsal's output as Python prints a traceback (Pipeline.frames): its first line, a frame in yerk_ai, its exception's line
+TRACE = re.compile(r"\s*(?:Exception Group )?Traceback \(most recent call last\):")
+FRAME = re.compile(r'\s+File "(?:[^"]*/)?(yerk_ai/(?:\w+/)*\w+\.py)", line (\d+)(?:, in (\S+))?')
+RAISED = re.compile(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?::.*)?")
+INNER = ("<module>", "<lambda>", "<listcomp>", "<dictcomp>", "<setcomp>", "<genexpr>")       # a frame's name that no `def` gives
 LINE = "needs-line.json"                                    # the land line's heads for the box's CI (`line`)
 # a changes/ file's Upgrading paragraph (changes/README.md): to the next blank line, bullet or heading; and one that opens with there being nothing to do
 UPGRADING = re.compile(r"^(?:- )?\*\*Upgrading:\*\*[ \t]*(.*(?:\n(?![ \t]*(?:\n|$)|- |#).*)*)", re.M)
@@ -114,15 +130,21 @@ def waiting(r: dict[str, Any]) -> bool:
 
 
 class Units:
-    """systemd-run --user for the deploy unit, and the yerk-deploy-* units running (unreadable is None: busy)."""
+    """systemd-run --user for the deploy's unit and a rehearsal's, and the units of one name running (unreadable is None: busy)."""
 
     def start(self, argv: list[str]) -> str:
         p = subprocess.run(argv, capture_output=True, text=True, timeout=60)
         return f"systemd-run exited {p.returncode}: {p.stderr.strip()[:200]}" if p.returncode else ""
 
-    def running(self) -> set[str] | None:
+    def stop(self, unit: str) -> bool:
+        """`unit` told to stop, not waited for: a rehearsal clears its layer first."""
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            return workers.systemctl("stop", "--no-block", f"{unit}.service").returncode == 0
+        return False
+
+    def running(self, name: str = UNIT) -> set[str] | None:
         try:
-            p = workers.systemctl("list-units", f"{UNIT}*", "--all", "--plain", "--no-legend", "--no-pager", check="list-units")
+            p = workers.systemctl("list-units", f"{name}*", "--all", "--plain", "--no-legend", "--no-pager", check="list-units")
         except (OSError, subprocess.SubprocessError):
             return None
         rows = [x.split() for x in p.stdout.splitlines() if x.strip()]
@@ -147,10 +169,18 @@ def drop_local(repo: str | Path, branch: str) -> str:
 
 
 def deeper_why(w: dict[str, Any]) -> str:
-    """The why of a need that waits for the deeper check (Pipeline.waits) in lines of phone width (STYLE.md): the fixed words,
-    then the first three things it touches and how many more, or what git said when it could not read the change."""
+    """The why of a need that waits for the deeper check (Pipeline.waits) in lines of phone width (STYLE.md): its rehearsal first
+    (`run`: the command, its exit, its seconds and the line on files, or why there was none), then the fixed words, then the first
+    three things it touches and how many more, or what git said when it could not read the change."""
     text = words.NEED_DEEPER_UNREAD.format(why=w["unread"]) if "unread" in w else words.NEED_DEEPER.format(what=words.few(
         [words.line(p) for p in w["paths"]] + [words.NEED_DEEPER_PLUGIN.format(name=k) for k in w["plugins"]]))
+    if run := w.get("run"):
+        text = (words.NEED_UNREHEARSED.format(why=run["not"]) if "not" in run else
+                words.NEED_REHEARSED.format(**{**run, "command": words.line(run["command"], 80)})) + text
+    return wrapped(text)
+
+
+def wrapped(text: str) -> str:
     return "\n".join(textwrap.wrap(text, words.PHONE, break_long_words=False, break_on_hyphens=False))
 
 
@@ -635,15 +665,17 @@ class Pipeline:
 
     async def stop(self, r: dict[str, Any], state: str, why: str, deeper: dict[str, Any] | None = None, on: str = "") -> None:
         """Held (a person decides) or stuck, with why; the next queued need starts. `deeper` is the row's own field of a need
-        that waits for the deeper check (`waits`), so a program finds those; any other stop clears one an earlier hold left.
+        that waits for the deeper check (`waits`), so a program finds those; any other stop clears one an earlier hold left. With a
+        rehearsal in it the why is said whole, past an alert's cut (`say`).
         `on` is a stuck need's wait on its checks (ON, `waiting`), cleared the same way."""
         k = self.kept() if on else None                  # a wait on its checks: when, in the clocks' time, for its bound (`release`)
         at = {} if (run := self.run(self.now(), k)) is None else {"stuck_at": run, "epoch": str((k or {}).get("epoch") or "")}
         await self.set(r, {"state": state, "why": why, "worker": "", **({"deeper": deeper or {}} if deeper or r.get("deeper") else {}),
                            **({"on": on} if on or r.get("on") else {}), **({"owed": []} if r.get("owed") else {}), **at,
                            **({"landing": 0} if self.wide() or r.get("landing") else {})})
+        more = why if (deeper or {}).get("run") else ""
         await self.say((words.NEED_HELD if state == "held" else words.NEED_STUCK).format(
-            n=needs.called(self.y.state, r), ability=words.line(str(r["ability"]), 80), why=why))
+            n=needs.called(self.y.state, r), ability=words.line(str(r["ability"]), 80), why="" if more else why), more)
         await self.next()
 
     # the watch
@@ -678,6 +710,8 @@ class Pipeline:
                     await self.fix(r, *(str(x) for x in list(r["owed"])[:2]))
             elif r.get("state") in ("built", "pr"):
                 await self.checked(r, tok, repo)
+            elif r.get("state") == "rehearsing":
+                await self.rehearsal(r, held)
             elif r.get("state") == "ready" and r.get("pr") and tok and repo:   # waiting its turn: read only for a person's merge
                 await self.waited(r, tok, repo)
             elif r.get("state") in ("merged", "deploying") and r.get("merged_at"):
@@ -876,9 +910,10 @@ class Pipeline:
         k, cap = int(r.get("fixes") or 0), int(self.conf().get("fix_cap") or 2)
         if k >= cap:
             return await self.stop(r, "held", held)
-        if self.held():                                  # red checks wait for the next tick; a cold read's fix first is owed:
-            if r.get("state") == "reading":              # PR again with `owed`, one write, so main's own code reads a PR to check
-                await self.set(r, {"state": "pr", "worker": "", "owed": [what, held]}, "reading")
+        owes = r.get("state") in ("reading", "rehearsing")
+        if self.held():                                  # red checks wait for the next tick; a cold read's fix first is owed, as a rehearsal's:
+            if owes:                                     # PR again with `owed`, one write, so main's own code reads a PR to check
+                await self.set(r, {"state": "pr", "worker": "", "owed": [what, held]}, "reading", "rehearsing")
             return
         key = (str(r["day"]), int(r["n"]))
         if key in self.fixing:                           # its start is under way (late's, or the tick's): one worker
@@ -891,8 +926,8 @@ class Pipeline:
                                                                   found, self.waiter(r)),
                                         ["reproduce it", "fix it in a new commit", "the checks green", "REPORT.md"])
             if out.get("waits"):                         # no account has room: a cold read's fix first is owed, red checks wait
-                if r.get("state") == "reading":
-                    await self.set(r, {"state": "pr", "worker": "", "owed": [what, held]}, "reading")
+                if owes:
+                    await self.set(r, {"state": "pr", "worker": "", "owed": [what, held]}, "reading", "rehearsing")
                 return
             if not out.get("ok"):
                 return await self.stop(r, "held", f"the fix worker did not start: {out.get('error')}")
@@ -905,8 +940,9 @@ class Pipeline:
         if self.held():                                  # the machine is held: the first tick after it reads the checks again
             return
         r = await self.set(r, {"plugins": await self.heads(r)}) or r          # what the read reads is what the merge lands
+        names = self.minutes() > 0 and bool(await asyncio.to_thread(self.waits, r))      # it names the command of a change on the list
         with hold.once():                                # the brief's waiter and its unit's bind from one listing
-            out = await self.worker(r, "read", needs.read_brief(r, REPO, str(self.conf().get("pr_check") or ""), wait=self.waiter(r)),
+            out = await self.worker(r, "read", needs.read_brief(r, REPO, str(self.conf().get("pr_check") or ""), wait=self.waiter(r), rehearse=names),
                                     ["worktree at the head", "the diff read against main", "the checks run", "REPORT.md: the verdict"])
         if out.get("waits"):                             # no account has room: the next tick reads its checks again
             return
@@ -935,7 +971,7 @@ class Pipeline:
         verdict, _, why = first.partition(":")
         verdict, why = verdict.strip().strip("`*").lower(), why.strip() or how
         if role == "read" and verdict == "merge":
-            await self.merge(r)
+            await self.merge(r, workers.second_line(Path(row["report"])))
         elif role == "read" and verdict == "fix first":
             k = int(r.get("fixes") or 0)
             await self.fix(r, why, f"the cold read said fix first after {k} fix{'es' * (k != 1)}: {why}")
@@ -953,13 +989,14 @@ class Pipeline:
             await self.stop(r, "held", f"the fix worker could not: {why}" if verdict == "cannot" else f"the fix worker {how}")
         return True
 
-    async def merge(self, r: dict[str, Any]) -> None:
+    async def merge(self, r: dict[str, Any], second: str = "") -> None:
+        """`second`: the cold read's second line, for a change that is rehearsed (`rehearse`)."""
         tok = await asyncio.to_thread(github.token, self.y.private)
         repo = await asyncio.to_thread(github.slug, REPO, str(self.conf().get("repo") or "")) if tok else ""
         if not (tok and repo):
             return await self.stop(r, "held", "the cold read said merge; no GitHub token, so a person merges")
         if (wait := await asyncio.to_thread(self.waits, r)):   # it touches the [needs] sensitive list: nothing merged or landed
-            return await self.stop(r, "held", deeper_why(wait), wait)
+            return await self.rehearse(r, wait, second)
         if (why := await self.lands(r, dry=True)):          # a plug-in that cannot land: nothing merged, a person decides
             return await self.stop(r, "held", f"the cold read said merge; {why}")
         if self.wide() and (not r.get("landing") or self.paused() or self.landed(but=r)):
@@ -978,6 +1015,136 @@ class Pipeline:
         if r.get("landing") and (p := await asyncio.to_thread(github.pull, repo, int(r["pr"]), tok))["ok"] and p["merged"]:
             return await self.hand(r, p, self.now())     # at its turn, a person merged it first: the merged road, never held
         await self.stop(r, "held", f"the merge was refused: {m['error']}")
+
+    # the rehearsal (rehearse.py): a change on the list run for real over this install, every write thrown away, before a person reads it
+    def minutes(self) -> float:
+        """[needs] rehearse_minutes, a day at most; at 0 nothing is rehearsed, the road as it was."""
+        return min(hold.minutes(self.conf().get("rehearse_minutes"), REHEARSE), 1440.0)
+
+    def rehearses(self) -> bool:
+        """A change on the list is rehearsed on this install, so a builder's brief asks for the command it would pick."""
+        return self.auto() and self.minutes() > 0 and self.conf().get("sensitive") != []
+
+    async def rehearse(self, r: dict[str, Any], wait: dict[str, Any], second: str) -> None:
+        """The cold read said merge of a change on the list (`wait`, `waits`): `rehearsing` with the command its second line names, which
+        the next tick starts (`rehearsal`); with none to run, held for the deeper check at once and said `not rehearsed`."""
+        if not self.minutes():
+            return await self.stop(r, "held", deeper_why(wait), wait)
+        command, why = needs.rehearsal(second)
+        if "unread" in wait or why:                      # what git cannot read here a rehearsal cannot run either
+            return await self.unrehearsed(r, {"wait": wait}, why or words.NEED_REHEARSAL_GIT)
+        await self.set(r, {"state": "rehearsing", "worker": "", "rehearsal": {"command": command, "wait": wait},
+                           **({"landing": 0} if r.get("landing") else {})})
+
+    async def unrehearsed(self, r: dict[str, Any], run: dict[str, Any], why: str) -> None:
+        """Held for the deeper check with why nothing was rehearsed, a path in it by its last name: no word on the change."""
+        w = {**run["wait"], "run": {"not": words.line(words.no_paths(why), 200), **({"command": shlex.join(run["command"]), "file": run.get("file", "")} if "command" in run else {})}}
+        await self.stop(r, "held", deeper_why(w), w)
+
+    async def rehearsal(self, r: dict[str, Any], held: bool) -> None:
+        """A tick on a need in `rehearsing`. Its unit gone: its end read off its file (`rehearsed`), one cut off by a stop nobody asked
+        for started once more. None started yet: started, unless the machine is held, a deploy runs (the installed code changes under
+        it; one begun by hand has its ledger row, as `ship` reads it) or another rehearsal goes. The unit and its file are on the row
+        before systemd is asked, so a daemon that stops between the two finds a unit that is gone, and never starts two."""
+        run, up = dict(r.get("rehearsal") or {}), await asyncio.to_thread(self.units.running, REHEARSAL)
+        if up is None or run.get("unit") in up:          # nobody can say, or it goes on
+            return
+        if run.get("unit"):
+            end = await asyncio.to_thread(rehearse.outcome, Path(run["file"]), float(run["at"]), float(run["cap"]))
+            if end["how"] != "cut" or int(run["tries"]) > 1:
+                return await self.rehearsed(r, run, end)
+            run["unit"] = ""
+            if await self.set(r, {"rehearsal": run}, "rehearsing") is None:
+                return
+            await self.say(words.NEED_CUT.format(n=needs.called(self.y.state, r), pr=r["pr"], what=words.NEED_CUT_WHAT["rehearsal"]))
+        if not (minutes := self.minutes()):              # turned off since: the hold as it was
+            return await self.stop(r, "held", deeper_why(run["wait"]), run["wait"])
+        if (held or up or await asyncio.to_thread(self.units.running) != set()
+                or any(d.get("outcome") == "begun" for d in self.y.ledger.deploys(self.now() - 7200))):
+            return
+        uid = uuid.uuid4().hex[:6]
+        file = self.y.state / rehearse.FOLDER / f"need-{r['day']}-{r['n']}-{uid}.txt"
+        run |= {"unit": f"{REHEARSAL}{uid}", "file": str(file), "at": self.now(), "cap": max(1, int(minutes * 60)), "tries": int(run.get("tries") or 0) + 1}
+        if await self.set(r, {"rehearsal": run}, "rehearsing") is None:
+            return
+        try:
+            file.parent.mkdir(mode=0o700, exist_ok=True)
+            write_private(file, "")                      # 0600 before systemd appends to it
+            why = await asyncio.to_thread(self.units.start, self.rehearsal_argv(r, run))
+        except (OSError, subprocess.SubprocessError) as e:
+            why = str(e)
+        if why:
+            return await self.unrehearsed(r, run, words.NEED_REHEARSAL_START.format(why=words.line(why, 160)))
+        await self.say(words.NEED_REHEARSING.format(n=needs.called(self.y.state, r), pr=r["pr"], command=words.line(shlex.join(run["command"]), 120)))
+
+    def rehearsal_argv(self, r: dict[str, Any], run: dict[str, Any]) -> list[str]:
+        """The rehearsal's unit: `yerk rehearse HEAD -- COMMAND` on the daemon's layer, the command an argument list no shell reads, at a
+        low priority under the workers' memory ceiling, all it prints appended to its file. systemd ends it at the cap: a TERM to
+        `yerk rehearse` alone, which ends its sandbox and clears its layer; and writes how it ended as the file's last line."""
+        props = [f"RuntimeMaxSec={run['cap']}", "KillMode=mixed", "TimeoutStopSec=90", "Nice=10", "IOSchedulingClass=idle", f"MemoryMax={workers.MEMORY_MAX}",
+                 "MemorySwapMax=0", "OOMPolicy=continue", f"StandardOutput=append:{run['file']}", f"StandardError=append:{run['file']}",
+                 f"ExecStopPost={workers.unit_line('/bin/sh', '-c', rehearse.ENDS, run['file'])}"]
+        return ["systemd-run", "--user", "--unit", run["unit"], "--collect", "--quiet", "--working-directory", str(REPO), "--description",
+                f"Yerk AI rehearsal, need {r['n']} of {r['day']}", *(x for p in props for x in ("-p", p)), f"--setenv=PATH={os.environ.get('PATH', '/usr/bin:/bin')}",
+                "--", str(Path(sys.executable).parent / "yerk"), "rehearse", str(r["head"]), "--private", str(self.y.private), "--state", str(self.y.state),
+                "--", *run["command"]]
+
+    async def rehearsed(self, r: dict[str, Any], run: dict[str, Any], end: dict[str, Any]) -> None:
+        """What a rehearsal's end does (`rehearse.outcome`): exit 0 is held for the deeper check with the run ahead of its why; nothing
+        ran, or cut off twice, is held with that and no word on the change; any other exit, or the cap, is a fix worker."""
+        if end["how"] in ("cut", "not run"):
+            return await self.unrehearsed(r, run, words.NEED_REHEARSAL_CUT if end["how"] == "cut" else end["why"])
+        if end.get("exit") == 0:
+            w = {**run["wait"], "run": {"command": shlex.join(run["command"]), **{k: end[k] for k in ("exit", "seconds", "files")}, "file": run["file"]}}
+            return await self.stop(r, "held", deeper_why(w), w)
+        note = end.get("note") or (words.NEED_REHEARSAL_KILLED if end.get("exit") == 137 else "")
+        how = (words.NEED_REHEARSAL_CAP.format(span=words.span(run["cap"])) if end["how"] == "cap" else
+               words.NEED_REHEARSAL_EXIT.format(exit=end["exit"]) + f" ({note})" * bool(note))
+        frames, k = await asyncio.to_thread(self.frames, Path(run["file"]), str(r["head"])), int(r.get("fixes") or 0)
+        await self.fix(r, needs.rehearsal_failed(run["command"], how, frames), wrapped(words.NEED_REHEARSAL_SPENT.format(
+            k=k, es="es" * (k != 1), command=words.line(shlex.join(run["command"]), 80), how=how)))
+
+    def frames(self, file: Path, head: str) -> list[str]:
+        """All that a fix worker is told of a rehearsal's output, which is the owner's own data where a fix worker's commits are public: a
+        line for each traceback, its frames in yerk_ai (file, line, function) and its exception's class. Any line of the output may
+        look like one, so no word told is the output's own: the file is one of the commit's, with that many lines and that function in
+        it, the class one the commit or a module loaded here has, else its module's name alone. Alike ones once, ten at most."""
+        there = set(needs.git(self.tree, "ls-tree", "-r", "--name-only", "-z", head, "--", "yerk_ai").stdout.split("\0"))
+        source, found, at, reading = dict[str, str](), Counter[str](), list[str](), False
+
+        def real(path: str, line: int, name: str) -> bool:
+            if path in there and path not in source:
+                source[path] = needs.git(self.tree, "show", f"{head}:{path}").stdout
+            text = source.get(path, "")
+            return 0 < line <= len(text.splitlines()) and (name in ("", *INNER) or bool(re.search(rf"\b(?:def|class) {re.escape(name)}\b", text)))
+
+        def raised(name: str) -> str:                    # an exception's class as it may be told, "" for what is none
+            mod, _, cls = name.rpartition(".")
+            if isinstance(c := getattr(sys.modules.get(mod or "builtins"), cls, None), type) and issubclass(c, BaseException) or real(f"{mod.replace('.', '/')}.py", 1, cls):
+                return name
+            with contextlib.suppress(ImportError, ValueError):       # ValueError: a module with no spec of its own
+                if (top := mod.partition(".")[0]) and importlib.util.find_spec(top):
+                    return f"an exception of {top}"
+            return ""
+
+        def close(name: str) -> None:                    # a traceback read whole, or one the output broke off (no name)
+            if reading and (name or at):
+                found[f"{name or 'an exception'}: " + (", ".join(at[-12:]) or "no frame in yerk_ai")] += 1
+        with open(file, errors="replace") as f:
+            while got := f.readline(1 << 12):
+                line = re.sub(r"^ *[|+] ", "", got.rstrip("\n"))       # an exception group's lines stand behind a bar
+                if TRACE.fullmatch(line):
+                    close("")
+                    reading, at = True, []
+                elif reading and (m := FRAME.fullmatch(line)):
+                    path, n, name = m[1], int(m[2]), (m[3] or "").rsplit(".", 1)[-1]
+                    at += [f"{path}:{n}" + f" in {name}" * bool(name)] if real(path, n, name) else []
+                elif reading and (m := RAISED.fullmatch(line)) and (name := raised(m[1])):
+                    close(name)
+                    reading = False
+        close("")
+        told = [x + f" ({n} times)" * (n > 1) for x, n in found.items()]
+        return told[:10] + [f"and {len(told) - 10} more"] * (len(told) > 10)
 
     async def hand(self, r: dict[str, Any], p: dict[str, Any], now: float, *was: str) -> None:
         """Merged by a person (`checked`, a ready need's read in `waited`, a land turn's refused merge): its plug-ins land, then

@@ -58,7 +58,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import backup, context, deploy, doctor, jobs, logins, memindex, memory, needs, rehearse, retention, status, words, workers
+from . import backup, context, deploy, doctor, jobs, logins, memindex, memory, needs, pipeline, rehearse, retention, status, words, workers
 from .accounts import load_accounts
 from .config import flag, load_toml, room_id, rooms, trusted, write_private, writes_own
 from .engine import SessionTable, project_dir
@@ -660,14 +660,25 @@ def page(c: Case, go: bool) -> int:
 def filed(c: Case, go: bool) -> int:
     """The room's own filings in the needs it asked for (needs.file): what was asked, tried and needed, out of needs.json and of
     the day's page, under the writers' lock. The need stays, numbered, with nothing of the room's in it, so no room is told of it
-    once it is live; one no other room asked for and no builder has begun is turned down (needs.DOWN), so none is built from it."""
+    once it is live; one no other room asked for and no builder has begun is turned down (needs.DOWN), so none is built from it. Any need
+    whose rehearsal's command named the room (Pipeline.rehearse) keeps nothing of that run: one still in it goes back to its checks."""
+    name = re.compile(rf"(?<![\w-]){re.escape(c.room)}(?![\w-])")
+
+    def named(r: dict[str, Any]) -> bool:
+        return bool(name.search(json.dumps([r.get("rehearsal"), (r.get("deeper") or {}).get("run")], ensure_ascii=False)))
+
     def of(rows: list[dict[str, Any]]) -> int:
-        return sum(isinstance(a, dict) and a.get("room") == c.room for r in rows for a in r.get("asks") or [])
+        return sum(isinstance(a, dict) and a.get("room") == c.room for r in rows for a in r.get("asks") or []) + sum(map(named, rows))
     if not (n := of(needs.load(c.state))) or not go:
         return n
     with memory.daily_lock(c.m.daily):
         rows, touched = needs.load(c.state), set[str]()
         for r in rows:
+            if named(r):
+                wait = {k: v for k, v in (r.get("deeper") or {}).items() if k != "run"}
+                r.update(rehearsal={}, deeper=wait, owed=[], why=pipeline.deeper_why(wait) if wait else words.ERASE_NEED,
+                         state="pr" if r.get("state") == "rehearsing" else r.get("state", "filed"))
+                touched.add(str(r["day"]))
             went = [a for a in r.get("asks") or [] if a.get("room") == c.room]
             if not went:
                 continue

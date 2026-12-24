@@ -16,6 +16,7 @@ import fcntl
 import gzip
 import json
 import os
+import re
 import shutil
 import sqlite3
 import threading
@@ -32,7 +33,7 @@ from test_discord import Attachment, Msg
 from test_jobs import FakeSystemd
 from test_served_now import CHANNEL, HERS, HOME, PERSON, PLAIN, WALLED, Process, asit, box, until  # noqa: F401  (a daemon started on a made-up install)
 
-from yerk_ai import cli, deploy, doctor, erase, jobs, logins, memindex, memory, move, needs, retention, status, words
+from yerk_ai import cli, deploy, doctor, erase, jobs, logins, memindex, memory, move, needs, pipeline, retention, status, words
 from yerk_ai.channels.page import said_file
 from yerk_ai.config import read_secret, write_private
 from yerk_ai.engine import SessionTable, project_dir
@@ -732,6 +733,32 @@ def test_what_rehearsals_left_goes_each_layer_and_each_kept_file_that_names_the_
     assert [ln for p, ln in its.items() if p.exists()] == [] and [ln for p, ln in others.items() if not p.is_file()] == []
     assert code == 0 and f"{said}: {len(its) + 2} erased" in out and not any(p.exists() for p in tops), out
     assert not any(w in ln.lower() or "/" in ln for ln in out for w in THEIRS)
+
+
+def test_a_need_whose_rehearsals_command_named_the_room_keeps_nothing_of_that_run(home):
+    """The command a risky build is rehearsed with may name a room (`yerk room erase ROOM`), and its need's row keeps it."""
+    wait = {"head": "a" * 40, "paths": ["yerk_ai/erase.py"], "plugins": []}
+
+    def need(n, state, room, **more):
+        ask = {"room": OWNER_ROOM, "at": "2026-01-02 03:04", "mid": f"m-{n}", "asked": "a", "tried": "b", "needed": f"ability {n}", "shadow": "", "owner": True}
+        return {"day": "2026-01-02", "n": n, "ability": f"ability {n}", "pr": n, "asks": [ask], "state": state,
+                "rehearsal": {"command": ["yerk", "room", "erase", room], "wait": wait, "unit": "yerk-rehearse-ab12cd", "file": "x.txt", "at": 1.0, "cap": 900, "tries": 1}, **more}
+
+    def held(room):
+        deeper = {**wait, "run": {"command": f"yerk room erase {room}", "exit": 0, "seconds": 1.0, "files": "files: 3 gone", "file": "x.txt"}}
+        return {"deeper": deeper, "why": pipeline.deeper_why(deeper)}
+    rows = [need(1, "held", ROOM, **held(ROOM)), need(2, "rehearsing", ROOM), need(3, "pr", ROOM, owed=[f"yerk room erase {ROOM}", "x"]),
+            need(4, "held", ROOM, why=f"its rehearsal failed after 2 fixes: yerk room erase {ROOM}, exit 1"), need(5, "held", f"{ROOM}-2", **held(f"{ROOM}-2"))]
+    unread = {**wait, "run": {"not": words.NEED_BAD_COMMAND.format(line=f"yerk room erase {ROOM}; ls")}}
+    rows.append(need(6, "held", "x", deeper=unread, why=pipeline.deeper_why(unread)))
+    (store := home.state / needs.STORE).write_text(json.dumps(rows))
+    code, out = run(home, ROOM, ROOM)
+    got = json.loads(store.read_text())
+    assert code == 0 and [r["state"] for r in got] == ["held", "pr", "pr", "held", "held", "held"], out
+    assert not re.search(rf"{ROOM}(?!-2)", store.read_text()) and got[4] == rows[4], "another room's, its name the longer"
+    assert (got[0]["deeper"], got[0]["why"]) == (wait, pipeline.deeper_why(wait)) == (got[5]["deeper"], got[5]["why"]) and got[2]["owed"] == [] and got[3]["why"] == words.ERASE_NEED
+    page = next((home.priv / "memory").rglob("rules-proposals/2026-01-02.md"), None)
+    assert page and not re.search(rf"{ROOM}(?!-2)", page.read_text())
 
 
 @pytest.mark.parametrize("room, line, near", [("oak_room", "gone ~/.claude/projects/{proj}/x.jsonl", "gone ~/.claude/projects/{proj}s/x.jsonl"),

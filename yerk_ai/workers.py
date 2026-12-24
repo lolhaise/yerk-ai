@@ -1576,6 +1576,13 @@ def first_line(path: Path) -> str:
     return ""
 
 
+def second_line(path: Path) -> str:
+    """The report's second non-empty line as `first_line` reads the first, but whole, since a command cut short is another command: a cold
+    read's `rehearse:` line (Pipeline.ended). "" when there is none."""
+    rows = [x.strip().lstrip("#").strip() for x in (own_file(path.parent, path.name, most=LINE_MOST) or b"").decode(errors="replace").splitlines() if x.strip()]
+    return rows[1] if len(rows) > 1 else ""
+
+
 def last_message(folder: Path) -> str:
     """A worker's last message: the `result` of the last result event in its stdout.jsonl (last_result's)."""
     return str((last_result(folder / "stdout.jsonl") or {}).get("result") or "").strip()
