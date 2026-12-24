@@ -5248,6 +5248,7 @@ class Yerkd:
         dc.after_recover.append(say_folded)
         dc.after_recover.append(self.workers.reattach)   # their cards are edited, so after the connect
         dc.after_recover.append(self.jobs.reattach)      # a script run that ended with no daemon up: delivered late
+        dc.after_recover.append(self.workers.go_on_left)   # behind all of those: what a turn that itself went on left
         dc.after_recover.append(self.pipeline.tick)      # the needs pipeline at start: a deploy proven meanwhile is live
         dc.after_recover.append(self.science_start)      # the rooms' data-science Python, built when its pins changed
         dc.after_recover.append(self.told_soon)          # a config restart's lines, said in the rooms that asked it

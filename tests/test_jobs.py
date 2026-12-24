@@ -935,6 +935,28 @@ def test_a_one_shot_is_removed_from_the_file_and_its_units_go_after_it_fires(set
     assert s.ledger.job_runs(job="gone")[0]["result"] == "no such job: not in the jobs file"
 
 
+def test_a_run_keeps_its_own_unit_through_the_reload_that_takes_its_job_away_and_drops_it_last(setup, tmp_path):
+    """Its service's file gone at the reload, systemd put the run, in its last second, on its own start limit of 90 s and killed it as
+    late: fourteen one-shots that had done their work read failed (live, Dec 2026). One removed by hand in mid-run keeps its unit too."""
+    s = setup
+    sd, priv, state = manager(setup, tmp_path, {"r": s.room()}, {"r": Rec()})[2:]
+    job = '[jobs.{n}]\nkind = "script"\n{when}\ntz = "UTC"\nroom = "r"\ncommand = "true"\n'
+    path = write_jobs(priv / "jobs.toml", job.format(n="once", when='at = "2099-01-02 09:00"'))
+    jobs.sync(path, sd, ENV)
+    n, sd.active = len(sd.calls), {"yerk-job-once.service"}
+    assert jobs.run("once", priv, state, units=sd, handoff=lambda p: {"ok": True}) == 0
+    assert sd.calls[n:] == [("disable", "yerk-job-once.timer"), ("remove", "yerk-job-once.timer"), ("reload",), ("remove", "yerk-job-once.service")]
+    assert sd.ours() == [] and "once" not in path.read_text()
+    write_jobs(path, job.format(n="long", when='schedule = "*:00"'))
+    jobs.sync(path, sd, ENV)
+    sd.active = {"yerk-job-long.service"}
+    assert jobs.schedule_remove(path, sd, ENV, "long")["ok"]
+    assert sd.read("yerk-job-long.timer") is None and sd.read("yerk-job-long.service"), "its run goes on, on its own limit"
+    sd.active = set()
+    jobs.sync(path, sd, ENV)                                      # the run over: the next sync takes it
+    assert sd.ours() == []
+
+
 def test_a_sync_while_a_one_shot_runs_keeps_it_and_its_units_until_its_own_run_takes_them_out(setup, tmp_path):
     """Two one-shots at one minute: the first to finish syncs while the other still runs. That one keeps its place in the
     file and both its units (counted unchanged, never checked for a next fire), so systemd does not stop it; its own run

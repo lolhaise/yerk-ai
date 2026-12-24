@@ -724,7 +724,8 @@ def apply(p: Plan, units: Systemd, env: Env, taken_now: Collection[str] = ()) ->
         if why:
             log.warning("job %s: %s", name, why)
         units.remove(f"{UNIT}{name}.timer")
-        units.remove(f"{UNIT}{name}.service")
+        if not units.running(service := f"{UNIT}{name}.service"):    # a run that goes on keeps its file through the reload below: with
+            units.remove(service)                # it gone, systemd puts the run on its own limit of 90 s and kills it as late (run)
         if env.state.is_dir() and name not in {*p.jobs, *p.errors} and "(file)" not in p.errors:   # its job left the file: its
             end(env.state, name)                 # taking ends; one still in it (in error, or the file not loading) keeps it whole
     for name in p.added + p.changed + p.unchanged:   # each job judged by what it holds, before its timer: one new to its units
@@ -1054,7 +1055,8 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
         handoff: Callable[[dict[str, Any]], dict[str, Any]] | None = None, now: float | None = None) -> int:
     """The unit's one step. A script job: ledger the run, run the command, hand the result to the
     daemon for delivery (the ledger says "undelivered" when none runs). An agent job or a note: ask the
-    daemon to start the worker or to tell the room. A one-shot is then removed from the file and its units go."""
+    daemon to start the worker or to tell the room. A one-shot is then removed from the file and its units go, its own service's
+    file as the last thing done: apply left it, since this run is in it."""
     units = units or Systemd()
     handoff = handoff or (lambda payload: post_control(state, payload))
     fired = time.time() if now is None else now
@@ -1135,6 +1137,8 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
             p, _ = sync(private / FILE, units, env_for(private, state))
             log.info("job %s: one-shot fired, %s (%s)", name, "another taking of its name stands in the file" if table_of(private / FILE, name)
                      else "removed from the file", "; ".join(diff_lines(p)))      # what the file holds after the removal, said
+            if name in p.removed:
+                units.remove(f"{job.unit}.service")      # no reload after it
         except (OSError, subprocess.SubprocessError, JobError) as e:
             print(f"job {name}: fired, but could not be removed from the file: {e}", file=sys.stderr)
     return rc

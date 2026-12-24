@@ -46,8 +46,9 @@ adapter's event loop.
 - With a room's `handover_at` set (0, off, by default) a long turn Yerk AI's own messages started is asked once, at the first tool
   step of a call that started at that share of the window or more, to finish that step and end (_hand_over: words.HAND_OVER, a line
   written into the running turn as a fold is); what it left goes on by itself as the room's next turn (_rest: words.GO_ON, ahead of
-  Yerk AI's other turns but one a restart cut), which copy_first gives a small session. A turn that starts there or past it, no copy
-  having come, is asked a tenth of the window later (_ask_from). A turn a person's message started is never asked.
+  Yerk AI's other turns but one a restart cut), which copy_first gives a small session. What that one leaves in its turn stands behind
+  all that waited when it came (Inbound.late, workers.in_place). A turn that starts there or past it, no copy having come, is asked a
+  tenth of the window later (_ask_from). A turn a person's message started is never asked.
 - Each turn owns one card (card.py), fed from the stream; every outbound part carries the turn's
   key. A turn that was sent an image and never read it is bounced once at Stop, naming the file;
   a working turn answering a person that ends with nothing visible in the room bounces once,
@@ -126,6 +127,7 @@ class Inbound:
     cut: tuple[tuple[str, str, str], ...] = ()   # the reply to it a restart cut (cuts.of): the session that was cut, the
                                           # line in `text` that tells it so, and the line any other session is given there (_write)
     into: str = ""                        # the session it was last written into: the one a stop cuts it in (shutdown)
+    late: bool = False                    # what a turn that itself went on left (go_on): behind all that waited when it came
 
     def __post_init__(self) -> None:
         self.text = hidden.out(self.text)  # whoever made it: never a character a screen does not show (hidden.py)
@@ -293,12 +295,15 @@ MIDTURN = ("off", "log", "on")            # [session] precompact_midturn: a copy
 COPY_FIRST_MOST = 300.0                   # seconds a turn of Yerk AI's own waits for a copy, at most (Room.copy_first)
 COPY_FIRST = "a turn of Yerk AI's own is next"   # ... and that copy, in the copy's line
 GO_ON = "go-on"                           # the channel of the row, and the head of the id, of what goes on with a turn asked to end (go_on)
+LATE = "left by a turn that itself went on"   # ... and that row's note, where it was (Inbound.late), so a restart knows it too
 
 
-def go_on(turn: str, made: str, cap: int = 0) -> Inbound:
+def go_on(turn: str, made: str, cap: int = 0, late: float = 0.0) -> Inbound:
     """The message that goes on with what turn `turn` (its key) left, once it was asked to end (Room._hand_over): Yerk AI's own, and
-    only for a session `made` for who that turn's was (another gets the held line alone, as a report or a note does)."""
-    return Inbound(f"{GO_ON}-{turn}", HARNESS, words.GO_ON, cap=cap, alone=True, made=made, held=words.GO_ON_HELD)
+    only for a session `made` for who that turn's was (another gets the held line alone, as a report or a note does). `late`: that
+    turn itself went on, and when it ended, which the message says, since the turns that waited run between the two."""
+    text = words.GO_ON.removesuffix("]") + words.GO_ON_LATE.format(at=time.strftime("%H:%M", time.localtime(late))) if late else words.GO_ON
+    return Inbound(f"{GO_ON}-{turn}", HARNESS, text, cap=cap, alone=True, made=made, held=words.GO_ON_HELD, late=bool(late))
 
 
 def begun(ledger: Ledger, m: Inbound) -> bool:
@@ -2085,12 +2090,14 @@ class Room:
         (Workers.reattach). None after a /stop, nor once a turn that went on says nothing is left (NO_REPLY, as its message asks)."""
         if not any(asks(m) for m in covered):
             return
-        self.handed = None
-        if self.stopped or self.ask_next is None or quiet and any(m.id.startswith(f"{GO_ON}-") for m in covered):
+        self.handed, went_on = None, any(m.id.startswith(f"{GO_ON}-") for m in covered)
+        if self.stopped or self.ask_next is None or quiet and went_on:
             return
         self.rest = go_on(self.turn_key, made := self.rp.spec.audience if self.rp else "",
-                          min((m.cap for m in covered if m.sender == HARNESS and not asks(m)), default=0))
+                          min((m.cap for m in covered if m.sender == HARNESS and not asks(m)), default=0), time.time() if went_on else 0.0)
         self.ledger.inbound_add(self.rest.id, self.name, GO_ON, HARNESS, len(self.rest.text), audience=made)
+        if went_on:
+            self.ledger.inbound_set(self.rest.id, note=LATE)
 
     def _no_rest(self, why: str) -> None:
         """The turn that was asked to end did not end well (its reply never went out): nothing goes on by itself."""

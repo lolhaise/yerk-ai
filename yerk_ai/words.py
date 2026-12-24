@@ -1369,10 +1369,12 @@ HAND_HELD = ("[an ask's answer came back after who this room answers changed; it
 HAND_CUT_HELD = ("[an ask made before who this room answers changed was cut by a restart before an answer came back; nothing of it is "
                  "told here: say that in one line, nothing more]")      # HAND_CUT's, in a room that answers others since
 NO_REPLY, QUIET = "NO_REPLY", "read it, nothing to add"   # a final of exactly NO_REPLY posts nothing; its card says QUIET
-# what goes on with a turn that was asked to end (HAND_OVER; Room._rest): a message of Yerk AI's own, ahead of its others but one a restart cut
+# what goes on with a turn that was asked to end (HAND_OVER; Room._rest): a message of Yerk AI's own, ahead of its others but one a restart
+# cut; and, where that turn itself went on so, behind those that waited then (Workers.in_place), its last words in place of the bracket
 GO_ON = ("[Yerk AI: this goes on from your last long turn here, which was asked to end before its work was done. Go on with what your "
          "reply there says is left, from the first step that is not done, and do no finished step again. If someone here has said "
          f"since that the work changed or should stop, that comes first. When nothing is left, answer with exactly {NO_REPLY}.]")
+GO_ON_LATE = " The turn meant here is the one that ended at {at}: others that were waiting ran since.]"
 # ... and the one line the room gets in its place, where who it answers changed since (Inbound.held)
 GO_ON_HELD = ("[a long turn here was asked to end before who this room answers changed; what it left is kept for the owner and is not "
               "gone on with here: say that in one line, nothing more]")
