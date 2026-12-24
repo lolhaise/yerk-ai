@@ -335,6 +335,8 @@ YERKD_WORDS = {
               "pace_s": "in [sites.FAMILY]: the seconds between two batch requests, said in each go (default none)",
               "large": "in [sites.FAMILY]: an ask over it, with no standing grant in its window, waits for the owning room's "
                        "grant or refusal (default 3000)"},
+    "erase": {"rooms": "the rooms `yerk room erase` may erase, a list of names or patterns (guest-*), each matched whole; it never "
+                       "widens which rooms can be: a sealed room with people, never an owner's (default: none, so no room is ever erased)"},
     "deletes": {"keep": "whole paths no delete takes from any room, asked for or approved, by the delete tool or a plain rm: each path itself "
                         "and any folder holding it, and all that lies in it where /** follows it, like [\"~/Documents/**\", \"~/projects\"]; the "
                         "home's .ssh and .gnupg are kept with no entry"},

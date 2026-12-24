@@ -404,6 +404,32 @@ class DiscordChannel:
         self.sites = {c: ids for c, ids in self.sites.items() if c not in mine}
         self.names = {n: c for n, c in self.names.items() if n != name}
 
+    def forget(self, name: str, others: frozenset[int] = frozenset()) -> None:
+        """What the adapter keeps of room `name` in memory beside add_room's maps, which drop_room cuts (Yerkd.forget): its card and
+        the texts shown on it or waiting for it, its posts' comparisons (each holds the Room), its line of messages, its locks and its
+        typing, what its watched channel waits on, an assistant's files saved for it, and the server's names of its people who
+        are in no other room (`others`, the ids those answer)."""
+        for kept in (self.cards, self.want, self.shown, self.edited, self.locks, self.marking, self.order):
+            kept.pop(name, None)
+        for k in [k for k in self.checks if k[0] == name]:
+            del self.checks[k]
+        self.asking.discard(name)
+        if (typing := self.typing.pop(name, None)) is not None:
+            typing.cancel()
+        if (h := self.held.pop(name, None)) is not None:
+            for t in (h.timer, *h.judging.values()):
+                if t is not None:
+                    t.cancel()
+        for mid, t in [(m, t) for m, t in self.settling.items() if any(getattr(a, "name", None) == name for a in t._args or ())]:
+            t.cancel()
+            del self.settling[mid]
+        for mid, f in [(m, f) for m, f in self.kept.items() if f.done() and not f.cancelled() and f.exception() is None]:
+            if any(f"/rooms/{name}/" in str(x.get("path")) for x in f.result()):
+                del self.kept[mid]
+        for i in {i for c, r in self.rooms.items() if r.name == name for i in self.people.get(c, ())} - others:
+            if i != self.owner:
+                self.known.pop(i, None)
+
     def answer(self, room: str, people: frozenset[int]) -> None:
         """The people `room` answers besides the owner from its next message on, in both channels add_room gave it (the
         people tool's change, Yerkd.tool_people)."""

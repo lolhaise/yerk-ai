@@ -3194,6 +3194,26 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["where am i now", "is my location on", "where is the phone now", "am i already there", "why is there no place line"]
 
+# need-2026-12-23-215: a service whose customers each have a sealed room promised them a button that deletes their account. Its
+# script could erase the site's own data, and nothing took the person out of what Yerk keeps: the room's folder, its transcripts,
+# its lines in the shared day logs and the index made from them, the ledger, its saved logins, the messages in its channel.
+[abilities.room-erase]
+state = "built"
+what = "Erases the person in one sealed room for real and leaves the room standing as a new one: `yerk room erase ROOM`, a command a script runs with no model, the last step of a \"delete my account\" button, which goes by its exit code."
+how = [
+  "What goes: the notes and agent jobs booked for the room; its session; everything in its folder under the state folder (work, inbox, outbox, tmp, context, the assembled logs, its settings); the files a moved chat brought into its layer; its stream logs; its Claude Code transcripts in every account, with the copies of files and the rest Claude Code keeps of each session beside them; the folders of the workers and job runs started for it; what the nightly sweep moved of those into the trash; the copies the doctor made before it mended or scrubbed a file, and its lines in their copies of the day logs; its page's key; its saved logins; what it filed as needs; its rows in every ledger table whole, turns and spend included, and in each copy of the ledger a deploy kept; its lines in the day logs with the attachment lines under them; the recall index's entries made from all of those, with their vectors; and every message in its channel and every thread under it.",
+  "What stays, and the last lines say so: the room's block in rooms.toml, its layer, its channel and the web sender its override names, so the next person can have it; every line another room wrote about the person; the script jobs booked for the room, which are the install's own; and the backups from before, with the night the last one ages out.",
+  "Exit 0 is read off what stands at the end, never off the absence of an error: every kind read back empty, and under a running yerkd the room served again by one made after the last file went. The first line says which it is: erased and served; erased but not served yet; something left, and how much; refused until something of the room's ends, and what; never erased, and why. Anything but the first, or the same with no yerkd up, exits 1, or 2 for never.",
+  "Hard to misuse: only a room that `[erase] rooms` in yerkd.toml names (a list of names or patterns, no default) and that rooms.toml holds as a sealed room with people, never an owner's room, whatever the list says; with no --go it is a dry run that prints a count a kind and never a word, a name or a path, and writes nothing; `--go ROOM`, the name typed a second time, does it; refused while a turn runs or waits there or a worker runs for it.",
+  "Under a running yerkd the room leaves every table first, and what yerkd keeps of it in memory goes with it; its process ends beside the loop, so no other room waits; it is served again by a start's own steps once every kind reads back empty. yerkd started again in between sends the command round again, three times at most.",
+  "Safe to run again: each kind is erased by what is there now, so a run that died half way is run again and takes the rest; one that left anything leaves the room unanswered until a run ends clean, and one whose serve failed is tried again by the next. A script job that fires meanwhile is no reason to fail: what it leaves then is neither erased nor counted.",
+]
+tier = "free"
+needs = "the room named in `[erase] rooms` in yerkd.toml, sealed and with people; for its channel the bot's token with the Manage Messages and Manage Threads permissions there"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["delete my account", "erase this customer", "erase a room's person", "forget everything about this person", "what is left after an erase"]
+
 # need-2026-12-23-216: a room that checked its drafts of one short answer with short workers left a settled worker card in
 # the chat for every one of them, stacked above the answer: the `worker` tool had no start without a card, and a card once
 # posted is not the room's to take back.
@@ -3456,6 +3476,7 @@ abilities = [
   "remember",
   "retention",
   "room-admin",
+  "room-erase",
   "room-files",
   "room-people",
   "room-settings",

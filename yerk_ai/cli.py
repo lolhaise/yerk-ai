@@ -107,6 +107,9 @@ def cmd_room(a: argparse.Namespace) -> int:
         import asyncio
         from . import move
         return asyncio.run(move.imports(a) if a.cmd == "import" else move.add(a))
+    if a.action == "erase":                     # a sealed room's person out of everything Yerk keeps (erase.py); a dry run with no --go
+        from . import erase
+        return erase.main(private_dir(a.private), state_dir(a.state), a.room, a.go)
     if a.action == "page":                      # the room's live page: its address, the key in the fragment (channels/page.py)
         from .channels.page import address
         print(address(state_dir(a.state), a.room, a.here))
@@ -1090,9 +1093,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--webhook", default="yerk-test-sender")
     r = sub.add_parser("room", help="act on a running yerkd's room (close, compact; stop: its running turn ends now and for good, as "
                        "/stop; new: its next message starts a fresh session, as /new; freshen: its next copy moves to a fresh "
-                       "session seeded with its summary, --back undoes it), add one (a Discord chat moved in), or print the "
-                       "address of its live page (page)")
-    r.add_argument("action", choices=["close", "compact", "stop", "new", "freshen", "add", "page"])
+                       "session seeded with its summary, --back undoes it), add one (a Discord chat moved in), print the "
+                       "address of its live page (page), or erase the person in a sealed room (erase: everything Yerk keeps of "
+                       "them, the room left standing as new; a dry run that prints counts until --go names the room again)")
+    r.add_argument("action", choices=["close", "compact", "stop", "new", "freshen", "add", "page", "erase"])
     r.add_argument("room", help="the room; add: NAME, for a room NAME-on-yerk")
     r.add_argument("--from", dest="source", default="", help="add: discord:<channel or thread id>, the chat that moves in "
                    "(none: a new room, a channel of its own and no history)")
@@ -1103,9 +1107,10 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--dry-run", action="store_true", help="add: read and print; write and send nothing")
     r.add_argument("--here", action="store_true", help="page: the box's own 127.0.0.1 address, where [page] listen or address "
                    "names the host other screens reach")
+    r.add_argument("--go", default="", metavar="ROOM", help="erase: the room's name a second time, which does it; without it a dry run")
     r.add_argument("--back", action="store_true", help="freshen: back to the session the room was moved from")
     r.add_argument("--if-unanswered", action="store_true", help="freshen --back: refused when the room answered any turn since the move")
-    r.add_argument("--private", help="add: private folder (default: $YERK_PRIVATE, else the fake example layer)")
+    r.add_argument("--private", help="add, erase: private folder (default: $YERK_PRIVATE, else the fake example layer)")
     r.add_argument("--state", help="state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
     im = sub.add_parser("import", help="a chat's whole history into the day logs, no room made: discord:<channel or thread id>, "
                         "or discord-guild:<guild id> for every chat on the server no room covers (--dry-run: the inventory)")
