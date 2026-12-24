@@ -423,9 +423,9 @@ def test_no_text_made_of_headers_holds_the_masker():
     head = "-----BEGIN RSA " + "PRIVATE KEY-----"
     for text in (f"{head}\n" * 2000, (head + "Version: " * 9) * 2000, (head + ("Version:" + " a" * 45) * 6) * 300, head + " ab" * 100_000,
                  "Private-Lines: 1 " * 10_000):
-        t0 = time.perf_counter()
+        t0 = time.thread_time()                                                        # its own work, whatever runs beside it
         sources.scrub(text), sources.keys_out(text)
-        assert time.perf_counter() - t0 < 2, text[:60]
+        assert time.thread_time() - t0 < 2, text[:60]
 
 
 def test_a_person_room_never_reads_an_imported_text_or_mail_line(layer, monkeypatch):

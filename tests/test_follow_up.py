@@ -5,13 +5,14 @@ it was taken in. Rooms, people, ids and texts are placeholders."""
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from types import SimpleNamespace
 
 import pytest
 from fake_channel import ConsoleChannel
 from test_discord import HOOK, OWNER, PERSON, ROOM_CH, Client, Msg, Room as DiscordRoom, run
-from test_room import Chan, env, sent_by, wait_idle  # noqa: F401  (env: the room fixture)
+from test_room import Chan, env, sent_by, until, wait_idle  # noqa: F401  (env: the room fixture)
 
 from yerk_ai import room as roommod, transcribe, transcripts, voice_note, watch, words
 from yerk_ai.accounts import Account
@@ -114,7 +115,7 @@ def test_a_message_queued_behind_a_turn_is_marked_waiting_until_its_own_turn_wri
     chan = Marked()
     room = make(chan)
     assert sent_by(room, ledger, "1", "alex", "SLOW first") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     assert sent_by(room, ledger, "2", "beta", "second") == "queued"
     assert sent_by(room, ledger, "3", HARNESS, "a note", alone=True) == "queued"
     assert chan.marks == [("waiting", "2")]
@@ -208,7 +209,7 @@ def test_the_owner_s_message_folds_into_a_person_s_running_turn_and_one_reply_co
     chan = Marked()
     room = make(chan)
     assert sent_by(room, ledger, "1", "person", "SLOW first") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     assert sent_by(room, ledger, "2", "owner", "and the owner's line") == "folded"
     wait_idle(room)
     assert [ids for _, ids in chan.replies] == [["1", "2"]] and ledger.inbound_get("2")["folded"] == 1
@@ -371,11 +372,11 @@ def test_a_session_made_for_others_takes_nothing_in_not_even_the_owner_s(env):  
     make, ledger, _ = env
     room = make(Chan())
     assert sent_by(room, ledger, "1", "person", "SLOW first") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     assert sent_by(room, ledger, "2", "owner", "the owner's line") == "folded"     # while it answers them: taken in
     wait_idle(room)
     assert sent_by(room, ledger, "3", "person", "SLOW again") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     room.conf["privacy"] = "family"                    # who the room answers changed under the running turn
     assert sent_by(room, ledger, "4", "owner", "and the owner's next line") == "queued"
     room.conf.pop("privacy")
@@ -395,7 +396,7 @@ def test_a_person_s_next_message_folds_past_another_s_waiting_and_never_past_its
         ledger.inbound_add(mid, "r", "c", who, len(text))
         return room.submit(one(who, by, mid, text))
     assert said("1", "person", "31", "SLOW first") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     assert said("2", "person", "41", "from the second person") == "queued"
     assert said("3", "person", "31", "and one more") == "folded"
     room.conf["privacy"] = "family"                    # held back meanwhile: the session no longer answers the room
@@ -415,14 +416,16 @@ def test_what_lands_while_the_process_starts_is_written_in_as_the_turn_begins_re
     chan = Marked()
     room = make(chan)
     batches, turn, start, write, order = [], room._turn, room._start, room._write, []
+    starting, go_on = threading.Event(), threading.Event()
     room._turn = lambda batch: (batches.append([m.id for m in batch]), turn(batch))[1]
-    room._start = lambda account, fresh=False: (time.sleep(0.6), start(account, fresh=fresh))[1]
+    room._start = lambda account, fresh=False: (starting.set(), go_on.wait(20), start(account, fresh=fresh))[2]
     room._write = lambda m, recap=None, folded=False: (order.append(m.id), write(m, recap, folded))[1]
     assert sent_by(room, ledger, "1", "owner", "HOLD_OPEN first") == "started"     # its result open until the next line
-    time.sleep(0.2)                                    # the process is starting
+    assert starting.wait(20)                           # the process is starting, held there until all three have come
     assert sent_by(room, ledger, "2", "owner", "second") == "queued"
     assert sent_by(room, ledger, "3", HARNESS, "a note", alone=True) == "queued"
     assert sent_by(room, ledger, "4", HARNESS, "a line of the harness") == "queued"
+    go_on.set()
     wait_idle(room)
     assert batches == [["1"], ["3"]] and order == ["1", "2", "3", "4"]
     assert ledger.inbound_get("2")["folded"] == 1 and ledger.inbound_get("1")["turn_id"] == ledger.inbound_get("2")["turn_id"]
@@ -468,7 +471,7 @@ def test_a_message_withdrawn_while_it_waits_and_a_channel_that_raises_on_every_m
         ledger.inbound_add(mid, "r", "c", who, len(text))
         return room.submit(one(who, by, mid, text))
     out = [said("1", "person", "31", "SLOW first")]
-    time.sleep(0.4)
+    until(lambda: room.reading)
     out += [said("2", "person", "41", "from the second person"), said("3", "person", "41", "and the second's next"),
             said("4", "person", "31", "the first's own next"), said("5", "owner", "", "the owner's line")]
     withdrew = room.withdraw("3")                      # deleted on Discord while it waits
@@ -547,7 +550,7 @@ def test_a_fold_claude_code_runs_as_its_next_result_is_marked_taken_at_its_repla
     chan = Marked()
     room = make(chan)
     out = [sent_by(room, ledger, "1", "owner", "SLOW first")]
-    time.sleep(0.4)
+    until(lambda: room.reading)
     out.append(sent_by(room, ledger, "2", "owner", "taken in by the slow line"))
     out.append(sent_by(room, ledger, "3", "owner", "written right behind it"))
     wait_idle(room)
@@ -576,7 +579,7 @@ def mixed_then_next(made):
     room = make(chan)
     chan.room = room
     out = [sent_by(room, ledger, "1", "person", "SLOW first")]
-    time.sleep(0.4)
+    until(lambda: room.reading)
     out += [sent_by(room, ledger, "2", "owner", "taken in by the slow line"), sent_by(room, ledger, "3", "owner", "written right behind it")]
     wait_idle(room)
     sent = {m.id: m.sent for m in room.seen.values()}

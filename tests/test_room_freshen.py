@@ -170,7 +170,8 @@ def gate(monkeypatch):
             opened.wait(20)
         return t
     monkeypatch.setattr(RoomProcess, "read_turn", read_turn)
-    return opened
+    yield opened
+    opened.set()
 
 
 def forks(tmp_path):
@@ -515,13 +516,16 @@ def test_a_start_on_the_old_session_waits_for_the_moved_rooms_old_process_to_let
     room.rp.close()
 
 
-def test_a_fresh_start_with_no_seed_leaves_the_mark_for_the_copys_take(y, tmp_path):
+def test_a_fresh_start_with_no_seed_leaves_the_mark_for_the_copys_take(y, tmp_path, gate):
     room = old_room(y, tmp_path)
     (folder(tmp_path) / "freshen").write_text("1")
     room.fresh_next = REFUSAL_RECAP                                 # a refusal fallback's fresh start, no move made
     say(y, room, "2", "on a fresh session")
     wait_idle(room)
-    assert (folder(tmp_path) / "freshen").is_file() and not (folder(tmp_path) / "seed.json").exists()
+    assert (folder(tmp_path) / "freshen").is_file() and not (folder(tmp_path) / "seed.json").exists()     # its end's copy held at the gate
+    gate.set()
+    settled(room)                                                   # and the take has the mark: nothing to move, that session has no pack
+    assert not (folder(tmp_path) / "freshen").exists() and not (folder(tmp_path) / "seed.json").exists()
     room.rp.close()
 
 

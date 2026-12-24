@@ -7,3 +7,5 @@ How to report a bug, ask a question or offer a change to Yerk AI. It is a person
 - A security problem goes through SECURITY.md, never an issue.
 
 A change follows STYLE.md for every word a user sees, adds its record as a file of its own under changes/ (changes/README.md has its shape), and leaves `uv run pytest` green.
+
+A test waits for the very thing it reads next (a row, a file's line, an event or a timer it holds itself) and never for a time in which that should have come; what code costs is read as the work of its own thread (`time.thread_time()`), never off the clock on the wall; and what a test starts is over before the test is.

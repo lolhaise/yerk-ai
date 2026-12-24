@@ -32,7 +32,9 @@ def cut(y, text=ASKED):
     async def go():
         r = await y.tool_ask(ROOM, text)
         assert r["ok"], r
-        await asyncio.sleep(0.2)
+        async with asyncio.timeout(20):
+            while f"{handoff.UNIT}{r['message']}" not in handoff.Units.procs:        # its unit runs, and the loop ends there
+                await asyncio.sleep(0)
         return r["message"]
     return asyncio.run(go())
 

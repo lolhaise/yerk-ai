@@ -356,6 +356,7 @@ def test_a_turn_ends_on_silence_never_on_length(make):
     is still working. The timeout is a silence window: a turn still streaming runs past it; a silent one ends."""
     with make() as rp:
         rp.start()
+        assert rp.ask("hi", timeout=20).outcome == "ok"     # the process up: the 1 s window is the turn's alone
         talking = rp.ask("CHATTY measure every roof", timeout=1.0)
         assert talking.outcome == "ok" and "CHATTY" in talking.text      # about 2 s long, never 1 s quiet
         silent = rp.ask("HANG", timeout=1.0)

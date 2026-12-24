@@ -295,12 +295,14 @@ class Box:
                 await self.stop(y)
 
     async def stop(self, y):
-        """The stop systemd asks for: SIGTERM, taken by the daemon's own road (Yerkd.until_stopped)."""
+        """The stop systemd asks for: SIGTERM, taken by the daemon's own road (Yerkd.until_stopped), to the end of its process: its rooms'
+        threads are over, so nothing of it is written into the next start (a cut turn's own row, once it stood there as the newest)."""
         async def close():
             pass
         tasks = [asyncio.create_task(asyncio.Event().wait())]
         asyncio.get_running_loop().call_later(0.02, os.kill, os.getpid(), signal.SIGTERM)
         await y.until_stopped(tasks, close)
+        await seen(lambda: not {f"room-{r}" for r in y.rooms} & {t.name for t in threading.enumerate()})
 
     async def hear(self, dc, cid, mid, text):
         """The owner's message in a room's channel, as Discord hands it over and as it is read back after a restart."""

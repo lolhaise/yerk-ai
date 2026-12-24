@@ -59,8 +59,7 @@ message and a success result echoing the text. Variations:
   answered in the same result (a fold); a control request meanwhile is answered and the wait goes on
 - a line containing HOLD_OPEN: the turn stays open until another line comes, however late, and that line is replayed and
   answered in the same result (a fold on the line's arrival, never on a clock); a control request meanwhile is answered and
-  the turn stays open. It is read through stdin's own buffer, so a line that landed together with the first is seen too;
-  SLOW's select watches the descriptor and misses that one
+  the turn stays open
 - a line containing HANG: no answer for 60 s (a turn only /stop ends)
 - a line containing EXIT:N: replayed, then the process exits with code N, nothing more said (a Claude Code that ends
   mid-turn); KILL:NAME: replayed, then the process ends itself by the signal NAME (KILL:SIGKILL)
@@ -152,6 +151,33 @@ def transcribed(text):
         folder.mkdir(parents=True, exist_ok=True)
         with open(folder / f"{sid}.jsonl", "a") as f:
             f.write(text)
+
+
+class Lines:
+    """stdin by the line, what has come of it in a buffer `waits` looks into. Read through sys.stdin a line that landed in one read with the
+    line ahead of it was hidden from select, so a turn that waits for another line (SLOW) was answered without it: on a busy machine a
+    test's next message is there before this process has read its first."""
+    come, over = b"", False
+
+    def more(self):
+        chunk = os.read(0, 1 << 16)
+        self.come, self.over = self.come + chunk, not chunk
+
+    def waits(self, seconds=0.0):
+        """Whether a whole line is there, or comes within `seconds`."""
+        end = time.monotonic() + seconds
+        while b"\n" not in self.come and not self.over and select.select([0], [], [], max(end - time.monotonic(), 0))[0]:
+            self.more()
+        return b"\n" in self.come
+
+    def readline(self):
+        while b"\n" not in self.come and not self.over:
+            self.more()
+        line, end, self.come = self.come.partition(b"\n")
+        return (line + end).decode()
+
+
+stdin = Lines()
 
 
 def listed(var):
@@ -461,15 +487,13 @@ def size(n=None):
 
 
 def taken_in():
-    """Each line waiting on stdin as a tool's run ends, read from the pipe itself as MERGE reads it: replayed, its text back."""
-    got, texts = b"", []
+    """Each line waiting on stdin as a tool's run ends: replayed, its text back."""
+    texts = []
     if os.environ.get("FAKE_CLAUDE_DEAF"):
         return texts
-    while (select.select([sys.stdin], [], [], 0)[0] or got and not got.endswith(b"\n")) and (chunk := os.read(sys.stdin.fileno(), 1 << 16)):
-        got += chunk
-    for x in got.decode().splitlines():
+    while (stdin.waits() or stdin.come) and (x := stdin.readline()):     # one half come is waited for
         if (msg := json.loads(x)).get("type") == "control_request":
-            control(x + "\n", msg)
+            control(x, msg)
             continue
         replay(msg)
         texts.append(msg["message"]["content"])
@@ -500,7 +524,7 @@ def steps(text):
         if gate:
             gated(gate, size())
         elif size() >= int(os.environ.get("FAKE_CLAUDE_TOOL_AT") or 1 << 60):
-            select.select([sys.stdin], [], [], 5)
+            stdin.waits(5)
         out({"type": "user", "session_id": sid, "message": {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": f"toolu_step{i}", "content": f"step {i}"}]}})
         did.append(i)
@@ -542,7 +566,7 @@ if one_shot:
     fast_command(asked) if asked.startswith("/fast") else answer(asked)
     sys.exit(0)
 while True:
-    line = sys.stdin.readline()
+    line = stdin.readline()
     if not line:
         break
     if not line.strip():
@@ -562,7 +586,7 @@ while True:
     if "--resume" in argv and os.environ.get("FAKE_CLAUDE_ORPHANS") == "1" and first("orphans"):
         notice_turn("stopped", "", tasks=("bg1", "bg2"))
     if "STALL" in text:
-        for _ in sys.stdin:                    # a message folded in is taken and never replayed
+        while stdin.readline():                # a message folded in is taken and never replayed
             pass
         break
     replay(msg)
@@ -572,20 +596,21 @@ while True:
         os.kill(os.getpid(), signal.Signals[end[2]])
     if "CLOSE_STDOUT" in text:                              # the stream ends; the process stays until stdin closes
         os.close(1)
-        sys.stdin.read()
+        while stdin.readline():
+            pass
         os._exit(0)
     if text.strip().startswith("/fast"):
         fast_command(text)
         continue
     slow = time.monotonic() + 1.5
-    while "SLOW" in text and select.select([sys.stdin], [], [], max(slow - time.monotonic(), 0))[0] and (more := sys.stdin.readline()):
+    while "SLOW" in text and stdin.waits(slow - time.monotonic()) and (more := stdin.readline()):
         if (extra := json.loads(more)).get("type") == "control_request":     # a side question or a size, mid-turn
             control(more, extra)
             continue
         replay(extra)
         text = text + " + " + extra["message"]["content"]
         break
-    while "HOLD_OPEN" in text and (more := sys.stdin.readline()):   # blocks for the next line; one already buffered is returned
+    while "HOLD_OPEN" in text and (more := stdin.readline()):       # blocks for the next line
         if (extra := json.loads(more)).get("type") == "control_request":
             control(more, extra)
             continue
@@ -594,7 +619,7 @@ while True:
         break
     if "HANG" in text:
         time.sleep(60)
-    if "MERGE" in text and select.select([sys.stdin], [], [], 0.5)[0]:
+    if "MERGE" in text and stdin.waits(0.5):
         time.sleep(0.2)                        # a line came: the rest of the burst lands too, still unread
     if "CHATTY" in text:     # keeps talking for about 2 s in 0.3 s steps: a silence window must not cut it
         for _ in range(7):
@@ -605,7 +630,7 @@ while True:
             json.loads(os.environ.get("FAKE_CLAUDE_KEEP_ALIVE_AS") or '{"type": "keep_alive"}')
         while time.monotonic() < end:
             out(beat)
-            if select.select([sys.stdin], [], [], 0.2)[0] and (more := sys.stdin.readline()):
+            if stdin.waits(0.2) and (more := stdin.readline()):
                 if (ask := json.loads(more)).get("type") == "control_request":   # the size asked while the beats come
                     control(more, ask)
     if any(x.startswith("GROW:") for x in text.splitlines()):
@@ -617,10 +642,10 @@ while True:
     answer(text)
     if "BACKGROUND" in text:                   # the notice turn lands while the room asks nothing
         notice_turn("completed", "The render finished.")
-    if "MERGE" in text:                        # the lines waiting on stdin when the turn ended, read from the pipe itself
-        waiting = b""                          # (sys.stdin's buffer would hide the second line from select)
-        while select.select([sys.stdin], [], [], 0)[0] and (chunk := os.read(sys.stdin.fileno(), 1 << 16)):
-            waiting += chunk
-        if lines := [json.loads(x)["message"]["content"] for x in waiting.decode().splitlines() if x.strip()]:
+    if "MERGE" in text:                        # the lines waiting on stdin when the turn ended
+        lines = []
+        while stdin.waits() and (x := stdin.readline()):
+            lines += [json.loads(x)["message"]["content"]] if x.strip() else []
+        if lines:
             replay({"type": "user", "message": {"role": "user", "content": "\n".join(lines)}})   # ONE replay, one uuid
             answer("\n".join(lines))

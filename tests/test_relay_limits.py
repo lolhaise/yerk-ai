@@ -49,12 +49,12 @@ def test_a_hundred_calls_in_a_second_reach_discord_as_one_bucket_and_anothers_st
         w.relay.clock.at += 1                                                                      # the relay's own start is in the second before
         said = [await w.a.call("POST", SAY_A, {"content": f"a {n:02}"}) for n in range(100)]
         assert [s for s, _, _ in said] == [200] * 20 + [429] * 80 and len(w.fake.got(f"POST {SAY_A}")) == 20
-        assert waits(said) == pytest.approx([round(0.2 * n, 3) for n in range(1, 81)], abs=0.0011)        # each its own, none twice
+        assert waits(said) == [round(0.2 * n, 3) for n in range(1, 81)]        # each its own, none twice
         assert {h["Via"] for s, _, h in said if s == 429} == {"1.1 yerk-relay"}
         assert [(await w.b.call("POST", SAY_B, {"content": "b"}))[0] for _ in range(20)] == [200] * 20      # the same second
         # a second on, five of A's turns have come: a new call is told to come after all eighty, and takes none of the five
         w.relay.clock.at += 1
-        assert waits([await w.a.call("POST", SAY_A, {"content": "one more, a longer one"})]) == pytest.approx([0.2 * 81 - 1], abs=0.0011)
+        assert waits([await w.a.call("POST", SAY_A, {"content": "one more, a longer one"})]) == [15.2]
         assert [(await w.a.call("POST", SAY_A, {"content": f"a {n:02}"}))[0] for n in range(20, 25)] == [200] * 5
         assert len(w.fake.got(f"POST {SAY_A}")) == 25
     drive(tmp_path, go, clock=HandClock())
@@ -244,6 +244,16 @@ def test_turns_in_a_bucket_are_given_once_each_and_told_ones_stand_as_far_apart_
     assert busy.wait(100.0) == pytest.approx(30 / 5 - 19 / 5)
 
 
+def test_a_wait_is_told_to_the_millisecond_whatever_the_last_bits_of_the_clock_say():
+    """0.2 seconds on from a clock's reading, less that reading, is 0.2 and some last bits for many a reading, by how long the machine has
+    been up: rounded up as they stood, a wait of 0.2 was told as 0.201."""
+    def told(wait):
+        return json.loads(rest.slow(wait).body)["retry_after"]
+    waits_read = {at + 0.2 - at for at in (1234.567 * n for n in range(1, 200))}
+    assert min(waits_read) < 0.2 < max(waits_read) and {told(wait) for wait in waits_read} == {0.2}
+    assert (told(0.2001), told(0.200001), told(1e-6), told(0.0)) == (0.201, 0.201, 0.001, 0.0)          # up to the next one, never down
+
+
 def test_a_turn_told_is_taken_once_and_one_no_one_comes_for_is_spent():
     meter = Meter(Limits())
     assert [meter.turn("same", 0.0) for _ in range(21)][19:] == pytest.approx([0.0, 0.2])
@@ -264,21 +274,21 @@ def test_one_install_has_forty_calls_twenty_of_them_with_a_body_and_two_large_on
         calls = [asyncio.create_task(w.a.call("POST", SAY_A, {"content": f"{n:02}"})) for n in range(20)]
         await until(lambda: len(w.fake.got(f"POST {SAY_A}")) == 20, "all of them at Discord")
         clock.at += 10                                                                             # its bucket is full again
-        assert waits([await w.a.call("POST", SAY_A, {"content": f"more {n}"}) for n in range(2)]) == pytest.approx([0.2, 0.4], abs=0.0011)
+        assert waits([await w.a.call("POST", SAY_A, {"content": f"more {n}"}) for n in range(2)]) == [0.2, 0.4]
         for n in range(40):
             clock.at += 10
             calls.append(asyncio.create_task(w.a.call("GET", f"{SAY_A}?limit={n}")))
             await until(lambda: len(w.fake.got(f"GET {SAY_A}")) == n + 1, "it at Discord")
         clock.at += 10
         told = [await w.a.call("GET", f"{SAY_A}?before={n}") for n in range(1, 6)]
-        assert waits(told) == pytest.approx([0.2, 0.4, 0.6, 0.8, 1.0], abs=0.0011) and told[0][2]["Via"] and (await w.b.call("GET", SAY_B))[0] == 200
+        assert waits(told) == [0.2, 0.4, 0.6, 0.8, 1.0] and told[0][2]["Via"] and (await w.b.call("GET", SAY_B))[0] == 200
         for hold in holds:
             hold.set()
         assert {s for s, _, _ in await asyncio.gather(*calls)} == {200}
         for length in (size, None):                                                                # one that names no length counts as the largest
             clock.at += 60
             held = [await held_open(w, KEY_A, "POST", SAY_A, length, kind) for _ in range(2)]
-            assert waits([await w.a.call("POST", SAY_A, {"content": "x"}), await w.a.call("PUT", "/rooms", {"channels": []}, base="/relay/v1")]) == pytest.approx([0.2, 0.4], abs=0.0011)
+            assert waits([await w.a.call("POST", SAY_A, {"content": "x"}), await w.a.call("PUT", "/rooms", {"channels": []}, base="/relay/v1")]) == [0.2, 0.4]
             assert (await w.a.call("GET", SAY_A))[0] == 429 and (await w.b.call("POST", SAY_B, {"content": "x"}))[0] == 200     # it comes after those two
             for _, writer in held:
                 writer.close()
@@ -298,7 +308,7 @@ def test_an_answer_an_install_never_reads_is_its_call_still_under_way_and_is_dro
             asked[-1].sendall(f"GET /api/v10{SAY_A} HTTP/1.1\r\nHost: relay\r\nAuthorization: Bot {KEY_A}\r\n\r\n".encode())
         await until(lambda: len(w.fake.got(f"GET {SAY_A}")) == 3, "all of them at Discord")
         await asyncio.sleep(0.3)
-        assert len(meter.calls) == 3 and waits([await w.a.call("GET", f"/channels/{A_ROOM}")]) == pytest.approx([0.2], abs=0.0011)   # a real clock
+        assert len(meter.calls) == 3 and waits([await w.a.call("GET", f"/channels/{A_ROOM}")]) == [0.2]
         assert (await w.b.call("POST", SAY_B, {"content": "x"}))[0] == 200
         await until(lambda: not meter.calls, "the end of them, its minute made one second here")
         assert (await w.a.call("POST", SAY_A, {"content": "x"}))[0] == 200 and (meter.held, meter.untaken, w.relay.held) == (0, 0, 0)
@@ -350,7 +360,7 @@ def test_rooms_take_their_turn_like_any_call_and_are_a_list_of_channel_ids(tmp_p
         assert w.relay.wires.rooms == {} and await w.a.own("PUT", "/rooms", {"channels": list(range(1, 1001))})
         assert len(w.relay.wires.rooms[sha(KEY_A)]) == 1000
         said = [await w.a.call("PUT", "/rooms", {"channels": [n]}, base="/relay/v1") for n in range(10, 17)]
-        assert [s for s, _, _ in said] == [200] * 5 + [429] * 2 and waits(said) == pytest.approx([0.2, 0.4], abs=0.0011)
+        assert [s for s, _, _ in said] == [200] * 5 + [429] * 2 and waits(said) == [0.2, 0.4]
         assert (await w.a.call("GET", SAY_A))[0] == 429 and (await w.b.own("PUT", "/rooms", {"channels": [B_ROOM]}))[0] == 200
     drive(tmp_path, go, clock=HandClock())
 

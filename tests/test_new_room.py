@@ -537,14 +537,15 @@ def test_each_discord_fault_reaches_the_room_in_its_own_words(made):
 
 
 def test_the_tool_s_measure_runs_off_the_daemon_s_loop(made, monkeypatch):
-    """D6d: while the tool's road measures the new room's start (a stand-in that blocks 0.3 s), a coroutine on the
-    daemon's loop goes on ticking."""
+    """D6d: while the tool's road measures the new room's start (a stand-in that blocks until the loop has ticked ten times more), a
+    coroutine on the daemon's loop goes on ticking."""
     y, home, fake, changes, voice = made
     ticks, seen = [0], []
 
     def slow(*a, **kw):
-        at = ticks[0]
-        time.sleep(0.3)
+        at, end = ticks[0], time.monotonic() + 20
+        while ticks[0] < at + 10 and time.monotonic() < end:
+            time.sleep(0.01)
         seen.append((ticks[0] - at, threading.current_thread() is threading.main_thread()))
         return [], []
     monkeypatch.setattr(move, "measure", slow)

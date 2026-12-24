@@ -602,8 +602,9 @@ class Room:
         if self.fork is not None or self.ready is not None or not (self.rp and self.rp.alive()) or self._seeding():
             return
         live, self.tail, self.overtook, self.dropped, self.shrunk, self.midturn_of = self.rp, [], 0, "", False, ""
-        self.fork = rp = self._made(replace(live.spec, fast=False), live.account)     # never fast: credits
-        self.forked = time.time()
+        rp = self._made(replace(live.spec, fast=False), live.account)                 # never fast: credits
+        rp.session_id = str(uuid.uuid4())         # its own from here, before its thread starts it: who reads `fork` finds which copy
+        self.fork, self.forked = rp, time.time()
         n = self.context if at is None else at
         log.info("room %s: %s at %d of its %d tokens, %d under Claude Code's line, compacting a copy", self.name, why,
                  n, self.window, self.window - RESERVE - n)

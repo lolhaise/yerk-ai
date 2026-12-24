@@ -178,6 +178,30 @@ for (const [how, make, page = ARTICLE, words = "The boats came in early"] of [
   });
 }
 
+test("a page whose thread died is never read in place when its error is heard ahead of the word that it had begun", async () => {
+  // The order Node gives now and then on a busy machine: the two come by ports of their own, and all it said is handed over before "exit".
+  const dying = await dyingBy("error-first", `throw new Error("the reader broke")`);
+  const heard = [];
+  const errorFirst = ({ worker }) => {
+    unsubscribe("worker_threads", errorFirst);
+    const { emit } = worker;
+    const words = [];
+    worker.emit = function (name, ...args) {
+      if (name === "message" && !heard.includes("error")) return words.push(args);
+      if (["message", "error", "exit"].includes(name)) heard.push(name);
+      const told = emit.call(this, name, ...args);
+      if (name === "error") for (const m of words.splice(0)) this.emit("message", ...m);
+      return told;
+    };
+  };
+  subscribe("worker_threads", errorFirst);
+  const before = started;
+  assert.deepStrictEqual(await dying.extractHtml(ARTICLE, { url: URL_ }), reader.extractHtmlRegex(ARTICLE));
+  assert.deepEqual(heard, ["error", "message", "exit"]);
+  assert.equal(started - before, 2, "one thread for the page, one for its plain text");
+  await noThreadLeft();
+});
+
 const asks = typeof Worker.prototype.getHeapStatistics === "function";
 test("a thread that holds too much memory is ended before its clock, and its page read by the plain-text reader", asks ? {} : { skip: "this Node cannot be asked what a thread holds" }, async (t) => {
   const real = Worker.prototype.getHeapStatistics; // the thread's own answer, in the middle of its page, told as a hundredfold

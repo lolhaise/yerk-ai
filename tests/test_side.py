@@ -237,7 +237,8 @@ def test_t3b_an_asleep_rooms_process_is_started_for_it_on_its_own_session_and_no
     until(lambda: "echo: again" in one.posts()[-1])
 
 
-def test_t3b_an_asleep_room_whose_next_message_starts_a_new_session_says_it_is_asleep_and_starts_nothing(live, tmp_path):
+def test_t3b_an_asleep_room_whose_next_message_starts_a_new_session_says_it_is_asleep_and_starts_nothing(live, tmp_path, monkeypatch):
+    monkeypatch.setattr(dmod, "QUICK", 30.0)                                    # one answer, however busy the machine
     one = live()
     asleep = [("message", f"{words.NOT_DONE} {words.SIDE_WHYS['asleep']}", True)]
     assert "type it as a message" in words.SIDE_WHYS["asleep"]

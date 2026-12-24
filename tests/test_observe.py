@@ -2,7 +2,6 @@
 rows, the morning diff. /proc and systemd are faked where it matters; the stall is a real event loop held
 for 3 s in a test daemon on a temp state folder with no channel adapter attached. Layer 7, run 1."""
 import asyncio
-import contextlib
 import json
 import logging
 import os
@@ -738,8 +737,12 @@ def test_the_daemons_keeper_ends_a_rest_its_reading_shows_over_and_a_worker_then
     assert y.workers._account("", FABLE).name == "two"
 
     async def steps():
-        with contextlib.suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(y.keep_meters(every=0.02), 0.5)
+        keeper = asyncio.create_task(y.keep_meters(every=0.02))
+        async with asyncio.timeout(20):
+            while len(asked) < 2:
+                await asyncio.sleep(0.01)
+        await asyncio.sleep(0.3)                                           # and more of its steps, which ask neither again
+        keeper.cancel()
     asyncio.run(steps())
     assert asked == ["one", "two"] and y.cooldowns.until("one", model=FABLE) is None    # each once: then fresh for EVERY
     assert y.workers._account("", FABLE).name == "one"
@@ -911,14 +914,18 @@ def test_the_beat_says_ready_and_beats_through_systemds_socket_only_with_a_watch
     sock.settimeout(3)
     monkeypatch.setenv("NOTIFY_SOCKET", str(folder / "notify"))
 
-    def run(b):
+    def run(b, beats=0):
+        got = []
+        sock.settimeout(20)
+
         async def go():
             ticker = asyncio.create_task(b.tick())
-            await asyncio.sleep(0.45)
+            while got.count("WATCHDOG=1") < beats:                  # each as it comes, however long a beat takes
+                got.append((await asyncio.to_thread(sock.recv, 100)).decode())
+            await asyncio.sleep(0 if beats else 0.45)
             ticker.cancel()
         asyncio.run(go())
         time.sleep(0.1)
-        got = []
         sock.settimeout(0.2)
         try:
             while True:
@@ -927,7 +934,7 @@ def test_the_beat_says_ready_and_beats_through_systemds_socket_only_with_a_watch
             return got
     assert run(beat.Beat(Ledger(tmp_path / "l.sqlite"), tmp_path / "stalls", every=0.1)) == ["READY=1"]   # no WatchdogSec
     monkeypatch.setenv("WATCHDOG_USEC", "4000000")
-    got = run(beat.Beat(Ledger(tmp_path / "l.sqlite"), tmp_path / "stalls", every=0.1))
+    got = run(beat.Beat(Ledger(tmp_path / "l.sqlite"), tmp_path / "stalls", every=0.1), beats=2)
     assert got[0] == "READY=1" and got.count("WATCHDOG=1") >= 2 and set(got) == {"READY=1", "WATCHDOG=1"}
     sock.close()
     shutil.rmtree(folder)

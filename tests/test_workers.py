@@ -18,6 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
+from test_room import until
 
 import yerk_ai.channels.discord as dmod
 from yerk_ai import cli, gates, mcp_server, workers
@@ -1251,7 +1252,7 @@ def test_a_human_message_during_the_relay_turn_is_answered_inside_it(setup):
                     then=lambda state, ids, n: seen.append((state, ids)))
     s.ledger.inbound_add("relay-ccc333", "r", "worker", "yerk", 10)
     assert room.submit(relay) == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     s.ledger.inbound_add("h2", "r", "c", "owner", 5)
     assert room.submit(h2 := Inbound("h2", "owner", "and?")) == "folded"
     while room.busy:

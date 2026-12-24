@@ -9,7 +9,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from test_gates import Rec
+from test_gates import Rec, posted
 from yerk_ai import gates, texts, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
@@ -37,7 +37,7 @@ def held(tmp_path: Path, command: str) -> tuple[RecFiles, dict]:
     async def go():
         out = await y.hook({"session_id": "sid-g", "hook_event_name": "PreToolUse", "tool_name": "Bash",
                             "tool_input": {"command": command}})
-        await asyncio.sleep(0.1)                      # the line and any file go out beside the answer
+        await posted(y)                               # the line and any file go out beside the answer
         return out
     return ch, asyncio.run(go())
 
@@ -79,7 +79,7 @@ def hold(state: Path, ti: dict, people: bool = False) -> tuple[Yerkd, RecFiles]:
 
     async def go() -> None:
         await y.hook({"session_id": "sid-g", "hook_event_name": "PreToolUse", "tool_name": "mcp__yerk__send", "tool_input": ti})
-        await asyncio.sleep(0.1)
+        await posted(y)
     asyncio.run(go())
     return y, ch
 

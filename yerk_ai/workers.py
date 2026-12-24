@@ -2983,8 +2983,8 @@ class Workers:
         self.asked[name] = msg.id
         if msg.id.startswith("relay-"):
             self.ledger.worker_set(msg.id.removeprefix("relay-"), relay="sent", relay_note=f"inbound {msg.id}")
+        log.info("harness turn %s asked in %s", msg.id, name)   # first: the turn runs on the room's thread, and a short one was over before this line
         room.submit(msg)
-        log.info("harness turn %s asked in %s", msg.id, name)
 
     def cut_first(self, q: list[Inbound], room: Any) -> int | None:
         """Where the first turn a restart cut stands in the line of a room with `copy_first_at` or `handover_at` (None: none does, or the

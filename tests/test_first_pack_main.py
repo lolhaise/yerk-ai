@@ -181,7 +181,6 @@ def run(tmp_path, monkeypatch, kind):
     room = y.add_room(ROOM, Chan())
     say(y, room, "2", "CONTEXT:195000 after the restart")              # ends in the copy's band: a copy is made
     wait_idle(room)
-    until(lambda: room.fork is not None and room.fork.session_id)      # its process says its id a moment after it is there
     copy = room.fork.session_id
     say(y, room, "3", "CONTEXT:196000 SLOW while the copy compacts")
     until(lambda: room.reading)

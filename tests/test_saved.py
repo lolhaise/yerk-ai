@@ -6,6 +6,7 @@ offer in the room, a button and the kind, name and part, never a value; the owne
 sees, deleted in minutes, and no direct message is ever sent (a room may read those). Every name, number and code here is
 made up (4242... is the card networks' published test number)."""
 import asyncio
+import contextlib
 import itertools
 import json
 import logging
@@ -24,7 +25,7 @@ from test_watch_video import gone
 from yerk_ai import logins, mcp_server, paycards, words
 from yerk_ai.accounts import Account
 from yerk_ai.channels import discord as discord_adapter
-from yerk_ai.channels.discord import OFFERS, DiscordChannel, commands
+from yerk_ai.channels.discord import OFFER_LIFE, OFFERS, DiscordChannel, commands
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import YERK_TOOLS, Yerkd
 from yerk_ai.room import Inbound
@@ -203,6 +204,25 @@ def on_discord(y, reveal=300.0, client=None, commands=True):
 def turn(room, *msgs):
     """The room's running turn: each message (id, sender) written into it, as tests/test_gates.py sets one."""
     room.busy, room.inflight = True, [Inbound(mid, sender, ASK) for mid, sender in msgs]
+
+
+@contextlib.contextmanager
+def held(seconds):
+    """The running loop's timers of `seconds`, held in the list this gives: each fires when the test calls it, so what stands before one
+    and what it does are each looked at with no clock to lose to. Any other timer of the loop's (a sleep's) goes on as it was."""
+    loop, timers = asyncio.get_running_loop(), []
+    real = loop.call_later
+    loop.call_later = lambda s, f, *a, **k: timers.append(f) if s == seconds else real(s, f, *a, **k)
+    try:
+        yield timers
+    finally:
+        loop.call_later = real
+
+
+async def until(test, timeout=20):
+    async with asyncio.timeout(timeout):
+        while not test():
+            await asyncio.sleep(0.01)
 
 
 def saved(y, room=ROOM, name="", part=""):
@@ -506,7 +526,7 @@ def test_at_the_start_an_offer_past_due_loses_its_button_and_a_live_one_ends_at_
     row = {"token": "word", "room": ROOM, "kind": "card", "name": "everyday", "part": "cvc", "parts": ["cvc"], "post": str(POST), "due": 10.0}
     rows = [row, {**row, "token": "other", "post": str(POST + 1), "due": 11.0}, {**row, "token": "third", "post": str(POST + 2), "due": 1300.0}]
     (y.state / "secrets" / OFFERS).write_text(json.dumps(rows))
-    client, after, now = Client(), [], [1299.8]
+    client, after, now = Client(), [], [1100.0]
     client.gone.add(POST + 1)                                      # deleted by hand meanwhile: ended all the same
     dc = DiscordChannel("token", OWNER, [], y.ledger, client=client, state=y.state, daemon=y)
     dc.names[ROOM], dc.clock = ROOM_CH, lambda: now[0]
@@ -516,30 +536,36 @@ def test_at_the_start_an_offer_past_due_loses_its_button_and_a_live_one_ends_at_
     dc.after_recover.append(then)
 
     async def start():
-        await dc.on_ready()
-        left, now[0] = offers(y), 1300.0
-        await asyncio.sleep(0.5)                                   # the live one's own timer, 0.2 s on
+        with held(200.0) as timers:                                # the live one's own, to its own due
+            await dc.on_ready()
+            left, now[0] = offers(y), 1300.0
+            timers.pop()()
+            await until(lambda: len(client.edits) == 2 and offers(y) is None)
+        assert timers == []
         return left
     assert asyncio.run(start()) == rows[2:] and after == ["the next start-up step"]
     assert client.edits == [(ROOM_CH, POST, ENDED, "button gone"), (ROOM_CH, POST + 2, ENDED, "button gone")] and offers(y) is None
 
 
-def test_its_own_timer_ends_the_offer_at_its_due_and_its_file_is_private_and_holds_no_value(y, monkeypatch):
-    monkeypatch.setattr(discord_adapter, "OFFER_LIFE", 0.05)
+def test_its_own_timer_ends_the_offer_at_its_due_and_its_file_is_private_and_holds_no_value(y):
     card(y)
     dc, room, client = on_discord(y)
     turn(room, ("1001", "owner"))
-    f = y.state / "secrets" / OFFERS
+    f, now = y.state / "secrets" / OFFERS, [1000.0]
+    dc.clock = lambda: now[0]
 
     async def go():
-        got = await y.tool_saved(ROOM, "everyday", "")
-        assert client.edits == [] and len(offers(y)) == 1
-        assert stat.S_IMODE(f.stat().st_mode) == 0o600 and stat.S_IMODE(f.parent.stat().st_mode) == 0o700
-        assert not [v for v in CARD.values() if v in f.read_text()]
-        await asyncio.sleep(0.4)
+        with held(OFFER_LIFE) as timers:
+            got = await y.tool_saved(ROOM, "everyday", "")
+            assert client.edits == [] and len(offers(y)) == len(timers) == 1
+            assert stat.S_IMODE(f.stat().st_mode) == 0o600 and stat.S_IMODE(f.parent.stat().st_mode) == 0o700
+            assert not [v for v in CARD.values() if v in f.read_text()]
+            now[0] += OFFER_LIFE
+            timers.pop()()
+            await until(lambda: client.edits and not f.exists())
         return got
-    assert asyncio.run(go()) == offered("card everyday (number, expiry, cvc, holder, postal)", "0.05")
-    assert client.posts[0]["content"] == offer_text("card everyday (number, expiry, cvc, holder, postal)", "0.05")
+    assert asyncio.run(go()) == offered("card everyday (number, expiry, cvc, holder, postal)")
+    assert client.posts[0]["content"] == offer_text("card everyday (number, expiry, cvc, holder, postal)")
     assert client.edits == [(ROOM_CH, POST, "card everyday (number, expiry, cvc, holder, postal): not shown, the offer ended. Ask again.",
                              "button gone")] and offers(y) is None and not f.exists()
 

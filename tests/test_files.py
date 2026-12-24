@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import io
 import os
+import threading
 import time
 import zipfile
 from datetime import datetime
@@ -116,12 +117,13 @@ def test_a_workbook_and_a_pdf_sent_to_an_owner_room_get_their_text_beside_them_a
 
 
 def test_a_file_slower_than_the_wait_goes_in_without_its_text_and_its_text_lands_when_it_is_done(tmp_path, monkeypatch):
-    real = files.write
+    real, taken, submit = files.write, threading.Event(), Box.submit
 
     def slow(*a, **k):
-        time.sleep(0.4)
+        taken.wait(20)                                       # until the room has the message
         return real(*a, **k)
     monkeypatch.setattr(files, "write", slow)
+    monkeypatch.setattr(Box, "submit", lambda self, m: (submit(self, m), taken.set())[0])
     monkeypatch.setattr(files, "WAIT", 0.05)
     box = staged(tmp_path, "owner", [Attachment("budget.xlsx", sheet_bytes())])
     [got] = box.got

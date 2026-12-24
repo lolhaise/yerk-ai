@@ -6,9 +6,11 @@ sha here is made up."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -473,9 +475,20 @@ def test_a_need_that_takes_the_line_while_it_is_paused_is_told_once_with_its_own
 
 
 # D11: the test slots
-def waiter(d: Path, *more: str, command: list[str], wait: str = "1") -> subprocess.Popen:
-    return subprocess.Popen([sys.executable, "-P", "-m", "yerk_ai.hold", "--slots", str(d), "--of", "3", "--wait", wait, *more, "--",
-                             *command], env={**os.environ, "PYTHONPATH": str(REPO)})
+@pytest.fixture
+def waiter():
+    """Starts the waiter on a command, in a group of its own: each still running as the test ends, or fails, ends with it."""
+    groups: list[subprocess.Popen] = []
+
+    def start(d: Path, *more: str, command: list[str], wait: str = "1") -> subprocess.Popen:
+        groups.append(subprocess.Popen([sys.executable, "-P", "-m", "yerk_ai.hold", "--slots", str(d), "--of", "3", "--wait", wait, *more, "--",
+                                        *command], env={**os.environ, "PYTHONPATH": str(REPO)}, start_new_session=True))
+        return groups[-1]
+    yield start
+    for p in groups:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(p.pid, signal.SIGKILL)
+        p.wait(5)
 
 
 def until(test, seconds: float = 20.0) -> bool:
@@ -487,7 +500,7 @@ def until(test, seconds: float = 20.0) -> bool:
     return True
 
 
-def test_the_waiter_takes_a_test_slot_two_road_commands_at_once_the_kept_one_in_slot_0_and_none_free_is_exit_75(tmp_path, capsys):
+def test_the_waiter_takes_a_test_slot_two_road_commands_at_once_the_kept_one_in_slot_0_and_none_free_is_exit_75(tmp_path, capsys, waiter):
     d, go = tmp_path / "slots", tmp_path / "go"
     d.mkdir()
     hold_on = [sys.executable, "-c", "import pathlib, sys, time\npathlib.Path(sys.argv[1]).touch()\n"

@@ -103,8 +103,8 @@ def test_the_disagreement_words_are_a_short_list_that_keeps_to_disagreement():
     for text in [ASKED, "no worries", "No problem, thanks", "now do the same for the other board", "nothing new today?", "notes please",
                  "can you actually send it", "what's wrong with the printer", "I agree", "ok send it", "know what, skip it"]:
         assert not words.PUSHBACK.search(text), text
-    t0 = time.monotonic()                          # a line's opener is read within its line: no quadratic search
-    assert not words.PUSHBACK.search("-\n" * 5000) and time.monotonic() - t0 < 1
+    t0 = time.thread_time()                        # a line's opener is read within its line: no quadratic search
+    assert not words.PUSHBACK.search("-\n" * 5000) and time.thread_time() - t0 < 1
 
 
 def test_the_morning_diff_counts_stance_rows_by_label_and_only_a_fold_is_a_finding(tmp_path):

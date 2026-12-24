@@ -582,10 +582,14 @@ def test_the_stall_line_fires_when_the_loop_is_blocked(caplog, tmp_path):
     from yerk_ai.ledger import Ledger
 
     async def go():
-        watch = asyncio.create_task(Beat(Ledger(tmp_path / "l.sqlite"), tmp_path / "stalls", every=0.05).tick())
-        await asyncio.sleep(0.06)
-        time.sleep(0.4)                                                  # the loop held, as index work on it would
-        await asyncio.sleep(0.1)
+        beat = Beat(Ledger(tmp_path / "l.sqlite"), tmp_path / "stalls", every=0.05)
+        watch = asyncio.create_task(beat.tick())
+        async with asyncio.timeout(20):
+            while not beat.asked:                                        # a probe is out: what a hold is counted from
+                await asyncio.sleep(0)
+            time.sleep(0.4)                                              # the loop held, as index work on it would
+            while not caplog.records:
+                await asyncio.sleep(0.01)
         watch.cancel()
     with caplog.at_level(logging.WARNING, logger="yerk.beat"):
         asyncio.run(go())

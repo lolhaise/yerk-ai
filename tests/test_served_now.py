@@ -891,6 +891,7 @@ def test_a_copy_still_starting_when_a_room_is_made_never_comes_up_on_the_wall_fr
     async def go():
         task = asyncio.create_task(y.serve_new(NEW))
         if at == "inside":
+            await until(lambda: not running(live))
             assert await waits(task) and NEW not in y.link.names and not running(live)
             gate.set()
         return await asyncio.wait_for(task, MANY)
@@ -917,6 +918,7 @@ def test_a_copy_already_up_has_ended_before_a_new_room_is_answered_however_long_
         await until(lambda: running(copy))
         task = asyncio.create_task(y.serve_new(NEW))
         await until(began.is_set)
+        await until(lambda: not running(live))
         assert await waits(task) and NEW not in y.link.names and running(copy) and not running(live)
         gate.set()
         return await asyncio.wait_for(task, MANY)
