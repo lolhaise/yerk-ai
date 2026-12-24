@@ -938,6 +938,116 @@ def test_a_watchs_held_finding_keeps_its_folder_past_its_days_and_a_batched_or_d
     assert not runs["20261002-040000"].exists() and not runs["20261003-040000"].exists() and r["kinds"]["jobs"][0] == 2
 
 
+QUIET = {"kind": "script", "exit": "exited 0", "result": "nothing", "delivery": "silent (no output)"}    # its row's word: ended well, said nothing
+
+
+def a_run(state, led, stamp, days=2.0, job="tick", out="", err="", **row):
+    """A job's run as the runner leaves it, its row and its folder of two files: by its row one that ended well and said nothing."""
+    folder = put(state / "jobs" / job / stamp / "stdout", out, days).parent
+    put(folder / "stderr", err, days)
+    led.job_run_add(**{"job": job, "room": "room-a", "fired": NOW - days * DAY, "ended": NOW - days * DAY, "folder": str(folder)} | QUIET | row)
+    return folder
+
+
+def test_the_folders_of_runs_that_ended_well_and_said_nothing_go_where_they_stand_whatever_their_age_and_no_other_does(tmp_path, capsys):
+    """Half a million empty files of every-minute jobs stood on one install. Each goes by its row's word and by what its folder holds as
+    it is deleted; through the trash the same files would stand a week more."""
+    from yerk_ai.jobs import HELD, WAITING
+    priv, state, projects, led = layer(tmp_path)
+    go = [a_run(state, led, "20261020-040000", 1), a_run(state, led, "20261001-040000", 20),                              # young, and past its days
+          a_run(state, led, "20261019-040000", 2, delivery="silent (late; no output or deliver = silent)"),              # settled by a start's sweep
+          a_run(state, led, "20261019-040100", 2, job="tock")]
+    (half := a_run(state, led, "20261019-040200", 2)).joinpath("stdout").unlink()                                        # a delete that stopped half way
+    stay = [a_run(state, led, f"20261018-0400{i:02}", 3, **row) for i, row in enumerate((
+        {"exit": "exited 3", "result": "exit 3", "delivery": "alert"}, {"exit": "timed out", "result": "timed out", "delivery": "alert"},
+        {"exit": "cut", "result": "cut", "delivery": "none"}, {"exit": "stopped", "result": "stopped", "delivery": "none"},
+        {"exit": "exited 3", "delivery": "silent (late; no output or deliver = silent)"},       # failed while no daemon was up: nothing said, its exit says it
+        {"delivery": "undelivered: the daemon is not running (OSError)"}, {"result": "output", "delivery": WAITING}, {"result": "output", "delivery": HELD},
+        {"result": "output", "delivery": "held: its room answers others"}, {"result": "output", "delivery": "delivered"}, {"delivery": None, "result": None},
+        {"kind": "note", "exit": "done", "result": "note", "delivery": "delivered"}, {"ended": None, "exit": None, "result": None, "delivery": None}))]
+    stay += [a_run(state, led, "20261018-050000", 3, err="a warning"), a_run(state, led, "20261018-050001", 3, out="said")]          # the row says nothing: the file does
+    put((own := a_run(state, led, "20261018-050002", 3)) / "mark", "")                                                    # a file of the script's own
+    twice = a_run(state, led, "20261018-010000", 3)                                                                        # one name, two runs in one second
+    led.job_run_add(job="tick", kind="script", room="room-a", fired=NOW - 3 * DAY, folder=str(twice))                     # and the second still goes
+    for f in (anew := a_run(state, led, "20261018-010001", 3)).iterdir():                                                  # a second one begun since the rows were read
+        ago(f, -1 / 1440)
+    far = put(tmp_path / "far" / "tick" / "20261018-040000" / "stdout", "").parent                                         # not under the jobs folder
+    led.job_run_add(job="tick", room="room-a", fired=NOW - 3 * DAY, ended=NOW - 3 * DAY, folder=str(far), **QUIET)
+    (aim := tmp_path / "aim").mkdir()
+    (link := state / "jobs" / "tick" / "20261018-060000").symlink_to(aim)
+    led.job_run_add(job="tick", room="room-a", fired=NOW - 3 * DAY, ended=NOW - 3 * DAY, folder=str(link), **QUIET)
+    (near := state / "jobs" / "tick" / "20261018-060001").symlink_to(stay[0])                                              # a link to a run that failed
+    led.job_run_add(job="tick", room="room-a", fired=NOW - 3 * DAY, ended=NOW - 3 * DAY, folder=str(near), **QUIET)
+    (pipe := a_run(state, led, "20261018-060002", 3) / "stdout").unlink()                                                  # nothing in it, and no file
+    os.mkfifo(pipe)
+    stray = put(state / "jobs" / "tick" / "20261018-070000" / "stdout", "", 3).parent                                      # no row says how it ended
+    warned = a_run(state, led, "20261002-040000", 19, err="a warning")                                                     # past its days, a word in it
+    rows, before = led.job_runs(limit=99), files(tmp_path)
+    given = sum(p.lstat().st_blocks * 512 for p in (*go, half))
+    dry = retention.run(priv, state, dry=True, now=NOW)
+    assert files(tmp_path) == before and dry["kinds"] == {"jobs": [1, 9], "empty_runs": [5, given]}
+    assert retention.main(priv, state, now=NOW) == 0
+    r = json.loads((state / retention.LAST).read_text())
+    assert r["kinds"] == dry["kinds"] and not any(p.exists() for p in (*go, half, warned))
+    assert all((p / "stdout").is_file() for p in [*stay, own, twice, anew, far, stray]) and (own / "mark").is_file() and aim.is_dir()
+    assert link.is_symlink() and near.is_symlink() and pipe.is_fifo()
+    assert {p.split("/")[-2] for p in trashed(state) if "/jobs/" in p and p.endswith("/stdout")} == {warned.name}, "an empty run waits in no trash"
+    assert led.job_runs(limit=99) == rows, "each row stays, and says the run was and how it ended"
+    out = capsys.readouterr().out
+    assert f"empty_runs: 5 deleted, {words.size(given)}\n" in out and "jobs: 1 moved to the trash, 9 bytes\n" in out
+    (state / retention.LAST).write_text(json.dumps(r | {"kinds": {"empty_runs": [5, 20480]}}))      # a size of the test's own: a folder takes no byte on a RAM disk
+    assert "empty_runs 20 KB deleted" in retention.line(state, NOW)[1]
+    again = retention.run(priv, state, now=NOW)
+    assert not again["kinds"] and "error" not in again
+
+
+def test_an_empty_run_a_process_holds_stays_that_night_one_gone_meanwhile_is_no_error_and_one_that_will_not_go_is_said_after_the_rest(tmp_path, monkeypatch):
+    from yerk_ai import jobs
+    priv, state, projects, led = layer(tmp_path)
+    held, gone, shut, last = (a_run(state, led, f"20261019-04000{i}", 2) for i in range(4))
+    real = jobs.cleared
+
+    def cleared(folder, *a):
+        if folder == gone:
+            shutil.rmtree(folder)                          # its runner took it as the sweep came to it
+        if folder == shut:
+            raise PermissionError("not this one")
+        return real(folder, *a)
+    monkeypatch.setattr(retention, "cleared", cleared)
+    with open(held / "stdout", "ab"):
+        r = retention.run(priv, state, now=NOW)
+    assert held.is_dir() and shut.is_dir() and not gone.exists() and not last.exists() and r["kinds"]["empty_runs"][0] == 1
+    assert r["error"] == "PermissionError: not this one", "one that will not go is said, once the rest went"
+    monkeypatch.setattr(retention, "cleared", real)
+    r = retention.run(priv, state, now=NOW)
+    assert r["kinds"]["empty_runs"][0] == 2 and not held.exists() and not shut.exists() and "error" not in r
+
+
+def test_the_empty_runs_go_last_and_only_so_long_a_night_so_the_first_night_holds_up_nothing(tmp_path, monkeypatch):
+    priv, state, projects, led = layer(tmp_path)
+    every = [a_run(state, led, f"202610{10 + i}-040000", 11 - i) for i in range(8)]                       # none past its days
+    said = a_run(state, led, "20261001-040000", 20, out="said", result="output", delivery="delivered")
+    put(state / "logs" / "room-a.jsonl", "y", days=1)
+    waits = put(state / "trash" / retention.day(NOW - 9 * DAY) / "x", "old")
+    led.outbound(sent=NOW - 100 * DAY, room="room-a", kind="reply", message_id="o1")
+    real, nights = retention.cleared, []
+
+    def cleared(folder, *a):
+        nights[-1].append(folder)
+        assert not waits.exists() and not said.exists() and not (state / "logs" / "room-a.jsonl").exists(), "it went before the sweep's other work"
+        assert not led.older("outbound", "sent", NOW - 90 * DAY)
+        return real(folder, *a)
+    monkeypatch.setattr(retention, "cleared", cleared)
+    monkeypatch.setattr(retention, "EMPTY_S", 3)
+    monkeypatch.setattr(retention.time, "monotonic", lambda: len(nights[-1]))                            # a clock that a folder takes a second of
+    for n in (3, 3, 2):
+        nights.append([])
+        r = retention.run(priv, state, now=NOW)
+        assert r["kinds"]["empty_runs"][0] == n and "error" not in r
+    assert sum(nights, []) == every and not any(p.exists() for p in every), "the oldest first, the rest the next nights, none through the trash"
+    assert not [p for p in trashed(state) if "/tick/" in p and said.name not in p]
+
+
 def test_a_dry_run_moves_nothing_and_counts_what_the_run_then_moves(tmp_path):
     priv, state, projects, led = layer(tmp_path, "[retention]\ntranscripts = 1\n")
     put(state / "logs" / "room-a.jsonl", '{"t": 1}\n', days=1)
