@@ -437,6 +437,8 @@ def rebuild(db: Path, scope: Scope) -> Path:
         idx.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     finally:
         idx.close()
+    if not gen.is_file():
+        raise FileNotFoundError(f"the new index {gen.name} was removed while it was built; the one that was live stays")
     tmp = db.with_name(f".{db.name}.swap")
     tmp.unlink(missing_ok=True)
     os.symlink(gen.name, tmp)
@@ -458,17 +460,29 @@ def copy_vectors(conn: sqlite3.Connection, old: Path) -> int:
 
 
 def sweep(db: Path, grace: float = SWEEP_GRACE, now: float | None = None) -> list[str]:
-    """Delete generations the link no longer points at, once the swap is older than `grace`."""
-    if not db.is_symlink() or (now or time.time()) - os.lstat(db).st_mtime < grace:
+    """Delete generations the link no longer points at, once the swap is older than `grace`. One begun after the swap (its name
+    is its start) is a rebuild under way and stays, a day at most: swept, it was swapped in empty and recall found nothing."""
+    at = now or time.time()
+    if not db.is_symlink() or at - (swap := os.lstat(db).st_mtime) < grace:
         return []
     keep = live(db).name
     gone = []
     for p in [*db.parent.glob(f"{db.stem}-*{db.suffix}*"), *(Path(f"{db}{s}") for s in ("-wal", "-shm"))]:
         base = p.name.removesuffix("-wal").removesuffix("-shm")
-        if base != keep and p.exists() and not p.is_symlink():
+        begun = int(n) / 1e9 if (n := base.removeprefix(f"{db.stem}-").removesuffix(db.suffix)).isdigit() else 0.0
+        if base != keep and p.exists() and not p.is_symlink() and not swap < begun > at - 86400:
             p.unlink(missing_ok=True)
             gone.append(p.name)
     return gone
+
+
+def served(status: Path) -> bool:
+    """Another index process runs on this install: the one its status file names is alive and is one."""
+    try:
+        pid = int(json.loads(status.read_text())["pid"])
+        return pid != os.getpid() and any(w in Path(f"/proc/{pid}/cmdline").read_bytes() for w in (b"memindex", b"yerk-index"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def terms(query: str) -> list[str]:
@@ -818,6 +832,8 @@ def main(argv: list[str] | None = None) -> int:
         return CHECK_EXIT[r["status"]]
     if a.rebuild:
         rebuild(m.index_db, m.scope)
+        if served(m.index_status):           # it moves to the new file by itself; a second server beside it would take its calls
+            return 0
     from . import embeddings
     embedder = embeddings.Embedder(m.embeddings_key, m.embeddings_model, m.embeddings_dim)
     store = embeddings.Vectors(m.embeddings_dim, m.embeddings_width)
