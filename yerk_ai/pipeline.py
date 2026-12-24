@@ -1112,7 +1112,8 @@ class Pipeline:
         and writes how it ended as the file's last line."""
         props = [f"RuntimeMaxSec={run['cap']}", "KillMode=mixed", "TimeoutStopSec=90", "Nice=10", "IOSchedulingClass=idle", f"MemoryMax={workers.MEMORY_MAX}",
                  "MemorySwapMax=0", "OOMPolicy=continue", f"StandardOutput=append:{run['file']}", f"StandardError=append:{run['file']}",
-                 f"ExecStopPost={workers.unit_line('/bin/sh', '-c', rehearse.ENDS, run['file'])}"]
+                 # ":" and nothing doubled: systemd writes a $$ down as $$$$ in its own copy, which it reads back at any daemon-reload
+                 f"ExecStopPost=:{shlex.join(['/bin/sh', '-c', rehearse.ENDS, run['file']])}"]
         return ["systemd-run", "--user", "--unit", run["unit"], "--collect", "--quiet", "--working-directory", str(REPO), "--description",
                 f"Yerk AI rehearsal, need {r['n']} of {r['day']}" + ", main's own code" * ("own" in run),
                 *(x for p in props for x in ("-p", p)), f"--setenv=PATH={os.environ.get('PATH', '/usr/bin:/bin')}",

@@ -143,8 +143,8 @@ def test_the_unit_has_the_command_as_a_list_a_cap_a_low_priority_and_a_0600_file
     props = [argv[i + 1] for i, x in enumerate(argv[:at]) if x == "-p"]
     assert {"RuntimeMaxSec=900", "Nice=10", "IOSchedulingClass=idle", "KillMode=mixed", f"MemoryMax={workers.MEMORY_MAX}",
             f"StandardOutput=append:{file}", f"StandardError=append:{file}"} <= set(props)
-    assert shlex.split(next(p for p in props if p.startswith("ExecStopPost=")).removeprefix("ExecStopPost=").replace("$$", "$")) == [
-        "/bin/sh", "-c", rehearse.ENDS, str(file)]                                                # systemd's own word on the end, no word of the command's
+    assert shlex.split(next(p for p in props if p.startswith("ExecStopPost=")).removeprefix("ExecStopPost=:")) == [
+        "/bin/sh", "-c", rehearse.ENDS, str(file)]        # systemd's own word on the end, no word of the command's; as it stands, since a daemon-reload doubles a $$
     assert file.parent == y.state / "rehearse" and file.suffix == ".txt" and (file.stat().st_mode & 0o777, file.parent.stat().st_mode & 0o777) == (0o600, 0o700)
 
 
@@ -835,7 +835,7 @@ class Stood(Runs):
         with open(props["StandardOutput"].removeprefix("append:"), "ab") as out:
             rc = subprocess.run(argv[at + 1:], cwd=argv[argv.index("--working-directory") + 1], env=env, stdout=out, stderr=out, stdin=subprocess.DEVNULL,
                                 timeout=float(props["RuntimeMaxSec"])).returncode
-        subprocess.run(shlex.split(props["ExecStopPost"].replace("$$", "$").replace("%%", "%")), check=True, env=env | {
+        subprocess.run(shlex.split(props["ExecStopPost"].removeprefix(":")), check=True, env=env | {
             "SERVICE_RESULT": "exit-code" if rc else "success", "EXIT_CODE": "exited", "EXIT_STATUS": str(rc)})
         return ""
 
