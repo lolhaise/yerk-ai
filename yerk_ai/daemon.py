@@ -1132,12 +1132,8 @@ class Yerkd:
         return {"ok": False, "error": why}
 
     def secrets_at(self) -> tuple[list[Path], list[Path]]:
-        """(folders, files) no room reads or sends: both secrets folders; every room's token files, each account's token
-        file and the secret files yerkd.toml names, wherever they are."""
-        files = [self.state / "rooms" / n / f for n in self.room_confs for f in ("hook-header", "mcp.json")]
-        files += [a.token_file for a in self.accounts if a.token_file] + [self.private / v for t in self.conf.values() if isinstance(t, dict)
-                                                                           for k, v in t.items() if k.endswith(("_file", "_key")) and isinstance(v, str)]
-        return [(d / "secrets").resolve() for d in (self.private, self.state)], [f.expanduser().resolve() for f in files]
+        """(folders, files) no room reads or sends (walls.secrets_at)."""
+        return walls.secrets_at(self.private, self.state, self.conf, self.room_confs, self.accounts)
 
     def never_read(self) -> list[str]:
         """What no room reads, by its Read tool or its shell (Claude Code puts a Read deny in the sandbox too; deny beats the

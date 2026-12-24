@@ -103,6 +103,15 @@ def walled(name: str, room_confs: dict[str, dict[str, Any]], private: Path, stat
     return out
 
 
+def secrets_at(private: Path, state: Path, conf: dict[str, Any], names: Iterable[str], accounts: Iterable[Any]) -> tuple[list[Path], list[Path]]:
+    """(folders, files) that hold the install's secrets, which no room reads or sends and no rehearsal opens: both secrets folders; the
+    token files of each room of `names`, each account's token file and the secret files yerkd.toml (`conf`) names, wherever they are."""
+    files = [state / "rooms" / n / f for n in names for f in ("hook-header", "mcp.json")]
+    files += [a.token_file for a in accounts if a.token_file] + [private / v for t in conf.values() if isinstance(t, dict)
+                                                                 for k, v in t.items() if k.endswith(("_file", "_key")) and isinstance(v, str)]
+    return [(d / "secrets").resolve() for d in (private, state)], [f.expanduser().resolve() for f in files]
+
+
 def owned(name: str, room_confs: dict[str, dict[str, Any]], private: Path, state: Path) -> list[Path]:
     """A room's own folders, which its wall never denies its shell (walled, wall): its layer and its folder in the state folder."""
     return [context.layer_dir(private, room_confs[name]), (state / "rooms" / name).resolve()]
