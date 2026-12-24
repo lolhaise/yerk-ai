@@ -4833,18 +4833,27 @@ class Yerkd:
                 self.worded.add(said.id)                  # one message, one approval
                 sender = said.sender
                 row = self.ledger.approve(name, sender, self.gates.window_s, before=said.received,   # never a hold made after
-                                          word=said.id)   # the word, nor a second hold by one word run again
+                                          word=said.id, prev=said.prev_human,   # the word, nor a second hold by one word run again
+                                          late=self.gates.late_word)            # past the window: said next, under a rule named there
                 if row:
                     self.ledger.gate(room=name, session_id=sid, turn=self.rooms[name].turn_key, gate="approval",
                                      decision="approved", tool="", rule=row["rule"], detail=f"{row['what']}; by {sender}")
                     out["hookSpecificOutput"]["additionalContext"] += (
                         f"\n[approval] {sender} said {self.gates.word}: the held {row['what']} may run once now; "
                         "run the same action again.")
+                elif old := self.ledger.lapsed(name, said.received, self.gates.window_s):   # need 217: too late for it, and told so
+                    ago = words.since(time.time() - float(old["held"]))
+                    self.ledger.gate(room=name, session_id=sid, turn=self.rooms[name].turn_key, gate="approval", decision="late",
+                                     tool="", rule=old["rule"], detail=f"{old['what']}; by {sender}, shown {ago}")
+                    out["hookSpecificOutput"]["additionalContext"] += words.WORD_LATE.format(
+                        who=sender, word=self.gates.word, what=words.line(str(old["what"]), 80), ago=ago,
+                        minutes=f"{self.gates.window_s / 60:g}", rest=words.WORD_LATE_NEXT if old["rule"] in self.gates.late_word else "")
             elif said and said.id not in self.worded and not self.ledger.word_used(said.id) and not said.files and self.owner(
                     name) and not self.room_confs[name].get("people") and gates.is_go(said.text, said.sender, self.gates):   # need 60:
                 self.worded.add(said.id)                  # an owner room's, never a person's; the same: one message, one approval
                 go, word = self.gates.go_ahead, self.gates.word
-                row, waiting = self.ledger.go_ahead(name, said.sender, self.gates.window_s, go, said.id, said.received, said.prev_human)
+                row, waiting = self.ledger.go_ahead(name, said.sender, self.gates.window_s, go, said.id, said.received, said.prev_human,
+                                                    self.gates.late_word)
                 if row:
                     self.ledger.gate(room=name, session_id=sid, turn=self.rooms[name].turn_key, gate="approval", decision="approved",
                                      tool="", rule=row["rule"], detail=f"{row['what']}; by {said.sender}, a go-ahead")
@@ -4925,8 +4934,12 @@ class Yerkd:
                     self.released.add((name, key))
             else:
                 go = rule in self.gates.go_ahead and self.owner(name) and not self.room_confs[name].get("people")
+                was = self.ledger.shown_late(name, rule, key, bound, self.gates.window_s)   # need 217: shown before, never released
+                late = "" if was is None else words.HELD_LATE.format(
+                    ago=words.since(time.time() - was), word=self.gates.word, minutes=f"{self.gates.window_s / 60:g}",
+                    rest=words.HELD_LATE_NEXT if rule in self.gates.late_word else "")
                 model, line = gates.held(what, call, self.gates.word, exact=shown, go=go,
-                                         cut=self.ledger.released_cut(name, rule, key, bound, self.started))
+                                         cut=self.ledger.released_cut(name, rule, key, bound, self.started), late=late)
                 model += words.STANDING_HINT.format(word=self.gates.word) if rule == gates.STANDING and to and self.admin(name) else ""
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
         if v is None:                 # no gate has a word on it: a bare command is asked for a description, a time written ahead told the time now

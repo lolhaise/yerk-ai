@@ -31,6 +31,11 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
   owner room books in a room the owner gave it their standing word for (`schedule`'s `standing`) is not held (STANDING).
   In an owner room a plain go-ahead ("send it", "yes send", "go", is_go) is the word for its one held call under a [gates]
   go_ahead rule (an email, by default), from a new message the room hears next after that call was shown (Ledger.go_ahead).
+  The word takes a hold shown inside approve_minutes, or, under a [gates] late_word rule (an email, by default; [] for none),
+  one shown however long ago when it is the next thing the room hears after it (Ledger.unanswered), a go-ahead only with nothing
+  else posted there since (Ledger.posted_since): "do it" may answer that. A word too late for the
+  room's last hold is told to its session (words.WORD_LATE), and a call held a second time past the window says so on its
+  card and in its reason (words.HELD_LATE, Ledger.shown_late), a go-ahead that came too late and was told nothing included.
 Every hold, release, standing pass, refusal and rewrite is a row in the ledger's `gates` table.
 """
 from __future__ import annotations
@@ -140,17 +145,18 @@ GO_MARKS = re.compile(r"[\w'\s.,!…👍👌✅✔✓🙏🚀\U0001F3FB-\U0001F3
 class Settings:
     approvers: tuple[str, ...] = ("owner",)      # senders whose word releases a hold
     word: str = "approve"
-    window_s: float = 1800.0                    # a word older than this releases nothing
+    window_s: float = 1800.0                    # a hold waits this long for a word (longer under late_word alone), a word for its call
     trash: tuple[str, ...] = ()                 # the trash command; () finds one
     external: dict[str, dict[str, str]] = field(default_factory=lambda: dict(EXTERNAL))
     retired: tuple[str, ...] = ()               # marks a final in a room without people may not hold (Room.retired_check)
     go_ahead: tuple[str, ...] = ("email-out",)  # the rules whose one held call a plain go-ahead releases (is_go)
+    late_word: tuple[str, ...] = ("email-out",) # the rules whose held call the word said next releases past window_s; () for none
 
 
 def settings(conf: dict[str, Any] | None) -> Settings:
     """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), [gates.external.NAME] tool, command, action
     and what, retired_marks (none by default; each without its emoji variation selector, so either way of writing a mark
-    matches) and go_ahead (rule names). `external` holds every rule: what a room does without is its own (room_external), and
+    matches), go_ahead and late_word (rule names). `external` holds every rule: what a room does without is its own (room_external), and
     the old `off` is read no more, so every rule it names holds (words.GATES_OFF_OLD says so at the start and in the doctor)."""
     c = dict(conf or {})
     if not isinstance(marks := c.get("retired_marks", []), list) or not all(isinstance(m, str) for m in marks):
@@ -162,7 +168,8 @@ def settings(conf: dict[str, Any] | None) -> Settings:
     return Settings(approvers=tuple(c.get("approvers", ["owner"])), word=str(c.get("word", "approve")).lower(),
                     window_s=float(c.get("approve_minutes", 30)) * 60, trash=trash, external=ext,
                     retired=tuple(x for x in (m.replace("\ufe0f", "").strip() for m in marks) if x),
-                    go_ahead=tuple(str(x) for x in c.get("go_ahead", ["email-out"])))
+                    go_ahead=tuple(str(x) for x in c.get("go_ahead", ["email-out"])),
+                    late_word=tuple(str(x) for x in c.get("late_word", ["email-out"])))
 
 
 def room_external(external: dict[str, dict[str, str]], conf: dict[str, Any]) -> dict[str, dict[str, str]]:
@@ -688,19 +695,22 @@ def plain(tool: str, ti: dict[str, Any]) -> str:
 SHOW = 1500        # the most of a held call's exact text one message shows; longer goes as a file (the daemon)
 
 
-def held(what: str, call: str, word: str, exact: str = "", go: bool = False, cut: float | None = None) -> tuple[str, str]:
+def held(what: str, call: str, word: str, exact: str = "", go: bool = False, cut: float | None = None,
+         late: str = "") -> tuple[str, str]:
     """(for the model, for the room). The room sees the exact text the word would release, the call as
     the approval matches it (call_key), so nobody is asked for a yes on words they have not read: inline
     when it fits one message, else a line saying the file below holds it. A room with people is shown the
     call's content in plain words instead (plain); the exact call stays in the ledger. `go`: a go-ahead may release it. `cut`: when
-    this same call was let through before a restart cut it, said first in both, since it may have gone through already."""
-    again = words.HELD_AGAIN.format(time=words.day_clock(cut)) if cut is not None else ""
-    line = f"{words.WORKING} {again + chr(10) if again else ''}{words.HELD.format(what=what, word=word)}"
+    this same call was let through before a restart cut it, said first in both, since it may have gone through already. `late`:
+    the line of a call shown before, never released and past the window (words.HELD_LATE), said first in both as well, so a
+    second hold of it is never one with no reason."""
+    first = [x for x in (words.HELD_AGAIN.format(time=words.day_clock(cut)) if cut is not None else "", late) if x]
+    line = f"{words.WORKING} {''.join(x + chr(10) for x in first)}{words.HELD.format(what=what, word=word)}"
     if exact:
         shown = exact.replace("```", "``​`")            # a fence inside the text cannot close the block
         line += f"\n```\n{shown}\n```" if len(exact) <= SHOW else f"\n{words.HELD_ATTACHED}"
     also = ' (or, as the next new message the owner sends, a plain go-ahead: "send it", "go")' if go else ""
-    return (f"{again + '. ' if again else ''}Held: {what} (`{call}`) is an external action and runs only after the owner says `{word}`{also} in this "
+    return (f"{''.join(x + '. ' for x in first)}Held: {what} (`{call}`) is an external action and runs only after the owner says `{word}`{also} in this "
             "room. The room has been shown its exact text; do not repeat it. Finish what needs no such word and try no second external action "
             "yet, then end the turn with one short line that says what waits, and try the same action again once the word is said.", line)
 
