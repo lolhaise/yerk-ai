@@ -242,7 +242,7 @@ def test_with_no_go_it_is_a_dry_run_that_prints_a_count_a_kind_and_never_a_word_
     assert snap(home.tmp) == before and len(home.http.ids) == 153 and home.http.calls == []
     assert out[0] == f"{words.WORKING} {words.ERASE_DRY.format(room=ROOM)}" and out[-1] == words.ERASE_GO.format(room=ROOM)
     got = dict(ln.rsplit(": ", 1) for ln in out[1:1 + len(erase.KINDS)])
-    assert got == {words.ERASE_KINDS[k]: str(n) for k, n in (("jobs", 0), ("session", 1), ("doctor", 0), ("told", 0), ("folder", 11), ("moved", 1), ("logs", 3),
+    assert got == {words.ERASE_KINDS[k]: str(n) for k, n in (("jobs", 0), ("session", 1), ("doctor", 0), ("told", 0), ("rehearsed", 0), ("folder", 11), ("moved", 1), ("logs", 3),
                                                              ("transcripts", 1), ("workers", 1), ("trash", 6), ("page", 0), ("logins", 2), ("needs", 0),
                                                              ("ledger", 8), ("daylog", 4), ("channel", 157))} | {
         words.ERASE_KINDS["index"]: got[words.ERASE_KINDS["index"]]}
@@ -692,6 +692,111 @@ def test_it_counts_the_runs_of_its_booked_jobs_and_workers_and_never_their_files
     assert "runs of its booked jobs and workers: 0" in run(home)[1]
 
 
+def a_layer(home, name="4242-ab_12xyz"):
+    """What a rehearsal killed with its waiter leaves beside the state folder: its lock, and a whole copy of the ledger."""
+    top = home.state.with_name(f"{home.state.name}-rehearse") / name
+    (top / "held" / "0").mkdir(parents=True)
+    shutil.copy(home.state / "ledger.sqlite", top / "held" / "0" / "ledger.sqlite")
+    (top / "lock").touch()
+    return top
+
+
+def kept(home, sha, *lines):
+    """The kept file of a rehearsal of `sha` for each of `lines`, that line one of many: by its path, the line."""
+    (at := home.state / "rehearse").mkdir(mode=0o700, exist_ok=True)
+    out = {at / f"20260109-1010{i:02}-{sha}-abcdef{i:02}.txt": ln for i, ln in enumerate(lines)}
+    for p, ln in out.items():
+        p.write_text(f"rehearsing {sha}: yerk retention\nlogs: 3 moved to the trash, 9 KB\n\nexit 0 in 1.0 s\n{ln}\nmade ~/a/file\n")
+    return out
+
+
+def test_what_rehearsals_left_goes_each_layer_and_each_kept_file_that_names_the_room_and_none_that_names_another(home):
+    """A layer holds a whole copy of the ledger; a kept file every path its run touched, the names of the person's files among them."""
+    with open(home.priv / "rooms.toml", "a") as f:
+        f.write('\n[rooms.big-oak-room-2]\nchannel = "discord:35"\n')
+    book(home, NOTE, HERS_TOO)                                                        # and a note of last week's, which only its row tells
+    sql(home, "INSERT INTO job_runs (job, kind, room, folder) VALUES ('tulip-ask', 'note', ?, ''), ('a-watch', 'script', ?, '')", ROOM, ROOM)
+    s, proj = "~/.local/state/yerk", project_dir((home.state / "rooms" / ROOM / "work").resolve())
+    its = kept(home, "0a1b2c3d", f"gone {s}/rooms/{ROOM}/work/inbox/harbour-plan.txt", f"  {s}/rooms/{ROOM}: 1 made", f"run: yerk room erase {ROOM}", f"changed {s}/logs/{ROOM}.jsonl",
+               f"- 10:00:00 a-label#discord:{CH[ROOM]} person: hello", f"gone ~/.claude/projects/{proj}/x.jsonl", f"made ~/private/{ROOM}-attachments/old-letter.txt",
+               f"big-oak-room-2 and {ROOM}", f"gone {s}/workers/000000/harbour-plan.txt", "gone /disk/000000/built/harbour-plan.txt",
+               "made ~/.config/systemd/user/yerk-job-plum-reminder.timer", f"gone {s}/jobs/tulip-ask/20260108-101010/message")
+    others = kept(home, "4d5e6f70", f"gone {s}/rooms/{OTHER}/work/inbox/harbour-plan.txt", f"gone {s}/rooms/big-oak-room-2/work/20260108-000000", "soak-room, oak-rooms, oak-roomy",
+                  f"gone ~/.claude/projects/{proj.replace(ROOM, 'big-oak-room-2')}/x.jsonl", "- 10:00:00 a-label#discord:310 person: hello", f"gone {s}/workers/000001/harbour-plan.txt",
+                  "made ~/.config/systemd/user/yerk-job-another.timer", f"gone {s}/jobs/a-watch/20260108-101010/stdout")
+    (home.state / "rehearse" / "gone.txt").symlink_to("nowhere")                      # as one that goes with its week while they are read
+    (home.state / "rehearse" / "a-folder").mkdir()
+    tops, said, before = [a_layer(home), a_layer(home, "77-0a1b2c3d")], "rehearsals' copies of the ledger and reports naming it", snap(home.tmp)
+    assert f"{said}: {len(its) + 2}" in run(home)[1] and snap(home.tmp) == before, "a dry run counts both and takes neither"
+    code, out = run(home, ROOM, ROOM)
+    assert [ln for p, ln in its.items() if p.exists()] == [] and [ln for p, ln in others.items() if not p.is_file()] == []
+    assert code == 0 and f"{said}: {len(its) + 2} erased" in out and not any(p.exists() for p in tops), out
+    assert not any(w in ln.lower() or "/" in ln for ln in out for w in THEIRS)
+
+
+@pytest.mark.parametrize("room, line, near", [("oak_room", "gone ~/.claude/projects/{proj}/x.jsonl", "gone ~/.claude/projects/{proj}s/x.jsonl"),
+                                              ("nell-on-yerk", "made ~/private/nell-attachments/letter.txt", "made ~/private/nelly-attachments/letter.txt")])
+def test_a_folder_of_the_room_s_that_does_not_say_its_name_names_it_too(home, room, line, near):
+    """Its transcripts' has each sign of the name that is no letter or digit as "-", a moved chat's files' its name with no "-on-yerk"."""
+    c = erase.Case(home.priv, home.state, room, {"channel": "discord:36"})
+    p, other = kept(home, "0a1b2c3d", line.format(proj=c.project), near.format(proj=c.project))
+    assert room not in p.read_text() and erase.rehearsed(c, False) == 1 and erase.rehearsed(c, True) == 1 and not p.exists() and other.is_file()
+
+
+@pytest.mark.parametrize("ends", [True, False])
+def test_a_rehearsal_that_goes_is_waited_for_and_one_that_never_ends_is_a_refusal_until_its_lock_goes(home, monkeypatch, ends):
+    top, slept = a_layer(home), []
+    held = open(top / "lock")
+    fcntl.flock(held, fcntl.LOCK_EX)
+
+    def sleep(s):                                          # the wait itself: the run ends in it, or the clock runs out
+        slept.append(s)
+        held.close() if ends else real(s)
+    real = time.sleep
+    monkeypatch.setattr(erase, "WAIT", 60.0 if ends else 0.3)
+
+    def stands():
+        return {k: v for k, v in snap(home.tmp).items() if "/state/ledger.sqlite" not in k}, ledger_of(home, ROOM)
+    before = stands()
+    with monkeypatch.context() as m:
+        m.setattr(erase.time, "sleep", sleep)
+        code, out = run(home, ROOM, ROOM)
+    if not ends:
+        assert (code, out) == (1, [f"{words.NOT_DONE} refused for now: a job's run for {ROOM} from before, or a rehearsal, still goes; run it again once it has ended"])
+        assert stands() == before
+        r = retention.run(home.priv, home.state, now=NOW.timestamp())
+        assert "error" not in r and "rehearsals" not in r["kinds"] and (top / "held" / "0" / "ledger.sqlite").is_file(), "the sweep leaves it too"
+        held.close()
+        code, out = run(home, ROOM, ROOM)
+    assert code == 0 and slept and not top.exists() and words.ERASE_GONE.format(what=words.ERASE_KINDS["rehearsed"], n=1) in out, out
+
+
+def test_a_rehearsal_begun_while_the_files_go_is_read_back_as_left(home, monkeypatch):
+    """It is no run of the room's, so no hold stops it: its copy of the ledger may be from before the rows went."""
+    session, channel, held = erase.KINDS["session"], erase.KINDS["channel"], []
+
+    def early(c, go):                                      # its layer, before the erase comes to what rehearsals left
+        if go:
+            held.append(open(a_layer(home) / "lock"))
+            fcntl.flock(held[0], fcntl.LOCK_EX)
+        return session(c, go)
+
+    def last(c, go):                                       # and its words, after
+        if go:
+            kept(home, "0a1b2c3d", f"gone ~/state/rooms/{ROOM}/work/inbox/harbour-plan.txt", "gone ~/state/workers/000000/harbour-plan.txt", "gone ~/state/workers/000001/x")
+        return channel(c, go)
+    with monkeypatch.context() as m:
+        m.setitem(erase.KINDS, "session", early)
+        m.setitem(erase.KINDS, "channel", last)
+        code, out = run(home, ROOM, ROOM)
+    assert code == 1 and out[0] == f"{words.NOT_DONE} {words.ERASE_LEFT.format(room=ROOM, n=3)}", out
+    said = words.ERASE_KINDS["rehearsed"]
+    assert words.ERASE_KEPT.format(what=said, n=1, left=3) in out, "one in use is its run's to end"
+    held[0].close()
+    code, out = run(home, ROOM, ROOM)                      # its worker's row went with the first run: the note it kept says whose folder that is
+    assert code == 0 and words.ERASE_GONE.format(what=said, n=3) in out and [p.read_text().split("\n")[4] for p in (home.state / "rehearse").iterdir()] == ["gone ~/state/workers/000001/x"]
+
+
 def test_an_empty_file_is_no_saved_login_and_anything_with_a_byte_in_it_or_no_plain_file_is_counted_until_it_is_gone(home):
     """Serving a person's room makes its browser's file, empty, before its browser starts: the erased room read "saved logins: 1"."""
     own, said = home.priv / "secrets" / "rooms" / ROOM, words.ERASE_KINDS["logins"]
@@ -1071,6 +1176,8 @@ def crashed(b):
     deploy.keep(b.y.ledger, b.state, {"version": 1})
     (aside := b.state / "trash" / "2026-01-02" / "deploy-ledger-101010").mkdir(parents=True)
     shutil.copy(b.state / deploy.KEPT / "before.sqlite", aside / "ledger.sqlite")
+    a_layer(b)                                             # and what a rehearsal leaves: the layer of one that was killed, the kept file of each
+    kept(b, "0a1b2c3d", *(f"gone ~/state/rooms/{r}/work/inbox/9000/{w}-plan.txt" for r, w in SAID.items()))
 
 
 def swept(b, monkeypatch):
@@ -1126,7 +1233,7 @@ def reaches(y, word):
 PLACES = (f"rooms/{ROOM}/work/inbox/", f"rooms/{ROOM}/assembled.jsonl", f"rooms/{ROOM}/override.json", f"logs/{ROOM}.jsonl", f"logs/{ROOM}.2026",
           "cfg1/projects/", "cfg1/file-history/", "cfg1/session-env/", "cfg1/todos/", "cfg1/sessions/", "state/workers/", "state/jobs/watch-", "/message",
           "private/jobs.toml", "home/units/", "state/needs.json", "rules-proposals/", "memory/daily/", "memory/index.sqlite", "state/ledger.sqlite",
-          "deploy-ledger/before.sqlite", "/deploy-ledger-", "state/doctor.json", "state/morning/", "secrets/pages/", f"secrets/rooms/{ROOM}/", f"{ROOM}-attachments/",
+          "deploy-ledger/before.sqlite", "/deploy-ledger-", "-rehearse/4242-", "state/rehearse/", "state/doctor.json", "state/morning/", "secrets/pages/", f"secrets/rooms/{ROOM}/", f"{ROOM}-attachments/",
           "/doctor/oak-room.assembled", "/doctor/-", "backups/doctor-", "backups/scrub-", "/9000.", "/workers/", "/jobs/watch-", "/ledger/", f"/logs/{ROOM}", "/projects/-")
 HELD = ("yerkd.pastes", "yerkd.timing", "yerkd.rewrites", "yerkd.released", "yerkd.rooms", "yerkd.link.known", "yerkd.link.want", "yerkd.link.shown",
         "yerkd.workers.waiting", "yerkd.workers.unread")
@@ -1161,7 +1268,7 @@ def test_a_no_file_and_nothing_the_daemon_holds_says_a_word_of_the_person_s_and_
     assert reaches(b.y, w) == [], "yerkd still holds a word of the person's"
     after = found_in(b, theirs)
     assert {k: n for k, n in other.items() if after.get(k) != n and ".sqlite" not in k} == {}, "a word of the other person's went"
-    assert {k for k in other if ".sqlite" in k and "-" not in Path(k).suffix} <= set(after) and held <= set(reaches(b.y, theirs))
+    assert {k for k in other if ".sqlite" in k and "-" not in Path(k).suffix and "-rehearse/" not in k} <= set(after) and held <= set(reaches(b.y, theirs))
     assert found_in(b, f"{ROOM} asked about a late order"), "a line another room wrote about the person is not touched"
     keys = [b.y.page.key_file(r) for r in (ROOM, OTHER)]
     assert [k.is_file() for k in keys] == [False, True], "the key an address the last person held was made of opens nothing of the next one's"

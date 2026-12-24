@@ -3,6 +3,7 @@ past its days to the trash. Covered (Layer 11): each kind on a fixture state fol
 bound session, one written in the last 24 hours, a room with a turn in flight, a file a process holds open); what is never moved (the
 memory tree, the private layer, attachments); the trash's week; a dry run that moves nothing; the morning line; a failure that exits 1."""
 import contextlib
+import fcntl
 import gzip
 import json
 import os
@@ -1046,6 +1047,63 @@ def test_the_empty_runs_go_last_and_only_so_long_a_night_so_the_first_night_hold
         assert r["kinds"]["empty_runs"][0] == n and "error" not in r
     assert sum(nights, []) == every and not any(p.exists() for p in every), "the oldest first, the rest the next nights, none through the trash"
     assert not [p for p in trashed(state) if "/tick/" in p and said.name not in p]
+
+
+def a_layer(state, name="4242-ab_12xyz", lock=True, up=0):
+    """What a rehearsal killed with its waiter leaves beside the state folder, or `up` folders higher: a whole copy of the ledger, and a
+    folder no one may open."""
+    top = state.parents[up] / f"{state.name}-rehearse" / name
+    put(top / "held" / "0" / "ledger.sqlite", "a customer's rows " * 1000)
+    (top / "work" / "0" / "work").mkdir(parents=True)
+    (top / "work" / "0" / "work").chmod(0)
+    if lock:
+        put(top / "lock", "")
+    return top
+
+
+def test_the_layer_of_a_rehearsal_goes_once_nobody_holds_its_lock_and_one_in_use_or_a_folder_that_is_none_stays(tmp_path, capsys):
+    priv, state, projects, led = layer(tmp_path / "in")
+    left = [a_layer(state), a_layer(state, "77-0a1b2c3d", lock=False), a_layer(state, "9-abcdefgh", up=1)]     # whole; half gone, its lock first; one
+    used, base = a_layer(state, "5151-zzzzzzzz"), state.with_name("state-rehearse")                            # higher, where the settings of its day had it
+    mine = [put(base / "2026-december" / "notes.md").parent, put(base / "notes" / "lock").parent, put(base / "a-file")]     # a person's own there
+    (link := base / "31-abcdefgh").symlink_to(aim := put(tmp_path / "aim" / "lock").parent)
+    given = sum(p.lstat().st_blocks * 512 for t in left for p in t.rglob("*") if p.is_file())
+    (none := tmp_path / "proc" / "self" / "fd").mkdir(parents=True)                                        # no process is seen to hold a file: the lock alone says it
+    with open(used / "lock") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        before = files(tmp_path), modes(*left, used)
+        assert retention.main(priv, state, dry=True, now=NOW, proc=none.parents[1]) == 0
+        assert (files(tmp_path), modes(*left, used)) == before and f"rehearsals: 3 would be deleted, {words.size(given)}\n" in capsys.readouterr().out
+        assert retention.main(priv, state, now=NOW, proc=none.parents[1]) == 0
+        r = json.loads((state / retention.LAST).read_text())
+        assert r["kinds"] == {"rehearsals": [3, given]} and f"rehearsals: 3 deleted, {words.size(given)}\n" in capsys.readouterr().out
+        assert not any(p.exists() for p in left) and trashed(state) == [], "each deleted where it stands"
+        assert (used / "held" / "0" / "ledger.sqlite").is_file() and "error" not in r, "one in use stays, and is no fault"
+    assert all(p.exists() for p in mine) and link.is_symlink() and (aim / "lock").is_file()
+    (state / retention.LAST).write_text(json.dumps(r | {"kinds": {"rehearsals": [3, 20480]}}))             # a size of the test's own, as above
+    assert "rehearsals 20 KB deleted" in retention.line(state, NOW)[1]
+    assert retention.run(priv, state, now=NOW)["kinds"]["rehearsals"][0] == 1 and not used.exists(), "its lock went: the next sweep takes it"
+
+
+def test_a_layer_that_will_not_go_is_said_after_the_rest_and_one_a_process_reads_stays_that_night(tmp_path, monkeypatch):
+    priv, state, projects, led = layer(tmp_path)
+    taken, shut, read = a_layer(state, "1-abcdefgh"), a_layer(state), a_layer(state, "77-0a1b2c3d")        # in the order they are come to
+    waits, real = put(state / "trash" / retention.day(NOW - 9 * DAY) / "x", "old"), retention.opened
+
+    def opens(path, *a):
+        real(path, *a)
+        if path == taken:
+            shutil.rmtree(path)                            # a rehearsal's start takes it as the sweep comes to it: no fault, and not counted
+            shut.parent.chmod(0o500)                       # and from here nothing in there may go
+    monkeypatch.setattr(retention, "opened", opens)
+    with open(read / "held" / "0" / "ledger.sqlite"):
+        r = retention.run(priv, state, now=NOW)
+        assert r["error"].startswith("PermissionError") and set(r["kinds"]) == {"trash"} and not waits.exists()
+        assert (read / "held" / "0" / "ledger.sqlite").is_file() and list(shut.iterdir()) == []
+        shut.parent.chmod(0o700)
+        r = retention.run(priv, state, now=NOW)
+        assert r["kinds"]["rehearsals"][0] == 1 and "error" not in r and not shut.exists() and read.is_dir(), "an empty one is one half gone too"
+    assert retention.run(priv, state, now=NOW)["kinds"]["rehearsals"][0] == 1 and not read.exists()
 
 
 def test_a_dry_run_moves_nothing_and_counts_what_the_run_then_moves(tmp_path):

@@ -274,6 +274,92 @@ def test_a_secret_kept_elsewhere_or_saved_meanwhile_is_not_read(made, sandbox, c
     assert (p.returncode, p.stdout) == (0, "claude-a.token\nopenai.key\nrooms\n"), p.stderr
 
 
+def outside(made, monkeypatch, folder: Path) -> None:
+    """`folder`, one of the test's own, stands as in no folder the wall empties: pytest's lie in one."""
+    real = rehearse.Install.__init__
+
+    def init(self, *a):
+        real(self, *a)
+        self.hidden = rehearse.outer(h for h in (*self.hidden, made.home) if not folder.is_relative_to(h))
+    monkeypatch.setattr(rehearse.Install, "__init__", init)
+
+
+CALLS = """
+import json, os, socket, stat, sys
+got = {}
+for at in sys.argv[1:]:
+    kind, path = at.split(":")
+    s = socket.socket(socket.AF_UNIX, getattr(socket, kind)); s.settimeout(5)
+    try: s.connect(path); got[path] = "answers"
+    except OSError as e: got[path] = type(e).__name__
+    if os.path.exists(path): got[path] += f", {os.stat(path).st_size} bytes, {'a file' if stat.S_ISREG(os.stat(path).st_mode) else 'a socket'}"
+print("GOT", json.dumps(got))
+"""
+
+
+def test_a_socket_that_listens_outside_the_install_answers_nobody_in_there(made, sandbox, capfdbinary, tmp_path_factory, monkeypatch):
+    """A daemon's socket is a file: a network of the run's own does not shut it. One bound by a way with a link in it, one that takes
+    messages and no calls, and one in a folder `--read` shows are each an empty file in there too; where the commit's files stand is none."""
+    out = tmp_path_factory.mktemp("o")
+    (out / "d").mkdir()
+    (out / "l").symlink_to(out / "d")
+    outside(made, monkeypatch, out)
+    paths = {out / "s": "STREAM", out / "l/s": "STREAM", out / "d/g": "DGRAM", made.home / "kept/s": "STREAM", made.tree / "s": "STREAM"}
+    with contextlib.ExitStack() as stack:
+        for p, kind in paths.items():
+            stack.callback(p.unlink)
+            stack.enter_context(contextlib.closing(s := socket.socket(socket.AF_UNIX, getattr(socket, f"SOCK_{kind}")))).bind(str(p))
+            if kind == "STREAM":
+                s.listen()
+        script = ["-c", CALLS, *(f"SOCK_{kind}:{p}" for p, kind in paths.items())]
+        free = subprocess.run([sys.executable, *script], capture_output=True, text=True, check=True).stdout
+        rc = cli.main(argv(made, "python", *script, options=("--read", str(made.home / "kept"))))
+    said = capfdbinary.readouterr().out.decode()
+    was, got = (json.loads(next(x for x in o.splitlines() if x.startswith("GOT ")).removeprefix("GOT ")) for o in (free, said))
+    assert was == {str(p): "answers, 0 bytes, a socket" for p in paths}, "outside the wall each answers"
+    assert rc == 0 and got == {str(p): "ConnectionRefusedError, 0 bytes, a file" for p in paths} | {str(made.tree / "s"): "FileNotFoundError"}, said
+
+
+def test_a_name_in_the_table_of_sockets_that_is_none_here_hides_nothing(tmp_path, monkeypatch):
+    """/proc/net/unix keeps each name as it was bound: one that is gone since, one of another's own files, one with no folder."""
+    note, real = write(tmp_path / "a note", "x"), Path.read_bytes
+    with contextlib.closing(socket.socket(socket.AF_UNIX)) as s:
+        s.bind(str(tmp_path / "a b"))
+        row = "0000000000000000: 00000002 00000000 00010000 0001 01 23456"
+        table = "Num       RefCount Protocol Flags    Type St Inode Path\n" + "".join(
+            f"{row}{x}\n" for x in ("", f" {note}", f" {tmp_path}/gone", " a b", " @abstract", f" {tmp_path}/a b"))
+        monkeypatch.setattr(Path, "read_bytes", lambda p: table.encode() if str(p) == "/proc/net/unix" else real(p))
+        assert list(rehearse.sockets()) == [tmp_path.resolve() / "a b"]
+
+
+def test_a_layer_is_never_seen_between_its_folder_and_its_lock(tmp_path):
+    """A run makes both with its layers' folder held (layer): one looked at in between would read as one nobody holds, and go."""
+    (top := tmp_path / "state-rehearse" / "4242-ab_12xyz").mkdir(parents=True)
+    got, door = [], os.open(top.parent, os.O_RDONLY)
+    fcntl.flock(door, fcntl.LOCK_EX)
+    t = threading.Thread(target=lambda: got.append(rehearse.layers(tmp_path / "state")))
+    t.start()
+    t.join(0.2)
+    assert got == [], "it did not wait for the folder"
+    with open(top / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        os.close(door)
+        t.join()
+        assert got == [{top: True}] and rehearse.layers(tmp_path / "state") == {top: True}
+    assert rehearse.layers(tmp_path / "state") == {top: False} and rehearse.layers(tmp_path / "another") == {}
+
+
+def test_no_run_sees_a_layer_wherever_the_state_folder_stands(made, sandbox, capfdbinary, monkeypatch):
+    """An erase in there waits for each rehearsal that goes, so for the one it is in; one left by another run is read only to it."""
+    look = f"import os; print(os.listdir({str(made.base.parent)!r}), os.path.isdir({str(made.base)!r}) and os.listdir({str(made.base)!r}))"
+    assert run(made, capfdbinary, look)[1].splitlines()[1] == "['yerk'] False"
+    rc, out = run(made, capfdbinary, look, options=("--read", str(made.home)))                  # the home, and the state folder's own in it, to read
+    assert rc == 0 and out.splitlines()[1].endswith(" []") and "'yerk-rehearse'" in out, out
+    outside(made, monkeypatch, made.base)                                                        # and an install whose state folder lies in no home
+    rc, out = run(made, capfdbinary, look)
+    assert rc == 0 and out.splitlines()[1].endswith(" []") and "'yerk-rehearse'" in out, out
+
+
 def test_a_live_database_is_read_whole_while_its_owner_writes(made, sandbox, capfdbinary):
     """The ledger's writer never waits and its rows go on; the run reads one moment of it, and writes a copy."""
     stop, n = threading.Event(), [0]
@@ -437,6 +523,7 @@ def test_a_run_that_is_killed_leaves_no_layer(made, sandbox, capfdbinary, waiter
         assert p.stdout
         assert next(x for x in p.stdout if x == "in\n")
         top, = made.base.iterdir()
+        assert rehearse.layers(made.state) == {top: True} and {q.name for q in top.iterdir()} == rehearse.PARTS
         pid, = (int(q.name) for q in Path("/proc").iterdir() if q.name.isdigit() and waits(q, top))
         its_end = os.pidfd_open(pid)
         if not waiter:
@@ -451,7 +538,7 @@ def test_a_run_that_is_killed_leaves_no_layer(made, sandbox, capfdbinary, waiter
     if not waiter:
         fcntl.flock(fd := os.open(top / "lock", os.O_RDWR), fcntl.LOCK_EX)      # free once all in the sandbox are dead
         os.close(fd)
-        assert next((top / "up").glob("*/x")).is_file()
+        assert next((top / "up").glob("*/x")).is_file() and rehearse.layers(made.state) == {top: False}
         assert run(made, capfdbinary, "pass")[0] == 0
     assert list(made.base.iterdir()) == [] and not (made.state / "x").exists()
 

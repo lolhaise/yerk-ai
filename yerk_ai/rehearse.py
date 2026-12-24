@@ -5,8 +5,8 @@ The wall (wall) is bubblewrap's, 0.11 or newer for its overlays. A run may write
 folder, the private layer, each account's, the workers' disk, systemd's for the user's units, and each the memory index reads, since an
 index pass forgets what it does not see. The commit's files stand at the path of the daemon's own tree: a job's unit names the folder its
 code runs from, and from any other every timer reads changed. The rest of the home, /tmp, /run and the workers' DOORS are empty folders,
-thrown away too: no user bus, no Docker socket. No network, a process list and an environment of its own; `systemctl` and `systemd-run`
-write down what they are asked and do nothing; `claude` is /bin/false.
+thrown away too: no user bus, no Docker socket; a socket bound anywhere else as the wall is built (sockets) is an empty file. No network, a
+process list and an environment of its own; `systemctl` and `systemd-run` write down what they are asked and do nothing; `claude` is /bin/false.
 
 A secret (Install.shut, Install.files) is an empty file in there, counted and deleted as the real one would be: what no room reads
 (walls.secrets_at), a file named like one (KEYS), what lies at the top of an account's folder, other programs' units, the backups. A
@@ -18,7 +18,8 @@ through an overlay is none its owner sees. The memory index is gigabytes: its fi
 What a run did is read off the layer, never off the live folders, which move meanwhile (changes, rows), and what it could not see is said
 too, for that is where a sandbox is wrong. All of it is the owner's own data: it goes to the terminal and to a file under <state>/rehearse/
 (0600, KEPT_DAYS), nowhere else. The layer goes once nothing holds its lock (ended): a process of its own waits for that, so a run that is
-killed leaves none; one whose waiter was killed too goes at the next rehearsal's start.
+killed leaves none; one whose waiter was killed too goes at the next rehearsal's start, in the night's sweep (retention.run) or with an
+erase (erase.rehearsed), whichever comes first (layers). An erase takes the files that name its room too.
 
 Not in there: yerkd, yerk-index and each model, so a command that asks one finds it away; the processes that hold a file of the install
 open; the checkout's .git; a package the commit wants and this version has not installed. An AF_VSOCK socket, a virtual machine's way to its host, is no network a wall of this kind shuts."""
@@ -51,6 +52,8 @@ FOLDER, KEPT_DAYS = "rehearse", 7                       # under the state folder
 NOT_RUN = 125                                           # nothing ran, the code `timeout` and `env` give for it; any other is the command's
 LEFT = 1 << 30                                          # bytes of the disk no run takes: under it a run is ended, and none starts without twice that
 SHOWN = 40                                              # folders the terminal names; the run's file has every file
+MADE = re.compile(r"\d+-[a-z0-9_]{8}")                  # a layer's name (layer)
+PARTS = {"lock", "deploy-check", "out", "held", "up", "work", "empty", "stand"}       # and all that lies at the top of one
 STAND = Path("/run/yerk-rehearse")                      # in there: systemd's stand-in, what it was asked, and `moves`
 LOGINS = ("backups", "session-env", "shell-snapshots")  # of an account's folder, beside the files at its top (its login, its servers' keys): their copies
 KEYS = (".key", ".token", ".secret", ".pem", ".env", "credentials.json")     # a file named so in the private layer or a memory folder
@@ -197,6 +200,35 @@ def layer(base: Path) -> Iterator[tuple[Path, int]]:
         ended(top)
 
 
+def layers(state: Path) -> dict[Path, bool]:
+    """Each layer that stands, and whether a process holds its lock: its run goes on, or its waiter takes it away now. Which folder above the
+    state folder they lie in hangs on the settings of their day (rehearsed), so each is looked in, and what is no layer by its name and by
+    what it holds is somebody else's."""
+    state, out = state.resolve(), dict[Path, bool]()
+    for base in (b for d in state.parents if (b := d / f"{state.name}-{FOLDER}").is_dir()):
+        door = os.open(base, os.O_RDONLY)
+        try:
+            fcntl.flock(door, fcntl.LOCK_EX)                # as in layer: none is seen between its folder and its lock
+            for top in (p for p in sorted(base.iterdir()) if MADE.fullmatch(p.name) and p.is_dir() and not p.is_symlink()):
+                if "lock" in (had := set(os.listdir(top))) or had <= PARTS:      # a delete that was cut may have taken the lock and left the ledger
+                    out[top] = "lock" in had and used(top / "lock")
+        finally:
+            os.close(door)
+    return out
+
+
+def used(lock: Path) -> bool:
+    with contextlib.suppress(FileNotFoundError):            # gone meanwhile, with its layer
+        fd = os.open(lock, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        finally:
+            os.close(fd)
+    return False
+
+
 def taken(src: Path, dst: Path) -> None:
     """The database `src` as it stands at one moment, by SQLite's own backup, at `dst`; an empty -wal and -shm there hide the live ones."""
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -238,6 +270,15 @@ def alike(inst: Install, top: Path) -> None:
 
 
 # -- the wall
+def sockets() -> Iterator[Path]:
+    """Each socket a process has bound by a path, by its real one: a file, so it leads to that process from a network of the run's own too."""
+    for row in os.fsdecode(Path("/proc/net/unix").read_bytes()).split("\n"):
+        if (at := "".join(row.split(maxsplit=7)[7:])).startswith("/"):
+            with contextlib.suppress(OSError):              # gone since, or where this user sees nothing
+                if stat.S_ISSOCK(os.stat(at).st_mode):
+                    yield Path(at).resolve()
+
+
 def wall(inst: Install, top: Path, code: Path, tree: Path, reads: Sequence[Path], index: bool) -> tuple[list[str], list[Path]]:
     """bwrap's words for the run, up to its command, and what it is shown beside the install's folders. `code`, the commit's files, at `tree`."""
     from . import workers
@@ -263,6 +304,14 @@ def wall(inst: Install, top: Path, code: Path, tree: Path, reads: Sequence[Path]
             at[q] = ["--symlink", os.readlink(q), str(q)]
     for p in (p for p in (*inst.shut, *inst.files) if p.exists() and not inst.shown(p) and (not inst.away(p) or any(p.is_relative_to(r) for r in reads))):
         at[p] = ["--tmpfs", str(p)] if p.is_dir() else ["--ro-bind", str(top / "empty"), str(p)]        # a secret no layer lies over
+
+    def real(p: Path) -> bool:                              # whether what lies at `p` in there would be what does out here
+        by = next((at[q] for q in (p, *p.parents) if q in at), ["--ro-bind", "/", "/"])
+        return by[0] == "--ro-bind" and by[1] == by[2]
+    over = [(top.parent, ["--tmpfs"]), *((s, ["--ro-bind", str(top / "empty")]) for s in sockets())]
+    for p, laid in over:                                    # the layers, its own too, which an erase in there would wait for; a socket that answers
+        if real(p):
+            at[p] = [*laid, str(p)]
     (top / "empty").touch()
     (stand := top / "stand").mkdir()
     for name in ("systemctl", "systemd-run"):

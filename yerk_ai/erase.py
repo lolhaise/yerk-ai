@@ -13,17 +13,19 @@ on its side, off the files as they are then.
 
 The hold (hold, Yerkd.erase_hold). Refused while a turn runs or waits there or a worker runs for it. The room leaves every table
 of yerkd, and what yerkd keeps of it in memory goes with it; its process ends on a thread, never the loop's; the answer is a token
-and a time. A job's run that began before is waited for. What the install's own script jobs fire after it is not the person's:
-neither erased nor counted, by its row and by its folder (its, strays). Each kind is erased by what is there now, so a run that
-died half way is run again and takes the rest; what only a file that goes can tell is noted first (listed), and the note goes last.
+and a time. A job's run that began before is waited for, and so is a rehearsal, which holds a copy of the ledger (going). What the
+install's own script jobs fire after it is not the person's: neither erased nor counted, by its row and by its folder (its, strays).
+Each kind is erased by what is there now, so a run that died half way is run again and takes the rest; what only a file that goes can
+tell is noted first (listed), and the note goes last.
 
 The serve (served, Yerkd.erase_serve). Once all read back empty, the hold the token names is ended by a start's own steps. yerkd
 started again in between made the Room of files half erased: the command goes round again (ROUNDS). A serve that fails keeps the
 hold, and the next run tries it again.
 
 The kinds, in the order they go: the notes and agent jobs booked for the room, their text the person's; its session's row; the
-copies the doctor made of its files and its lines in the day logs' copies; the reports that name its files; everything in
-<state>/rooms/ROOM but the `sites` of its override.json; the files a moved chat brought; its stream logs; its transcripts in every
+copies the doctor made of its files and its lines in the day logs' copies; the reports that name its files; what rehearsals left
+(rehearse.py), each layer for the ledger in it and each kept file that names the room; everything in <state>/rooms/ROOM but the
+`sites` of its override.json; the files a moved chat brought; its stream logs; its transcripts in every
 account, with what Claude Code keeps of each session beside them; the folders of the workers and job runs started for it with all
 each names (places); what the nightly sweep moved of its own into the trash; its page's key and kept words; its saved logins; what
 it filed as needs; its rows in every table of the ledger that has a room, turns and spend included, and of each copy of the ledger
@@ -56,7 +58,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import backup, context, deploy, doctor, jobs, logins, memindex, memory, needs, retention, status, words, workers
+from . import backup, context, deploy, doctor, jobs, logins, memindex, memory, needs, rehearse, retention, status, words, workers
 from .accounts import load_accounts
 from .config import flag, load_toml, room_id, rooms, trusted, write_private, writes_own
 from .engine import SessionTable, project_dir
@@ -221,9 +223,10 @@ def note(c: Case, had: dict[str, list[str]]) -> None:
 
 def listed(c: Case) -> None:
     """What only the files that go can tell, put on file before one changes: the hashes of the index's entries, the ids of its
-    sessions, the names of the notes booked for it and where the doctor's copies of its uploads are. Each is looked for until it
-    is gone, by this run or the next, and the list goes last. One that cannot be read is logged, and its own kind says so. The
-    index deletes for real from here (secure): the index program running beside this may read a changed day log first."""
+    sessions, the names of the notes booked for it, what else a rehearsal's file may know it by (names) and where the doctor's copies
+    of its uploads are. Each is looked for until it is gone, by this run or the next, and the list goes last. One that cannot be read
+    is logged, and its own kind says so. The index deletes for real from here (secure): the index program running beside this may read
+    a changed day log first."""
     def entries() -> list[str]:
         if not memindex.live(c.m.index_db).is_file():
             return []
@@ -235,7 +238,7 @@ def listed(c: Case) -> None:
     had = noted(c)
     reads: dict[str, Callable[[], list[str]]] = {
         "sessions": lambda: sorted(sessions(c)), "jobs": lambda: [n for n, kind in booked(c).items() if kind != "script"],
-        "copies": lambda: [str(p) for p in uploaded(c)], "index": entries}
+        "copies": lambda: [str(p) for p in uploaded(c)], "names": lambda: names(c), "index": entries}
     for k, read in reads.items():
         try:
             had[k] = list(dict.fromkeys([*had.get(k, ()), *read()]))
@@ -613,6 +616,35 @@ def told(c: Case, go: bool) -> int:
     return n
 
 
+def names(c: Case) -> list[str]:
+    """What ties a path to the room where its name does not, told by rows and lines that go, so noted first (listed): its workers' ids, each
+    with the "/" before it, and the names of the notes and agent jobs booked for it, now or by its rows."""
+    rows = [*asked(c, "workers", "SELECT '/' || id FROM workers WHERE room = ?", c.room),
+            *asked(c, "job_runs", "SELECT DISTINCT job FROM job_runs WHERE room = ? AND coalesce(kind, '') != 'script'", c.room)]
+    return list(dict.fromkeys([*noted(c).get("names", ()), *(str(n) for n, in rows if n), *(n for n, kind in booked(c).items() if kind != "script")]))
+
+
+def rehearsed(c: Case, go: bool) -> int:
+    """What rehearsals left (rehearse.py): each layer, which holds a whole copy of the ledger, one in use counted and left to its run; and
+    each kept file, a run's own words and every path it touched, that names the room: by its name where that is no part of a longer room's,
+    its id, the folder of its transcripts or of a moved chat's files, or what `names` tells."""
+    n, mine = 0, [c.room, c.rid, c.project, f"/{context.attachments_dir(c.private, c.room, c.conf).name}", *names(c)]
+    for top, used in rehearse.layers(c.state).items():
+        n += 1
+        if go and not used:
+            gone(top)
+    longer = sorted((r for r in rooms(c.private) if c.room in r and r != c.room), key=len, reverse=True)
+    says = re.compile("(?<![A-Za-z0-9])(?:" + "".join(f"{re.escape(r)}|" for r in longer)              # those first: found, and none of it
+                      + "(" + "|".join(f"(?<=/){re.escape(x[1:])}" if x[0] == "/" else re.escape(x) for x in mine) + "))(?![A-Za-z0-9])")
+    for p in sorted(p for p in at.iterdir() if p.suffix == ".txt") if there(at := c.state / rehearse.FOLDER) else []:
+        with contextlib.suppress(FileNotFoundError), open(p, errors="replace") as f:      # one past its week goes as a rehearsal starts
+            if any(any(x in ln for x in mine) and any(m[1] for m in says.finditer(ln)) for ln in f):
+                n += 1
+                if go:
+                    gone(p)
+    return n
+
+
 def page(c: Case, go: bool) -> int:
     """The key of the room's live page, so an address the last person held opens nothing of the next one's, and the words of its
     messages kept until their turn ended (channels/page.py, said_file)."""
@@ -859,7 +891,7 @@ def channel(c: Case, go: bool) -> int:
 
 # each in the order it goes: the notes before any run of one can fire, the doctor's copies before the inbox they are told by
 KINDS: dict[str, Callable[[Case, bool], int]] = {
-    "jobs": notes, "session": session, "doctor": mended, "told": told, "folder": folder, "moved": moved, "logs": logs,
+    "jobs": notes, "session": session, "doctor": mended, "told": told, "rehearsed": rehearsed, "folder": folder, "moved": moved, "logs": logs,
     "transcripts": transcripts, "workers": started, "trash": trash, "page": page, "logins": saved, "needs": filed, "ledger": rows,
     "daylog": daylog, "index": index, "channel": channel}
 
@@ -929,7 +961,9 @@ def ask(c: Case, step: str, wait: float) -> dict[str, Any] | None:
 def going(c: Case) -> bool:
     """Whether a run of a job of the room's that began before the hold still goes, by systemd's word on the job's unit: one whose
     row has no end, or whose row is not written yet (the unit runs, and its newest row is no run's from after the hold). A row
-    with no end whose unit does not run is over: a power cut left it."""
+    with no end whose unit does not run is over: a power cut left it. A rehearsal goes while its layer is in use, whatever it runs."""
+    if any(rehearse.layers(c.state).values()):
+        return True
     units = jobs.Systemd()
     names = {str(u) for (u,) in asked(c, "job_runs", "SELECT DISTINCT unit FROM job_runs WHERE room = ? AND ended IS NULL AND fired <= ?", c.room, c.at) if u}
     for u in sorted(names | {f"{jobs.UNIT}{n}" for n in booked(c)}):
@@ -949,8 +983,8 @@ def back(c: Case, why: str) -> str:
 def hold(c: Case, up: bool, wait: float = 0.0) -> str:
     """The room held for this run, "" once nothing of it moves, else why nothing is erased now: a turn open in the ledger, a
     worker running for it; under a running yerkd its own word (Yerkd.room_erase), which takes the room out of every table, ends its
-    process and gives the hold's token and time, or says why not; and a job's run that began before the hold and still goes WAIT
-    seconds on, the room then given back. With no yerkd up nothing serves the room, and the hold is now."""
+    process and gives the hold's token and time, or says why not; and a job's run that began before the hold, or a rehearsal, that
+    still goes WAIT seconds on, the room then given back. With no yerkd up nothing serves the room, and the hold is now."""
     c.at, c.token = time.time(), ""
     try:
         if asked(c, "inbound", f"SELECT 1 FROM inbound WHERE room = ? AND state IN ({', '.join('?' * len(OPEN))}) LIMIT 1", c.room, *OPEN):
