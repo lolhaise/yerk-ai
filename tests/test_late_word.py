@@ -3,7 +3,9 @@ passed, and the gate took nothing and said nothing, so the room made the same ca
 second card with no reason given. A word that is the next thing the room hears after a held call was shown answers that
 call however long it waited, and so does an owner room's plain go-ahead; once anything else has reached the room (a message,
 a worker's relay, an edit coming in again) the word counts for approve_minutes as before, and a word past that is told to
-the room's session with how long ago the call was shown, so it shows the call again knowing why.
+the room's session with how long ago the call was shown, so it shows the call again knowing why. A call held a second
+time past those minutes says so on its card and in its reason, whatever was said between, and [gates] late_word names the
+rules answered late at all (an email unless set; none named, none taken late).
 A fake Gmail stands in for the real one, and every address is a placeholder."""
 from __future__ import annotations
 
@@ -13,11 +15,12 @@ from test_emails import email, gmail, held, pre, sent, setup  # noqa: F401  (gma
 from test_gates import call
 from test_gates import setup as gates_setup
 from test_go_ahead import approved, say
-from yerk_ai import context, gates, words
+from yerk_ai import config, context, gates, words
 from yerk_ai.ledger import Ledger
 from yerk_ai.room import Inbound
 
 ROOM, HOURS = "example-room", 3600.0
+LATE = ("push", "text-thread")       # [gates] late_word as the ledger's own tests name it: its holds' rule, and a text's card's too
 PUSH = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git push origin main"}}
 
 
@@ -78,6 +81,7 @@ def test_a_word_late_once_the_room_has_heard_anything_else_releases_nothing_and_
     assert late["detail"] == "an email in your name; by owner, shown 2 h 0 min ago"
     assert "[approval]" not in say(y, room, "approve", "m5")                     # one message, one telling
     assert held(pre(y, mail)) and len(ch.notes) == 2                              # the same call again: shown again
+    assert ch.notes[1].startswith(f"{words.WORKING} this same call was shown 2 h 0 min ago and nothing released it: ")   # as a second card
     assert "may run once now" in word(y, room, "m6") and pre(y, mail) == {}       # and the word, said for it, sends it
     assert email(y, mail)["ok"] and len(sent()) == 1
 
@@ -162,7 +166,15 @@ def test_a_plain_go_ahead_said_next_after_the_held_email_sends_it_however_late_a
     assert held(pre(y, mail))
     waited(y, 2 * HOURS)
     heard(y, "m4", ago=HOURS)
-    assert "[approval]" not in word(y, room, "m5", "send it") and approved(y) == []   # as before: it asks nothing of the room
+    assert "[approval]" not in word(y, room, "m5", "send it") and approved(y) == []   # as before: a "go" is ordinary talk
+    why = ("this same call was shown 2 h 0 min ago and nothing released it: approve counts for 30 min from when a call is shown, "
+           "or later as the next thing said here")
+    again = pre(y, mail)                                                          # the wall's other half: the same call, held again ...
+    assert held(again) and again["hookSpecificOutput"]["permissionDecisionReason"].startswith(f"{why}. Held: an email in your name (")
+    assert len(ch.notes) == 2 and ch.notes[1].startswith(                         # ... says why on its card and in its reason
+        f"{words.WORKING} {why}\nheld: an email in your name\nsay approve here to let it run once\n```\nfrom: ")
+    assert "may run once now" in word(y, room, "m6") and pre(y, mail) == {} and email(y, mail)["ok"] and len(sent()) == 2
+    assert held(pre(y, mail)) and "this same call" not in ch.notes[2]             # sent, the second of this test: a first card again
     (two := tmp_path / "two").mkdir()
     y, room, ch, mail = setup(two)
     assert held(pre(y, mail)) and held(pre(y, {**mail, "subject": "Statement, case 0002"}))
@@ -179,6 +191,70 @@ def test_a_plain_go_ahead_said_next_after_the_held_email_sends_it_however_late_a
     assert "may run once now" in word(y, room, "m7") and call(y, PUSH) == {}       # ... and the word, said for it, lets it run
 
 
+def test_only_a_rule_the_setting_names_is_answered_late_and_one_it_does_not_name_waits_the_minutes_alone(tmp_path):
+    """The reach of a late word and its off switch: an email alone unless the install says otherwise, so a public post, money
+    and every other hold wait approve_minutes and no longer, as before; and an install that names no rule has that for all."""
+    assert gates.Settings().late_word == gates.settings({}).late_word == ("email-out",)
+    assert gates.settings({"late_word": []}).late_word == () and gates.settings({"late_word": ["public-post"]}).late_word == ("public-post",)
+    assert set(gates.Settings().late_word) <= set(gates.EXTERNAL) and "[] turns it off" in config.YERKD_WORDS["gates"]["late_word"]
+    y, room, ch = gates_setup(tmp_path)
+    assert call(y, PUSH)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    waited(y, 2 * HOURS)
+    told = word(y, room, "m5")                                                    # said next, and a public post is not named
+    assert told.endswith("\n[approval] owner said approve, and it released nothing: the held a public post was shown 2 h 0 min ago, "
+                         "and a word counts for 30 min. If the word was for it, make the same call again to show it again.")
+    assert approved(y) == [] and decisions(y)[-1] == ("approval", "late")
+    why = "this same call was shown 2 h 0 min ago and nothing released it: approve counts for 30 min from when a call is shown"
+    again = call(y, PUSH)                                                         # shown again, its card saying why it is a second one
+    assert again["hookSpecificOutput"]["permissionDecisionReason"].startswith(f"{why}. Held: a public post (")
+    assert ch.notes[-1].startswith(f"{words.WORKING} {why}\nheld: a public post\nsay approve here to let it run once")
+    assert "may run once now" in word(y, room, "m6") and call(y, PUSH) == {}       # and a word in time lets it run
+    (named := tmp_path / "named").mkdir()
+    y, room, ch = gates_setup(named)
+    y.gates.late_word = ("public-post",)                                          # the install names it: answered late as an email is
+    assert call(y, PUSH)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    waited(y, 2 * HOURS)
+    assert "may run once now" in word(y, room, "m5") and call(y, PUSH) == {}
+    (off := tmp_path / "off").mkdir()
+    y, room, ch, mail = setup(off)
+    y.gates.late_word = ()                                                        # late_word = []: the minutes bound every hold again
+    assert held(pre(y, mail))
+    waited(y, 2 * HOURS)
+    assert "was shown 2 h 0 min ago, and a word counts for 30 min. If" in word(y, room, "m5") and approved(y) == [] and sent() == []
+    assert held(pre(y, mail)) and ch.notes[-1].startswith(f"{words.WORKING} {why}\nheld: an email in your name\n")
+    (go := tmp_path / "go").mkdir()
+    y, room, ch, mail = setup(go)
+    y.gates.late_word = ()
+    assert held(pre(y, mail))
+    waited(y, 2 * HOURS)
+    assert "go-ahead released nothing" in word(y, room, "m5", "send it") and approved(y) == [] and sent() == []   # nor a go-ahead's
+
+
+def test_a_call_is_said_shown_before_only_while_its_last_hold_still_waits_past_the_window(tmp_path):
+    led, now = Ledger(tmp_path / "l.sqlite"), time.time()
+
+    def hold(call: str, ago: float, cwd: str = "/w", **more) -> int:
+        hid = led.hold_add("r", "push", "a public post", 0, call, cwd, **more)
+        led._update("approvals", "id", hid, {"held": now - ago})
+        return hid
+    assert led.shown_late("r", "push", "git push", "/w", 1800.0) is None                       # never held
+    first = hold("git push", 2 * HOURS)
+    assert abs(led.shown_late("r", "push", "git push", "/w", 1800.0) - (now - 2 * HOURS)) < 1   # when it was shown
+    assert led.shown_late("r", "push", "git push", None, 1800.0) is not None                   # a call bound to no folder
+    assert led.shown_late("r", "push", "git push", "/other", 1800.0) is None                   # the same words in another folder
+    assert led.shown_late("r", "push", "git push --tags", "/w", 1800.0) is None                # another call
+    assert led.shown_late("r", "other", "git push", "/w", 1800.0) is None and led.shown_late("x", "push", "git push", "/w", 1800.0) is None
+    assert led.shown_late("r", "push", "git push", "/w", 3 * HOURS) is None                    # inside the window: a word still takes it
+    led.hold_approve(first, "owner")
+    assert led.shown_late("r", "push", "git push", "/w", 1800.0) is None                       # answered: the next is a first card
+    hold("git push", HOURS)
+    assert led.shown_late("r", "push", "git push", "/w", 1800.0) is not None                   # held again and left
+    led.hold_withheld(hold("git push", 0.9 * HOURS))
+    assert led.shown_late("r", "push", "git push", "/w", 1800.0) is None                       # its last one closed, never shown ...
+    hold("git push", 0.8 * HOURS, waits=True)
+    assert led.shown_late("r", "push", "git push", "/w", 1800.0) is None                       # ... or waiting for its line still
+
+
 def test_the_ledger_takes_late_only_a_hold_open_to_the_word_and_never_a_texts_own_card(tmp_path):
     led, now = Ledger(tmp_path / "l.sqlite"), time.time()
 
@@ -188,30 +264,34 @@ def test_the_ledger_takes_late_only_a_hold_open_to_the_word_and_never_a_texts_ow
         return hid
     unseen, closed = hold(waits=True), hold()
     led.hold_withheld(closed)
-    assert led.unanswered("r", "", None) == [] and led.approve("r", "owner", 1800.0) is None    # one never shown, one closed
+    assert led.unanswered("r", "", None) == [] and led.approve("r", "owner", 1800.0, late=LATE) is None    # one never shown, one closed
     assert led.lapsed("r", now, 1800.0) is None and led.approval(unseen)["approved"] == -1.0
     card = hold("text-thread")
-    assert led.approve("r", "owner", 1800.0) is None and led.lapsed("r", now, 1800.0) is None    # its card has its own words
+    assert led.approve("r", "owner", 1800.0, late=LATE) is None and led.lapsed("r", now, 1800.0) is None    # its card has its own words
     old, new = hold(ago=5 * HOURS), hold(ago=4 * HOURS)
     assert [h["id"] for h in led.unanswered("r", "", None)] == [new, old, card]
     assert [h["id"] for h in led.unanswered("r", "", now - 4.5 * HOURS)] == [new, card]        # a message heard after the oldest
     assert led.lapsed("r", now, 1800.0)["id"] == new and led.lapsed("r", now - 4.5 * HOURS, 1800.0) is None
     assert led.lapsed("r", now, 6 * HOURS) is None                                             # inside the window: not lapsed
-    assert led.approve("r", "owner", 1800.0, before=now - 4.5 * HOURS) is None                 # written before the last was shown
-    assert led.approve("r", "owner", 1800.0, word="w1")["id"] == new
-    assert led.unanswered("r", "", None) == [] and led.approve("r", "owner", 1800.0, word="w2") is None   # one answered since: no older one
-    assert led.approve("other", "owner", 1800.0) is None                                       # another room's word
+    assert led.approve("r", "owner", 1800.0, before=now - 4.5 * HOURS, late=LATE) is None      # written before the last was shown
+    assert led.approve("r", "owner", 1800.0, word="w0") is None                                # no rule named: none is taken late
+    assert led.approve("r", "owner", 1800.0, word="w0", late=("email-out",)) is None           # nor under another rule's name
+    assert led.approve("r", "owner", 1800.0, word="w1", late=LATE)["id"] == new
+    assert led.unanswered("r", "", None) == [] and led.approve("r", "owner", 1800.0, word="w2", late=LATE) is None   # one answered since: no older one
+    assert led.approve("other", "owner", 1800.0, late=LATE) is None                            # another room's word
     again = hold(ago=3 * HOURS)
     assert [h["id"] for h in led.unanswered("r", "", None)] == [again, old, card]              # the last shown waits, and those under it
     text = hold("text-thread", ago=HOURS)
-    assert led.approve("r", "owner", 1800.0, word="w3") is None                                # a text's card shown since: the word may be its
+    assert led.approve("r", "owner", 1800.0, word="w3", late=LATE) is None                     # a text's card shown since: the word may be its
     assert [h["id"] for h in led.unanswered("r", "", None)][:2] == [text, again] and led.lapsed("r", now, 1800.0)["id"] == again
 
 
 def test_the_late_line_fits_the_room_the_hook_keeps_for_it_and_the_setting_says_both_waits():
     longest = max((r["what"] for r in gates.EXTERNAL.values()), key=len) + " (an-example-room-with-a-long-name)"
-    line = words.WORD_LATE.format(who="owner", word="approve", what=words.line(longest, 80), ago=words.since(40 * 24 * HOURS), minutes="30")
+    line = words.WORD_LATE.format(who="owner", word="approve", what=words.line(longest, 80), ago=words.since(40 * 24 * HOURS), minutes="30",
+                                  rest=words.WORD_LATE_NEXT)
     assert len(line) <= context.APPROVAL and "\n" not in line[1:]
-    from yerk_ai import config
+    card = words.HELD_LATE.format(ago=words.since(40 * 24 * HOURS), word="approve", minutes="30", rest=words.HELD_LATE_NEXT)
+    assert "\n" not in card and len(card) < 160                                   # one line ahead of the card's own
     said = config.YERKD_WORDS["gates"]["approve_minutes"]
     assert "however late" in said and "default 30" in said

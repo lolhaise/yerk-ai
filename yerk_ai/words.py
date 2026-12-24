@@ -736,9 +736,16 @@ SENT_AGAIN = "sent again after a restart"
 HELD = "held: {what}\nsay {word} here to let it run once"
 HELD_ATTACHED, HELD_FILE = "the exact text is in the file below", "the exact text held for approval"
 # after the message of a word that came too late for the room's last held call (daemon.hook, Ledger.lapsed): the session's line,
-# so it never makes the call again unknowing and has it held a second time with no reason said (need 217)
+# so it never makes the call again unknowing and has it held a second time with no reason said (need 217). {rest}: WORD_LATE_NEXT
+# where [gates] late_word names the hold's rule, so a word said next would have counted; "" where the minutes are the whole wait
 WORD_LATE = ("\n[approval] {who} said {word}, and it released nothing: the held {what} was shown {ago}, and a word counts for {minutes} "
-             "min once anything else has reached the room. If the word was for it, make the same call again to show it again.")
+             "min{rest}. If the word was for it, make the same call again to show it again.")
+WORD_LATE_NEXT = " once anything else has reached the room"
+# ahead of the hold of a call shown before, never released and past those minutes (daemon.pre_tool, Ledger.shown_late): the owner's
+# line and the session's, so a second card of the same call says why it is one and how long the word counts, whatever was said
+# between (a go-ahead that came too late is told nothing: "go" is ordinary talk). {rest}: HELD_LATE_NEXT under a late_word rule
+HELD_LATE = "this same call was shown {ago} and nothing released it: {word} counts for {minutes} min from when a call is shown{rest}"
+HELD_LATE_NEXT = ", or later as the next thing said here"
 # ahead of the hold of a call that was let through before and cut by a restart (daemon.pre_tool): the owner's line and the session's
 HELD_AGAIN = "this same call was let through at {time} and a restart cut it: it may have gone through already"
 HELD_OTHERS = ("held: an action this room's session asked for, not shown here: who the room answers changed since that session "
