@@ -2571,7 +2571,7 @@ ERASE_ROW, ERASE_GONE, ERASE_KEPT = "{what}: {n}", "{what}: {n} erased", "{what}
 ERASE_UNREAD, ERASE_FAILED, ERASE_NONE = "{what}: not read", "{what}: not erased, {left} left", "{what}: none left"
 ERASE_KINDS = {"jobs": "notes and agent jobs booked for it", "session": "its session", "doctor": "copies the doctor made", "told": "report lines that name its files",
                "folder": "files in its folder", "moved": "files a moved chat brought", "logs": "log files", "transcripts": "transcript files",
-               "workers": "files of its workers and job runs", "trash": "copies in the trash", "page": "its page's key and kept words", "logins": "saved logins",
+               "workers": "runs of its booked jobs and workers", "trash": "copies in the trash", "page": "its page's key and kept words", "logins": "saved logins",
                "needs": "needs it filed", "ledger": "ledger rows", "daylog": "day log lines", "index": "recall index entries",
                "channel": "channel messages and threads"}
 ERASE_NEED = "(erased with the room that asked)"      # a need whose words were an erased room's, in needs.json and on its day's page

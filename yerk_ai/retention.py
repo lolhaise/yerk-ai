@@ -8,7 +8,10 @@ whose session sessions.json binds, one a room's standing move names (moving: `ye
 back to the one, the other is the copy the seed's summary names), one written in the last 24 hours, or any of a room with
 a turn in flight or waiting; rows of the timing tables (TIMED: no reader looks back past a day) are kept `ledger` days and the WAL
 is checkpointed; a job run's folder (jobs/<name>/<stamp>/) is kept `jobs` days after it ended, and while the ledger
-marks it undelivered whatever its age (the daemon's restart sweep reads it); a finished worker's folder and its project
+marks it undelivered whatever its age (the daemon's restart sweep reads it), but one whose row says the run ended well and said
+nothing (jobs.quiet) and which holds at most its two files, both empty (jobs.cleared), goes at any age, deleted where it stands: the run
+takes it along as it ends, so these are from before that or were left by one, and they go last, EMPTY_S seconds of them a sweep
+at most, so no other work waits for them; a finished worker's folder and its project
 folder are kept `workers` days, its pytest temp trees (a folder named pytest-of-*, anywhere in it) `pytest` days, what its run
 built `built` days and, in the machine room, the big folders it left `scratch_workers` days (both below); a room's scratch
 (scratch(): its work folder but the person's files and a top folder holding a file named KEEP, and the copies of
@@ -64,7 +67,7 @@ from .config import load_toml, write_private
 from .engine import project_dir
 from .gates import BIN
 from .hooks import rolled
-from .jobs import HELD
+from .jobs import HELD, cleared, quiet
 from .ledger import Ledger
 from .workers import settings as worker_settings
 
@@ -72,7 +75,8 @@ DAY = 86400.0
 DAYS = {"logs": 14, "assembled": 14, "transcripts": 30, "ledger": 90, "jobs": 14, "workers": 30, "pytest": 1, "built": 1,
         "scratch_workers": 3, "scratch": 2, "trash": 7, "scratch_trash": 1}
 BUILT = ("__pycache__", ".mypy_cache", ".ruff_cache", ".pytest_cache", "node_modules")   # built trees by name; an environment by pyvenv.cfg
-DELETED = ("built", "pytest", "scratch_workers", "ground")      # deleted where they stand, never through the trash; their bytes the disk freed
+DELETED = ("built", "pytest", "scratch_workers", "ground", "empty_runs")     # deleted where they stand, never through the trash; their bytes the disk freed
+EMPTY_S = 300.0                       # seconds a sweep gives the empty runs not past their days, its last work: a first night may find half a million files
 SMALL = 1 << 20                       # a folder under this much disk is no scratch_workers: a script, a judge's tests, next to no space
 CAP = {"scratch_mb": 500}             # past this a room's scratch loses its oldest files first
 TIMED = {"outbound": "sent", "hook_calls": "t", "tool_times": "t", "evidence": "t", "shadow": "t"}
@@ -453,12 +457,34 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                     early(rows, disk, root)
             except OSError as e:                                          # that disk will not be read: the rest of the sweep goes on
                 stuck.append(e)
-        runs = (state / "jobs").resolve()
-        for j in ledger.job_runs(limit=10**6):           # ended and delivered past its days; one marked undelivered stays, and
-            folder = Path(str(j["folder"] or ""))        # a watch's finding held (its output is what its room is told)
-            if (j["ended"] and j["ended"] < now - days["jobs"] * DAY and j["delivery"] and not str(j["delivery"]).startswith("undelivered")
-                    and j["delivery"] != HELD and folder.is_absolute() and folder.is_dir() and folder.resolve().parent.parent == runs):
-                move("jobs", folder, f"jobs/{folder.parent.name}/{folder.name}")
+        runs, fired, before = (state / "jobs").resolve(), ledger.job_runs(limit=10**6), now - days["jobs"] * DAY
+
+        def stood(at: str) -> Path | None:               # a run's folder where it stands, two under the jobs folder
+            folder = Path(at)
+            return folder if folder.is_absolute() and folder.is_dir() and folder.resolve().parent.parent == runs else None
+        loud = {j["folder"] for j in fired if not quiet(j)}      # two runs in one second share a folder, and two in the hour the clocks go back
+        empties = {str(j["folder"]): float(j["ended"]) for j in reversed(fired) if quiet(j) and j["folder"] not in loud}     # the oldest first
+
+        def still(found: list[os.stat_result]) -> bool:  # held by no process, and no run has begun in it since this sweep did
+            return free(found) and all(s.st_mtime < now for s in found if stat.S_ISREG(s.st_mode))
+
+        def drop(folder: Path) -> bool:                  # an empty run's folder gone where it stands (jobs.cleared), or gone already
+            try:
+                if (back := cleared(folder, dry, still)) is None:
+                    return False
+                tally("empty_runs", 1, back)
+            except FileNotFoundError:                    # its runner took it meanwhile
+                pass
+            except OSError as e:
+                stuck.append(e)
+            return True
+        for j in fired:                                  # ended and delivered past its days; one marked undelivered stays, and a watch's
+            if (j["ended"] and j["ended"] < before and j["delivery"] and not str(j["delivery"]).startswith("undelivered")
+                    and j["delivery"] != HELD and (ran := stood(str(j["folder"] or "")))        # finding held (its output is what its room is told)
+                    and not (str(j["folder"]) in empties and drop(ran))):
+                move("jobs", ran, f"jobs/{ran.parent.name}/{ran.name}")
+        empties = {spot: ended for spot, ended in empties.items() if ended >= before}        # deleted last, below
+        del fired                                        # hundreds of thousands of rows, not kept while the rest goes
         for r in (r for r in rooms if r.name not in flight):              # scratch: past its days, then the oldest past the cap
             listed, emptied, work, took = scratch(r), set[Path](), r / "work", list[str]()
             total = size([s for _, s in listed])
@@ -511,6 +537,12 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
         finally:
             for b in trashes:
                 b.close()
+        end = time.monotonic() + EMPTY_S                  # last, so nothing waits for it: the empty runs not past their days
+        for spot in empties:
+            if time.monotonic() >= end:
+                break                                     # the rest at the next sweep
+            if ran := stood(spot):
+                drop(ran)
         if stuck:                                         # said as the first, after the rest went
             raise stuck[0]
     except Exception as e:      # any failure is said, kept for the morning diff, exits 1; what moved before it stays counted
