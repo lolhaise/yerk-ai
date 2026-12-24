@@ -164,7 +164,8 @@ def gone(path: Path) -> None:
         path.unlink(missing_ok=True)
         return
     retention.opened(path)
-    shutil.rmtree(path)
+    with contextlib.suppress(FileNotFoundError):      # gone meanwhile: a run may take its folder with it (jobs.cleared)
+        shutil.rmtree(path)
 
 
 @contextlib.contextmanager
@@ -449,24 +450,26 @@ def strays(c: Case) -> Iterator[Path]:
         for d in (c.state / "jobs" / name, *binned(c, f"jobs/{name}")):
             for p in sorted(d.iterdir()) if d.is_dir() and not d.is_symlink() else []:
                 run = LATER.sub("", p.name)
-                if RUN.fullmatch(run) and run not in known and p.is_dir() and not p.is_symlink() and p.stat().st_mtime <= c.at:
-                    yield p
+                with contextlib.suppress(FileNotFoundError):          # a job that fires on: one gone with its run as it is looked at
+                    if RUN.fullmatch(run) and run not in known and p.is_dir() and not p.is_symlink() and p.stat().st_mtime <= c.at:
+                        yield p
 
 
 def started(c: Case, go: bool) -> int:
-    """What stands of the folders the room's workers and job runs were given (ran, places), then of the runs no row names
-    (strays); with `go` each deleted in its order. A place that is there and not this command's to delete ends that row's deletes:
-    its folder stays to name it."""
+    """The runs of the room's booked jobs and workers that anything stands of, each once however many files it left: by the folders
+    they were given (ran, places), then the runs no row names (strays); with `go` each deleted in its order. A place that is there
+    and not this command's to delete ends that row's deletes: its folder stays to name it."""
     n = 0
     for table, _, f in ran(c):
-        stuck = False
+        had = stuck = False
         for p, ours in places(c, table, f):
-            n += (had := stands(p))
-            stuck = stuck or bool(had and not ours)
+            here = there(p)
+            had, stuck = had or here, stuck or here and not ours
             if go and not stuck:
                 gone(p)
+        n += had
     for p in strays(c):
-        n += stands(p)
+        n += 1
         if go:
             gone(p)
     return n
@@ -650,7 +653,11 @@ def filed(c: Case, go: bool) -> int:
 
 
 def saved(c: Case, go: bool) -> int:
+    """The room's saved logins, its browser's copy of them with them. An empty file is none: serving the room makes one for its browser
+    to read (logins.ready), so a room just erased has it. It goes with the rest and is not counted."""
     n = count(d := logins.own(c.private, c.room))
+    for e in os.scandir(d) if d.is_dir() and not d.is_symlink() else ():
+        n -= e.is_file(follow_symlinks=False) and not e.stat(follow_symlinks=False).st_size
     if go:
         gone(d)
     return n
