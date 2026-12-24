@@ -6,6 +6,7 @@ ten small ones on end, took a session of 1,000,000 across the copy's whole band,
 compaction. The cases are played on their real sizes with a stand-in Claude Code that keeps each session's size (tests/fake_claude.py,
 STEPS and TELL), so the same turn ends big or small by the session it ran on. Without the two settings the room is as it was."""
 import asyncio
+import inspect
 import json
 import logging
 import re
@@ -968,6 +969,67 @@ def test_what_a_turn_left_outlives_a_restart_waiting_or_cut_and_starts_ahead_of_
     pumping(third, lambda: state(third, "relay-aaaa01") == "answered")
     wait_idle(room)
     assert rest(third) == ["answered"] and [t[0].partition("-")[0] for t in turns(third, "ok")][-2:] == ["go", "relay"]
+
+
+def aged(y, *mids):
+    """The rows of `mids` as if each came a minute after the one before it."""
+    for n, mid in enumerate(mids):
+        y.ledger.inbound_set(mid, received=1_700_000_000.0 + 60 * n)
+
+
+def test_what_a_turn_that_went_on_leaves_waits_behind_those_in_line_and_ahead_of_those_that_came_later(long):
+    """A room whose work has no end: ahead of the line every time, what each long turn left kept its reports and notes waiting for good (live: eleven hours)."""
+    room = room_in(long)
+    say(long, room, "1", "CONTEXT:490000 hello")
+    wait_idle(room)
+    own(long, "note-1", "STEPS:162000,530000,530000,3000 TELL:0 the job")
+    own(long, "relay-aaaa01", "TELL:20 a report")
+    own(long, "watch-1", "TELL:30 found")
+    pumping(long, lambda: len(rest(long)) == 2, timeout=6)
+    own(long, "note-2", "TELL:40 later")
+    pumping(long, lambda: state(long, "note-2") == "answered", timeout=6)
+    pumping(long, lambda: rest(long) == ["answered"] * 3, timeout=6)
+    wait_idle(room)
+    assert [t[0].partition("-")[0] for t in turns(long, "ok")] == ["1", "note", "go", "relay", "watch", "go", "note", "go"]
+    said = [x for x in long.sent if GOES_ON in x]            # the first goes on at once; the others say which turn they mean
+    assert [words.GO_ON in x for x in said] == [True, False, False]
+    assert all(re.search(r" The turn meant here is the one that ended at \d\d:\d\d: others that were waiting ran since\.\]$", x) for x in said[1:])
+
+
+def test_its_place_is_the_same_after_a_restart_and_one_the_restart_cut_goes_first(long, tmp_path, gate):
+    room = room_in(long)
+    say(long, room, "1", "hello")
+    wait_idle(room)
+    for mid, kind in (("note-1", "note"), ("go-on-aaaaaaaaaaaa", "go-on"), ("watch-1", "watch")):
+        long.ledger.inbound_add(mid, ROOM, kind, "yerk", 9, audience="owner" if kind == "go-on" else "")
+    aged(long, "note-1", "go-on-aaaaaaaaaaaa", "watch-1")
+    long.ledger.inbound_set("go-on-aaaaaaaaaaaa", note="left by a turn that itself went on")
+    room.shutdown()
+    again, room = restarted(long, tmp_path)
+    room.idle_reason = lambda *a, **k: "a turn runs"         # the line alone is looked at
+    asyncio.run(again.workers.reattach())
+    assert not again.workers.waiting.get(ROOM), "it waits for the notes and findings to be back in line"
+    own(again, "note-1", "TELL:10 told again")
+    own(again, "watch-1", "TELL:10 told again")
+    asyncio.run(again.workers.go_on_left())
+    asyncio.run(again.workers.go_on_left())                  # in line once, however often it is looked for
+    line = again.workers.waiting[ROOM]
+    assert [m.id for m in line] == ["go-on-aaaaaaaaaaaa", "note-1", "watch-1"] and line[0].late
+    again.workers.in_place(line)
+    assert [m.id for m in line] == ["note-1", "go-on-aaaaaaaaaaaa", "watch-1"]
+    again.workers.in_place(line)
+    assert [m.id for m in line] == ["note-1", "go-on-aaaaaaaaaaaa", "watch-1"]
+    again.ledger.inbound_set("go-on-aaaaaaaaaaaa", cut_turn="0123456789ab")
+    third, room = restarted(again, tmp_path)
+    room.idle_reason = lambda *a, **k: "a turn runs"
+    asyncio.run(third.workers.reattach())
+    assert [m.id for m in third.workers.waiting[ROOM]] == ["go-on-aaaaaaaaaaaa"]       # begun: it is taken up at once, as any turn a restart cut
+
+
+def test_what_waits_behind_the_line_is_asked_again_after_the_notes_and_findings():
+    """Yerkd's own order after a restart: the reports, then the notes and findings, then what a turn that itself went on left."""
+    hooks = re.findall(r"dc\.after_recover\.append\(self\.(\w+\.\w+)\)", inspect.getsource(Yerkd))
+    assert [x for x in hooks if x.endswith((".reattach", ".go_on_left"))] == ["workers.reattach", "jobs.reattach", "workers.go_on_left"]
 
 
 def test_without_the_setting_a_long_turn_runs_on_and_nothing_is_written_into_it(y, tmp_path, caplog):

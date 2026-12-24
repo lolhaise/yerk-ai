@@ -513,7 +513,8 @@ def steps(text):
         todo, tell = [[0, int(look)]], None
     else:
         todo, tell = [], None
-    kept("left", [])
+    if todo or not own:                      # another turn's own TELL between the two leaves what is left, as a session would
+        kept("left", [])
     did, also, gate = [], [], os.environ.get("FAKE_CLAUDE_GROW_GATE", "")
     while todo:
         i, grows = todo.pop(0)
