@@ -4685,13 +4685,20 @@ class Yerkd:
                 self.worded.add(said.id)                  # one message, one approval
                 sender = said.sender
                 row = self.ledger.approve(name, sender, self.gates.window_s, before=said.received,   # never a hold made after
-                                          word=said.id)   # the word, nor a second hold by one word run again
+                                          word=said.id, prev=said.prev_human)   # the word, nor a second hold by one word run again
                 if row:
                     self.ledger.gate(room=name, session_id=sid, turn=self.rooms[name].turn_key, gate="approval",
                                      decision="approved", tool="", rule=row["rule"], detail=f"{row['what']}; by {sender}")
                     out["hookSpecificOutput"]["additionalContext"] += (
                         f"\n[approval] {sender} said {self.gates.word}: the held {row['what']} may run once now; "
                         "run the same action again.")
+                elif old := self.ledger.lapsed(name, said.received, self.gates.window_s):   # need 217: too late for it, and told so
+                    ago = words.since(time.time() - float(old["held"]))
+                    self.ledger.gate(room=name, session_id=sid, turn=self.rooms[name].turn_key, gate="approval", decision="late",
+                                     tool="", rule=old["rule"], detail=f"{old['what']}; by {sender}, shown {ago}")
+                    out["hookSpecificOutput"]["additionalContext"] += words.WORD_LATE.format(
+                        who=sender, word=self.gates.word, what=words.line(str(old["what"]), 80), ago=ago,
+                        minutes=f"{self.gates.window_s / 60:g}")
             elif said and said.id not in self.worded and not self.ledger.word_used(said.id) and not said.files and self.owner(
                     name) and not self.room_confs[name].get("people") and gates.is_go(said.text, said.sender, self.gates):   # need 60:
                 self.worded.add(said.id)                  # an owner room's, never a person's; the same: one message, one approval

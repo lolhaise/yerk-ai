@@ -31,6 +31,8 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
   owner room books in a room the owner gave it their standing word for (`schedule`'s `standing`) is not held (STANDING).
   In an owner room a plain go-ahead ("send it", "yes send", "go", is_go) is the word for its one held call under a [gates]
   go_ahead rule (an email, by default), from a new message the room hears next after that call was shown (Ledger.go_ahead).
+  The word takes a hold shown inside approve_minutes, or one shown however long ago when it is the next thing the room hears
+  after it (Ledger.unanswered); a word too late for the room's last hold is told to its session (words.WORD_LATE), never lost.
 Every hold, release, standing pass, refusal and rewrite is a row in the ledger's `gates` table.
 """
 from __future__ import annotations
@@ -140,7 +142,7 @@ GO_MARKS = re.compile(r"[\w'\s.,!…👍👌✅✔✓🙏🚀\U0001F3FB-\U0001F3
 class Settings:
     approvers: tuple[str, ...] = ("owner",)      # senders whose word releases a hold
     word: str = "approve"
-    window_s: float = 1800.0                    # a word older than this releases nothing
+    window_s: float = 1800.0                    # a hold waits this long for a word once its room heard anything else, a word for its call
     trash: tuple[str, ...] = ()                 # the trash command; () finds one
     external: dict[str, dict[str, str]] = field(default_factory=lambda: dict(EXTERNAL))
     retired: tuple[str, ...] = ()               # marks a final in a room without people may not hold (Room.retired_check)

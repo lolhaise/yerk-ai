@@ -171,7 +171,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 
 - `approvers`: the senders whose word releases a held action (default owner)
 - `word`: the word that does (default approve)
-- `approve_minutes`: a word older than this releases nothing (default 30)
+- `approve_minutes`: how long a held action waits for the word once anything else has reached its room, and how long the word waits for the action; a word said as the next thing the room hears after the action was shown releases it however late (default 30)
 - `trash`: the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash
 - `off`: read no more: every rule it names holds. The approval rules the owner's rooms do without are rooms.toml's [defaults] gates_off; put its names there and delete it
 - `go_ahead`: the rules whose one held action an owner room's plain go-ahead ("send it", "yes send", "go") releases as the word does, from a new message sent next after it was shown (default ["email-out"]; [] turns it off)

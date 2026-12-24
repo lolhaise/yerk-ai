@@ -703,6 +703,10 @@ SENT_AGAIN = "sent again after a restart"
 # the gates (gates.py): the room hears one notice, state first, and only when it must act or know
 HELD = "held: {what}\nsay {word} here to let it run once"
 HELD_ATTACHED, HELD_FILE = "the exact text is in the file below", "the exact text held for approval"
+# after the message of a word that came too late for the room's last held call (daemon.hook, Ledger.lapsed): the session's line,
+# so it never makes the call again unknowing and has it held a second time with no reason said (need 217)
+WORD_LATE = ("\n[approval] {who} said {word}, and it released nothing: the held {what} was shown {ago}, and a word counts for {minutes} "
+             "min once anything else has reached the room. If the word was for it, make the same call again to show it again.")
 # ahead of the hold of a call that was let through before and cut by a restart (daemon.pre_tool): the owner's line and the session's
 HELD_AGAIN = "this same call was let through at {time} and a restart cut it: it may have gone through already"
 HELD_OTHERS = ("held: an action this room's session asked for, not shown here: who the room answers changed since that session "
