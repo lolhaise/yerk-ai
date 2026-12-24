@@ -3805,7 +3805,8 @@ class Yerkd:
         account rests for the model as a need's does (workers.rested), and for every model too on a week's limit (`seven_day`: the
         account's whole week). A room's own worker (or a room with people's) dead within workers.EARLY of its launch with no tool
         call, on no account its caller named ([workers] account, the start's own `asked`), not started by hand (`hand`) and no
-        retry itself (`again`), starts once more where a start goes now: another account free for its model, else its room's
+        retry itself (`again`) and with a card (one started with none, workers.uncarded, ends there: its room waits on its id and
+        reads how it ended), starts once more where a start goes now: another account free for its model, else its room's
         rooms.toml model when another and free (room.py's _fall_back), a room with people its own model alone. Its room hears one
         line (an owner room the model, the account and the reset; any other room neither, as MOVED_ON) and the start answered,
         True: no relay. Every other end goes on to the next hook and the relay as before (False), with that line first when no
@@ -3826,7 +3827,7 @@ class Yerkd:
             spec, room, model = self.workers.launcher._spec(Path(row["staging"])), str(row["room"]), str(row.get("model") or "")
             asked = spec.get("asked")                    # the start's own arguments; none: started before this was kept
             if (workers.kind_of(row) not in ("room", "people room") or hit["tools"] or self.workers.conf.account or spec.get("again")
-                    or spec.get("hand") or not isinstance(asked, dict) or asked.get("account")
+                    or spec.get("hand") or spec.get("card") is False or not isinstance(asked, dict) or asked.get("account")
                     or float(end["finished"]) - float(row["started"]) > workers.EARLY):
                 return False
             people, usual = bool(spec.get("people")), "" if spec.get("people") else str(self.room_confs.get(room, {}).get("model") or "")
@@ -4010,11 +4011,11 @@ class Yerkd:
 
     def owner_only(self, room: str, named: str, action: str = "") -> dict[str, Any] | None:
         """A room's own call that would start or read a worker: the owner's rooms (a worker runs as the owner's user) and a
-        people room's `worker` start, list, report and stop of its own (`action`; people), for the calling room only, but an
+        people room's `worker` start, list, report, wait and stop of its own (`action`; people), for the calling room only, but an
         admin room's for any room (need 184). None means go on; else the one line."""
         if not room:                                   # the install's own callers keep every form
             return None
-        if not self.owner(room) and not (action in ("start", "list", "report", "stop") and self.people(room)):
+        if not self.owner(room) and not (action in ("start", "list", "report", "wait", "stop") and self.people(room)):
             log.warning("workers: room %s is not an owner room; its worker call was refused", room)
             return {"ok": False, "line": words.WORKERS_OWNER_ONLY}
         if named and named != room and not self.admin(room):
@@ -4033,7 +4034,7 @@ class Yerkd:
             return {"ok": False, "line": words.WORKER_THERE_ONE.format(room=room, id=busy)}
         out = await self.workers.start(room, str(req.get("brief") or ""), cap_minutes=float(req.get("cap_minutes") or 0),
                                        tasks=list(req.get("tasks") or []), effort=str(req.get("effort") or ""),
-                                       addons=[str(a) for a in req.get("addons") or []], people=True)
+                                       addons=[str(a) for a in req.get("addons") or []], people=True, card=req.get("card") is not False)
         return {**out, "line": words.WORKER_THERE_BROWSER.format(room=room)} if out.get("line") == words.WORKER_HERE_BROWSER else out
 
     def there_asks(self, room: str, req: dict[str, Any], job: bool = False) -> str:

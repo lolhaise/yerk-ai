@@ -20,6 +20,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+import pytest
 from starlette.testclient import TestClient
 
 from yerk_ai import __version__, beat, cli, context, jobs, mcp_server, morning, status, usage, words
@@ -285,6 +286,29 @@ def test_claude_codes_own_usage_on_the_folders_login_is_read_never_the_token(tmp
     assert usage.read(Account("b", tmp_path / "cfg-b"), tmp_path) == {"error": "no meters in what Claude Code printed"}
     monkeypatch.setenv("FAKE_CLAUDE_USAGE_SLOW", "3")
     assert usage.read(a, tmp_path, timeout=0.5) == {"error": "no answer in 0.5 s"}
+
+
+@pytest.mark.parametrize("between", ["", "day 3 of 7 · ", "day 3 of 7 · on pace · "])
+def test_a_usage_line_that_says_more_between_its_percent_and_its_reset_reads_as_one_that_does_not(between):
+    now = datetime(2026, 1, 5, 12, tzinfo=ZoneInfo("America/Toronto")).timestamp()
+    got = usage.parse(f"Current session: 7% used\nCurrent week (all models): 41% used · {between}resets Jan 9, 5pm (America/Toronto)\n"
+                      f"Current week (Fable): 12.5% used · {between}resets Jan 9, 5pm (America/Toronto)\nLast 7d · 41 requests\n", now)
+    week = datetime(2026, 1, 9, 17, tzinfo=ZoneInfo("America/Toronto")).timestamp()
+    assert got == {"five_hour": {"pct": 7.0, "resets": None}, "seven_day": {"pct": 41.0, "resets": week},
+                   "model": {"name": "Fable", "pct": 12.5, "resets": week}}
+    assert usage.parse("Current week (all models): 41% used · day 3 of 7\n", now) == {"seven_day": {"pct": 41.0, "resets": None}}
+
+
+def test_the_keeper_says_once_why_an_account_cannot_be_read_and_once_that_it_is_read_again(tmp_path, caplog):
+    caplog.set_level("INFO", logger="yerk.usage")
+    a, t = Account("a", tmp_path / "cfg-a"), [NOW]
+    for r in ({"error": "no meters"}, {"error": "no meters"}, {"error": "no answer"}, {"seven_day": {"pct": 1.0, "resets": None}},
+              {"seven_day": {"pct": 2.0, "resets": None}}):
+        usage.keep([a], tmp_path, {}, clock=lambda: t[0], read_one=lambda _, r=r: dict(r))
+        t[0] += usage.EVERY + 1
+    assert [(x.levelname, x.getMessage()) for x in caplog.records if x.name == "yerk.usage"] == [
+        ("WARNING", "usage: account a: no live reading: no meters"), ("WARNING", "usage: account a: no live reading: no answer"),
+        ("INFO", "usage: account a: read again")]
 
 
 def test_the_deploys_status_ask_and_json_never_start_claude_code_and_the_card_does(tmp_path, capsys, monkeypatch):
