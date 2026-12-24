@@ -1746,7 +1746,7 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
                  *([words.line(f"{words.WAITING} {words.PC_ROOM}")] if row.get("held") else []),
                  words.line(f"{words.WAITING} " + (words.IN_LINE if privacy == "owner" else words.IN_LINE_PEOPLE).format(
                      nth=words.nth(int(row.get("line") or 1)), name=row["account"]))]     # a room with people: no account named
-        lines += [words.line(f"{words.WAITING} {text}") for _, text in items[-ROWS_SHOWN:]]
+        lines += [words.closed(words.line(f"{words.WAITING} {text}")) for _, text in items[-ROWS_SHOWN:]]
         return "\n".join([*lines, *footer([job, who])])
     if end is None:
         mark, state = words.outcome("ticking" if items else "running", ticked=ticked, rows=len(items))
@@ -1774,7 +1774,7 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
     lines += words.wrap(said)
     current = next((i for i, (t, _) in enumerate(items) if not t), None)
     stuck = words.WORKING if end is None else words.NOT_DONE if mark == words.NOT_DONE else words.WAITING
-    rows = [words.line(f"{words.DONE if t else stuck if i == current else words.WAITING} {text}") for i, (t, text) in enumerate(items)]
+    rows = [words.closed(words.line(f"{words.DONE if t else stuck if i == current else words.WAITING} {text}")) for i, (t, text) in enumerate(items)]
     if len(rows) > ROWS_SHOWN:
         lines.append(words.SUB + words.EARLIER_ROWS.format(n=len(rows) - ROWS_SHOWN))
     lines += rows[-ROWS_SHOWN:]

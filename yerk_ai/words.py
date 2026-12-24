@@ -83,12 +83,37 @@ def line(text: str, n: int = PHONE) -> str:
     return text.rstrip(" ,;:") + "..."
 
 
+# a line's code marks, as Discord reads them: an escaped character, code closed by as many marks as opened it, or marks that
+# nothing closes; each run of marks is taken once (`++`), so a long one costs its length, never the square of it
+CODE = re.compile(r"\\[^0-9A-Za-z\s]|(`++).*?(?<!`)\1(?!`)|(?P<open>`+)")
+
+
+def unclosed(text: str) -> re.Match[str] | None:
+    """The first code mark in `text` that nothing after it closes."""
+    return next((m for m in CODE.finditer(text) if m["open"]), None)
+
+
+def closed(text: str) -> str:
+    """A card's line with its code closed at its end, before a cut's "...": a mark left open pairs with the next one on the
+    card, and every line between the two reads as code (2026-12-23: a result cut inside its quote took the checklist and the
+    footer with it). A mark with nothing after it goes."""
+    if (m := unclosed(text)) is None:
+        return text
+    dots = "..." if text.endswith("...") else ""
+    code = text[m.end():].removesuffix("...").replace("`", "").rstrip()
+    return f"{text[:m.start()]}`{code}`{dots}" if code else text[:m.start()].rstrip() + dots
+
+
 def wrap(text: str, n: int = PHONE) -> list[str]:
     """`text` in two lines of `n` phone columns at most, broken at a word, the second held by line(): a worker card's
-    one-line result, whole when it fits two (need 100 of 2026-11-16: cut at one, a forecast's line lost its number)."""
+    one-line result, whole when it fits two (need 100 of 2026-11-16: cut at one, a forecast's line lost its number). Code
+    the break falls in is closed before it and opened again after it."""
     ws = str(text).split()
     j = next((j for j in range(len(ws), 0, -1) if width(" ".join(ws[:j])) <= n), 1)   # the most words the first takes
-    return [x for x in (line(" ".join(ws[:j]), n), line(" ".join(ws[j:]), n)) if x]
+    first, rest = " ".join(ws[:j]), " ".join(ws[j:])
+    if m := unclosed(first):
+        rest = m[0] + rest
+    return [x for x in (closed(line(first, n)), closed(line(rest, n))) if x]
 
 
 def named(template: str, name: str, cols: int = PHONE, **facts: Any) -> str:

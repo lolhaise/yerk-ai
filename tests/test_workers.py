@@ -3,6 +3,7 @@ TASKS.md at most once a second, completion and the relay of its report or the sk
 and stop, re-attach after a restart, status against the ledger, and the environment a worker gets."""
 import asyncio
 import hashlib
+import itertools
 import json
 import re
 import os
@@ -506,6 +507,70 @@ def test_a_jobs_worker_card_names_its_job_and_a_quiet_one_shows_its_one_line_res
     plain = {k: v for k, v in row.items() if k != "job"}
     assert card(plain, end(quiet=True)) == [f"{W.DONE} worker finished clean", *whole, "-# done in 3 min", saved]
     assert card(plain)[-1] == "-# worker abc123, 3 min of 15" and card({**plain, "job": None})[-1] == card(plain)[-1]
+
+
+# how Discord reads a text's code marks, in its order: an escape, a code block, inline code. Written apart from words.CODE, so
+# the card is held to the app's rule and never to its own.
+READS = [re.compile(x, re.I) for x in (r"\\[^0-9A-Za-z\s]", r"```(?:[a-z0-9_+\-.#]+?\n)?\n*[^\n][\s\S]*?\n*```", r"(`+)[\s\S]*?[^`]\1(?!`)")]
+
+
+def as_code(text):
+    """What Discord shows of `text` as code, each piece with its marks, and how many marks it leaves as they are."""
+    at, code, left = 0, [], 0
+    while at < len(text):
+        m = next((m for x in READS if (m := x.match(text, at))), None)
+        code += [m[0]] if m and m[0][0] == "`" else []
+        left += not m and text[at] == "`"
+        at = m.end() if m else at + 1
+    return code, left
+
+
+def test_a_worker_cards_line_closes_its_own_code_so_a_cut_never_turns_the_lines_under_it_into_code():
+    """2026-12-23: two workers' results held a quote in code marks and the card's cut took the mark that closed it, so the one
+    left open paired with the next on the card, the report line's: the checklist, the time and "report saved" all read as code.
+    A checklist row cut inside its code did the same to the rows after it. Each line closes its own code now, before the
+    "...", and code the break between a result's two lines falls in is closed before it and opened again after it."""
+    row = {"id": "abc123", "cap": 900.0, "started": 1000.0, "account": "one", "report": "/w/abc123/REPORT.md",
+           "tasks": "/w/abc123/TASKS.md", "room": "r"}
+    items, saved = [(True, "read `drafts.md`"), (False, "run `tool check --every --fast` on both"), (False, "name one")], "`yerk worker report abc123`"
+    quote = "`Rain first, then sun along the whole coast until Sunday` / `Bring a coat on Saturday`"
+
+    def card(result="", **more):
+        e = {"exit": "done", "finished": 1181.0, "result": result, "has_report": True, "result_code": "success"} if result else None
+        text = workers.card_text({**row, **more}, items, e, now=1185.0)
+        assert all(W.width(x) <= W.PHONE for x in text.splitlines()), text
+        code, left = as_code(text)
+        assert not left and not [x for x in code if "\n" in x], text                          # no line's code runs on into the next
+        return text.splitlines(), code
+    rows = ["`drafts.md`", "`tool check --every --fast`"]
+    lines, code = card(f"Pick: A with two words added, 7.5 of 10, CLEAR: {quote}")             # opened on the second line, cut there
+    assert lines == [f"{W.WORKING} worker finished, 1 of 3 ticked", "Pick: A with two words added, 7.5 of 10,", "CLEAR: `Rain first, then sun along`...",
+                     f"{W.DONE} read `drafts.md`", f"{W.WAITING} run `tool check --every --fast` on both", f"{W.WAITING} name one",
+                     "-# done in 3 min", f"-# report saved: {saved}"]
+    assert code == ["`Rain first, then sun along`", *rows, saved]
+    lines, code = card(f"Pick: 1, 7.5 of 10, CLEAR: {quote}")                                  # opened on the first, cut on the second
+    assert lines[1:3] == ["Pick: 1, 7.5 of 10, CLEAR: `Rain first,`", "`then sun along the whole coast until`..."] and code[2:] == [*rows, saved]
+    assert card("The check `tool check --every --fast` passes on both")[0][1:3] == ["The check `tool check --every --fast`", "passes on both"]
+    assert card(f"`{'x' * 60}` is the one")[0][1:3] == [f"`{'x' * 37}`...", "is the one"]           # closed in a word the cut took the end of
+    assert card("The name in the file has two marks ``as the `raw` key`` now")[0][1:3] == ["The name in the file has two marks `as`", "``the `raw` key`` now"]
+    items[1] = (False, "run `tool check --every --fast --quiet` on both")
+    for lines, code in (card(), card("Both read"), card(waiting=1, line=2)):                    # a cut row: running, settled, in line
+        assert [x for x in lines if "run " in x][0][2:] == "run `tool check --every --fast`..." and code[:2] == rows, lines
+
+
+def test_a_line_of_any_code_marks_closes_what_it_opens_and_one_that_does_reads_as_it_was():
+    """Every text of up to seven characters made of a mark, a letter, a space and a backslash, as one line and wrapped in four
+    columns with a row of whole code under it: Discord's own reading leaves no mark over and no code over a line's end, the
+    words stay, and a line that closed its own code is not touched. The longest run a checklist file can hold is read once."""
+    for text in ("".join(x) for k in range(8) for x in itertools.product("`a \\", repeat=k)):
+        one = W.closed(text)
+        assert as_code(one)[1] == 0 and W.closed(one) == one, (text, one)
+        assert "``" in text or "\\" in text or (one == text) == (text.count("`") % 2 == 0), (text, one)
+        lines = W.wrap(text, 4)
+        code, left = as_code("\n".join([*lines, "`row`"]))
+        assert not left and code[-1] == "`row`" and not [x for x in code if "\n" in x], (text, lines)
+        assert one.replace("`", "").split() == text.replace("`", "").split(), (text, one)
+    assert W.closed(f"{W.DONE} a " + "`" * workers.ROWS_MOST) == f"{W.DONE} a"
 
 
 def settle(s, wid, exit):
