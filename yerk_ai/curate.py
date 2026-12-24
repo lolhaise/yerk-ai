@@ -635,10 +635,26 @@ def bare(said: str) -> str:
     return " ".join(memory.EXAMPLE.sub("", said).split())
 
 
+def common(a: str, b: str) -> int:
+    """How many characters `a` and `b` hold in the same order, gaps allowed (their longest common subsequence, by bits). What
+    SequenceMatcher matches is one such run, so its ratio never counts more, and this takes a thirtieth of its time."""
+    at = dict[str, int]()
+    for i, c in enumerate(a):
+        at[c] = at.get(c, 0) | 1 << i
+    v = full = (1 << len(a)) - 1
+    for c in b:
+        u = v & at.get(c, 0)
+        v = (v + u | v - u) & full
+    return len(a) - v.bit_count()
+
+
 def near(a: str, b: str) -> bool:
-    """Near-duplicate words: the same in nearly the same order, curly quotes read straight."""
-    m = difflib.SequenceMatcher(None, flat(a).lower(), flat(b).lower(), autojunk=False)
-    return m.real_quick_ratio() >= NEAR and m.quick_ratio() >= NEAR and m.ratio() >= NEAR
+    """Near-duplicate words: the same in nearly the same order, curly quotes read straight. ratio() is slow and most pairs of
+    sentences pass the two quick bounds (2026-12-24: the nightly read of 255 lessons ran past the doctor's ten minutes), so
+    common() rules a pair out before it."""
+    a, b = flat(a).lower(), flat(b).lower()
+    m = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    return m.real_quick_ratio() >= NEAR and m.quick_ratio() >= NEAR and 2 * common(a, b) >= NEAR * (len(a) + len(b)) and m.ratio() >= NEAR
 
 
 def ids(x: str) -> set[str]:
@@ -663,7 +679,7 @@ LEAD_IN = frozenset("a an the any its their his her your my our this that these 
 
 def says(t: str, x: str) -> bool:
     """`x` (lower case, quotes straight) holds `t`: a word or phrase whole, or its plural; a mark or code anywhere."""
-    return bool(re.search(rf"(?<![\w-]){re.escape(t)}(?:e?s)?(?![\w-])", x)) if t[:1].isalnum() and t[-1:].isalnum() else t in x
+    return t in x and (not (t[:1].isalnum() and t[-1:].isalnum()) or bool(re.search(rf"(?<![\w-]){re.escape(t)}(?:e?s)?(?![\w-])", x)))
 
 
 def tokens(text: str) -> set[str]:

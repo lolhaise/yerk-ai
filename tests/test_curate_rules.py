@@ -2,7 +2,10 @@
 condensations and promotions are proposed into a numbered file, never applied. The owner's --apply writes them, backed up and fitted
 to each file's line, refuses one that would pass it or that runs without its backup, and undo puts the files back byte-identical;
 the machine room's card holds ten at most, goes once a day and says nothing at none. Example values only (decision 22)."""
+import difflib
 import json
+import random
+import re
 import shutil
 import stat
 from datetime import datetime, timezone
@@ -645,3 +648,57 @@ def test_a_keep_holds_the_checks_it_names_so_a_check_tightened_after_the_owners_
     assert lessons.kept(s.root)["quote-a-day"] == (DAY, q["hash"], "no reason, summary")       # the earlier keep's check held too
     assert [x for x in doctor.store_read(priv, state, s)[0]["lessons"] if x[0] == at] == []
     assert lessons.keep_row(s.root, "quote-a-day", DAY, "0" * 12, ["long"]) == f"quote-a-day\t{DAY}\t{'0' * 12}\tlong"   # other words: its own
+
+
+def lcs(a, b):
+    """The longest common subsequence the slow way: what curate.common has to count."""
+    row = [0] * (len(b) + 1)
+    for x in a:
+        was = row[:]
+        for j, y in enumerate(b, 1):
+            row[j] = was[j - 1] + 1 if x == y else max(was[j], row[j - 1])
+    return row[-1]
+
+
+def sentences():
+    """Pairs of sentences from the same to nothing alike, many of them close to the line near() draws, always the same ones."""
+    rng, words_ = random.Random(24), "say hello by name since a cold open reads rude and the photo goes inline never as file it sits unopened".split()
+    for n in range(300):
+        a = rng.choices(words_, k=rng.randint(3, 14))
+        b = [w for w in a if rng.random() > n / 600] + rng.choices(words_, k=rng.randint(0, 5))
+        yield " ".join(a), " ".join(b if n % 3 else rng.sample(b, len(b)))
+
+
+def test_common_counts_the_longest_run_in_order_and_never_less_than_a_matcher_matches():
+    rng = random.Random(7)
+    made = [tuple("".join(rng.choices("abc é\U0001F534", k=rng.randint(0, 30))) for _ in "ab") for _ in range(300)]
+    for a, b in [("", ""), ("", "a"), ("a", ""), ("abc", "abc"), ("ab", "ba"), ("a" * 200, "a" * 90), *made, *sentences()]:
+        assert curate.common(a, b) == curate.common(b, a) == lcs(a, b)
+        assert sum(m.size for m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()) <= curate.common(a, b)
+
+
+def test_near_says_what_the_plain_ratio_says_on_both_sides_of_its_line_and_on_it():
+    said = []
+    for a, b in [("", ""), ("", "x"), ("abcd", "abce"), ("abcd", "abef"), ("Say \u201chello\u201d", 'say "Hello"'), *sentences()]:
+        plain = difflib.SequenceMatcher(None, curate.flat(a).lower(), curate.flat(b).lower(), autojunk=False).ratio()
+        assert curate.near(a, b) is (plain >= curate.NEAR), (a, b, plain)
+        said.append(plain)
+    assert curate.NEAR in said and sum(x >= curate.NEAR for x in said) > 40 and sum(0.6 < x < curate.NEAR for x in said) > 40
+
+
+def test_two_sentences_of_the_same_letters_in_another_order_never_reach_the_slow_ratio(monkeypatch):
+    a = "Name the soup first, then the bread, then the price on its own line, since a guest reads the card from the top."
+    b = "The price is on a card of its own, so the top line has the bread, then the soup: read the guest that line first."
+    m = difflib.SequenceMatcher(None, a.lower(), b.lower(), autojunk=False)
+    assert m.real_quick_ratio() >= curate.NEAR and m.quick_ratio() >= curate.NEAR > m.ratio()      # the two quick bounds let it by
+    monkeypatch.setattr(difflib.SequenceMatcher, "ratio", lambda self: pytest.fail("the slow ratio was asked"))
+    assert curate.near(a, b) is False
+
+
+def test_says_finds_a_word_whole_or_its_plural_and_a_mark_anywhere():
+    for t, x, want in [("cat", "the cat sat", True), ("cat", "two cats", True), ("box", "two boxes", True), ("cat", "concatenate", False),
+                       ("cat", "a cat-flap", False), ("cat", "a dog", False), ("cat", "concatenate the cat", True), ("a.b", "axb", False),
+                       ("a.b", "see a.b", True), ("\U0001F534", "x\U0001F534y", True), ("[why]", "a[why]b", True), ("[why]", "why", False), ("", "x", True)]:
+        assert curate.says(t, x) is want, (t, x)
+        plain = bool(re.search(rf"(?<![\w-]){re.escape(t)}(?:e?s)?(?![\w-])", x)) if t[:1].isalnum() and t[-1:].isalnum() else t in x
+        assert plain is want, (t, x)
