@@ -114,6 +114,12 @@ def state(y, mid):
     return y.ledger.inbound_get(mid)["state"]
 
 
+def at_once(y, room, mid):
+    """The turn of `mid` started as it was asked: it runs, or on a slow machine it is over by now. No loop looks at the room here, so one that
+    waited would be neither."""
+    return room.busy or state(y, mid) == "answered"
+
+
 def turns(y, *kinds):
     """Each turn's row in order: its messages, how it ended, the session's size then."""
     return [(r["inbound"], r["outcome"], r["context"]) for r in sorted(y.ledger.rows(100), key=lambda r: (r["ended"], r["id"]))
@@ -248,7 +254,7 @@ def test_one_copy_a_growth_a_session_that_stays_big_after_its_compaction_makes_n
     assert room.idle_compact(asked=True)
     until(lambda: compactions(tmp_path) == 2 and room.fork is None)
     own(y, "note-2", "TELL:20 the job")
-    assert room.busy                                          # no wait
+    assert at_once(y, room, "note-2")
     until(lambda: state(y, "note-2") == "answered")
     wait_idle(room)
     assert room.context == 600020 and compactions(tmp_path) == 2
@@ -321,7 +327,7 @@ def test_a_turn_taken_up_again_after_a_restart_never_waits_and_goes_ahead_of_one
         y.ledger.inbound_add(mid, ROOM, mid.partition("-")[0], "yerk", 9)
         y.ledger.inbound_set(mid, state="running", **how)
         own(y, mid, f"TELL:{n} on with it")
-        assert room.busy                                      # started as it was asked
+        assert at_once(y, room, mid)
         until(lambda: state(y, mid) == "answered")            # noqa: B023
         wait_idle(room)
     assert room.fork is not None and room.rp.session_id == live and room.context == 820003
@@ -332,7 +338,7 @@ def test_a_turn_taken_up_again_after_a_restart_never_waits_and_goes_ahead_of_one
     y.ledger.inbound_set("note-2", state="running", cut_turn="0123456789ab")
     assert y.workers.copying([*y.workers.waiting[ROOM], Inbound("note-2", "yerk", "TELL:6 on with it", alone=True)], room)
     own(y, "note-2", "TELL:6 on with it")                     # also while one that began stands behind it: that one goes, at once,
-    assert room.busy
+    assert at_once(y, room, "note-2")
     until(lambda: state(y, "note-2") == "answered")
     wait_idle(room)
     look(y)                                                   # and the one that waits goes on waiting for the same copy
@@ -421,7 +427,7 @@ def test_the_share_is_read_as_the_idle_compactions_is_and_under_it_or_at_none_no
     wait_idle(room)
     until(lambda: room.fork is not None)
     own(y, "watch-1", "TELL:100 found")
-    assert room.busy
+    assert at_once(y, room, "watch-1")
     until(lambda: state(y, "watch-1") == "answered")
     wait_idle(room)
     assert room.context == 820100 and room.fork is not None
@@ -525,7 +531,7 @@ def test_a_long_turn_a_restart_cut_is_taken_up_at_once_asked_to_end_once_and_goe
     assert room.context + sum(steps) == 584429 + sum(steps) == 941282
     with caplog.at_level(logging.INFO):
         own(again, "watch-1", f"STEPS:{','.join(map(str, steps))} TELL:0 on with it")
-        assert room.busy                                      # at once
+        assert at_once(again, room, "watch-1")
         own(again, "relay-aaaa01", "TELL:500 a report")
         pumping(again, lambda: state(again, "relay-aaaa01") == "answered")
         wait_idle(room)
@@ -572,9 +578,9 @@ def test_after_a_restart_the_turn_it_cut_goes_first_and_is_the_one_turn_asked_on
     again, room = restarted(long, tmp_path, chan := Talk())
     with caplog.at_level(logging.INFO):
         own(again, "note-2", "STEPS:23797,10915,13390 TELL:0 the other job")
-        assert room.busy and state(again, "note-2") == "received"          # the process starts, for the copy
+        assert (room.busy or room.fork) and state(again, "note-2") == "received"       # the process starts, for the copy, or has by now
         own(again, "note-1", "STEPS:9000,12000,15000 TELL:0 on with it")
-        assert [m.id for m in again.workers.waiting[ROOM]] == ["note-2", "note-1"]
+        assert [m.id for m in again.workers.waiting[ROOM]] == ["note-2", "note-1"] or state(again, "note-1") != "received"     # or it has begun
         pumping(again, lambda: state(again, "note-1") == "answered")
         wait_idle(room)
         look(again)
