@@ -582,9 +582,9 @@ IN_LINE_PEOPLE = "{nth} in line for an account"      # a worker's card in a room
 WAITING_PC, PC_ROOM = "waiting for room on the PC", "starts by itself when the PC has room"
 PAST_NOW = "started past the PC's hold, as asked"   # a start given `now` (the tool, `yerk worker start --now`, a job marked `now`)
 WORKER_MOVED = "{was} was busy with {by}, so it started on {to}"   # its account full for its kind, another free (Workers.start, next_in_line)
-WORKER_PAST_LINE = "{was} was busy with {by}, so it started on {to} past the line, on the owner's word"   # given `now`, every account full
+WORKER_PAST_LINE = "{was} was busy with {by}: started on {to} past the line, on the owner's word"   # given `now`, every account full
 WORKER_PAST_SHORT = "{was} was busy with {by}, so it started on {to} past the line, as a short check with no card does"
-WORKER_PAST_JOB = "{was} was busy with {by}, so it started on {to} past the line, as its job is set to"   # a job marked `now` (Jobs.fire)
+WORKER_PAST_JOB = "{was} was busy with {by}: started on {to} past the line, as its job says"   # a job marked `now` (Jobs.fire)
 PAST_MOST = "started past the hold after {span}"     # held past [workers] hold_most
 WORKER_HOLD_REFUSED = NOT_DONE + " {key} {path} is not used, so no worker's start waits on it: {why}"   # once a daemon run
 

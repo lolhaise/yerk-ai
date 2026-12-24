@@ -190,7 +190,7 @@ def test_t9_every_account_full_a_start_given_now_starts_at_once_on_the_one_with_
     by = f"{on['red-acct']['id']} and {first['id']}"
     line = W.WORKER_PAST_LINE.format(was="red-acct", by=by, to="blue-acct")
     assert second["account"] == "blue-acct" and second["moved"] == line and launched_on(y, second["id"]) == ("blue-acct",) * 3
-    assert line == f"red-acct was busy with {by}, so it started on blue-acct past the line, on the owner's word"
+    assert line == f"red-acct was busy with {by}: started on blue-acct past the line, on the owner's word"
     assert says(cards, second["id"], line)
     plain = start(y, "red-acct")                                    # beside it, one not given now: the queue, as before
     waits_as_before(plain, cards, "red-acct")

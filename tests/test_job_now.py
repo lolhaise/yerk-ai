@@ -65,7 +65,9 @@ def test_n1_a_job_marked_now_starts_its_worker_at_once_with_every_account_busy_a
     assert rc == 0 and row and not row["waiting"] and units(p) == [*long, row["id"]], f"a job marked now waited in a line ({run}, {row})"
     first = p.y.accounts[0].name
     line = words.WORKER_PAST_JOB.format(was=first, by=long[0], to=first)
-    assert row["moved"] == line == f"{first} was busy with {long[0]}, so it started on {first} past the line, as its job is set to"
+    assert row["moved"] == line == f"{first} was busy with {long[0]}: started on {first} past the line, as its job says"
+    for said in (words.WORKER_PAST_JOB, words.WORKER_PAST_LINE):       # whole on a phone's two lines, the why with it
+        assert not [x for x in words.wrap(said.format(was="four", by="0a1b2c", to="five")) if x.endswith("...")], said
     shown = card_of(ops, row["id"]).splitlines()
     assert shown[1:1 + len(words.wrap(line))] == words.wrap(line), shown
     assert json.loads((Path(row["staging"]) / "worker.json").read_text())["asked"]["now"] is True and row["job"] == "tally"
