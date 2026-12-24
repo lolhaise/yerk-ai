@@ -60,10 +60,7 @@ def y(tmp_path, monkeypatch):
         d.sent.append(text)
         return real(self, text)
     monkeypatch.setattr(RoomProcess, "send", send)
-    yield d
-    end = time.time() + 10                                    # a copy still compacting as a test ends says so in the log of no other
-    for x in [x for x in threading.enumerate() if x.name.startswith(("room-", "compact-", "precompact-"))]:
-        x.join(max(end - time.time(), 0))
+    return d
 
 
 @pytest.fixture
@@ -436,7 +433,7 @@ def test_with_the_setting_off_the_ten_turns_run_and_the_session_is_compacted_wit
     with caplog.at_level(logging.INFO):
         say(y, room, "1", "CONTEXT:878889 the long job")
         wait_idle(room)
-        until(lambda: room.fork is not None)
+        until(lambda: compactions(tmp_path) == 1)             # the copy compacts as the ten begin: dropped before that, it never would
         live = room.rp.session_id
         for mid, n in TEN.items():
             own(y, mid, f"TELL:{n} {mid}")
@@ -964,7 +961,7 @@ def test_what_a_turn_left_outlives_a_restart_waiting_or_cut_and_starts_ahead_of_
     assert room.context == SMALL + 3000
     room.copy_first_at = 0.1                                  # even were it a big session: one that was cut never waits
     asyncio.run(third.workers.reattach())
-    assert room.busy
+    assert room.busy or len(third.sent) > began               # started there, and on a slow machine over by now: no loop runs to start it later
     until(lambda: len(third.sent) > began)
     assert GOES_ON in third.sent[began] and "your reply to this was cut by a restart" in third.sent[began] and room.rp.session_id == live
     paced(9)

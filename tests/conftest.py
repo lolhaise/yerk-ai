@@ -8,12 +8,15 @@ Every test's ability finds each program its `programs` names, a stand-in in a fo
 box has (a test of the lookup gives its own folder). No test starts the box's own sweep, which a worker's start does with the workers'
 disk nearly full (a test of that start gives its own systemd). Every test's hand runs as the test's own child, never a unit of the box's
 systemd (Hands below): it outlives the daemon object as a unit outlives yerkd, and any still running ends with the test. Every test's
-yerkd was handed no memory group: none is made for a room in the box's own cgroup tree (tests/test_cgroups.py makes up a tree)."""
+yerkd was handed no memory group: none is made for a room in the box's own cgroup tree (tests/test_cgroups.py makes up a tree). No test
+ends before the turns and the copies its rooms still run (rooms_over): what one says goes into no other test's output."""
 import contextlib
 import gc
 import os
 import signal
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -43,6 +46,24 @@ def descriptors():
         many = False
     if many:
         gc.collect()
+
+
+ROOMS_OVER = 10                                          # seconds a room's turn may run on past its test
+
+
+@pytest.fixture(autouse=True)
+def rooms_over(monkeypatch):
+    """A turn, a copy or a side question a test's room still runs as the test ends is waited for (ROOMS_OVER) before the test's patches
+    are taken off, and one that runs on past that is the test's own failure, by its name. Each goes on in a thread of its own, and what it
+    says would stand in the output of whichever test comes next. `monkeypatch` is asked for so that this ends first, the stand-in for
+    Claude Code still in place."""
+    before = set(threading.enumerate())
+    yield
+    end = time.monotonic() + ROOMS_OVER
+    mine = [t for t in threading.enumerate() if t not in before and t.name.startswith(("room-", "compact-", "precompact-", "side-"))]
+    for t in mine:
+        t.join(max(end - time.monotonic(), 0))
+    assert not (left := sorted(t.name for t in mine if t.is_alive())), f"left running by the test: {', '.join(left)}"
 
 
 @pytest.fixture(autouse=True)

@@ -590,24 +590,26 @@ class RoomProcess:
                 raise RuntimeError(f"room {self.spec.room}: its bound session was made for another audience: no copy of it is made")
             log.info("room %s: who it answers changed: a new session", self.spec.room)
             row = None
+        made = self.session_id                    # a copy's, given as the room made it (Room._fork_off): never the live one's meanwhile
         if resume:
-            self.resume_arg, self.session_id = resume, Path(resume).stem if resume.endswith(".jsonl") else resume
+            self.resume_arg, sid = resume, Path(resume).stem if resume.endswith(".jsonl") else resume
         elif row:
-            self.session_id = str(row["session_id"])
+            sid = str(row["session_id"])
             # Claude Code searches only its own account's projects folder for an id, and a session resumed by path goes
             # on writing where its transcript was: a transcript outside this account's folder (a hop, a room put on another
             # account, and every start after) resumes by its absolute path (restart test R1); one inside it, by id.
             path = str(row.get("transcript") or "")
-            self.resume_arg = path if path and Path(path).parent != self.projects and os.path.isfile(path) else self.session_id
+            self.resume_arg = path if path and Path(path).parent != self.projects and os.path.isfile(path) else sid
         else:
-            self.resume_arg, self.session_id = None, str(uuid.uuid4())
-        began = self.session_id if self.resume_arg else ""          # a session resumed or copied: the one whose start it keeps
+            self.resume_arg, sid = None, str(uuid.uuid4())
+        began = sid if self.resume_arg else ""          # a session resumed or copied: the one whose start it keeps
         if fork:
             if not self.resume_arg:
                 raise RuntimeError(f"room {self.spec.room}: no bound session to copy")
-            self.fork_of, self.session_id = self.resume_arg, str(uuid.uuid4())
-            self.settings_path = self.room_dir / f"settings-{self.session_id}.json"   # a copy dropped as it launches never writes its
+            self.fork_of, sid = self.resume_arg, made or str(uuid.uuid4())
+            self.settings_path = self.room_dir / f"settings-{sid}.json"   # a copy dropped as it launches never writes its
             # older wall over what the room's next process is launched with
+        self.session_id = sid
         # a resumed session's totals come back with it, so its first turn is measured from its newest row's; a copy's, unknown
         self.spent = 0.0 if not self.resume_arg else None if fork or not self.ledger else self.ledger.last_spent(self.session_id)
         (self.state / "locks").mkdir(parents=True, exist_ok=True)

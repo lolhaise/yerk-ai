@@ -81,7 +81,7 @@ def said(body: Any, status: int = 200, headers: dict[str, str] | None = None) ->
 def slow(wait: float, again: bool = True) -> web.Response:
     """Discord's own 429. `Via` makes a Discord library wait `retry_after` seconds and ask again; without it the call fails at once, as it
     should for a long pause, where every call of the install would hang."""
-    wait = math.ceil(wait * 1000) / 1000
+    wait = math.ceil(round(wait * 1000, 3)) / 1000        # to the next whole millisecond; the clock's last bits are none: 0.2 s is said 0.2, not 0.201
     return said({"message": "You are being rate limited.", "retry_after": wait, "global": False}, 429,
                 {"Retry-After": str(math.ceil(wait)), **({"Via": "1.1 yerk-relay"} if again else {})})
 

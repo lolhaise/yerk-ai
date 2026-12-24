@@ -377,22 +377,21 @@ def test_stop_during_an_account_hop_starts_nothing_on_the_next_account(y, tmp_pa
 
 def test_stop_during_a_rerun_wait_ends_the_turn_at_once(y, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
-    waiting, real_wait = threading.Event(), y.failures.rerun_wait
+    inside, real_wait = threading.Event(), y.failures.rerun_wait
 
-    def rerun_wait(n):                                        # an overloaded reply: rerun in 5 s
-        waiting.set()
-        return 5.0 if n == 0 else real_wait(n)
-    monkeypatch.setattr(y.failures, "rerun_wait", rerun_wait)
+    class Halt(threading.Event):
+        def wait(self, timeout=None):
+            inside.set()
+            return super().wait(timeout)
+    monkeypatch.setattr(y.failures, "rerun_wait", lambda n: 3600.0 if n == 0 else real_wait(n))   # an overloaded reply: rerun in an hour
     dc, room, chan = wire(y)
+    room.halt = Halt()
     written, real_write = [], room._write
     monkeypatch.setattr(room, "_write", lambda m, recap=None: (written.append(m.id), real_write(m, recap)))
     say(y, room, "1", "FIXTURE:overloaded hello")
-    assert waiting.wait(20)
-    time.sleep(0.3)                                           # inside the wait
-    t = time.time()
+    assert inside.wait(20)
     assert slash(dc, "stop") == [("message", f"{words.DONE} {words.STOP_DONE}", True)]
-    wait(lambda: not room.busy)
-    assert time.time() - t < 1                                # not at the end of the 5 s
+    wait(lambda: not room.busy)                               # the hour is never waited out
     assert written == ["1"] and y.ledger.inbound_get("1")["state"] == "stopped"   # never written again
     assert words.STOPPED in chan.cards[-1] and [r["outcome"] for r in y.ledger.rows()] == ["error"]
 

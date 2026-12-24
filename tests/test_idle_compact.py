@@ -377,7 +377,7 @@ def test_a_message_sent_during_yerk_room_compact_is_answered_right_after_it(y, t
     done = []
     t = threading.Thread(target=lambda: done.append(room.compact_now()))
     t.start()
-    time.sleep(0.5)
+    started(tmp_path)
     assert say(y, room, "2", "are you there?") == "queued"
     t.join(10)
     wait_idle(room, timeout=10)
@@ -533,7 +533,8 @@ def gate(monkeypatch):
             opened.wait(20)
         return t
     monkeypatch.setattr(RoomProcess, "read_turn", read_turn)
-    return opened
+    yield opened
+    opened.set()                                              # a copy still held as a test ends, or fails, waits out no clock of its own
 
 
 def owners_window(y):
@@ -545,6 +546,29 @@ def owners_window(y):
 
 def echoed(chan, i):
     return chan.replies[i].removeprefix("echo: ")
+
+
+def test_a_copy_has_its_own_id_from_the_moment_the_room_holds_it(y, tmp_path, monkeypatch):
+    """A thread of the copy's own starts it, on a busy machine a good while after the turn that made it has ended. Until then who read
+    the room's copy found an empty id, and for an instant the live session's; it is made with the copy now."""
+    band(y)
+    up, start = threading.Event(), RoomProcess.start
+
+    def held(self, *a, **k):
+        if k.get("fork"):
+            up.wait(20)
+        return start(self, *a, **k)
+    monkeypatch.setattr(RoomProcess, "start", held)
+    room = y.add_room(ROOM, Chan())
+    say(y, room, "1", "CONTEXT:195000 hello")
+    wait_idle(room)
+    live, copy, proc = room.rp.session_id, room.fork.session_id, room.fork.proc
+    up.set()
+    until(lambda: room.fork is None and compactions(tmp_path) == 1)
+    assert proc is None and copy and copy != live and room.rp.session_id == copy == bound(tmp_path)      # read before its start, its own to the end
+    argv = json.loads((tmp_path / "argv.jsonl").read_text().splitlines()[-1])["argv"]
+    assert "--fork-session" in argv and argv[argv.index("--session-id") + 1] == copy
+    room.rp.close()
 
 
 def test_nine_quick_turns_keep_one_copy_which_the_room_takes_at_a_turns_end_its_tail_given_once_and_nothing_waits(y, tmp_path, gate, caplog):

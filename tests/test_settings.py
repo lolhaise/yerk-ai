@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
+from test_room import until
 
 from yerk_ai import cli, config, words, workers
 from yerk_ai.accounts import Account, Cooldowns
@@ -93,7 +94,7 @@ def test_the_switch_waits_for_the_turn_to_end_then_the_same_session_resumes_on_t
     chan = Chan()
     room = y.add_room(ROOM, chan)
     say(y, room, "1", "SLOW hello")
-    time.sleep(0.4)                                                    # the turn is running
+    until(lambda: room.reading)                                        # the turn is running
     first = room.rp
     assert ask(y, "sonnet", "low") == {"ok": True, "line": "next reply: Sonnet 5.6, low thinking"}
     assert room.rp is first and first.alive() and first.spec.model == "claude-fable-5-1"    # never mid-turn
@@ -343,7 +344,7 @@ def test_an_account_switch_lands_between_turns_and_its_line_says_what_the_next_m
     chan = Chan()
     room = y.add_room(ROOM, chan)
     say(y, room, "1", "SLOW hello")
-    time.sleep(0.4)                                                    # the turn is running
+    until(lambda: room.reading)                                        # the turn is running
     first = room.rp
     t = tmp_path / "cfg1" / "projects" / "work" / f"{first.session_id}.jsonl"
     t.parent.mkdir(parents=True)

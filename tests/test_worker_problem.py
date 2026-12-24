@@ -319,9 +319,9 @@ def test_a_room_sees_no_path_in_a_problem_whatever_is_before_it():
 @pytest.mark.parametrize("made", ["password is" + " " * 60_000 + "x", "eyJ" * 20_000, "password is \x00" * 5_000, "/a" * 30_000],
                          ids=["spaces", "one word", "breaks", "slashes"])
 def test_a_line_made_to_slow_the_masker_is_read_at_once_since_the_daemons_loop_waits_for_it(made):
-    t0 = time.monotonic()
+    t0 = time.thread_time()
     kind, what, at = workers.filed(json.dumps({"what": made, "kind": "tool"}), 0, 5)
-    assert time.monotonic() - t0 < 1 and kind == "tool" and what and at == 5
+    assert time.thread_time() - t0 < 1 and kind == "tool" and what and at == 5
 
 
 def test_a_text_past_what_the_masker_reads_is_cut_between_two_words_so_no_half_of_a_key_is_left(monkeypatch):

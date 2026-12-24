@@ -55,6 +55,30 @@ def test_{me}():
     (seen / ".{me}").rename(seen / "{me}")
     time.sleep(60)
 '''
+# a room's turn that outlives its test, one that never ends, and the test between them, which reads its own output
+LEFT = '''import threading
+import time
+
+import conftest
+
+
+def turn(does):
+    threading.Thread(target=does, name="room-example", daemon=True).start()
+
+
+def test_a_turn_is_left_running():
+    turn(lambda: (time.sleep(0.3), print("its last words")))
+
+
+def test_the_next_one_reads_its_own_output(capfd):
+    time.sleep(0.6)
+    assert capfd.readouterr().out == ""
+
+
+def test_one_that_never_ends():
+    conftest.ROOMS_OVER = 0.2
+    turn(threading.Event().wait)
+'''
 BUSY = "another whole run of the suite is going here: one at a time; wait for it to end, then run again\n"
 IN = r"in \d+\.\d\ds"
 FRESH = """import pytest
@@ -245,6 +269,16 @@ def test_every_part_runs_at_a_niceness_of_10_or_more_set_by_the_launcher_itself(
                        capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
     assert [int((tmp_path / "seen" / n).read_text().split()[2]) for n in "ab"] == [floor, floor] and floor >= 10
+
+
+def test_a_rooms_turn_a_test_leaves_running_is_over_before_the_next_test_and_one_that_never_ends_is_that_tests_own_error(tmp_path):
+    """conftest's rooms_over, on a planted file of three tests."""
+    shutil.copy(SUITE.with_name("conftest.py"), tmp_path)
+    (tmp_path / "test_left.py").write_text(LEFT)
+    p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_left.py"], cwd=tmp_path, capture_output=True, text=True,
+                       env={**os.environ, "PYTHONPATH": str(SUITE.parents[1])}, timeout=120)
+    assert re.search(rf"3 passed, 1 error {IN}", p.stdout) and p.returncode == 1, p.stdout[-2000:]
+    assert "\nERROR test_left.py::test_one_that_never_ends" in p.stdout and "\nE       AssertionError: left running by the test: room-example\n" in p.stdout
 
 
 def test_the_slow_line_names_only_a_test_main_lacks_at_2_s_or_more_with_its_setup_counted_in(tmp_path):

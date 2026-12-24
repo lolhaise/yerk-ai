@@ -52,7 +52,8 @@ def gate(monkeypatch):
             opened.wait(20)
         return t
     monkeypatch.setattr(RoomProcess, "read_turn", read_turn)
-    return opened
+    yield opened
+    opened.set()
 
 
 def step(tmp_path, n=1):

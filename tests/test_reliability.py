@@ -249,7 +249,9 @@ def test_a_message_the_ledger_cannot_take_is_read_again_once_it_can(tmp_path, mo
         await asyncio.sleep(0.3)                      # still full: read again later
         assert room.got == [] and ROOM_CH in d.retry
         full[0] = False
-        await asyncio.sleep(0.4)
+        async with asyncio.timeout(20):
+            while not room.got or d.retry:            # the next read, whenever it comes
+                await asyncio.sleep(0.01)
     run(go())
     assert [(x.id, x.text) for x in room.got] == [("2", "while the disk was full")] and d.retry == set()
 

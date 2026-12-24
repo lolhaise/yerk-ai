@@ -895,7 +895,9 @@ class Page:
         for at, said in talk[:DIFF_LINES]:   # the owner's talk on the chat too: a comment still typed replaces its line
             last = s.lines[-1] if s.lines else {}
             again = last.get("at") == at and (said.startswith(last["text"]) or last["text"].startswith(said))
-            self._said(s, {**(last if again else {}), "text": said, "kind": "me", "t": round(time.time(), 3), "at": at})
+            self._said(s, {**(last if again else {}), "text": said, "kind": "me", "t": round(time.time(), 3), "at": at}, keep=False)
+        if talk:
+            self._kept(s)                        # once for them all: a write a comment was the whole chat 60 times over, every room waiting
         mid = f"page-{room}-{time.time_ns() // 1000}"
         kept = said_file(self.state, mid)
         try:                                     # before its row: a row a restart finds with none is from before they were kept
@@ -998,7 +1000,7 @@ class Page:
         if (s := self.sheets.get(room)) is None:
             return
         line, ids = {"text": text[:TEXT_MAX], "kind": kind, "t": round(time.time(), 3)}, [m for m in inbound if m]
-        steps = [] if not text.strip() or text.strip() == words.NO_REPLY else [(self._said, line)]
+        steps: list[tuple[Callable[..., None], dict[str, Any]]] = [] if not text.strip() or text.strip() == words.NO_REPLY else [(self._said, line)]
         if self.answers_page(room, ids):
             steps.append((self._bubble, {**line, "answers": ids, "final": final}))
         for step, arg in steps:
@@ -1042,18 +1044,23 @@ class Page:
         self._log(s, {"kind": "bubble", "n": b["n"], "pane": b["pane"], "line": b["line"]})
         self._push(s, {"bubble": shown(b)})
 
-    def _said(self, s: Sheet, line: dict[str, Any]) -> None:
-        """A chat line kept, numbered, written to the room's page folder and shown on every open tab; one whose number the
-        chat already has replaces that line (a comment still being typed)."""
+    def _said(self, s: Sheet, line: dict[str, Any], keep: bool = True) -> None:
+        """A chat line kept, numbered, written to the room's page folder (`keep` off: by the caller, after its last) and shown on every
+        open tab; one whose number the chat already has replaces that line (a comment still being typed)."""
         if "n" not in line:
             line, s.said_n = {**line, "n": s.said_n}, s.said_n + 1
         line = {**line, "parts": rich(line["text"])}           # read here once, for every tab now and each one that opens later
         s.lines = [*[x for x in s.lines if x.get("n") != line["n"]], line][-LINES_KEPT:]
+        if keep:
+            self._kept(s)
+        self._push(s, {"line": line})
+
+    def _kept(self, s: Sheet) -> None:
+        """The chat written whole to the room's page folder, for after a restart."""
         try:
             s.put(CHAT, json.dumps([{k: v for k, v in x.items() if k != "parts"} for x in s.lines], ensure_ascii=False))
         except OSError as e:
             log.warning("page %s: the chat not written: %s", s.room.name, e)
-        self._push(s, {"line": line})
 
     def _push(self, s: Sheet, op: dict[str, Any]) -> None:
         for q in list(s.tabs):

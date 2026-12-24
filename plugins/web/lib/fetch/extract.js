@@ -261,10 +261,11 @@ function inThread(job, ms) {
       end();
       return;
     }
-    const gone = () => end(begun ? null : undefined);
     thread.on("message", (m) => (m.read ? end(m.read) : (begun = true)));
-    thread.on("error", gone);
-    thread.on("exit", gone);
+    // Which of the two a dead thread was is known at its exit alone: Node hands over all it said ahead of that, while its
+    // error can come before the word that it had begun, and a page that ended its thread was then read here, in place.
+    thread.on("error", () => {});
+    thread.on("exit", () => end(begun ? null : undefined));
     watch = setInterval(() => thread.getHeapStatistics?.().then((h) => h.used_heap_size > HEAP_MAX && end(null), () => {}), 250);
   });
 }

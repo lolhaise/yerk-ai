@@ -1,5 +1,6 @@
 """Checks the room runner on a fake Claude Code: a mid-turn message folds into the turn, idle close and resume, the account hop, the empty-reply retry."""
 import json
+import subprocess
 import threading
 import time
 import tomllib
@@ -91,6 +92,14 @@ def wait_idle(room, timeout=20):
     assert not room.busy
 
 
+def until(test, timeout=20):
+    """Waits for the thing itself, never for a time in which it should have come: a busy machine takes longer than any."""
+    end = time.time() + timeout
+    while not test() and time.time() < end:
+        time.sleep(0.01)
+    assert test()
+
+
 def argvs(tmp_path):
     return [json.loads(x) for x in (tmp_path / "argv.jsonl").read_text().splitlines()]
 
@@ -100,7 +109,7 @@ def test_mid_turn_message_folds_into_the_running_turn(env):
     chan = Chan()
     room = make(chan)
     assert send(room, ledger, "1", "SLOW first") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     assert send(room, ledger, "2", "second") == "folded"
     wait_idle(room)
     one, two = room.seen["SLOW first"], room.seen["second"]
@@ -110,6 +119,19 @@ def test_mid_turn_message_folds_into_the_running_turn(env):
     assert a["state"] == b["state"] == "answered" and a["turn_id"] == b["turn_id"] and b["folded"] == 1
     assert chan.cards[0] == f"{words.WORKING} working on it" and "echo" in chan.cards[-1] and not room.folds
     room.rp.close()
+
+
+def test_the_stand_in_takes_in_a_line_that_landed_in_one_read_with_the_first(env):
+    """A test's next message is written while the stand-in Claude Code still starts, on a busy machine: both lines wait for its first read.
+    It looked for the second in the pipe alone and answered without it, so a fold came back as two answers."""
+    _, _, tmp_path = env
+    line = "".join(json.dumps({"type": "user", "message": {"role": "user", "content": x}}) + "\n" for x in ("SLOW first", "second"))
+    p = subprocess.Popen([FAKE, "-p", "--input-format", "stream-json"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=tmp_path)
+    p.stdin.write(line)
+    p.stdin.flush()                                            # one write, and the pipe left open, as a room leaves it
+    first = next(x["result"] for x in map(json.loads, p.stdout) if x["type"] == "result")
+    p.stdin.close()
+    assert first == "echo: SLOW first + second" and [x for x in map(json.loads, p.stdout) if x["type"] == "result"] == [] and p.wait(20) == 0
 
 
 def sent_by(room, ledger, mid, who, text, **kw):
@@ -122,13 +144,13 @@ def test_a_second_persons_message_mid_turn_waits_for_its_own_turn_and_the_first_
     chan = Chan()
     room = make(chan)
     assert sent_by(room, ledger, "1", "alex", "SLOW first") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     assert sent_by(room, ledger, "2", "beta", "second") == "queued"        # another person: never answered in this turn
     wait_idle(room)
     assert [ids for _, ids in chan.replies] == [["1"], ["2"]] and not ledger.inbound_get("2")["folded"]
     assert ledger.inbound_get("1")["turn_id"] != ledger.inbound_get("2")["turn_id"]
     assert sent_by(room, ledger, "3", "alex", "SLOW third") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     assert sent_by(room, ledger, "4", "alex", "fourth") == "folded"        # the same person: folded, as before
     wait_idle(room)
     assert [ids for _, ids in chan.replies][2:] == [["3", "4"]]
@@ -142,7 +164,7 @@ def test_waiting_messages_are_batched_only_while_the_sender_is_the_batchs_first(
     batches, turn = [], room._turn
     room._turn = lambda batch: (batches.append([m.id for m in batch]), turn(batch))[1]     # what the loop hands one turn
     assert sent_by(room, ledger, "1", "alex", "SLOW first") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     for mid, who in (("2", "beta"), ("3", "beta"), ("4", "alex"), ("5", "beta")):     # alex's own: folded, no alex's waiting
         assert sent_by(room, ledger, mid, who, f"from {who}, {mid}") == ("folded" if who == "alex" else "queued")
     wait_idle(room)
@@ -155,11 +177,11 @@ def test_the_harness_and_a_note_keep_their_rules_in_a_room_of_two(env):
     chan = Chan()
     room = make(chan)
     assert sent_by(room, ledger, "1", "alex", "SLOW first") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     assert sent_by(room, ledger, "2", HARNESS, "a line of the harness") == "folded"   # Yerk AI's own folds, as before
     wait_idle(room)
     assert sent_by(room, ledger, "3", "alex", "SLOW third") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     assert sent_by(room, ledger, "4", HARNESS, "a note", alone=True) == "queued"     # a note: a turn of its own, as before
     assert sent_by(room, ledger, "5", "alex", "fifth") == "folded"   # past the note: only one of its own sender holds it back
     wait_idle(room)
@@ -172,7 +194,7 @@ def test_a_persons_message_into_a_turn_with_no_person_in_it_yet_folds_as_before(
     chan = Chan()
     room = make(chan)
     assert sent_by(room, ledger, "1", HARNESS, "SLOW a relay", alone=True) == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     assert sent_by(room, ledger, "2", "alex", "second") == "folded"               # nobody's turn yet: the old rule
     wait_idle(room)
     assert [ids for _, ids in chan.replies] == [["1", "2"]] and ledger.inbound_get("2")["folded"] == 1
@@ -185,7 +207,7 @@ def test_a_message_from_the_watched_channel_folds_with_no_line_ahead_since_its_o
     room = make(chan)
     there = words.SENT_THERE.format(who="the other assistant", channel="elsewhere", quiet=words.NO_REPLY) + "\nwhat about EX-41?"
     assert send(room, ledger, "1", "SLOW first") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     assert send(room, ledger, "2", there) == "folded"
     wait_idle(room)
     assert chan.replies == [(f"echo: SLOW first + {there}", ["1", "2"])] and ledger.inbound_get("2")["folded"] == 1
@@ -199,7 +221,7 @@ def test_messages_queued_during_a_turn_and_merged_by_claude_code_are_all_covered
     chan = Chan()
     room = make(chan)
     assert send(room, ledger, "1", "MERGE first") == "started"
-    time.sleep(0.2)
+    until(lambda: room.reading)
     assert send(room, ledger, "2", "second") == "folded"
     assert send(room, ledger, "3", "third") == "folded"
     wait_idle(room)
@@ -507,7 +529,7 @@ def test_a_message_folded_into_a_turn_that_dies_gets_its_own_turn(env):
     room = make(chan)
     room.turn_timeout = 1.0                                    # its silence window, short
     assert send(room, ledger, "1", "STALL work through every markup") == "started"
-    time.sleep(0.4)
+    until(lambda: room.reading)
     assert send(room, ledger, "2", "hello") == "folded"
     wait_idle(room)
     assert [ids for _, ids in chan.notices] == [["1"]] and chan.replies == [("echo: hello", ["2"])]   # its own turn: no line ahead
@@ -913,8 +935,8 @@ def test_a_message_that_comes_in_while_the_idle_close_waits_for_the_old_process_
     wait_idle(room)
     closer = threading.Thread(target=room.reap_idle, kwargs={"force": True})
     closer.start()
-    time.sleep(0.5)                                  # the close has the process and waits for it, its session still locked
-    assert room.rp is None and closer.is_alive()
+    until(lambda: room.rp is None)                   # the close has the process and waits for it, its session still locked
+    assert closer.is_alive()
     send(room, ledger, "2", "hello again")
     closer.join(10)
     wait_idle(room)

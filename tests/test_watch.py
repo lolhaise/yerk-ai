@@ -113,9 +113,7 @@ def test_a_watched_channel_is_read_as_the_rooms_own_and_never_written_to(tmp_pat
     def answered(text):
         wait(lambda: any(text in m.content for m in own.sent) and not room.busy)
     # a turn: the owner's message in the watched channel with a file that cannot be fetched, a second mid-turn. The fake
-    # holds the turn open until the second line comes (HOLD_OPEN): `reading` is set once the room wrote the first line, maybe
-    # before the fake read it, and SLOW's 1.5 s select then missed a second line that landed in the same read (45 of 911 runs
-    # under load, 2026-11-17)
+    # holds the turn open until the second line comes (HOLD_OPEN)
     go(dc.on_message(Msg(watched, 501, "HOLD_OPEN how was the session", attachments=[Attachment("plan.pdf", fail=True)])))
     wait(lambda: room.reading)
     go(dc.on_message(Msg(watched, 502, "and the bench")))
