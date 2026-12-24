@@ -15,9 +15,10 @@ const JPEG = Buffer.from("a frame's bytes");
 // more, `unreached` frames and `flag(got)` (1: the tab is at about:blank); `drives` false answers that tool as unknown,
 // as a server without it does; `fail(code)` answers it as a page that threw, and `hold(code)` keeps the answer in
 // got.held until the test sends it; the tick's look (CODE.look, the scrolling one too) is answered with `look(got)`, the
-// look's own code last in got.codes; the mouse's code (it names the picture's width, pw) with `point(code)`. Every other line is kept,
+// look's own code last in got.codes; the mouse's code (it names the picture's width, pw) with `point(code)`, and the measure
+// of a picture that came as a file (it gives a picture's first 24 bytes) with `size(code)`. Every other line is kept,
 // and got.order has every message in the order it came, a code as its text; got.raw has each line the client got as it came.
-function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = () => 0, fail = () => false, hold = () => false, look = () => "-", point = () => "ok" } = {}) {
+function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = () => 0, fail = () => false, hold = () => false, look = () => "-", point = () => "ok", size = () => head(800, 600) } = {}) {
   const got = { codes: [], lines: [], toClient: [], raw: [], order: [], held: [] };
   let p;
   const toServer = (line) => {
@@ -32,7 +33,7 @@ function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = ()
     got.order.push(code);
     got.codes.push(code);
     const emptied = code.includes("DOM.getDocument") ? `${count}:${swept}:${unreached}:${flag(got)}` : `${count}`;
-    const out = code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : code === CODE.look?.() || code === CODE.look?.(true) ? `${MARK}:${look(got)}:${MARK}` : code.includes("const pw = ") ? `${MARK}:${point(code)}:${MARK}` : `${MARK}:ok:${MARK}`;
+    const out = isSize(code) ? `${MARK}:${size(code)}:${MARK}` : code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : code === CODE.look?.() || code === CODE.look?.(true) ? `${MARK}:${look(got)}:${MARK}` : code.includes("const pw = ") ? `${MARK}:${point(code)}:${MARK}` : `${MARK}:ok:${MARK}`;
     const result = drives && !fail(code)
       ? { content: [{ type: "text", text: `### Ran Playwright code\n${code}\n### Result\n${JSON.stringify(out)}` }] }
       : { content: [{ type: "text", text: drives ? "### Error\nError: the page threw" : `Tool "${DRIVE}" not found` }], isError: true };
@@ -44,8 +45,8 @@ function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = ()
   return { got, toServer, toClient, bind: (x) => (p = x) };
 }
 
-function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, swept, unreached, flag, fail, hold, now, hand, tick, look, ticks, point, points } = {}) {
-  const s = standIn({ drives, count, swept, unreached, flag, fail, hold, look, point });
+function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, swept, unreached, flag, fail, hold, now, hand, tick, look, ticks, point, points, size } = {}) {
+  const s = standIn({ drives, count, swept, unreached, flag, fail, hold, look, point, size });
   const deps = { tailnet: async () => "", ...(startHand ? { startHand } : {}), ...(page ? { page } : {}), ...(callMs ? { callMs } : {}), ...(now ? { now } : {}), ...(ticks ? { tick: ticks } : {}) };
   const p = proxy({ toClient: s.toClient, toServer: s.toServer, settings, worker, deps, ...(hand === undefined ? {} : { hand }), ...(tick === undefined ? {} : { tick }), ...(points === undefined ? {} : { point: points }) });
   s.bind(p);
@@ -1017,6 +1018,15 @@ const png = (w, h) => {
 };
 const jpeg = (w, h) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xdb, 0, 5, 1, 2, 3, 0xff, 0xc0, 0, 11, 8, h >> 8, h & 255, w >> 8, w & 255, 3]), Buffer.alloc(8)]).toString("base64");
 const shotOf = (data, mimeType = "image/png") => ({ content: [{ type: "text", text: "### Result\nTook the viewport screenshot" }, { type: "image", data, mimeType }] });
+// a picture that came as a file: the answer is words and no picture, the file's link in them; and what the proxy's
+// measure of such a picture gets back, a PNG's first 24 bytes with the size the test names
+const FILED = { content: [{ type: "text", text: "### Result\n- [Screenshot of viewport](shots/page-1.png)\n### Ran Playwright code\nawait page.screenshot({ path: 'shots/page-1.png', scale: 'css', type: 'png' });" }] };
+const head = (w, h) => Buffer.from(png(w, h), "base64").subarray(0, 24).toString("base64");
+const isSize = (code) => code.includes("b.subarray(0, 24)");
+async function filed(p, id, args = {}, result = FILED) {
+  await p.client(call(id, SHOT, args));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id, result }));
+}
 // what CODE.point's code answers on a window `vw` by `vh`, worked out from the numbers in the code itself
 const window_ = (vw, vh) => (code) => {
   const n = (re) => re.exec(code).slice(1).map(Number);
@@ -1112,11 +1122,11 @@ test("M4 the mouse: with no picture of the window yet nothing is pressed, and a 
   await pictured(p, 6, png(800, 600));
   await p.client(call(7, POINT, { x: 5, y: 5 }));
   assert.match(textOf(got.toClient.at(-1)), /^clicked at 5, 5, /);
-  // a newer picture of the window whose answer carries none to read: the older picture's size is not kept for it
-  await p.client(call(8, SHOT, {}));
-  p.server(JSON.stringify({ jsonrpc: "2.0", id: 8, result: { content: [{ type: "text", text: "### Result\nTook the viewport screenshot and saved it" }] } }));
+  // a newer picture of the window whose answer carries one with no size to read: the older picture's size is not kept for it
+  await pictured(p, 8, "bm90IGEgcGljdHVyZQ==", {}, "image/webp");
   await p.client(call(9, POINT, { x: 5, y: 5 }));
   assert.equal(textOf(got.toClient.at(-1)), none);
+  assert.deepEqual(got.codes.filter(isSize), []); // a picture in the answer is no file: nothing is measured for it
   // a picture that failed keeps the one before it
   await pictured(p, 10, png(800, 600));
   await p.client(call(11, SHOT, {}));
@@ -1274,4 +1284,141 @@ rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.
     { jsonrpc: "2.0", id: 3, result: { content: [{ type: "text", text: "clicked Next" }] } },
   ]);
   assert.equal(await code, 0);
+});
+
+test("M11 the mouse: a picture of the window that came as a file, its answer words and no picture, is measured by the proxy's own call as the answer passes, and a point read off it lands scaled to the page", async () => {
+  // the wall: a server started to keep pictures out of its answers saves each to a file and answers with the file's link,
+  // so no answer ever held a size to read, and the mouse placed no point right after a picture was taken
+  const { p, got } = wired({ points: true, point: window_(800, 600), size: () => head(1600, 1200) });
+  const line = JSON.stringify({ jsonrpc: "2.0", id: 1, result: FILED });
+  await p.client(call(1, SHOT, {}));
+  p.server(line);
+  assert.equal(got.raw.at(-1), line); // the answer went on at once, as the very line that came
+  assert.deepEqual(got.codes, [CODE.size()]); // one call of the proxy's own, sent as the answer passed
+  await p.client(call(2, POINT, { x: 300, y: 300 }));
+  assert.deepEqual(got.toClient.at(-1), { jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: `clicked at 150, 150, in the page's own points (the window is 800 by 600 of them, the picture 1600 by 1200). ${SHOT} shows what it did` }] } });
+  assert.equal(got.codes[1], CODE.point({ action: "click", x: 300, y: 300, pw: 1600, ph: 1200 }));
+  assert.deepEqual(got.lines.map((m) => m.params?.name), [SHOT]); // the server was asked for the picture alone as the room's call
+  assert.equal(got.toClient.length, 2); // the measure's answer reached no client
+  // the measure's code: the window's picture as the server takes its own, and its first 24 bytes alone come back
+  const code = CODE.size();
+  assert.match(code, /^async \(page\) => \{/);
+  assert.ok(code.includes('const b = await page.screenshot({ type: "png", scale: "css", timeout: 10000 });') && code.includes('b.subarray(0, 24).toString("base64")'), code);
+  assert.ok(!code.includes(MARK) && code.split("toString(").length === 2, code); // nothing else of the picture is made into text
+  assert.ok(CODE.size("device").includes('scale: "device"'));
+  for (const odd of ["css", undefined, null, 7, `device" }); await page.close(); ({ x: "`]) assert.equal(CODE.size(odd), code); // no word of a room's reaches the code
+  // a call that asks for the screen's own pixels is measured the same way, and one that names its file comes as a file from any server
+  await filed(p, 3, { scale: "device" });
+  await filed(p, 4, { filename: "board.png", type: "png" });
+  assert.deepEqual(got.codes.slice(2), [CODE.size("device"), code]);
+  // the file's link as an item of its own beside the words is a file too: words and no picture
+  const linked = wired({ points: true, point: window_(800, 600) });
+  await filed(linked.p, 1, {}, { content: [{ type: "text", text: "### Result\nSaved the screenshot of the viewport" }, { type: "resource_link", uri: "file:///shots/page-1.png", name: "page-1.png" }] });
+  assert.deepEqual(linked.got.codes, [code]);
+  // a fullPage picture or one element's that came as a file is no picture of the window: nothing is measured for it
+  await filed(p, 5, { fullPage: true });
+  await filed(p, 6, { element: "the board", target: "e7" });
+  assert.equal(got.codes.length, 4);
+  // the newest picture counts, whichever way it came: one in the answer after one in a file, and a file after that
+  await pictured(p, 7, png(400, 300));
+  await p.client(call(8, POINT, { x: 100, y: 50 }));
+  assert.match(textOf(got.toClient.at(-1)), /^clicked at 200, 100, in the page's own points \(the window is 800 by 600 of them, the picture 400 by 300\)/);
+  await filed(p, 9);
+  await p.client(call(10, POINT, { action: "drag", x: 300, y: 300, to_x: 700, to_y: 500 }));
+  assert.match(textOf(got.toClient.at(-1)), /^pressed at 150, 150, went to 350, 250 in a straight line and let go there, in the page's own points \(the window is 800 by 600 of them, the picture 1600 by 1200\)/);
+  // a window of another shape than the measured picture, and a point off it, are refused as for a picture in the answer
+  const wide = wired({ points: true, point: window_(800, 600), size: () => head(1600, 900) });
+  await filed(wide.p, 1);
+  await wide.p.client(call(2, POINT, { x: 100, y: 100 }));
+  assert.deepEqual(wide.got.toClient.at(-1).result, { content: [{ type: "text", text: `${POINT}: nothing was pressed: the window is 800 by 600 points now and the newest picture of it is 1600 by 900, another shape, so a point on that picture is no point of the window. Take ${SHOT} again and read x and y off the new picture` }], isError: true });
+  await filed(p, 11);
+  await p.client(call(12, POINT, { x: 1700, y: 100 }));
+  assert.deepEqual(got.toClient.at(-1).result, { content: [{ type: "text", text: `${POINT}: nothing was pressed: a point is off the picture, which is 1600 by 1200: x from 0 to 1600 and y from 0 to 1200` }], isError: true });
+});
+
+test("M12 the mouse: a point asked for while the measure is on its way waits for it, and a measure that cannot be taken is said in words with nothing pressed", async () => {
+  const slow = wired({ points: true, point: window_(800, 600), hold: isSize });
+  await filed(slow.p, 1);
+  const going = slow.p.client(call(2, POINT, { x: 400, y: 300 }));
+  await until(() => slow.got.held.length === 1);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(slow.got.toClient.length, 1); // the picture's answer alone: the point waits, nothing pressed or refused yet
+  assert.deepEqual(slow.got.codes.filter((c) => !isSize(c)), []);
+  slow.got.held[0].send();
+  await going;
+  assert.equal(textOf(slow.got.toClient.at(-1)), `clicked at 400, 300, in the page's own points (the window is 800 by 600 of them, the picture 800 by 600). ${SHOT} shows what it did`);
+  const no = (why) => `${POINT}: nothing was pressed: the newest picture of the window came as a file, and its size could not be measured: ${why}. So a point on it cannot be placed: take ${SHOT} of the window again, or give the page's own points with on page`;
+  const cases = [
+    [{ drives: false }, `Tool "${DRIVE}" not found`], // a server without the tool the proxy's own calls go through
+    [{ fail: isSize }, "Error: the page threw"],
+    [{ hold: isSize, callMs: 30 }, "the browser did not answer in 15 s"],
+    [{ size: () => "bm90IGEgcGljdHVyZQ==" }, "the measure gave no size"],
+    [{ size: () => head(0, 600) }, "the measure gave no size"],
+  ];
+  for (const [how, why] of cases) {
+    const { p, got } = wired({ points: true, point: window_(800, 600), ...how });
+    await pictured(p, 1, png(800, 600)); // an older picture with a size: not kept for the newer one that has none
+    await filed(p, 2);
+    await p.client(call(3, POINT, { x: 5, y: 5 }));
+    assert.deepEqual(got.toClient.at(-1), { jsonrpc: "2.0", id: 3, result: { content: [{ type: "text", text: no(why) }], isError: true } }, why);
+    assert.deepEqual(got.codes.filter((c) => c.includes("const pw = ")), [], why); // nothing pressed
+    if (how.hold) continue; // that stand-in answers no code at all
+    // the proxy goes on: a picture in an answer is read as before, and the pointer lands off it
+    await pictured(p, 4, png(800, 600));
+    await p.client(call(5, POINT, { x: 5, y: 5 }));
+    if (how.drives === false || how.fail) continue; // the pointer's own call meets the same server
+    assert.match(textOf(got.toClient.at(-1)), /^clicked at 5, 5, /, why);
+  }
+  // an answer of text alone that is the server's refusal measures nothing and keeps the picture before it
+  const { p, got } = wired({ points: true, point: window_(800, 600) });
+  await pictured(p, 1, png(400, 300));
+  await p.client(call(2, SHOT, {}));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "### Error\nError: the page closed" }], isError: true } }));
+  await p.client(call(3, POINT, { x: 5, y: 5 }));
+  assert.match(textOf(got.toClient.at(-1)), /^clicked at 10, 10, /);
+  assert.deepEqual(got.codes.filter(isSize), []);
+  // an answer with no words in it is no file either: nothing in it, or a link alone
+  await filed(p, 4, {}, { content: [] });
+  await filed(p, 4, {}, { content: [{ type: "resource_link", uri: "file:///shots/page-1.png", name: "page-1.png" }] });
+  assert.deepEqual(got.codes.filter(isSize), []);
+  await p.client(call(5, POINT, { x: 5, y: 5 }));
+  assert.match(textOf(got.toClient.at(-1)), new RegExp(`^${POINT}: nothing was pressed: no picture of the window has come`));
+});
+
+test("M13 the mouse: the measure beside a hand and the tick: no hand starts while it is on its way, none is taken for a picture that came while a hand held the tab, and a reply the tick holds is measured too", async () => {
+  const fake = (o) => ({ link: "http://127.0.0.1:1/#key=k", until: Date.now() + 60000, ended: () => "", end: (w) => o.onEnd(w), close: async () => {} });
+  const slow = wired({ points: true, startHand: async (_page, o) => fake(o), hold: isSize, point: window_(800, 600) });
+  await filed(slow.p, 1);
+  await until(() => slow.got.held.length === 1);
+  await slow.p.client(call(2, HAND, { action: "hand" }));
+  assert.match(textOf(slow.got.toClient.at(-1)), /^browser_hand: another call of this browser's has not answered yet/);
+  assert.equal(slow.p.live(), false);
+  slow.got.held[0].send();
+  await slow.p.client(call(3, POINT, { x: 400, y: 300 }));
+  assert.match(textOf(slow.got.toClient.at(-1)), /^clicked at 400, 300, /);
+  await slow.p.client(call(4, HAND, { action: "hand" })); // the measure answered: the hand starts
+  assert.equal(slow.p.live(), true);
+  // a picture's answer that comes while a hand holds the tab never reached the room: nothing is measured for it
+  let t = 1_000_000;
+  const { p, got } = wired({ points: true, startHand: async (_page, o) => fake(o), now: () => t, point: window_(800, 600), size: () => head(1600, 1200) });
+  await pictured(p, 1, png(800, 600));
+  await p.client(call(2, SHOT, {}));
+  t += ASKED_MS + 1;
+  await p.client(call(3, HAND));
+  assert.equal(p.live(), true);
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 2, result: FILED }));
+  assert.match(textOf(got.toClient.find((m) => m.id === 2)), new RegExp(`^${SHOT} waits: the tab is on the person's screen`));
+  await p.client(call(4, HAND, { action: "take" }));
+  assert.deepEqual(got.codes.filter(isSize), []);
+  await p.client(call(5, POINT, { x: 400, y: 300 }));
+  assert.equal(textOf(got.toClient.find((m) => m.id === 5)), `clicked at 400, 300, in the page's own points (the window is 800 by 600 of them, the picture 800 by 600). ${SHOT} shows what it did`);
+  // with the tick on, as hand-proxy.mjs runs it: the reply is held for the look, the measure is taken beside it, and the reply goes on as it came
+  const ticked = wired({ points: true, tick: true, ticks: FAST, hand: false, point: window_(800, 600), size: () => head(1600, 1200) });
+  await ticked.p.client(call(1, SHOT, {}));
+  ticked.p.server(JSON.stringify({ jsonrpc: "2.0", id: 1, result: FILED }));
+  await until(() => ticked.got.toClient.some((m) => m.id === 1));
+  assert.deepEqual(ticked.got.toClient[0], { jsonrpc: "2.0", id: 1, result: FILED });
+  assert.deepEqual(kinds(ticked.got), [CODE.size(), "look"]);
+  await ticked.p.client(call(2, POINT, { x: 300, y: 300 }));
+  assert.match(textOf(ticked.got.toClient.find((m) => m.id === 2)), /^clicked at 150, 150, in the page's own points \(the window is 800 by 600 of them, the picture 1600 by 1200\)/);
 });

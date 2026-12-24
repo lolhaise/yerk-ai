@@ -614,4 +614,22 @@ for (const { engine, settings, opts } of ENGINES) {
     assert.equal(await point({ action: "click", x: 300, y: 200, count: 2 }), "ok:800:600:300:200:300:200");
     assert.deepEqual((await heard()).twice, [[200, 120]]);
   }));
+
+  // The measure on a real page (CODE.size, the code the proxy sends when a picture of the window came as a file and
+  // its answer holds none to read): the window's own picture taken as a server takes it, of which the first 24 bytes
+  // alone come back. Read as any picture's, they give the size of the picture a server saves of the same window, in the
+  // page's points or the screen's own pixels as the call asked and whatever kind the saved one is; never the whole page's.
+  test(`${engine}: the mouse: the measure of a picture that came as a file is the size of the window's own picture taken the same way, and no more than its first 24 bytes`, opts, () => run(async (page) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.route("**/*", (r) => r.abort());
+    await page.route("https://boards.test/tall", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><p style="height:3000px">Draw</p></body>` }));
+    await page.goto("https://boards.test/tall");
+    for (const scale of ["css", "device"]) {
+      const { got } = await asServer(page, pwLib.CODE.size(scale));
+      assert.equal(Buffer.from(got, "base64").length, 24, scale);
+      const saved = await page.screenshot({ type: "jpeg", quality: 90, scale }); // as a server saves its picture of the window
+      assert.deepEqual(pwLib.pictureSize(got), pwLib.pictureSize(saved.toString("base64")), scale);
+    }
+    assert.deepEqual(pwLib.pictureSize((await asServer(page, pwLib.CODE.size())).got), { w: 800, h: 600 });
+  }));
 }

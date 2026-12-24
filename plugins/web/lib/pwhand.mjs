@@ -31,9 +31,13 @@
 // read from each such answer as it passes (pictureSize; a fullPage picture or one element's never counts) and the point
 // scaled to the page's own points by the window's size, read in the same call, so a picture that came smaller or larger
 // than the window, as from a screen that draws more than one pixel a point, lands where the room saw it; `on: "page"`
-// takes the page's own points as they are. A window of another shape than the picture, or a point off it, is refused in
-// words with nothing pressed. A held pointer goes in a straight line in STEPS even moves, since a page that follows a
-// drag listens for them; nothing in it is made to look like a hand. Refused like any call while a hand holds the tab.
+// takes the page's own points as they are. A picture that came as a file, its answer words and no picture (a server started to keep
+// pictures out of its answers, or a call that named a file), has no size to read there, and the file may be where this
+// proxy cannot open it (a server in a container): the proxy measures it as the answer passes, by one call of its own
+// that takes the window's picture as the server took it and gives back its first 24 bytes alone (CODE.size). A window of
+// another shape than the picture, or a point off it, is refused in words with nothing pressed. A held pointer goes in a
+// straight line in STEPS even moves, since a page that follows a drag listens for them; nothing in it is made to look
+// like a hand. Refused like any call while a hand holds the tab.
 import { challenge, TICK_MS, tickFrame, tickLook, tickOnce, tickShown } from "./browser.mjs";
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 import { hiddenOut } from "./hidden.mjs";
@@ -54,7 +58,7 @@ export const STEPS = 12; // the moves a held pointer makes on its way: a page th
 export const POINT_TOOL = {
   name: POINT,
   description:
-    "Moves, clicks, drags, presses or lets go of this browser's pointer at a point of its current tab, for what no element names: a canvas, a map, a slider, a picture in another site's frame, where browser_click and browser_drag have nothing to hold. Take browser_take_screenshot of the window first (not fullPage, not one element) and read x and y off that picture in its own pixels, from its top left: the point is scaled to the page for you, whatever size the picture came in. on page takes x and y as the page's own points instead, as getBoundingClientRect gives them in the top page. action click (the default) clicks at x, y (button left, right or middle; count 2 for a double click); move puts the pointer there; drag presses at x, y, goes to to_x, to_y in a straight line and lets go; down presses at x, y and up goes to x, y and lets go, for a drag of more than one leg. The answer says where on the page it landed: take the picture again to see what it did, and again after the page scrolled or changed, before the next point is read.",
+    "Moves, clicks, drags, presses or lets go of this browser's pointer at a point of its current tab, for what no element names: a canvas, a map, a slider, a picture in another site's frame, where browser_click and browser_drag have nothing to hold. Take browser_take_screenshot of the window first (not fullPage, not one element) and read x and y off that picture in its own pixels, from its top left: the point is scaled to the page for you, whatever size the picture came in, and whether it came in the answer or as a file you opened. on page takes x and y as the page's own points instead, as getBoundingClientRect gives them in the top page. action click (the default) clicks at x, y (button left, right or middle; count 2 for a double click); move puts the pointer there; drag presses at x, y, goes to to_x, to_y in a straight line and lets go; down presses at x, y and up goes to x, y and lets go, for a drag of more than one leg. The answer says where on the page it landed: take the picture again to see what it did, and again after the page scrolled or changed, before the next point is read.",
   inputSchema: {
     type: "object",
     properties: {
@@ -133,6 +137,10 @@ export const CODE = {
   // the tick's look (browser.mjs tickLook, its in-page functions its arguments, then its scroll as the literal true when
   // `scroll` is true, else false): the load's key as a URI component (no colon in it), the box's centre or "-:-", then
   // passed, a picture round and away (a box off the screen) as 1 or 0
+  // the measure of a picture of the window that came as a file: the window's picture taken as the server takes its own
+  // (`scale` css, a picture in the page's points, unless the room's call said device), and its first 24 bytes given
+  // back, a PNG's header with its width and height, read as any picture's (pictureSize); no pixel of it leaves the server
+  size: (scale) => shape(`const b = await page.screenshot({ type: "png", scale: ${scale === "device" ? '"device"' : '"css"'}, timeout: 10000 }); return m + ":" + b.subarray(0, 24).toString("base64") + ":" + m;`),
   // the mouse: the window's size read first, then each point scaled from a picture of it `pw` by `ph` to the page's own
   // points (pw 0: they are the page's already); a window of another shape than the picture answers moved and a point off
   // the window off, nothing pressed; else the action, a held pointer's way in STEPS even moves, and ok with the window's
@@ -178,10 +186,15 @@ export function pictureSize(b64) {
 // throw here is no call's refusal, it ends the proxy and the room's browser with it. A content that is no list holds
 // no picture.
 const pictureOf = (result) => (Array.isArray(result?.content) ? result.content : []).map((c) => (c?.type === "image" ? pictureSize(c.data) : null)).find((s) => s && s.w > 0 && s.h > 0) ?? null;
+// Whether an answer holds its picture nowhere in itself: words and no picture, as a server answers that saved the
+// picture to a file and gives the file's link (in its text, or as an item of another kind beside it). An answer of any
+// other shape is none: a picture with no size to read is no file, and neither is an answer with no words.
+const filed = (result) => Array.isArray(result?.content) && result.content.some((c) => c?.type === "text") && !result.content.some((c) => c?.type === "image");
 // Whether a browser_take_screenshot call asks for the window as it shows: no fullPage and no one element.
 const whole = (a) => !["fullPage", "ref", "element", "selector", "target"].some((k) => a?.[k]);
 const POINT_USE = `${POINT}: action is click, move, drag, down or up; x and y are numbers, and a drag takes to_x and to_y too, no other action does; on is picture or page; button is left, right or middle; count is 1 or 2; and nothing else`;
 const NO_PICTURE = `${POINT}: nothing was pressed: no picture of the window has come through this browser's answers yet, so a point on one cannot be placed. Take ${SHOT} of the window (not fullPage, not one element) and read x and y off it, or give the page's own points with on page`;
+const NO_SIZE = (why) => `${POINT}: nothing was pressed: the newest picture of the window came as a file, and its size could not be measured: ${why}. So a point on it cannot be placed: take ${SHOT} of the window again, or give the page's own points with on page`;
 const OWN = "yerk-hand-"; // the ids of the proxy's own calls
 const EMPTIED = (k) => `what the person typed and the page did not take was emptied: ${k} field(s)`;
 const BLANKED = "what the person typed and the page did not take could not be emptied, so the page was blanked (the tab sent to about:blank)";
@@ -231,7 +244,8 @@ const said = (text, refused = false) => ({ content: [{ type: "text", text }], ..
 // `point` true: browser_mouse.
 export function proxy({ toClient, toServer, settings = {}, worker = false, hand: hands = true, tick = false, point: points = false, deps = {} }) {
   const lists = new Set(); // the client's tools/list calls, whose answers get browser_hand and browser_mouse
-  let shot = null; // the newest picture of the window the server answered with: { w, h }, null when its answer had none to read
+  let shot = null; // the newest picture of the window the server answered with: { w, h }, null when its answer had none to read; for one that came as a file, its measure: a promise of { w, h }, or of { why } when it could not be measured
+  let sizing = 0; // the measures still on their way
   let pointing = 0; // the mouse's calls still on their way
   const tapped = new Set(); // the page loads the tick tapped on, by key
   let ticking = 0; // replies held for the tick
@@ -382,10 +396,23 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
     if (slot?.ending) await slot.ending;
     if (slot?.shut) return said(`browser_hand: ${SHUT}`, true);
     // a call of the room's still running would end, and the server write its page, while the tab is the person's
-    if (!slot && (running() || ticking || pointing)) return said("browser_hand: another call of this browser's has not answered yet, and it would end while the tab is on the person's screen: ask again once it has answered", true);
+    if (!slot && (running() || ticking || pointing || sizing)) return said("browser_hand: another call of this browser's has not answered yet, and it would end while the tab is on the person's screen: ask again once it has answered", true);
     const s = slot ?? claim();
     const no = await s.starting;
     return no ? said(no, true) : handed(s);
+  }
+
+  // The measure of a picture of the window that came as a file: one call of the proxy's own, sent as the picture's answer
+  // passes, so the window is still as the picture shows it. It never throws: a refusal, a time run out or an answer with
+  // no size in it is the why the mouse says.
+  function sized(scale) {
+    sizing++;
+    const read = (r) => {
+      const s = pictureSize(marked(r));
+      if (!s || !(s.w > 0 && s.h > 0)) throw new Error("the measure gave no size");
+      return s;
+    };
+    return run(CODE.size(scale)).then(read).catch((err) => ({ why: firstLine(err?.message || err) || "it failed" })).finally(() => sizing--);
   }
 
   // The mouse: one call of the proxy's own, its points off the newest picture of the window unless `on` says page, and
@@ -398,8 +425,9 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
       && ["click", "move", "drag", "down", "up"].includes(action) && ["picture", "page"].includes(on) && ["left", "right", "middle"].includes(button) && [1, 2].includes(count)
       && ["x", "y", ...(two ? ["to_x", "to_y"] : [])].every((k) => typeof a[k] === "number" && Number.isFinite(a[k])) && (two || (a.to_x === undefined && a.to_y === undefined));
     if (!fine) return said(POINT_USE, true);
-    const pic = on === "picture" ? shot : { w: 0, h: 0 };
+    const pic = on === "picture" ? await shot : { w: 0, h: 0 }; // a measure still on its way is waited for
     if (!pic) return said(NO_PICTURE, true);
+    if (pic.why) return said(NO_SIZE(pic.why), true);
     const got = marked(await run(CODE.point({ action, x: a.x, y: a.y, ...(two ? { tx: a.to_x, ty: a.to_y } : {}), pw: pic.w, ph: pic.h, button, count }))).split(":");
     const [how, w, h, ax, ay, bx, by] = got;
     if (!["ok", "moved", "off"].includes(how) || got.length !== (how === "ok" ? 7 : 3) || !got.slice(1).every((v) => /^[0-9]+$/.test(v))) throw new Error("the pointer gave no answer");
@@ -455,7 +483,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
         if (note) out.content.unshift({ type: "text", text: note });
         return answer(msg.id, out);
       }
-      asked.set(msg.id, { name: String(name), at: now(), view: points && name === SHOT && whole(msg.params?.arguments) });
+      asked.set(msg.id, { name: String(name), at: now(), view: points && name === SHOT && whole(msg.params?.arguments), scale: msg.params?.arguments?.scale });
       if (pending) notes.set(msg.id, pending);
       pending = "";
     }
@@ -480,8 +508,8 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
     const was = reply ? asked.get(msg.id) : undefined;
     const name = was?.name;
     if (name !== undefined) asked.delete(msg.id);
-    // the window's newest picture, or none to read; one that comes while a hand holds the tab never reaches the room, so it is none of the room's
-    if (was?.view && !slot && !msg.error && !msg.result?.isError) shot = pictureOf(msg.result);
+    // the window's newest picture, its measure when it came as a file, or none to read; one that comes while a hand holds the tab never reaches the room, so it is none of the room's
+    if (was?.view && !slot && !msg.error && !msg.result?.isError) shot = pictureOf(msg.result) ?? (filed(msg.result) ? sized(was.scale) : null);
     if (name !== undefined && slot) {
       notes.delete(msg.id); // the note of an end before this hand, over now
       return answer(msg.id, waits(name));
