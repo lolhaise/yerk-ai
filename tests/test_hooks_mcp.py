@@ -164,7 +164,7 @@ def test_the_preloaded_tools_with_slim_schemas(tmp_path):
                                                               "account", "model", "effort", "addons", "now", "stay", "card"]   # card: none (need 216)
     said = " ".join(str(tools["worker"].description).split())   # lines joined: Python 3.12 keeps a docstring's indent, 3.13 strips it
     assert ("`card` false: a short check of your own inside a turn, 5 minutes at most, with no card in the chat and no relay: nothing of it is "
-            "posted, and its result is yours alone, from \"wait\". \"wait\": by `id`, the answer when that worker ends") in said
+            "posted, and its result is yours alone, from \"wait\"; it starts at once, 4 at a time at most. \"wait\": by `id`, the answer when that worker ends") in said
     assert "the room hears the result, or nothing if its last message is exactly NO_REPLY" in said
     assert "`addons` (your own add-on tools it gets too" in said and "a step needing `confirmed` it leaves ready for you" in said
     cfg = json.loads(mcp_server.room_config("http://127.0.0.1:1/mcp", "example-room", tmp_path / "m.json").read_text())

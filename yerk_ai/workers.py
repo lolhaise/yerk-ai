@@ -43,10 +43,12 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   that line is the token too, no rows, the footer as ever; and no relay turn, whoever started it (the
   tool, `yerk worker start` in a script), the ledger saying why. A job's worker names its job in its footer.
 - No card (need 216: a room's short checks inside one turn each left a settled card in the chat above its answer): the tool's
-  start with `card` false is a short worker, SHORT_CAP minutes at most, of which nothing is posted, in line, running or
-  ended: no card (_show), no relay turn (tell), no line when it dies on its account's limit, and no second start then
+  start with `card` false is a short worker, SHORT_CAP minutes at most, of which nothing is posted, running or ended: no
+  card (_show), no relay turn (tell), no line when it dies on its account's limit, and no second start then
   (Yerkd.worker_limit). Its worker.json says so (uncarded), so a restart posts none either. Its result is its room's alone: the
-  tool's `wait` returns when a worker ends, or after WAIT seconds, with what `report` gives and its last message.
+  tool's `wait` returns when a worker ends, or after WAIT seconds, with what `report` gives and its last message. It stands in
+  no line, since the turn that started it waits for it: it starts at once, as one given `now` does (behind a long worker on
+  every account, that turn waited for hours), SHORT_MOST of a room's at once at most, and one that cannot is refused.
 - One heavy worker per account ([workers] per_account, default 1): a worker of no need whose account is busy starts on the
   first other account in accounts.toml's order with room for it, not resting for its model and its week under WEEK_CEILING,
   its answer and card saying where and why (move); with none it waits in line,
@@ -139,6 +141,7 @@ UNIT = "yerk-worker-"
 UNSTARTED = "the unit never started; the card says so"   # a worker that did not start: why no relay
 NO_CARD = "started with no card: its result is its room's to read (`worker` wait)"   # one with no card (uncarded): why no relay
 SHORT_CAP = 5.0                                # minutes a worker with no card runs at most: a short check inside a turn
+SHORT_MOST = 4                                 # and of one room's at once at most, since none of them waits in a line
 # seconds one `wait` waits for a worker's end, under the five minutes Claude Code gives by default to a call to an HTTP MCP
 # server that sends nothing meanwhile and the ten a room's call to Yerk's has (mcp_server.room_config), and seconds between
 # its looks at the ledger
@@ -2314,7 +2317,8 @@ class Workers:
         account with room (move) or, with none, past per_account on the one with the fewest running (fewest), its card saying so.
         `stay`: it must have its own account: never moved, it waits in that account's line (given `now`, starts there past it).
         `card` False: a short worker with no card (uncarded): SHORT_CAP minutes at most, nothing of it posted in its room, its
-        answer's `next` saying its result is read with `wait`; its line, its account and the hold are any worker's.
+        answer's `next` saying its result is read with `wait`. Its turn waits for it, so it never waits in line: it starts as
+        one given `now` does, and past SHORT_MOST of its room's, or in a room with people while the machine is held, not at all.
         `addons`: the room's own add-on tools the worker gets (room_addons), refused whole when one is not given; the room's
         worker_addons come with every start, whoever calls it (with_defaults).
         With [workers] scratch it stands in a folder made for it on that disk, its ground, beside its record `d`; with the disk not
@@ -2335,6 +2339,8 @@ class Workers:
                 return {"ok": False, "error": f"cannot read the brief file: {e}"}
         if not brief.strip():
             return {"ok": False, "error": "a worker needs a brief: give `brief` (text) or `brief_file` (a path)"}
+        if not card and (sum(uncarded(r) for r in self.live.values() if r["room"] == room) >= SHORT_MOST or people and await self.held()):
+            return {"ok": False, "line": words.WORKER_NO_CARD_NOT_NOW}
         live = room_settings(self.room_confs.get(room, {}), self.state, room, self.models)  # the room's live model and level
         model = live["model"][0] if people else model or self.conf.model or live["model"][0]
         if (effort := (effort or self.conf.effort or live["effort"][0]).strip().lower()) and effort not in EFFORTS:
@@ -2464,6 +2470,7 @@ class Workers:
         finally:
             if people:
                 self.starting.pop(room, None)
+        now = now or not card                               # one with no card: its turn waits for it, so no line does
         held, at = on and not now, round(time.time(), 3)    # `now`: past the hold, and past its account's line (room_for)
         need = bool((more or {}).get("need"))             # a need's worker: counted apart from [workers] per_account (busy)
         row: dict[str, Any] = {"id": wid, "room": room, "account": acct.name, "unit": f"{UNIT}{wid}", "model": model,
@@ -2471,7 +2478,7 @@ class Workers:
                "report": str(report), "tasks": str(tasks_md), "cap": cap, "started": at,
                "job": job or None}
         full = not held and self.busy(acct.name, need) >= self.limit(need)   # its account full for its kind: another with room
-        if full and not need and (to := self.room_for(row, acct, now, stay)) is not None:  # takes it, and given `now` one always
+        if full and not need and (to := self.room_for(row, acct, now, stay, card)) is not None:  # takes it, and given `now` one always
             acct, full = to, False                          # does; a need's worker the pipeline places (Pipeline.pick), as before
         if held or full:                                    # held, or its account full for its kind: this one waits, one line,
             last = max((float(r.get("queued") or 0) for r in self.live.values() if r.get("waiting")), default=0.0)
@@ -2533,15 +2540,15 @@ class Workers:
         """Workers of one kind at once on one account: [workers] per_account, a need's apart (`most`, else per_account too)."""
         return (self.most() if need and self.most else 0) or self.conf.per_account
 
-    def room_for(self, row: dict[str, Any], own: Account, now: bool = False, stay: bool = False) -> Account | None:
+    def room_for(self, row: dict[str, Any], own: Account, now: bool = False, stay: bool = False, card: bool = True) -> Account | None:
         """A start of no need whose own account `own` is full (start): the first other account with room for it (free), the
         row moved there (move); with none, given `now`, the one with the fewest running (fewest), past the line, `own` when it
-        must stay (`stay`) or none fits; else None: it waits in its own account's line."""
+        must stay (`stay`) or none fits (its line says why: the owner's word, or no `card`); else None: it waits in its own account's line."""
         if not stay and (to := self.free(row)) is not None:
             self.move(row, to, words.WORKER_MOVED)
             return to
         if now:
-            self.move(row, to := own if stay else self.fewest(row) or own, words.WORKER_PAST_LINE)
+            self.move(row, to := own if stay else self.fewest(row) or own, words.WORKER_PAST_LINE if card else words.WORKER_PAST_SHORT)
             return to
         return None
 

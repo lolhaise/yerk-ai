@@ -438,6 +438,8 @@ WORKER_OWN_ROOM = "a room starts workers for itself only, not for {room}"
 # ran its whole time says of one still going (`so_far`: its time against its cap, or what it waits for)
 WORKER_NO_CARD = "no card and no relay: nothing of it is posted, so its result is yours alone, from `worker` wait with its id"
 WORKER_WAIT_ON = "worker {id} has not ended yet ({so_far}): call wait again for its result"
+# and one that cannot start at once (as many as may of its room's run, or the PC is held and the room is not the owner's)
+WORKER_NO_CARD_NOT_NOW = "no short check can start right now: look it over yourself in this turn, or wait for one of yours that runs"
 # a room with people behind its own wall (Yerkd.people) starts its own workers within these limits (Workers.handle)
 WORKER_HERE_ACCOUNT = "a worker from this room takes no account: start it again without one"
 WORKER_HERE_MODEL = "a worker from this room runs on this room's own model: start it again without one"
@@ -556,6 +558,7 @@ WAITING_PC, PC_ROOM = "waiting for room on the PC", "starts by itself when the P
 PAST_NOW = "started past the PC's hold, as asked"   # a start given `now` (the tool, `yerk worker start --now`)
 WORKER_MOVED = "{was} was busy with {by}, so it started on {to}"   # its account full for its kind, another free (Workers.start, next_in_line)
 WORKER_PAST_LINE = "{was} was busy with {by}, so it started on {to} past the line, on the owner's word"   # given `now`, every account full
+WORKER_PAST_SHORT = "{was} was busy with {by}, so it started on {to} past the line, as a short check with no card does"
 PAST_MOST = "started past the hold after {span}"     # held past [workers] hold_most
 WORKER_HOLD_REFUSED = NOT_DONE + " {key} {path} is not used, so no worker's start waits on it: {why}"   # once a daemon run
 

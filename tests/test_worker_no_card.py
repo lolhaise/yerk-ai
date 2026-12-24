@@ -1,6 +1,6 @@
 """Checks a worker started with no card (the `worker` tool's start with `card` false; workers.py: uncarded, Workers.wait):
-nothing of it is posted in its room, in line, running, ended or after a restart, no card and no relay turn; it runs
-workers.SHORT_CAP minutes at most; and `wait` hands its room the result, the report's text and the last message, when it
+nothing of it is posted in its room, running, ended or after a restart, no card and no relay turn; it runs
+workers.SHORT_CAP minutes at most and waits in no line, workers.SHORT_MOST of a room's at once; and `wait` hands its room the result, the report's text and the last message, when it
 ends, or says it is still going once workers.WAIT has passed, and gives no word of a result briefed for others than its
 room answers then or its calling session was made for, as `report` gives none. A start with a card beside it posts as
 before, which is the wall a room met. Every room, person, brief and report here is made up."""
@@ -12,7 +12,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from yerk_ai import card, workers
+from yerk_ai import card, mcp_server, workers
 from yerk_ai import words as W
 from yerk_ai.config import audience
 
@@ -77,6 +77,7 @@ def test_one_with_no_card_runs_five_minutes_at_most_and_less_when_asked(setup): 
     said = " ".join((ROOT / "docs" / "tools.md").read_text().split())            # the tool's own words name the same two limits
     assert f"{workers.SHORT_CAP:g} minutes at most, with no card in the chat" in said
     assert f"one still going after {workers.WAIT / 60:g} minutes says so: wait again" in said
+    assert f"it starts at once, {workers.SHORT_MOST} at a time at most" in said
 
 
 def test_wait_says_one_still_going_is_and_how_far_then_gives_the_result_once_it_ends(setup, monkeypatch):  # noqa: F811
@@ -101,7 +102,7 @@ def test_wait_says_one_still_going_is_and_how_far_then_gives_the_result_once_it_
     assert card.step("mcp__yerk__worker", {"action": "wait", "id": out["id"]}) == f"waiting for worker {out['id']}"
 
 
-def test_one_with_no_card_waits_in_line_runs_and_dies_with_nothing_posted_and_wait_says_each(setup, monkeypatch):  # noqa: F811
+def test_one_with_no_card_starts_past_the_line_a_carded_one_waits_in_and_wait_says_each_and_how_one_died(setup, monkeypatch):  # noqa: F811
     s = setup
     monkeypatch.setattr(workers, "WAIT", 0.1)
     monkeypatch.setattr(workers, "WAIT_STEP", 0.05)
@@ -109,19 +110,79 @@ def test_one_with_no_card_waits_in_line_runs_and_dies_with_nothing_posted_and_wa
     async def run():
         w = s.make({"r": Busy()}, per_account=1)
         w.begin(asyncio.get_running_loop())
-        first = await w.start("r", "FAKE sleep=0.4 exit=3", account="one", stay=True, card=False)
-        second = await w.start("r", 'FAKE report="Three labels checked"', account="one", stay=True, card=False)
-        lined = await w.handle("r", {"action": "wait", "id": second["id"]})
+        long = await w.start("r", 'FAKE sleep=1.5 report="A long one"', account="one", stay=True)
+        lined = await w.start("r", 'FAKE report="Behind it"', account="one", stay=True)
+        said = await w.handle("r", {"action": "wait", "id": lined["id"]})
+        shorts = [await w.start("r", brief, account="one", stay=stay, card=False)
+                  for brief, stay in (("FAKE exit=3", True), ('FAKE report="Three labels checked"', False))]
         monkeypatch.setattr(workers, "WAIT", 20.0)
-        return first, second, lined, [await w.handle("r", {"action": "wait", "id": x["id"]}) for x in (first, second)]
-    first, second, lined, (died, done) = asyncio.run(run())
-    assert second["waiting"] == W.WAITING_ACCOUNT and second["card"] is None and second["next"] == W.WORKER_NO_CARD
-    assert lined == {"ok": True, "id": second["id"], "state": "waiting",
-                     "line": f"worker {second['id']} has not ended yet (waiting for an account): call wait again for its result"}
+        got = [await w.handle("r", {"action": "wait", "id": x["id"]}) for x in shorts]
+        still = {i: s.ledger.worker_get(x["id"])["finished"] for i, x in (("long", long), ("lined", lined))}
+        for x in (long, lined):
+            await ended(s.ledger, x["id"], relay=False)
+        return long, lined, said, shorts, got, still
+    long, lined, said, shorts, (died, done), still = asyncio.run(run())
+    assert lined["waiting"] == W.WAITING_ACCOUNT and posted(s, lined["id"]) and posted(s, long["id"])      # a card: it waits, as before
+    assert said == {"ok": True, "id": lined["id"], "state": "waiting",
+                    "line": f"worker {lined['id']} has not ended yet (waiting for an account): call wait again for its result"}
+    assert all("waiting" not in x and x["next"] == W.WORKER_NO_CARD for x in shorts)
+    assert shorts[0]["moved"] == W.WORKER_PAST_SHORT.format(was="one", by=long["id"], to="one") and "the owner's word" not in shorts[0]["moved"]
+    assert still == {"long": None, "lined": None}
     assert (died["state"], died["exit_detail"], died["text"]) == ("died", "exit-code, exited 3", "")
     assert (done["state"], done["first_line"]) == ("done", "Three labels checked")
-    assert posted(s, first["id"]) == posted(s, second["id"]) == [] and s.chan.replies == []
-    assert [s.ledger.worker_get(x["id"])["relay_note"] for x in (first, second)] == [workers.NO_CARD] * 2
+    assert [posted(s, x["id"]) for x in shorts] == [[], []] and s.chan.replies == []
+    assert [s.ledger.worker_get(x["id"])["relay_note"] for x in shorts] == [workers.NO_CARD] * 2
+
+
+def test_four_with_no_card_run_at_once_in_a_room_and_a_fifth_is_refused_until_one_ends(setup):  # noqa: F811
+    s = setup
+
+    async def run():
+        w = s.make({"r": Busy(), "q": Busy()}, per_account=1)
+        w.begin(asyncio.get_running_loop())
+        carded = await w.start("r", "FAKE sleep=1.2")                                       # none of the four
+        four = [await w.start("r", "FAKE sleep=1.2", card=False) for _ in range(workers.SHORT_MOST)]
+        rows = len(s.ledger.workers())
+        fifth, with_card = await w.start("r", "FAKE", card=False), await w.start("r", "FAKE")
+        made, other = len(s.ledger.workers()) - rows, await w.start("q", "FAKE", card=False)
+        await w.handle("r", {"action": "wait", "id": four[0]["id"]})
+        after = await w.start("r", "FAKE", card=False)
+        for x in (carded, *four, with_card, other, after):
+            await ended(s.ledger, x["id"], relay=False)
+        return four, fifth, with_card, made, other, after
+    four, fifth, with_card, made, other, after = asyncio.run(run())
+    assert workers.SHORT_MOST == 4 and all(x["ok"] and "waiting" not in x for x in four)
+    assert fifth == {"ok": False, "line": W.WORKER_NO_CARD_NOT_NOW} and made == 1            # nothing made for it: the carded one alone
+    assert with_card["ok"] and with_card["waiting"] == W.WAITING_ACCOUNT and other["ok"] and after["ok"]
+
+
+@pytest.mark.parametrize("room,starts", [("work-room", True), ("family-room", False)])
+def test_while_the_machine_is_held_the_owner_s_short_check_starts_and_a_room_with_people_s_is_refused_never_left_waiting(tmp_path, monkeypatch, room, starts):
+    p = people(tmp_path, monkeypatch)
+
+    async def held():
+        return True
+    p.y.workers.held = held
+    out, carded = go(p.y.tool_worker(room, {"action": "start", "brief": "Count the shelves.", "card": False}),
+                     p.y.tool_worker(room, {"action": "start", "brief": "Count the shelves."}))
+    assert (out["ok"] and "waiting" not in out) if starts else out == {"ok": False, "line": W.WORKER_NO_CARD_NOT_NOW}
+    assert carded["ok"] and carded["waiting"] == W.WAITING_PC                                # one with its card waits for the PC, as before
+
+
+def test_the_tool_starts_one_with_its_card_unless_told_and_hands_card_false_on(monkeypatch):
+    asked = []
+
+    class Daemon:
+        async def tool_worker(self, room, req):
+            return asked.append(req) or {"ok": True}
+
+    async def none(*a, **k):
+        return {}
+    server = mcp_server.build(Daemon(), 0, none)
+    monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: "r")
+    for more in ({}, {"card": False}, {"card": True}):
+        asyncio.run(server.call_tool("worker", {"action": "start", "brief": "look", **more}))
+    assert [x["card"] for x in asked] == [True, False, True]
 
 
 def test_a_restart_gives_one_with_no_card_no_card_back_and_its_end_no_relay(setup):  # noqa: F811
