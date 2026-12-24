@@ -133,7 +133,8 @@ def moved_now(y, tmp_path, room):
     """freshen asked of a quiet room: the copy compacts and the room moves."""
     ok, line = room.freshen()
     assert ok and line == words.FRESHEN_NOW
-    until(lambda: (folder(tmp_path) / "seed.json").is_file() and room.fork is None)
+    until(lambda: (folder(tmp_path) / "seed.json").is_file() and room.fork is None
+          and any(str(r["note"] or "").startswith("copy moved:") for r in y.ledger.rows(5)))      # the take's row comes after the seed
     return json.loads((folder(tmp_path) / "seed.json").read_text())
 
 
@@ -403,6 +404,7 @@ def test_a_marked_rooms_copy_is_moved_never_adopted_and_its_transcript_kept(y, t
     old = room.rp.session_id
     with caplog.at_level(logging.INFO, logger="yerk.room"):
         seed = moved_now(y, tmp_path, room)
+        until(lambda: any("and moved" in m for m in caplog.messages))     # said after the row
     moved = json.loads((folder(tmp_path) / "moved.json").read_text())
     copy = seed["copy"]
     assert mode(folder(tmp_path) / "seed.json") == mode(folder(tmp_path) / "moved.json") == 0o600

@@ -3,13 +3,17 @@ on whatever a message names), the room-topic hit, the recall pack and its re-add
 ledger with its shadow Stop check, and the rebuild that swaps atomically. Every value here is a placeholder."""
 import asyncio
 import json
+import os
 import shutil
 import signal
+import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
 from starlette.testclient import TestClient
 
 from yerk_ai import due, evidence, hooks, mcp_server, memindex, memory, mentions, words
@@ -347,6 +351,72 @@ def test_a_recall_during_a_rebuild_answers_from_the_old_or_new_index_never_an_er
     names = {p.name for p in s.index_db.parent.iterdir()}
     assert gen.name in names and "index.sqlite-wal" not in names and "index.sqlite-shm" not in names
     assert memory.recall(s, "example kettle", 3)["ok"]
+
+
+def rebuilt(s):
+    """The tree's index rebuilt once, its swap an hour old: what a running index sweeps beside."""
+    idx = memindex.Index(s.index_db, s.scope)
+    idx.sync()
+    idx.close()
+    gen, old = memindex.rebuild(s.index_db, s.scope), time.time() - 3600
+    os.utime(s.index_db, (old, old), follow_symlinks=False)
+    return gen
+
+
+def test_the_sweep_leaves_a_generation_being_built_a_day_at_most_and_takes_one_from_before_the_swap(tmp_path):
+    s = tree(tmp_path)
+    gen = rebuilt(s)
+    being, dead = (s.index_db.with_name(f"index-{int((time.time() - ago) * 1e9)}.sqlite") for ago in (5, 7200))
+    odd = s.index_db.with_name("index-old.sqlite")
+    for p in (being, being.with_name(being.name + "-wal"), dead, odd):
+        p.write_bytes(b"x")
+    assert sorted(memindex.sweep(s.index_db)) == sorted([dead.name, odd.name]) and being.is_file() and gen.is_file()
+    assert sorted(memindex.sweep(s.index_db, now=time.time() + 86400)) == [being.name, being.name + "-wal"] and gen.is_file()
+
+
+def test_a_rebuild_the_running_index_sweeps_beside_ends_in_a_whole_index(tmp_path, monkeypatch):
+    s = tree(tmp_path)
+    rebuilt(s)
+    real, swept = memindex.copy_vectors, []
+    monkeypatch.setattr(memindex, "copy_vectors", lambda conn, old: swept.append(memindex.sweep(s.index_db)) or real(conn, old))
+    gen = memindex.rebuild(s.index_db, s.scope)
+    assert swept == [[]] and gen.is_file() and memindex.live(s.index_db).name == gen.name
+    assert memindex.check(s.index_db, s.scope)["status"] == "fresh"
+
+
+def test_a_rebuild_whose_new_file_was_removed_leaves_the_live_index_as_it_was(tmp_path, monkeypatch):
+    s = tree(tmp_path)
+    gen = rebuilt(s)
+    monkeypatch.setattr(memindex, "copy_vectors", lambda conn, old: [p.unlink() for p in s.index_db.parent.glob("index-*") if not p.name.startswith(gen.name)] and 0)
+    with pytest.raises(FileNotFoundError, match="was removed while it was built"):
+        memindex.rebuild(s.index_db, s.scope)
+    assert memindex.live(s.index_db).name == gen.name and memindex.check(s.index_db, s.scope)["status"] == "fresh"
+
+
+def test_a_rebuild_beside_a_running_index_ends_and_starts_no_second_one(tmp_path, monkeypatch):
+    s = tree(tmp_path)
+    s.index_status.parent.mkdir(parents=True, exist_ok=True)
+    other, plain = (subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", w]) for w in ("memindex", "other"))
+    try:
+        for pid, want in ((other.pid, True), (os.getpid(), False), (plain.pid, False), (2**22 + 5, False)):     # itself, no index, gone
+            s.index_status.write_text(json.dumps({"pid": pid}))
+            assert memindex.served(s.index_status) is want
+        with monkeypatch.context() as m:
+            m.setattr(memindex.os, "getpid", lambda: other.pid)                                                # an index's own file is not another's
+            s.index_status.write_text(json.dumps({"pid": other.pid}))
+            assert memindex.served(s.index_status) is False
+        s.index_status.write_text("{")
+        assert memindex.served(s.index_status) is False
+        s.index_status.write_text(json.dumps({"pid": other.pid}))
+        monkeypatch.setattr(memory, "settings", lambda *a, **k: s)
+        monkeypatch.setattr(memindex, "Index", type("Index", (memindex.Index,), {}))
+        monkeypatch.setattr("yerk_ai.embeddings.Server", lambda *a, **k: pytest.fail("a second server started"))
+        assert memindex.main(["--rebuild", "--private", str(tmp_path), "--state", str(tmp_path)]) == 0
+        assert s.index_db.is_symlink() and memindex.check(s.index_db, s.scope)["status"] == "fresh"
+    finally:
+        for p in (other, plain):
+            p.kill()
+            p.wait()
 
 
 # 5. rail run 2: code decides when the room's memory is searched, and the on-hit budget bends per hit (decision 42)
