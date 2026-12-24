@@ -694,6 +694,13 @@ def cmd_replay(a: argparse.Namespace) -> int:
     return replay.main(private_dir(a.private, quiet=True), state_dir(a.state), a.ref or "", a.days, a.settings or "", a.text, a.read or "")
 
 
+def cmd_rehearse(a: argparse.Namespace) -> int:
+    """`yerk rehearse REF -- COMMAND...` (rehearse.py): the command run by that commit's code over this install, each write in a layer
+    thrown away after it, and what it did. Its own exit code; 125 and one line when nothing ran."""
+    from . import rehearse
+    return rehearse.main(private_dir(a.private, quiet=True), state_dir(a.state), a.ref, a.command, a.index, a.read)
+
+
 def cmd_recall_bench(a: argparse.Namespace) -> int:
     """The fixed question set against the memory index (L63). Prints ids, ranks and rates, never a
     question's text or a snippet (the questions are about the owner's life); one JSON line per run
@@ -1407,9 +1414,18 @@ def parser() -> argparse.ArgumentParser:
     rp.add_argument("--settings", help="a folder with the rooms.toml and yerkd.toml REF will read; one it does not hold is the install's own")
     rp.add_argument("--text", action="store_true", help="the list keeps the input of a call from a room with people too")
     rp.add_argument("--read", metavar="MARK", help="the mark of the list you have read: exit 0 when this replay's is the same")
-    for x in (ac, st, mo, rb, du, bn, ev, ab, su, ex, jb, sc, lc, rt, bk, rs, dc, dk, cu, dp, pc, fl, nd, ad, rm, cl, tx, rp):
+    rh = sub.add_parser("rehearse", help="a commit's code runs a command over this install as it stands, every write in a layer thrown away "
+                        "after it: the command's output, exit code and time, then the files it made, changed and took away by folder, the "
+                        "ledger's rows by table and what it asked of systemd. No network, no systemd, no model, and each secret an empty "
+                        "file. Exit: the command's own; 125 and one line when nothing ran (no bwrap 0.11, no room on the disk)")
+    rh.add_argument("ref", help="the commit whose code runs")
+    rh.add_argument("command", nargs="+", metavar="-- COMMAND", help="the command and its arguments: yerk room erase ROOM")
+    rh.add_argument("--index", action="store_true", help="give the run a copy of the memory index to write (default: the live one, read only)")
+    rh.add_argument("--read", action="append", default=[], metavar="PATH", help="a file or folder outside the install it may read too, such as "
+                    "a script it runs")
+    for x in (ac, st, mo, rb, du, bn, ev, ab, su, ex, jb, sc, lc, rt, bk, rs, dc, dk, cu, dp, pc, fl, nd, ad, rm, cl, tx, rp, rh):
         x.add_argument("--private", help="private folder (default: $YERK_PRIVATE, else "
-                       + ("the running yerkd's own, from its unit)" if x in (dp, rp) else "the fake example layer)"))
+                       + ("the running yerkd's own, from its unit)" if x in (dp, rp, rh) else "the fake example layer)"))
         x.add_argument("--state", help="state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
     return p
 
@@ -1427,7 +1443,7 @@ def main(argv: list[str] | None = None) -> int:
                 "jobs": cmd_jobs, "schedule": cmd_schedule, "web-watch": cmd_web_watch, "mail-watch": cmd_mail_watch, "accounts": cmd_accounts, "status": cmd_status, "morning": cmd_morning,
                 "recall-bench": cmd_recall_bench, "due": cmd_due, "cards": cmd_cards, "bench": cmd_bench, "eval": cmd_eval, "abilities": cmd_abilities, "explain": cmd_explain, "config": cmd_config,
                 "add": cmd_add, "remove": cmd_add, "setup": cmd_setup,
-                "deploy": cmd_deploy, "replay": cmd_replay, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
+                "deploy": cmd_deploy, "replay": cmd_replay, "rehearse": cmd_rehearse, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
                 "doctor": cmd_doctor,
                 "docs": cmd_docs, "changelog": cmd_changelog, "sites": cmd_sites,
                 "curate": cmd_curate, "needs": cmd_needs, "calls": cmd_calls, "texting": cmd_texting}[a.cmd](a))

@@ -11,7 +11,8 @@ is checkpointed; a job run's folder (jobs/<name>/<stamp>/) is kept `jobs` days a
 marks it undelivered whatever its age (the daemon's restart sweep reads it), but one whose row says the run ended well and said
 nothing (jobs.quiet) and which holds at most its two files, both empty (jobs.cleared), goes at any age, deleted where it stands: the run
 takes it along as it ends, so these are from before that or were left by one, and they go last, EMPTY_S seconds of them a sweep
-at most, so no other work waits for them; a finished worker's folder and its project
+at most, so no other work waits for them; the layer a rehearsal left that was killed with its waiter, a whole copy of the ledger
+in it (rehearse.layers), goes at any age, deleted where it stands, and one in use never; a finished worker's folder and its project
 folder are kept `workers` days, its pytest temp trees (a folder named pytest-of-*, anywhere in it) `pytest` days, what its run
 built `built` days and, in the machine room, the big folders it left `scratch_workers` days (both below); a room's scratch
 (scratch(): its work folder but the person's files and a top folder holding a file named KEEP, and the copies of
@@ -61,7 +62,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from . import nolink, status, words, workers
+from . import nolink, rehearse, status, words, workers
 from .accounts import load_accounts
 from .config import load_toml, write_private
 from .engine import project_dir
@@ -75,7 +76,7 @@ DAY = 86400.0
 DAYS = {"logs": 14, "assembled": 14, "transcripts": 30, "ledger": 90, "jobs": 14, "workers": 30, "pytest": 1, "built": 1,
         "scratch_workers": 3, "scratch": 2, "trash": 7, "scratch_trash": 1}
 BUILT = ("__pycache__", ".mypy_cache", ".ruff_cache", ".pytest_cache", "node_modules")   # built trees by name; an environment by pyvenv.cfg
-DELETED = ("built", "pytest", "scratch_workers", "ground", "empty_runs")     # deleted where they stand, never through the trash; their bytes the disk freed
+DELETED = ("built", "pytest", "scratch_workers", "ground", "rehearsals", "empty_runs")     # deleted where they stand, never through the trash; their bytes the disk freed
 EMPTY_S = 300.0                       # seconds a sweep gives the empty runs not past their days, its last work: a first night may find half a million files
 SMALL = 1 << 20                       # a folder under this much disk is no scratch_workers: a script, a judge's tests, next to no space
 CAP = {"scratch_mb": 500}             # past this a room's scratch loses its oldest files first
@@ -537,6 +538,18 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
         finally:
             for b in trashes:
                 b.close()
+        for dead in (p for p, used in rehearse.layers(state).items() if not used):
+            try:
+                if not dry:
+                    opened(dead)
+                if free(found := tree(dead)):
+                    if not dry:
+                        shutil.rmtree(dead)
+                    tally("rehearsals", 1, freed(found))
+            except FileNotFoundError:                    # a rehearsal's start takes it too
+                pass
+            except OSError as e:
+                stuck.append(e)
         end = time.monotonic() + EMPTY_S                  # last, so nothing waits for it: the empty runs not past their days
         for spot in empties:
             if time.monotonic() >= end:

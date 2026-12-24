@@ -456,6 +456,17 @@ would a commit's gate answer the last days' real tool calls as the running one's
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the running yerkd's own, from its unit)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
+### yerk rehearse REF -- COMMAND
+
+a commit's code runs a command over this install as it stands, every write in a layer thrown away after it: the command's output, exit code and time, then the files it made, changed and took away by folder, the ledger's rows by table and what it asked of systemd. No network, no systemd, no model, and each secret an empty file. Exit: the command's own; 125 and one line when nothing ran (no bwrap 0.11, no room on the disk)
+
+- `REF`: the commit whose code runs
+- `-- COMMAND`: the command and its arguments: yerk room erase ROOM
+- `--index`: give the run a copy of the memory index to write (default: the live one, read only)
+- `--read PATH`: a file or folder outside the install it may read too, such as a script it runs; repeat for each
+- `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the running yerkd's own, from its unit)
+- `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
+
 ## yerkd
 
 The Yerk AI daemon.

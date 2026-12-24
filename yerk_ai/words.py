@@ -2550,7 +2550,7 @@ ERASE_TWICE = "never erased like this: --go takes the room's name a second time:
 ERASE_BUSY = "refused for now: a turn runs or waits in {room}; run it again once it has ended"
 ERASE_WORKER = "refused for now: a worker still runs for {room}; run it again once it has ended"
 ERASE_READING = "refused for now: videos' transcripts are still being read for {room}; run it again once they are"
-ERASE_RUN = "refused for now: a job's run for {room} from before still goes; run it again once it has ended"
+ERASE_RUN = "refused for now: a job's run for {room} from before, or a rehearsal, still goes; run it again once it has ended"
 ERASE_ENDING = "refused for now: a process of {room} has not ended yet; run it again"
 ERASE_TWO = "refused for now: an erase of {room} runs already"
 ERASE_NO_ANSWER = "refused for now: yerkd runs and did not answer, so whether a turn runs in {room} is not known; run it again"
@@ -2570,6 +2570,7 @@ ERASE_LEFT = "{room} not all erased: {n} left, below; run it again"
 ERASE_ROW, ERASE_GONE, ERASE_KEPT = "{what}: {n}", "{what}: {n} erased", "{what}: {n} erased, {left} left"
 ERASE_UNREAD, ERASE_FAILED, ERASE_NONE = "{what}: not read", "{what}: not erased, {left} left", "{what}: none left"
 ERASE_KINDS = {"jobs": "notes and agent jobs booked for it", "session": "its session", "doctor": "copies the doctor made", "told": "report lines that name its files",
+               "rehearsed": "rehearsals' copies of the ledger and reports naming it",
                "folder": "files in its folder", "moved": "files a moved chat brought", "logs": "log files", "transcripts": "transcript files",
                "workers": "runs of its booked jobs and workers", "trash": "copies in the trash", "page": "its page's key and kept words", "logins": "saved logins",
                "needs": "needs it filed", "ledger": "ledger rows", "daylog": "day log lines", "index": "recall index entries",
