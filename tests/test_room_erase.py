@@ -751,10 +751,18 @@ def test_a_need_whose_rehearsals_command_named_the_room_keeps_nothing_of_that_ru
             need(4, "held", ROOM, why=f"its rehearsal failed after 2 fixes: yerk room erase {ROOM}, exit 1"), need(5, "held", f"{ROOM}-2", **held(f"{ROOM}-2"))]
     unread = {**wait, "run": {"not": words.NEED_BAD_COMMAND.format(line=f"yerk room erase {ROOM}; ls")}}
     rows.append(need(6, "held", "x", deeper=unread, why=pipeline.deeper_why(unread)))
+    # and main's own run of it, after one that failed: one in it, and one held after both
+    both = {**wait, "run": {"command": f"yerk room erase {ROOM}", "exit": 1, "seconds": 1.0, "files": "files: 3 gone", "how": "exit 1 in 1 s, files: 3 gone", "file": "own.txt",
+                            "main": {"head": "b" * 40, "file": "mains.txt"}}}
+    rows += [need(7, "rehearsing", ROOM), need(8, "held", ROOM, deeper=both, why=pipeline.deeper_why(both))]
+    for r in rows[6:]:
+        r["rehearsal"] |= {"own": {"file": "own.txt", "at": 1.0, "cap": 900}, "main": "b" * 40, "file": "mains.txt"}
     (store := home.state / needs.STORE).write_text(json.dumps(rows))
     code, out = run(home, ROOM, ROOM)
     got = json.loads(store.read_text())
-    assert code == 0 and [r["state"] for r in got] == ["held", "pr", "pr", "held", "held", "held"], out
+    assert code == 0 and [r["state"] for r in got] == ["held", "pr", "pr", "held", "held", "held", "pr", "held"], out
+    assert [r["rehearsal"] for r in got[6:]] == [{}, {}] and (got[7]["deeper"], got[7]["why"]) == (wait, pipeline.deeper_why(wait))
+    assert not re.search(r"(own|mains)\.txt|b{40}", store.read_text()), "neither run is on a row"
     assert not re.search(rf"{ROOM}(?!-2)", store.read_text()) and got[4] == rows[4], "another room's, its name the longer"
     assert (got[0]["deeper"], got[0]["why"]) == (wait, pipeline.deeper_why(wait)) == (got[5]["deeper"], got[5]["why"]) and got[2]["owed"] == [] and got[3]["why"] == words.ERASE_NEED
     page = next((home.priv / "memory").rglob("rules-proposals/2026-01-02.md"), None)

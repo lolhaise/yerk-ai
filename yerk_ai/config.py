@@ -455,8 +455,9 @@ YERKD_WORDS = {
                                "time the machine was held not counted (default 240)",
               "rehearse_minutes": "minutes a rehearsal may run: a change on the sensitive list, once its cold read says merge, has the one "
                                   "command that read names run for real over this install by the change's own code, every write thrown "
-                                  "away (`yerk rehearse`), before a person reads it; ended there it is a fix, as any exit but 0 is "
-                                  "(default 15; 0: none is rehearsed)",
+                                  "away (`yerk rehearse`), before a person reads it; ended there, or with any exit but 0, main's own "
+                                  "code runs the command too, as long at most, and it is a fix only when that ends otherwise (default "
+                                  "15; 0: none is rehearsed)",
               "hold": "a file the machine's own program keeps fresh while the machine is in use: its first line the whole seconds "
                       "since the epoch it was last written (UTF-8, or UTF-16 with its BOM), a second line why. While it holds, the "
                       "pipeline starts no builder, fix, cold read, rehearsal or deploy of its own, and a need worker's tests wait; keep it in a "

@@ -35,9 +35,11 @@ itself this way: one need at a time (two open PRs that change the same lines con
   before that hold the change is run for real over this install, every write thrown away (rehearse.py), by the command the cold
   read names on its second line (needs.rehearsal): `rehearsing` until the unit the tick starts for it (yerk-rehearse-<id>) has
   ended, at [needs] rehearse_minutes at the latest (0: none, the hold as it was). Exit 0 is that hold, the run ahead of its why
-  and in `deeper`; any other exit, or the cap, a fix worker (it counts toward the cap), told the command, the exit and `frames`,
-  nothing else of the output, the owner's own data; nothing ran, or no command named, that hold with `not rehearsed`; cut off
-  by a stop nobody asked for, once more, then that hold.
+  and in `deeper`; nothing ran, or no command named, that hold with `not rehearsed`; cut off by a stop nobody asked for, once
+  more, then that hold. Any other exit, or the cap, may be the install's own leftovers and no fault of the change, so main's own
+  code runs the command next, the same way (`own`, `main`): main ends so too, that hold (`compared`); it ends otherwise, or could
+  not be run, a fix worker (it counts toward the cap), told the command, how each run ended and the change's `frames`, nothing
+  else of the output, the owner's own data.
 - A plug-in branch (need 36 of 2026-11-02, needs.plugins): the cold read and a fix worker are handed the need's branch in
   a plug-in's own repository at its head then (`heads`); the merge checks each lands as a fast-forward before GitHub's and
   lands it after (needs.land), in the checkout the rooms run; one that cannot land holds the need, said with why.
@@ -170,18 +172,33 @@ def drop_local(repo: str | Path, branch: str) -> str:
 
 def deeper_why(w: dict[str, Any]) -> str:
     """The why of a need that waits for the deeper check (Pipeline.waits) in lines of phone width (STYLE.md): its rehearsal first
-    (`run`: the command, its exit, its seconds and the line on files, or why there was none), then the fixed words, then the first
-    three things it touches and how many more, or what git said when it could not read the change."""
+    (`run`: the command, its exit, its seconds and the line on files, and that main's own code ends so too where it does; or why
+    there was none), then the fixed words, then the first three things it touches and how many more, or what git said when it could
+    not read the change."""
     text = words.NEED_DEEPER_UNREAD.format(why=w["unread"]) if "unread" in w else words.NEED_DEEPER.format(what=words.few(
         [words.line(p) for p in w["paths"]] + [words.NEED_DEEPER_PLUGIN.format(name=k) for k in w["plugins"]]))
     if run := w.get("run"):
         text = (words.NEED_UNREHEARSED.format(why=run["not"]) if "not" in run else
-                words.NEED_REHEARSED.format(**{**run, "command": words.line(run["command"], 80)})) + text
+                (words.NEED_REHEARSED_SO if "main" in run else words.NEED_REHEARSED).format(**{**run, "command": words.line(run["command"], 80)})) + text
     return wrapped(text)
 
 
 def wrapped(text: str) -> str:
     return "\n".join(textwrap.wrap(text, words.PHONE, break_long_words=False, break_on_hyphens=False))
+
+
+def how_ended(end: dict[str, Any], cap: float) -> str:
+    """How a rehearsal's run ended (`rehearse.outcome`; `cap`, its seconds), in words with none of its output's: a fix worker reads them too."""
+    if end["how"] in ("cut", "not run"):
+        return words.NEED_REHEARSAL_CUT if end["how"] == "cut" else words.NEED_REHEARSAL_NOT_RUN
+    note = end.get("note") or (words.NEED_REHEARSAL_KILLED if end.get("exit") == 137 else "")
+    return (words.NEED_REHEARSAL_CAP.format(span=words.span(cap)) if end["how"] == "cap" else
+            words.NEED_REHEARSAL_EXIT.format(exit=end["exit"]) + f" ({note})" * bool(note))
+
+
+def bare(trace: str) -> str:
+    """A traceback (Pipeline.traces) as two runs are compared by it: its files, functions and class, never a line number, since the lines move."""
+    return re.sub(r":\d+", "", trace)
 
 
 def refusal(raw: str, why: str, form: str = words.NEED_HOLD_REFUSED) -> str:
@@ -1043,28 +1060,37 @@ class Pipeline:
 
     async def rehearsal(self, r: dict[str, Any], held: bool) -> None:
         """A tick on a need in `rehearsing`. Its unit gone: its end read off its file (`rehearsed`), one cut off by a stop nobody asked
-        for started once more. None started yet: started, unless the machine is held, a deploy runs (the installed code changes under
-        it; one begun by hand has its ledger row, as `ship` reads it) or another rehearsal goes. The unit and its file are on the row
-        before systemd is asked, so a daemon that stops between the two finds a unit that is gone, and never starts two."""
+        for started once more, and one that failed followed by the same command by main's own code: the row keeps the change's run as
+        `own` and the sha origin/main has then as `main`, and its unit, file and tries are main's run's from there (`compared`). None
+        started yet: started, unless the machine is held, a deploy runs (the installed code changes under it; one begun by hand has its
+        ledger row, as `ship` reads it) or another rehearsal goes. The unit and its file are on the row before systemd is asked, so a
+        daemon that stops between the two finds a unit that is gone, and never starts two."""
         run, up = dict(r.get("rehearsal") or {}), await asyncio.to_thread(self.units.running, REHEARSAL)
         if up is None or run.get("unit") in up:          # nobody can say, or it goes on
             return
         if run.get("unit"):
             end = await asyncio.to_thread(rehearse.outcome, Path(run["file"]), float(run["at"]), float(run["cap"]))
-            if end["how"] != "cut" or int(run["tries"]) > 1:
-                return await self.rehearsed(r, run, end)
+            if not (cut := end["how"] == "cut" and int(run["tries"]) < 2):
+                if "own" in run:
+                    return await self.compared(r, run, end)
+                if end["how"] in ("cut", "not run") or end.get("exit") == 0:
+                    return await self.rehearsed(r, run, end)
+                sha = await asyncio.to_thread(needs.git, self.tree, "rev-parse", "--verify", "-q", f"{BASE}^{{commit}}")      # unread: its name, refused there
+                run |= {"own": {k: run[k] for k in ("file", "at", "cap")}, "main": sha.stdout.strip() or BASE, "tries": 0}
             run["unit"] = ""
             if await self.set(r, {"rehearsal": run}, "rehearsing") is None:
                 return
-            await self.say(words.NEED_CUT.format(n=needs.called(self.y.state, r), pr=r["pr"], what=words.NEED_CUT_WHAT["rehearsal"]))
-        if not (minutes := self.minutes()):              # turned off since: the hold as it was
-            return await self.stop(r, "held", deeper_why(run["wait"]), run["wait"])
+            if cut:
+                await self.say(words.NEED_CUT.format(n=needs.called(self.y.state, r), pr=r["pr"], what=words.NEED_CUT_WHAT["rehearsal"]))
+        if not (minutes := self.minutes()):              # turned off since: the hold as it was, or no run of main's to tell a failed one by
+            return await (self.compared(r, run, {"how": "not run"}) if "own" in run else self.stop(r, "held", deeper_why(run["wait"]), run["wait"]))
         if (held or up or await asyncio.to_thread(self.units.running) != set()
                 or any(d.get("outcome") == "begun" for d in self.y.ledger.deploys(self.now() - 7200))):
             return
         uid = uuid.uuid4().hex[:6]
         file = self.y.state / rehearse.FOLDER / f"need-{r['day']}-{r['n']}-{uid}.txt"
-        run |= {"unit": f"{REHEARSAL}{uid}", "file": str(file), "at": self.now(), "cap": max(1, int(minutes * 60)), "tries": int(run.get("tries") or 0) + 1}
+        run |= {"unit": f"{REHEARSAL}{uid}", "file": str(file), "at": self.now(), "tries": int(run.get("tries") or 0) + 1,
+                "cap": run["own"]["cap"] if "own" in run else max(1, int(minutes * 60))}      # main's run gets the time the change's had
         if await self.set(r, {"rehearsal": run}, "rehearsing") is None:
             return
         try:
@@ -1074,41 +1100,66 @@ class Pipeline:
         except (OSError, subprocess.SubprocessError) as e:
             why = str(e)
         if why:
-            return await self.unrehearsed(r, run, words.NEED_REHEARSAL_START.format(why=words.line(why, 160)))
-        await self.say(words.NEED_REHEARSING.format(n=needs.called(self.y.state, r), pr=r["pr"], command=words.line(shlex.join(run["command"]), 120)))
+            return await (self.compared(r, run, {"how": "not run"}) if "own" in run else
+                          self.unrehearsed(r, run, words.NEED_REHEARSAL_START.format(why=words.line(why, 160))))
+        await self.say((words.NEED_REHEARSING_MAIN if "own" in run else words.NEED_REHEARSING).format(
+            n=needs.called(self.y.state, r), pr=r["pr"], command=words.line(shlex.join(run["command"]), 120)))
 
     def rehearsal_argv(self, r: dict[str, Any], run: dict[str, Any]) -> list[str]:
-        """The rehearsal's unit: `yerk rehearse HEAD -- COMMAND` on the daemon's layer, the command an argument list no shell reads, at a
-        low priority under the workers' memory ceiling, all it prints appended to its file. systemd ends it at the cap: a TERM to
-        `yerk rehearse` alone, which ends its sandbox and clears its layer; and writes how it ended as the file's last line."""
+        """The rehearsal's unit: `yerk rehearse HEAD -- COMMAND` on the daemon's layer (main's sha for HEAD in main's run, and nothing else
+        of it differs), the command an argument list no shell reads, at a low priority under the workers' memory ceiling, all it prints
+        appended to its file. systemd ends it at the cap: a TERM to `yerk rehearse` alone, which ends its sandbox and clears its layer;
+        and writes how it ended as the file's last line."""
         props = [f"RuntimeMaxSec={run['cap']}", "KillMode=mixed", "TimeoutStopSec=90", "Nice=10", "IOSchedulingClass=idle", f"MemoryMax={workers.MEMORY_MAX}",
                  "MemorySwapMax=0", "OOMPolicy=continue", f"StandardOutput=append:{run['file']}", f"StandardError=append:{run['file']}",
                  f"ExecStopPost={workers.unit_line('/bin/sh', '-c', rehearse.ENDS, run['file'])}"]
         return ["systemd-run", "--user", "--unit", run["unit"], "--collect", "--quiet", "--working-directory", str(REPO), "--description",
-                f"Yerk AI rehearsal, need {r['n']} of {r['day']}", *(x for p in props for x in ("-p", p)), f"--setenv=PATH={os.environ.get('PATH', '/usr/bin:/bin')}",
-                "--", str(Path(sys.executable).parent / "yerk"), "rehearse", str(r["head"]), "--private", str(self.y.private), "--state", str(self.y.state),
+                f"Yerk AI rehearsal, need {r['n']} of {r['day']}" + ", main's own code" * ("own" in run),
+                *(x for p in props for x in ("-p", p)), f"--setenv=PATH={os.environ.get('PATH', '/usr/bin:/bin')}",
+                "--", str(Path(sys.executable).parent / "yerk"), "rehearse", str(run["main"] if "own" in run else r["head"]), "--private", str(self.y.private), "--state", str(self.y.state),
                 "--", *run["command"]]
 
     async def rehearsed(self, r: dict[str, Any], run: dict[str, Any], end: dict[str, Any]) -> None:
-        """What a rehearsal's end does (`rehearse.outcome`): exit 0 is held for the deeper check with the run ahead of its why; nothing
-        ran, or cut off twice, is held with that and no word on the change; any other exit, or the cap, is a fix worker."""
+        """What the end of the change's own run does (`rehearse.outcome`) where main's run does not follow it: exit 0 is held for the
+        deeper check with the run ahead of its why; nothing ran, or cut off twice, is held with that and no word on the change."""
         if end["how"] in ("cut", "not run"):
             return await self.unrehearsed(r, run, words.NEED_REHEARSAL_CUT if end["how"] == "cut" else end["why"])
-        if end.get("exit") == 0:
-            w = {**run["wait"], "run": {"command": shlex.join(run["command"]), **{k: end[k] for k in ("exit", "seconds", "files")}, "file": run["file"]}}
+        w = {**run["wait"], "run": {"command": shlex.join(run["command"]), **{k: end[k] for k in ("exit", "seconds", "files")}, "file": run["file"]}}
+        await self.stop(r, "held", deeper_why(w), w)
+
+    async def compared(self, r: dict[str, Any], run: dict[str, Any], end: dict[str, Any]) -> None:
+        """What the end of main's run does (`end`; "not run" when none started) after the change's own (`own`) failed. Main ends so too, with
+        the same exit or at the cap as well, and has each traceback of the change's (`bare`): held for the deeper check as after exit 0, since
+        what an install does to any code is no word on the change. Main ends otherwise, or its run did not end: a fix worker, told both. What
+        the change's run printed is gone meanwhile, as an erase takes it: held, with nothing to compare."""
+        own, k = run["own"], int(r.get("fixes") or 0)
+        first = await asyncio.to_thread(rehearse.outcome, Path(own["file"]), float(own["at"]), float(own["cap"]))
+        if first["how"] == "cut":
+            return await self.unrehearsed(r, run, words.NEED_REHEARSAL_LOST)
+        ours = await asyncio.to_thread(self.traces, Path(own["file"]), str(r["head"]))
+        mains = await asyncio.to_thread(self.traces, Path(run["file"]), run["main"]) if end["how"] in ("ran", "cap") else {}
+        how, so, theirs = how_ended(first, own["cap"]), how_ended(end, run["cap"]), frozenset(map(bare, mains))
+        if how == so and {*map(bare, ours)} <= theirs:
+            did = {x: first[x] for x in ("exit", "seconds", "files") if x in first}
+            w = {**run["wait"], "run": {"command": shlex.join(run["command"]), **did, "how": how + (words.NEED_REHEARSAL_DID.format(**did) if did else ""),
+                                        "file": own["file"], "main": {"head": run["main"], "file": run["file"]}}}
             return await self.stop(r, "held", deeper_why(w), w)
-        note = end.get("note") or (words.NEED_REHEARSAL_KILLED if end.get("exit") == 137 else "")
-        how = (words.NEED_REHEARSAL_CAP.format(span=words.span(run["cap"])) if end["how"] == "cap" else
-               words.NEED_REHEARSAL_EXIT.format(exit=end["exit"]) + f" ({note})" * bool(note))
-        frames, k = await asyncio.to_thread(self.frames, Path(run["file"]), str(r["head"])), int(r.get("fixes") or 0)
-        await self.fix(r, needs.rehearsal_failed(run["command"], how, frames), wrapped(words.NEED_REHEARSAL_SPENT.format(
+        frames = await asyncio.to_thread(self.frames, Path(own["file"]), str(r["head"]), theirs)
+        await self.fix(r, needs.rehearsal_failed(run["command"], how, frames, run["main"], so), wrapped(words.NEED_REHEARSAL_SPENT.format(
             k=k, es="es" * (k != 1), command=words.line(shlex.join(run["command"]), 80), how=how)))
 
-    def frames(self, file: Path, head: str) -> list[str]:
+    def frames(self, file: Path, head: str, mains: frozenset[str] = frozenset()) -> list[str]:
         """All that a fix worker is told of a rehearsal's output, which is the owner's own data where a fix worker's commits are public: a
         line for each traceback, its frames in yerk_ai (file, line, function) and its exception's class. Any line of the output may
         look like one, so no word told is the output's own: the file is one of the commit's, with that many lines and that function in
-        it, the class one the commit or a module loaded here has, else its module's name alone. Alike ones once, ten at most."""
+        it, the class one the commit or a module loaded here has, else its module's name alone. Alike ones once, ten at most, and those
+        main's run has too (`mains`, each `bare`) last, said so."""
+        found = self.traces(file, head)
+        told = [x + f" ({n} times)" * (n > 1) + too for too in ("", needs.MAINS_TOO) for x, n in found.items() if (bare(x) in mains) == bool(too)]
+        return told[:10] + [f"and {len(told) - 10} more"] * (len(told) > 10)
+
+    def traces(self, file: Path, head: str) -> Counter[str]:
+        """Each traceback of a rehearsal's output in the words `frames` tells, by its last twelve frames, and how often it came."""
         there = set(needs.git(self.tree, "ls-tree", "-r", "--name-only", "-z", head, "--", "yerk_ai").stdout.split("\0"))
         source, found, at, reading = dict[str, str](), Counter[str](), list[str](), False
 
@@ -1143,8 +1194,7 @@ class Pipeline:
                     close(name)
                     reading = False
         close("")
-        told = [x + f" ({n} times)" * (n > 1) for x, n in found.items()]
-        return told[:10] + [f"and {len(told) - 10} more"] * (len(told) > 10)
+        return found
 
     async def hand(self, r: dict[str, Any], p: dict[str, Any], now: float, *was: str) -> None:
         """Merged by a person (`checked`, a ready need's read in `waited`, a land turn's refused merge): its plug-ins land, then

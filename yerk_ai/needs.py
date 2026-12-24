@@ -167,8 +167,8 @@ def told(r: dict[str, Any], mine: bool, rides: dict[str, Any] | None = None) -> 
 def said(r: dict[str, Any]) -> str:
     """Its state in words: filed, queued (and what it waits behind), building WORKER, built on branch B (no PR seen yet), PR N
     and its checks (and a fix owed), fixing PR N (k of the cap its fix started with), cold read of PR N, rehearsing PR N (its
-    command, and the unit it runs in), read cold and waiting its turn to land or landing (ready), main folded in at its turn
-    (folding), held: why, stuck: why, merged, deploying, live,
+    command, whether by main's own code now, and the unit it runs in), read cold and waiting its turn to land or landing (ready),
+    main folded in at its turn (folding), held: why, stuck: why, merged, deploying, live,
     riding need N of DAY (`file`: the same ability filed across the wall, live with it)."""
     st, last, pr = str(r.get("state", "filed")), f", last build {r['last']}" if r.get("last") else "", r.get("pr")
     ran, plug, rides = [v[0] for v in dict(r.get("checks") or {}).values()], with_plugins(r), dict(r.get("rides") or {})
@@ -179,7 +179,7 @@ def said(r: dict[str, Any]) -> str:
                   + (", a fix owed: it starts on the first tick the machine is not held" if r.get("owed") else ""),
             "fixing": f"fixing PR {pr}, fix {r.get('fixes')}" + (f" of {r['fix_cap']}" if r.get("fix_cap") else "") + f", {r.get('worker')}",
             "reading": f"cold read of PR {pr}{plug}, {r.get('worker')}", "held": f"held: {' '.join(str(r.get('why')).splitlines())}",
-            "rehearsing": f"rehearsing PR {pr}{plug}, {shlex.join(run.get('command') or [])}, "
+            "rehearsing": f"rehearsing PR {pr}{plug}, {shlex.join(run.get('command') or [])}, " + "now by main's own code, " * ("own" in run)
                           + (str(run["unit"]) if run.get("unit") else "from the first tick with no hold, no deploy and no other rehearsal"),
             "ready": f"PR {pr} read cold at {str(r.get('read_head'))[:7]}{plug}, " + ("landing" if r.get("landing") else "waiting its turn to land"),
             "folding": f"PR {pr}, origin/main folded in at its turn to land (no fix counted), {r.get('worker')}",
@@ -589,12 +589,17 @@ def rehearsal(line: str) -> tuple[list[str], str]:
     return (command, "") if command and "=" not in command[0] else ([], words.NEED_BAD_COMMAND.format(line=words.line(what, 80)))
 
 
-def rehearsal_failed(command: list[str], how: str, frames: list[str]) -> str:
-    """What a fix worker is told of a rehearsal that failed: the command, its exit or its cap (`how`), and `frames` (Pipeline.frames)."""
+MAINS_TOO = " (main's run has it too, so it is not this branch's to mend)"           # beside a traceback of both runs (Pipeline.frames)
+
+
+def rehearsal_failed(command: list[str], how: str, frames: list[str], main: str, so: str) -> str:
+    """What a fix worker is told of a rehearsal that failed: the command, its exit or its cap (`how`), `frames` (Pipeline.frames), and how the
+    run of it by main's own code, the commit `main`, ended (`so`)."""
     return (words.NEED_REHEARSAL_FAILED.format(command=f"`{shlex.join(command)}`", how=how) + "\n\nA rehearsal runs that command once with this branch's own code over "
             "a real install: its real sizes and leftovers (hundreds of thousands of files or rows where a test has three), every write thrown away, no network, "
             "no model and no running daemon. What it printed is the owner's own data and your commits are public, so this is all you are told of it, each "
             "traceback's frames in yerk_ai and its exception's class:\n" + "".join(f"- {x}\n" for x in frames or ["it printed no traceback"]) +
+            f"\nMain's own code ({main[:11]}) then ran the same command over the same install, to tell this branch's fault from the install's: {so}.\n"
             "\nMake it happen on a made-up install of such sizes, mend it, and keep that as a test. Never look in the real install for it.")
 
 
