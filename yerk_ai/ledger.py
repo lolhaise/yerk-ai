@@ -333,10 +333,14 @@ class Ledger:
             self.db.execute("UPDATE approvals SET approved = NULL, approved_by = NULL, held = ? WHERE id = ? AND approved = -1.0",
                             (time.time(), hold_id))
 
-    def approve(self, room: str, by: str, window_s: float, before: float | None = None, word: str = "") -> dict[str, Any] | None:
-        """The owner's word: the room's newest hold not yet approved (inside the window) is approved. `before`, when the word
-        reached Yerk: a hold made after it is never approved by it, since nobody had read that hold when the word was written
-        (a word folded into a running turn reaches the gate after the turn's next calls). A message a restart runs again keeps
+    def approve(self, room: str, by: str, window_s: float, before: float | None = None, word: str = "",
+                prev: float | None = None, late: tuple[str, ...] = ()) -> dict[str, Any] | None:
+        """The owner's word: the room's newest hold not yet approved (inside the window) is approved; with none there, one shown
+        however long ago that the word answers directly, the next thing the room hears after it (unanswered; `prev`, when the
+        previous human message reached the room), where its rule is one of `late` ([gates] late_word; none named, none taken
+        late). `before`, when the word reached Yerk: a hold made after it is never approved by it, since nobody had read that
+        hold when the word was written (a word folded into a running turn reaches the gate after the turn's next calls).
+        A message a restart runs again keeps
         its row's time (discord.py _reopen), so its `before` is the first run's. `word`, the id of the message that said it, is
         kept on the approved row (word_id): the daemon reads it (word_used) so one message approves once, its run after a
         restart included, whose record of used words (Yerkd.worded) is empty; the time alone would let it take an older hold.
@@ -349,10 +353,49 @@ class Ledger:
             at = min(at, float(own["created"]))
         r = self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? AND held <= ? AND rule != 'text-thread' "
                          "ORDER BY id DESC LIMIT 1", (room, time.time() - window_s, at))
+        r = r or [h for h in self.unanswered(room, word, prev)[:1] if h["held"] <= at and h["rule"] in late and h["rule"] != "text-thread"]
         if not r:
             return None
         self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by, "word_id": word or None})
         return r[0]
+
+    def unanswered(self, room: str, said: str, prev: float | None) -> list[dict[str, Any]]:
+        """The room's holds still waiting for a word with nothing heard in the room since each was shown, newest first: no
+        message, relay or job's turn on record after it but `said`'s own, and no human message the room took since (`prev`: an
+        edit coming in again keeps its row's old time). A word or a go-ahead said next answers such a hold however long it
+        waited (need 217): the window is for a word said once the room has moved on, when what it answers is no longer plain.
+        [] unless the room's newest hold of any kind is one of them: with a hold answered or closed since, or a text's card
+        shown since (approve takes the first alone, never that card), the word may be for that one."""
+        r = self._select("SELECT * FROM approvals a WHERE room = ? AND approved IS NULL AND held >= ? AND NOT EXISTS (SELECT 1 FROM "
+                         "inbound i WHERE i.room = a.room AND i.received > a.held AND i.message_id != ?) ORDER BY id DESC",
+                         (room, prev or 0, said))
+        last = self._first("SELECT MAX(id) AS id FROM approvals WHERE room = ?", (room,))
+        return r if r and last and r[0]["id"] == last["id"] else []
+
+    def posted_since(self, room: str, since: float) -> bool:
+        """Whether Yerk posted anything in the room after `since` but what the turn going on then wrote there itself: its reply, its
+        progress and its card, or a post taken back. Another room's message, a job's, a notice, a file, a question and a worker's
+        card are each something the next thing said may answer."""
+        own = ("reply", "progress", "progress-edit", "card-edit", "card-note", "unsend", "unsend-edit")
+        return self._first(f"SELECT 1 FROM outbound WHERE room = ? AND sent > ? AND kind NOT IN ({', '.join('?' * len(own))}) LIMIT 1",
+                           (room, since, *own)) is not None
+
+    def lapsed(self, room: str, before: float, window_s: float) -> dict[str, Any] | None:
+        """The hold a word that approved nothing came too late for: the room's newest, when it still waits for a word, was shown
+        before `before` and is past the window. None when the newest was answered, closed or is a text's own card: an older
+        hold under it is no longer what the room last asked a word for."""
+        r = self._first("SELECT * FROM approvals WHERE room = ? AND rule != 'text-thread' ORDER BY id DESC LIMIT 1", (room,))
+        return r if r and r["approved"] is None and r["held"] <= min(before, time.time() - window_s) else None
+
+    def shown_late(self, room: str, rule: str, call: str, cwd: str | None, window_s: float) -> float | None:
+        """When exactly this call (matched as release matches it) was last shown, if that hold still waits for a word and is
+        past the window: the call is about to be held a second time, and its card and its reason say so (need 217), whatever
+        was or was not said between, a go-ahead that came too late and was told nothing included. None when its last hold was
+        answered, closed, never shown, or is inside the window still."""
+        where, folder = ("AND cwd = ? ", (cwd,)) if cwd is not None else ("", ())
+        r = self._first(f"SELECT held, approved FROM approvals WHERE room = ? AND rule = ? AND call = ? {where}ORDER BY id DESC LIMIT 1",
+                        (room, rule, call, *folder))
+        return float(r["held"]) if r and r["approved"] is None and r["held"] <= time.time() - window_s else None
 
     def word_used(self, message_id: str) -> bool:
         """Message `message_id` approved a hold already, by its word or its go-ahead (an approval row's word_id): it approves
@@ -360,22 +403,29 @@ class Ledger:
         return bool(message_id) and self._first("SELECT 1 AS used FROM approvals WHERE word_id = ? LIMIT 1", (message_id,)) is not None
 
     def go_ahead(self, room: str, by: str, window_s: float, rules: tuple[str, ...], said: str, at: float,
-                 prev: float | None) -> tuple[dict[str, Any] | None, int]:
+                 prev: float | None, late: tuple[str, ...] = ()) -> tuple[dict[str, Any] | None, int]:
         """A plain go-ahead (need 60), new message `said` reaching the room `at`, the previous human one `prev`: the room's one
         hold waiting for a word, under one of `rules`, is approved as the word approves it when it was shown before the go-ahead
         was typed (its row's earlier times too: Discord ledgers a message before it builds it, one read late keeps its own
         time), nothing reached the room since (a relay, a message, an edit coming in again: `prev`) and `said` was never
-        edited (its row's note). Two holds waiting, the same email held twice too, are two. The approved row keeps `said` as its
-        word_id, read as approve's is (word_used): one message approves once, whichever branch took it and across a restart.
-        (it, holds waiting)."""
+        edited (its row's note). With none inside the window, the one hold it answers so however long ago it was shown
+        (unanswered), where its rule is one of `late` too ([gates] late_word) and nothing was posted in the room since but the
+        reply of the turn that was held (posted_since): "do it" is ordinary talk, and hours on it may be for what was posted last.
+        Two holds waiting, the same email held twice too, are two. The approved row keeps `said` as its word_id, read as
+        approve's is (word_used): one message approves once, whichever branch took it and across a restart. (it, holds waiting
+        for a word that could still come in time: none late, since this message is heard now and a word after it is late too)."""
         r = self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? ORDER BY id DESC",
                          (room, time.time() - window_s))
+        if old := not r:                                  # none inside it: the one it answers late
+            r = self.unanswered(room, said, prev)
+            if len(r) != 1 or r[0]["rule"] not in late or self.posted_since(room, r[0]["held"]):
+                return None, 0
         own = self._first("SELECT received, created, note FROM inbound WHERE message_id = ?", (said,)) or {}
         at = min([at, *(t for t in (own.get("received"), own.get("created")) if t is not None)])
         if len(r) != 1 or r[0]["rule"] not in rules or r[0]["held"] >= at or (prev or 0) > r[0]["held"] or "edited" in str(
                 own.get("note") or "") or self._first("SELECT 1 FROM inbound WHERE room = ? AND received > ? AND message_id != ?",
                                                        (room, r[0]["held"], said)):
-            return None, len(r)
+            return None, 0 if old else len(r)
         self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by, "word_id": said or None})
         return r[0], 1
 
