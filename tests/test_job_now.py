@@ -10,6 +10,7 @@ import asyncio
 import dataclasses
 import hashlib
 import json
+import re
 import time
 from pathlib import Path
 
@@ -199,13 +200,18 @@ def test_n8_a_silent_job_marked_now_posts_nothing_more_than_a_silent_job_does(tm
     assert {k for k, *_ in [*ops.cards[posts:], *ops.settled]} <= {f"worker:{w}" for w in (*long, row["id"])}
 
 
-def test_n9_a_job_marked_now_for_a_room_with_people_is_still_that_rooms_one_worker_at_a_time(tmp_path, monkeypatch):
+def test_n9_a_job_marked_now_for_a_room_with_people_is_that_rooms_one_worker_at_a_time_and_its_card_names_no_account(tmp_path, monkeypatch):
     p, ops, fam = owners(tmp_path, monkeypatch)
+    long = full(p)
     rc, run = job_fire(p, tmp_path, "recipes", now=True)
     row = p.y.ledger.worker_get(str(run["worker"] or "")) or {}
+    assert rc == 0 and row.get("room") == "family-room" and units(p) == [*long, row["id"]], f"the job's worker waited in a line ({run}, {row})"
     spec = json.loads((Path(row["staging"]) / "worker.json").read_text())
-    assert rc == 0 and row.get("room") == "family-room" and spec.get("people") is True and spec["asked"]["now"] is True, (run, row)
+    assert spec.get("people") is True and spec["asked"]["now"] is True and workers.kind_of(row) == "job"
+    first, shown = p.y.accounts[0].name, card_of(fam, row["id"])
+    assert row["moved"] == words.WORKER_PAST_JOB.format(was=first, by=long[0], to=first)       # the ledger's, the owner's to read
+    assert words.wrap(row["moved"])[0] not in shown and not re.search(rf"\b({'|'.join(a.name for a in p.y.accounts)})\b", shown), shown
     rc, second = job_fire(p, tmp_path, "recipes")
-    assert assert_held(second, words.JOB_ROOM_BUSY) and units(p) == [row["id"]], "the mark started a second worker of a room with people"
+    assert assert_held(second, words.JOB_ROOM_BUSY) and units(p) == [*long, row["id"]], "the mark started a second worker of a room with people"
     assert ops.notified == [("work-room", words.JOB_ROOM_BUSY_LINE.format(name="recipes", room="family-room", id=row["id"]))]
-    assert fam.notified == fam.sent == [] and workers.kind_of(row) == "job"
+    assert fam.notified == fam.sent == []
