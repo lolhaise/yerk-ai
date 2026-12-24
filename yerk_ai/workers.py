@@ -54,7 +54,7 @@ decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives 
   its answer and card saying where and why (move); with none it waits in line,
   its card saying "waiting for an account" and its place, and the daemon starts it when the account frees, or on another
   that frees first, the oldest first (next_in_line). One started with `stay` (a job's with a line on its week too, Jobs.fire)
-  waits for its own; one given `now` never waits
+  waits for its own; one given `now` (the owner's word at a start, or a job marked `now`, whose run has a deadline) never waits
   in a line: with no account free it starts past per_account on the one with the fewest running. A worker that moves
   account mid-run is not built.
 - The machine's hold ([workers] hold, else [needs] hold; hold.py): while it holds, a start waits in the same line, its card
@@ -2315,6 +2315,7 @@ class Workers:
         A start whose own launch a launch hook held answers `held` (its words), never an error: nothing failed.
         `now`: a run the owner asked for now never waits: past the hold ([workers] hold), and past its account's line, on another
         account with room (move) or, with none, past per_account on the one with the fewest running (fewest), its card saying so.
+        A job marked `now` starts its worker so too (Jobs.fire), its card naming the job's mark in the owner's word's place.
         `stay`: it must have its own account: never moved, it waits in that account's line (given `now`, starts there past it).
         `card` False: a short worker with no card (uncarded): SHORT_CAP minutes at most, nothing of it posted in its room, its
         answer's `next` saying its result is read with `wait`. Its turn waits for it, so it never waits in line: it starts as
@@ -2543,12 +2544,14 @@ class Workers:
     def room_for(self, row: dict[str, Any], own: Account, now: bool = False, stay: bool = False, card: bool = True) -> Account | None:
         """A start of no need whose own account `own` is full (start): the first other account with room for it (free), the
         row moved there (move); with none, given `now`, the one with the fewest running (fewest), past the line, `own` when it
-        must stay (`stay`) or none fits (its line says why: the owner's word, or no `card`); else None: it waits in its own account's line."""
+        must stay (`stay`) or none fits (its line says why: the owner's word, its job's mark, or no `card`); else None: it waits in
+        its own account's line."""
         if not stay and (to := self.free(row)) is not None:
             self.move(row, to, words.WORKER_MOVED)
             return to
         if now:
-            self.move(row, to := own if stay else self.fewest(row) or own, words.WORKER_PAST_LINE if card else words.WORKER_PAST_SHORT)
+            why = words.WORKER_PAST_JOB if row.get("job") else words.WORKER_PAST_LINE if card else words.WORKER_PAST_SHORT
+            self.move(row, to := own if stay else self.fewest(row) or own, why)
             return to
         return None
 
