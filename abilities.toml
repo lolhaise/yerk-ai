@@ -3177,6 +3177,27 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["where am i now", "is my location on", "where is the phone now", "am i already there", "why is there no place line"]
 
+# need-2026-12-23-216: a room that checked its drafts of one short answer with short workers left a settled worker card in
+# the chat for every one of them, stacked above the answer: the `worker` tool had no start without a card, and a card once
+# posted is not the room's to take back.
+[abilities.worker-no-card]
+state = "built"
+what = "A room runs a short check of its own inside one turn with nothing of it posted in the chat: a worker started with no card, whose result the room alone reads when it ends."
+how = [
+  "The `worker` tool's start with `card` false: five minutes at most (a longer `cap_minutes` is cut to it), with no card in the chat while it runs or once it ends, and no relay turn at its end, however it ended; the start's answer says so.",
+  "It waits in no line, since its turn waits for it: with a long worker on every account it starts beside one, four of a room's at once at most. One that cannot start is refused in a line, and the room looks for itself.",
+  "The tool's `wait`, by `id`: it answers when that worker ends, with what `report` gives (how it ended, the report's first line and text) and its last message, to the calling room alone; one still going after four minutes is said to be, with how far it is, and the room waits again.",
+  "The turn's own card shows the wait as a step, so the owner sees the room is waiting on a check and no card stacks up; `yerk status`, `worker` list and the ledger still show the worker, and its report stays behind `yerk worker report`.",
+  "Kept for work that fits a turn: a job past five minutes is a worker with its card, whose result the room hears by itself. One with no card that dies on its account's limit rests the account and is not started again; the room reads how it ended.",
+  "The same in every room that starts workers: an owner room, a room with people behind its own wall (its own worker alone) and an owner room's start for another room.",
+]
+tier = "free"
+needs = "a room that starts workers; nothing to set"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["worker with no card", "start a worker without a card", "a silent short worker", "check it in a worker without posting",
+            "worker cards stacked up", "wait for the worker"]
+
 # [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
 
 [menu.browser]
@@ -3442,6 +3463,7 @@ abilities = [
   "worker-code",
   "worker-files",
   "worker-folder",
+  "worker-no-card",
   "workers",
   "yerk-docs",
 ]

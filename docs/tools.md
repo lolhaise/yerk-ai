@@ -159,7 +159,11 @@ workers those; it reads no key in the secrets folder but its own login and no ro
 folder, so a step that needs one stays with you, and the brief has the worker leave it ready as one command; a step
 needing `confirmed` it leaves ready for you). Returns its id, folder
 and report path; when it ends, the card settles and the room hears the result, or nothing if its last message is exactly
-NO_REPLY. "list": workers and their state. "stop" / "report": by `id` (report gives the report's text, for you to tell in your own words).
+NO_REPLY. `card` false: a short check of your own inside a turn, 5 minutes at most, with no card in the chat and no
+relay: nothing of it is posted, and its result is yours alone, from "wait"; it starts at once, 4 at a time at most.
+"wait": by `id`, the answer when that worker ends, its report's text and its last message (`said`); one still going
+after 4 minutes says so: wait again.
+"list": workers and their state. "stop" / "report": by `id` (report gives the report's text, for you to tell in your own words).
 ```
 
 - `action`: string, required
@@ -174,6 +178,7 @@ NO_REPLY. "list": workers and their state. "stop" / "report": by `id` (report gi
 - `addons`: list of string or null, default null
 - `now`: boolean, default false
 - `stay`: boolean, default false
+- `card`: boolean, default true
 
 ## schedule
 

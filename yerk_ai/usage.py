@@ -54,12 +54,14 @@ RATE = "rate_limit"     # the one kind of rest a meter can show over (a billing 
 ARGV = ["-p", "/usage", "--output-format", "json", "--no-session-persistence", "--setting-sources", "",
         "--strict-mcp-config", "--tools", ""]
 # Claude Code 2.1.304: "Current session: 30% used · resets Oct 23, 5:10pm (America/Toronto)", then
-# "Current week (all models): ..." and "Current week (Fable): ..."
-LINE = re.compile(r"^\s*Current (session|week \(([^)]*)\))\s*:\s*(\d+(?:\.\d+)?)%\s*used(?:\s*·\s*resets\s+(.+?))?\s*$")
+# "Current week (all models): ..." and "Current week (Fable): ..."; 2.1.354 says the day of the week between the two, "41% used
+# · day 3 of 7 · resets Oct 23, 5pm (America/Toronto)", so whatever stands there is passed over
+LINE = re.compile(r"^\s*Current (session|week \(([^)]*)\))\s*:\s*(\d+(?:\.\d+)?)%\s*used\s*(?:·(?!\s*resets\b)[^·]*)*(?:·\s*resets\s+(.+?))?\s*$")
 WHEN = re.compile(r"^(?:([A-Za-z]{3}) (\d{1,2}), )?(\d{1,2})(?::(\d{2}))?\s*([ap]m)(?:\s*\(([^)]+)\))?$", re.I)
 _lock = threading.Lock()
 log = logging.getLogger("yerk.usage")
 _failed: dict[tuple[str, str], dict[str, Any]] = {}   # (state folder, account): a failed ask over a good kept reading, under _lock
+_unread: dict[tuple[str, str], str] = {}              # (state folder, account): why the keeper's last read of it failed, said once (keep)
 BWRAP = "bwrap"         # found on PATH (shutil.which); a test points it at its own stand-in
 _bwrap_failed: list[str] = []   # bwrap's own line once it failed here: this process reads with nothing hidden from then on
 
@@ -196,6 +198,9 @@ def keep(accounts: list[Account], state: Path, tried: dict[str, float], clock: C
     tried[a.name] = now
     r = (read_one or (lambda a: read(a, state, nice=True)))(a)
     ended = clock()
+    if (why := str(r.get("error") or "")) != _unread.get(key := (str(state), a.name), ""):     # once for each reason, not each round:
+        _unread[key] = why                               # a line Claude Code words anew left every account unread for days, unsaid
+        log.log(logging.WARNING if why else logging.INFO, "usage: account %s: %s", a.name, f"no live reading: {why}" if why else "read again")
     with _lock:                                          # a card's live ask files under it too: its newer reading stays
         kept = last(state)
         had = kept.get(a.name)
