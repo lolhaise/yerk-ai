@@ -32,7 +32,8 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
   In an owner room a plain go-ahead ("send it", "yes send", "go", is_go) is the word for its one held call under a [gates]
   go_ahead rule (an email, by default), from a new message the room hears next after that call was shown (Ledger.go_ahead).
   The word takes a hold shown inside approve_minutes, or, under a [gates] late_word rule (an email, by default; [] for none),
-  one shown however long ago when it is the next thing the room hears after it (Ledger.unanswered). A word too late for the
+  one shown however long ago when it is the next thing the room hears after it (Ledger.unanswered), a go-ahead only with nothing
+  else posted there since (Ledger.posted_since): "do it" may answer that. A word too late for the
   room's last hold is told to its session (words.WORD_LATE), and a call held a second time past the window says so on its
   card and in its reason (words.HELD_LATE, Ledger.shown_late), a go-ahead that came too late and was told nothing included.
 Every hold, release, standing pass, refusal and rewrite is a row in the ledger's `gates` table.

@@ -349,6 +349,7 @@ YERKD_WORDS = {
                           "the word does, from a new message sent next after it was shown (default [\"email-out\"]; [] turns it off)",
               "late_word": "the rules whose held action the word releases past approve_minutes, however late, when it is the next "
                            "thing the room hears after the action was shown, as a go-ahead does where go_ahead names the rule too "
+                           "and nothing else was posted there since "
                            "(default [\"email-out\"]; [] turns it off: every held action then waits approve_minutes and no longer)",
               "external": "[gates.external.NAME] tables, outward-action rules of your own: tool, command, action and what",
               "retired_marks": "marks a reply may not hold in a room without people (an owner room, the machine room), like "

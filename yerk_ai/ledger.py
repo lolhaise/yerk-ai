@@ -371,6 +371,14 @@ class Ledger:
         last = self._first("SELECT MAX(id) AS id FROM approvals WHERE room = ?", (room,))
         return r if r and last and r[0]["id"] == last["id"] else []
 
+    def posted_since(self, room: str, since: float) -> bool:
+        """Whether Yerk posted anything in the room after `since` but what the turn going on then wrote there itself: its reply, its
+        progress and its card, or a post taken back. Another room's message, a job's, a notice, a file, a question and a worker's
+        card are each something the next thing said may answer."""
+        own = ("reply", "progress", "progress-edit", "card-edit", "card-note", "unsend", "unsend-edit")
+        return self._first(f"SELECT 1 FROM outbound WHERE room = ? AND sent > ? AND kind NOT IN ({', '.join('?' * len(own))}) LIMIT 1",
+                           (room, since, *own)) is not None
+
     def lapsed(self, room: str, before: float, window_s: float) -> dict[str, Any] | None:
         """The hold a word that approved nothing came too late for: the room's newest, when it still waits for a word, was shown
         before `before` and is past the window. None when the newest was answered, closed or is a text's own card: an older
@@ -399,21 +407,24 @@ class Ledger:
         hold waiting for a word, under one of `rules`, is approved as the word approves it when it was shown before the go-ahead
         was typed (its row's earlier times too: Discord ledgers a message before it builds it, one read late keeps its own
         time), nothing reached the room since (a relay, a message, an edit coming in again: `prev`) and `said` was never
-        edited (its row's note). With none inside the window, the hold it answers so however long ago it was shown (unanswered),
-        where its rule is one of `late` too ([gates] late_word). Two holds waiting, the same email held twice too, are two. The
-        approved row keeps `said` as its word_id, read as approve's is (word_used): one message approves once, whichever branch
-        took it and across a restart. (it, holds waiting)."""
+        edited (its row's note). With none inside the window, the one hold it answers so however long ago it was shown
+        (unanswered), where its rule is one of `late` too ([gates] late_word) and nothing was posted in the room since but the
+        reply of the turn that was held (posted_since): "do it" is ordinary talk, and hours on it may be for what was posted last.
+        Two holds waiting, the same email held twice too, are two. The approved row keeps `said` as its word_id, read as
+        approve's is (word_used): one message approves once, whichever branch took it and across a restart. (it, holds waiting
+        for a word that could still come in time: none late, since this message is heard now and a word after it is late too)."""
         r = self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? ORDER BY id DESC",
                          (room, time.time() - window_s))
-        old = not r                                       # none inside it: the late ones it answers, taken under a rule of `late` alone
-        r = r or self.unanswered(room, said, prev)
+        if old := not r:                                  # none inside it: the one it answers late
+            r = self.unanswered(room, said, prev)
+            if len(r) != 1 or r[0]["rule"] not in late or self.posted_since(room, r[0]["held"]):
+                return None, 0
         own = self._first("SELECT received, created, note FROM inbound WHERE message_id = ?", (said,)) or {}
         at = min([at, *(t for t in (own.get("received"), own.get("created")) if t is not None)])
-        if len(r) != 1 or r[0]["rule"] not in rules or (old and r[0]["rule"] not in late) or r[0]["held"] >= at or (
-                prev or 0) > r[0]["held"] or "edited" in str(
+        if len(r) != 1 or r[0]["rule"] not in rules or r[0]["held"] >= at or (prev or 0) > r[0]["held"] or "edited" in str(
                 own.get("note") or "") or self._first("SELECT 1 FROM inbound WHERE room = ? AND received > ? AND message_id != ?",
                                                        (room, r[0]["held"], said)):
-            return None, len(r)
+            return None, 0 if old else len(r)
         self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by, "word_id": said or None})
         return r[0], 1
 

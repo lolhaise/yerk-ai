@@ -152,7 +152,7 @@ def test_a_texts_own_card_shown_after_the_held_email_keeps_a_late_word_and_a_lat
     waited(y, 2 * HOURS)
     y.ledger.hold_add(ROOM, "text-thread", "a text to Example", 0)
     waited(y, HOURS, 2)
-    assert "go-ahead released nothing" in word(y, room, "m5", "send it") and approved(y) == [] and sent() == []
+    assert "[approval]" not in word(y, room, "m5", "send it") and approved(y) == [] and sent() == []
 
 
 def test_a_plain_go_ahead_said_next_after_the_held_email_sends_it_however_late_and_none_after_anything_else(tmp_path):
@@ -180,15 +180,44 @@ def test_a_plain_go_ahead_said_next_after_the_held_email_sends_it_however_late_a
     assert held(pre(y, mail)) and held(pre(y, {**mail, "subject": "Statement, case 0002"}))
     waited(y, 2 * HOURS, 1)
     waited(y, 2 * HOURS, 2)
-    assert "go-ahead released nothing" in word(y, room, "m5", "send it") and approved(y) == []   # two wait: which one is not plain
+    assert "[approval]" not in word(y, room, "m5", "send it") and approved(y) == []   # two wait: which one is not plain, and no word after it could count
     (push := tmp_path / "push").mkdir()
     y, room, ch = gates_setup(push)
     assert call(y, PUSH)["hookSpecificOutput"]["permissionDecision"] == "deny"
     waited(y, 2 * HOURS)
-    assert "go-ahead released nothing" in word(y, room, "m5", "go") and approved(y) == []   # a public post waits for the word
+    assert "[approval]" not in word(y, room, "m5", "go") and approved(y) == []    # a public post waits for the word, and is past it
     assert "released nothing: the held a public post was shown 2 h 0 min ago" in word(y, room, "m6")   # and the room heard that go
     assert call(y, PUSH)["hookSpecificOutput"]["permissionDecision"] == "deny"    # shown again ...
     assert "may run once now" in word(y, room, "m7") and call(y, PUSH) == {}       # ... and the word, said for it, lets it run
+
+
+def test_a_late_go_ahead_takes_nothing_once_anything_else_was_posted_in_the_room_and_the_word_still_finds_its_card(tmp_path):
+    """"do it" is ordinary talk: hours after the card it may answer whatever was posted there last, so a late one counts only while the
+    card and its own turn's reply are the last things in the room. The word is the gate's own, so it is the card's answer still."""
+    def shown(at, kind="", ago=HOURS, where=ROOM):
+        (tmp_path / at).mkdir()
+        y, room, ch, mail = setup(tmp_path / at)
+        assert held(pre(y, mail))
+        waited(y, 2 * HOURS)
+        if kind:
+            y.ledger.outbound(room=where, channel="c1", kind=kind, message_id=f"p-{at}", chars=9, sent=time.time() - ago)
+        return y, room, mail
+    for kind in ("reply", "progress", "progress-edit", "card-edit", "card-note", "unsend"):     # its own turn's
+        y, room, mail = shown(f"own-{kind}", kind)
+        assert "go-ahead stands for approve" in word(y, room, "m5", "do it") and approved(y), kind
+    for kind in ("send", "notice", "file", "ask", "worker-card", "thread", "a kind made later"):
+        y, room, mail = shown(f"other-{kind}", kind)
+        assert "[approval]" not in word(y, room, "m5", "do it") and approved(y) == [], kind
+        again = pre(y, mail)                                                      # made again, it is held with its reason said
+        assert held(again) and "this same call was shown 2 h 0 min ago" in again["hookSpecificOutput"]["permissionDecisionReason"]
+    for at, ago, where in (("before", 3 * HOURS, ROOM), ("elsewhere", HOURS, "example-quiet")):   # not since it, not there
+        y, room, mail = shown(at, "send", ago, where)
+        assert "go-ahead stands for approve" in word(y, room, "m5", "send it") and approved(y), at
+    y, room, mail = shown("word", "send")
+    assert "may run once now" in word(y, room, "m5") and pre(y, mail) == {}       # the word itself, with the same post between
+    y, room, mail = shown("in-time", "send", 60)
+    waited(y, 120)
+    assert "go-ahead stands for approve" in word(y, room, "m5", "send it") and approved(y)       # and inside the minutes, as before
 
 
 def test_only_a_rule_the_setting_names_is_answered_late_and_one_it_does_not_name_waits_the_minutes_alone(tmp_path):
@@ -227,7 +256,7 @@ def test_only_a_rule_the_setting_names_is_answered_late_and_one_it_does_not_name
     y.gates.late_word = ()
     assert held(pre(y, mail))
     waited(y, 2 * HOURS)
-    assert "go-ahead released nothing" in word(y, room, "m5", "send it") and approved(y) == [] and sent() == []   # nor a go-ahead's
+    assert "[approval]" not in word(y, room, "m5", "send it") and approved(y) == [] and sent() == []   # nor a go-ahead's
 
 
 def test_a_call_is_said_shown_before_only_while_its_last_hold_still_waits_past_the_window(tmp_path):
