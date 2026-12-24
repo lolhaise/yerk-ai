@@ -3729,7 +3729,7 @@ class Yerkd:
         there = await asyncio.to_thread(needs.ahead, found, f"need-{day}-{n}")
         with pipeline.hold.once():                       # the brief's waiter and its unit's bind from one listing of the hold
             out = await self.workers.start(self.pipeline.room(), needs.brief(row, REPO, str(conf.get("pr_check") or ""), found, there,
-                                                                             self.pipeline.waiter()),
+                                                                             self.pipeline.waiter(), self.pipeline.rehearses()),
                                            account=acct, cap_minutes=float(conf.get("cap_minutes") or needs.CAP),
                                            tasks=list(needs.TASKS), more={"need": {"day": day, "n": n}, **({"hand": True} if hand else {})}, now=hand)
         if out.get("held") and not hand:                 # its account rests now (Pipeline.launched put the need back): it waits
@@ -3746,7 +3746,7 @@ class Yerkd:
     async def need_down(self, day: str, n: int, why: str = "", by: str = "") -> dict[str, Any]:
         """A need turned down on the owner's word (turn_down, `yerk needs decline`; need 201: a builder the owner stopped was
         read as a failed build and started again): declined first (needs.turn_down), so the end of the worker it had acts for
-        nothing, then that worker stopped, one line in the machine room, and the next queued need starts. A need merged,
+        nothing, then that worker, or its rehearsal, stopped, one line in the machine room, and the next queued need starts. A need merged,
         deploying or live is a revert's to take out, never a turn-down's."""
         got, was = await asyncio.to_thread(needs.turn_down, self.memory, self.state, day, n,
                                            {"why": words.line(why, 160), "by": by, "down_at": round(time.time(), 3)})
@@ -3761,6 +3761,8 @@ class Yerkd:
         line = words.NEED_DOWN.format(n=num, ability=ab)
         if (wid := str(was.get("worker") or "")) and (await self.workers.stop(wid)).get("ok"):
             line += words.NEED_DOWN_STOPPED.format(what=words.NEED_DOWN_WHAT.get(str(was.get("state")), "worker"))
+        elif was.get("state") == "rehearsing" and (unit := (was.get("rehearsal") or {}).get("unit")) and await asyncio.to_thread(self.pipeline.units.stop, unit):
+            line += words.NEED_DOWN_STOPPED.format(what=words.NEED_DOWN_WHAT["rehearsing"])
         line += words.NEED_DOWN_PR.format(pr=was["pr"]) if was.get("pr") else ""
         await self.jobs.alert(None, line, 0)
         log.info("needs: need %s of %s turned down", n, day)

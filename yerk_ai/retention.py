@@ -12,7 +12,8 @@ marks it undelivered whatever its age (the daemon's restart sweep reads it), but
 nothing (jobs.quiet) and which holds at most its two files, both empty (jobs.cleared), goes at any age, deleted where it stands: the run
 takes it along as it ends, so these are from before that or were left by one, and they go last, EMPTY_S seconds of them a sweep
 at most, so no other work waits for them; the layer a rehearsal left that was killed with its waiter, a whole copy of the ledger
-in it (rehearse.layers), goes at any age, deleted where it stands, and one in use never; a finished worker's folder and its project
+in it (rehearse.layers), goes at any age, deleted where it stands, and one in use never, and so does each file of what a rehearsal
+said past its days (rehearse.old); a finished worker's folder and its project
 folder are kept `workers` days, its pytest temp trees (a folder named pytest-of-*, anywhere in it) `pytest` days, what its run
 built `built` days and, in the machine room, the big folders it left `scratch_workers` days (both below); a room's scratch
 (scratch(): its work folder but the person's files and a top folder holding a file named KEEP, and the copies of
@@ -538,13 +539,13 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
         finally:
             for b in trashes:
                 b.close()
-        for dead in (p for p, used in rehearse.layers(state).items() if not used):
+        for dead in (*(p for p, used in rehearse.layers(state).items() if not used), *rehearse.old(state, now)):
             try:
                 if not dry:
                     opened(dead)
                 if free(found := tree(dead)):
                     if not dry:
-                        shutil.rmtree(dead)
+                        shutil.rmtree(dead) if stat.S_ISDIR(found[0].st_mode) else dead.unlink()
                     tally("rehearsals", 1, freed(found))
             except FileNotFoundError:                    # a rehearsal's start takes it too
                 pass

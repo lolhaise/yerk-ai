@@ -977,8 +977,11 @@ def test_github_reads_its_answers_and_says_a_refused_merge_in_words(monkeypatch)
 # the deeper check (2026-11-17): a need whose change touches the [needs] sensitive list waits before it merges
 @pytest.fixture
 def risk(pipe):
-    """The pipe with the default list in force ([needs] sensitive not set), as an install has it."""
+    """The pipe with the default list in force ([needs] sensitive not set), as an install has it, and nothing rehearsed ([needs]
+    rehearse_minutes 0): the hold after the cold read exactly as it was, to the line. The rehearsal's own tests are
+    test_needs_rehearsal.py."""
     del pipe[0].conf["needs"]["sensitive"]
+    pipe[0].conf["needs"]["rehearse_minutes"] = 0
     return pipe
 
 

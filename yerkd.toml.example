@@ -31,6 +31,9 @@ cap_minutes = 60                                  # a builder's minutes before i
 sensitive = ["yerk_ai/texting/", "yerk_ai/emails.py", "yerk_ai/gates.py", "yerk_ai/hooks.py", "yerk_ai/deletes.py",
              "yerk_ai/accounts.py", "yerk_ai/git_askpass.py", "yerk_ai/github.py", "yerk_ai/deploy.py", "yerk_ai/pipeline.py",
              "yerk_ai/needs.py", "yerk_ai/workers.py", ".github/", "pyproject.toml", "uv.lock", "units/", "plugin:hands"]
+# Before that hold the change is rehearsed: its own code runs the one command its cold read names over this install, every write
+# thrown away (`yerk rehearse`). The minutes a run may take; 0 rehearses nothing.
+rehearse_minutes = 15
 
 # [workers]
 # A disk of its own for the work workers throw away (copies, worktrees, test runs): each new worker works in a folder of its

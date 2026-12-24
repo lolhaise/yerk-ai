@@ -57,7 +57,7 @@ BLOCK = re.compile(r"\n## \d+\. need: .*?(?=\n## |\Z)", re.S)    # a need's bloc
 PR = re.compile(r"\bPR\s*#?(\d+)\b")
 NO_BRANCH = re.compile(r"\W*no branch\b", re.I)                   # the brief's third first line: it built nothing
 BRANCH = re.compile(r"\bbranch\s+`?([\w./-]+?)`?(?=[\s,:;]|$)")
-FLIGHT = ("building", "built", "pr", "fixing", "reading", "folding", "merged", "deploying")   # one need at a time is in one of these
+FLIGHT = ("building", "built", "pr", "fixing", "reading", "rehearsing", "folding", "merged", "deploying")   # one need at a time is in one of these
 ROAD = (*FLIGHT, "ready")                          # [needs] at_once above 1: a need in one takes a slot (Pipeline.road)
 CLOSED = ("merged", "deploying", "live")           # a filing of the same ability after these is a new need
 DOWN = "declined"                                  # turned down on the owner's word (`turn_down`): never built, never closed
@@ -65,6 +65,7 @@ ANSWER = ("ok", "day", "n", "ability", "count", "folded", "again", "state", "dow
 TEST = "test-webhook"                              # the role of a turn only a test sender's message began (room.turn_role)
 HELD = {"state": "held", "held_by": TEST, "why": words.NEED_TEST_WHY}   # a new need such a turn files: a person builds it or not
 TOKEN = re.compile(r"[^\s'\"`;,()<>]+")
+SHELL = re.compile(r"[();<>|&]+|#.*|.*[`$].*", re.S)       # a word only a shell reads (`rehearsal`); systemd reads a $ too
 NAMED = re.compile(r"(?:need )?#?(\d+)(?: of (\d{4}-\d\d-\d\d))?|(\d{4}-\d\d-\d\d) #?(\d+)", re.I)   # `named`: 12, 12 of DAY, DAY 12
 TASKS = ["worktree on its own branch", "the ability, with its tests", "the full suite green", "GUIDE, changes, abilities",
          "committed, REPORT.md"]
@@ -150,29 +151,36 @@ def own(r: dict[str, Any], room: str, mine: Callable[[str], bool]) -> str:
 def told(r: dict[str, Any], mine: bool, rides: dict[str, Any] | None = None) -> str:
     """Its state as a filing room hears it: a need riding another "live" or "filed", nothing of the need it rides, or
     NEED_DOWN_TOLD while that one (`rides`, as `find` reads it now) is turned down; a need turned down NEED_DOWN_TOLD, its
-    why to an owner's room alone (`mine`); any other `said`."""
+    why to an owner's room alone (`mine`); one in its rehearsal or held after it NEED_TOLD_HELD but to an owner's room; any
+    other `said`."""
     if r.get("state") == DOWN:
         return said(r) if mine else words.NEED_DOWN_TOLD
     if r.get("rides"):
         return words.NEED_DOWN_TOLD if (rides or {}).get("state") == DOWN else "live" if r.get("state") == "live" else "filed"
     if r.get("state") == "held" and r.get("held_by"):   # held as a test sender's message filed it: told as any new need
         return "filed"
+    if not mine and (r.get("state") == "rehearsing" or r.get("state") == "held" and (r.get("rehearsal") or (r.get("deeper") or {}).get("run"))):
+        return words.NEED_TOLD_HELD
     return said(r)
 
 
 def said(r: dict[str, Any]) -> str:
     """Its state in words: filed, queued (and what it waits behind), building WORKER, built on branch B (no PR seen yet), PR N
-    and its checks (and a fix owed), fixing PR N (k of the cap its fix started with), cold read of PR N, read cold and waiting
-    its turn to land or landing (ready), main folded in at its turn (folding), held: why, stuck: why, merged, deploying, live,
+    and its checks (and a fix owed), fixing PR N (k of the cap its fix started with), cold read of PR N, rehearsing PR N (its
+    command, whether by main's own code now, and the unit it runs in), read cold and waiting its turn to land or landing (ready),
+    main folded in at its turn (folding), held: why, stuck: why, merged, deploying, live,
     riding need N of DAY (`file`: the same ability filed across the wall, live with it)."""
     st, last, pr = str(r.get("state", "filed")), f", last build {r['last']}" if r.get("last") else "", r.get("pr")
     ran, plug, rides = [v[0] for v in dict(r.get("checks") or {}).values()], with_plugins(r), dict(r.get("rides") or {})
+    run = dict(r.get("rehearsal") or {})
     return {"queued": "queued behind a need in flight, a need waiting on its checks or the machine's hold; it starts by itself",
             "building": f"building {r.get('worker')}", "built": f"built on branch {r.get('branch')}{plug}",
             "pr": f"PR {pr}" + (f", checks {ran.count('success')} of {len(ran)} passed" if ran else "") + plug
                   + (", a fix owed: it starts on the first tick the machine is not held" if r.get("owed") else ""),
             "fixing": f"fixing PR {pr}, fix {r.get('fixes')}" + (f" of {r['fix_cap']}" if r.get("fix_cap") else "") + f", {r.get('worker')}",
             "reading": f"cold read of PR {pr}{plug}, {r.get('worker')}", "held": f"held: {' '.join(str(r.get('why')).splitlines())}",
+            "rehearsing": f"rehearsing PR {pr}{plug}, {shlex.join(run.get('command') or [])}, " + "now by main's own code, " * ("own" in run)
+                          + (str(run["unit"]) if run.get("unit") else "from the first tick with no hold, no deploy and no other rehearsal"),
             "ready": f"PR {pr} read cold at {str(r.get('read_head'))[:7]}{plug}, " + ("landing" if r.get("landing") else "waiting its turn to land"),
             "folding": f"PR {pr}, origin/main folded in at its turn to land (no fix counted), {r.get('worker')}",
             "stuck": f"stuck: {r.get('why')}", DOWN: words.NEED_DOWN_TOLD + f": {r.get('why')}" * bool(r.get("why")),
@@ -449,10 +457,11 @@ def carried(r: dict[str, Any]) -> str:
 
 
 def brief(r: dict[str, Any], repo: Path, check: str = "", offered: dict[str, dict[str, str]] | None = None,
-          there: dict[str, dict[str, str]] | None = None, wait: str = "") -> str:
+          there: dict[str, dict[str, str]] | None = None, wait: str = "", rehearse: bool = False) -> str:
     """The builder's brief from a need: every ask as filed, the repo and where to read, the plug-in repositories a fix may
     live in (`offered`, `plugins`; `there`, a branch an earlier build left in one), and the shape of done (a branch with
-    tests, never a merge, a push or a deploy; a report; the last message the deliverable)."""
+    tests, never a merge, a push or a deploy; a report, with the command it would rehearse where the pipeline rehearses
+    (`rehearse`); the last message the deliverable)."""
     branch, k, check = f"need-{r['day']}-{r['n']}", len(r["asks"]), checked(check)
     return (
         f"# Yerk: build \"{r['ability']}\" for every room (need {r['n']} of {r['day']})\n\n"
@@ -483,7 +492,8 @@ def brief(r: dict[str, Any], repo: Path, check: str = "", offered: dict[str, dic
         f"of CHANGELOG.md; changes/README.md has its shape) and the abilities.toml entry.\n4. Committed on `{branch}`. Never "
         "merge, push, open a PR or deploy: a worker's gate refuses a push and a PR, the branch reaches its pull request from outside this run, and the "
         f"owner's cold read decides the merge.\n5. REPORT.md's first line: `PR <number>: <what it adds>` when `gh pr list --head {branch}` shows one, else "
-        f"`branch {branch} at <short sha>: <what it adds>`, or `no branch: <why>`; then the files changed, the test counts and every decision you made.\n\n"
+        f"`branch {branch} at <short sha>: <what it adds>`, or `no branch: <why>`; then the files changed, the test counts and every decision you made."
+        + PICK * rehearse + "\n\n"
         "## Leave alone\n"
         "The owner's private folder and Yerk's state folder, every room's files, other branches, the running daemon. Surgical "
         "edits, never a whole file rewritten. Your last message is the deliverable: REPORT.md's first line and the test "
@@ -538,8 +548,20 @@ def where(r: dict[str, Any], repo: Path) -> str:
             f"add <your folder>/wt {r.get('branch') or r.get('head')}`.\n\n")
 
 
-def read_brief(r: dict[str, Any], repo: Path, check: str, wait: str = "") -> str:
-    """The cold read: a fresh worker, never the builder, reads the PR against main and says merge, fix first or unsure on line one (pipeline.py acts on it).
+COMMAND = ("`rehearse: <command>`, the one command that does on a real install the work this change changes (`yerk retention`, `yerk room erase NAME`, "
+           "`yerk jobs sync`), or `rehearse: none, <why>` when nothing a command starts reaches it (a turn's own path, a channel)")
+PICK = (" Its last line is the command you would pick to run this change for real over a throwaway copy of an install, as one to a part where a mistake costs "
+        f"the most is run before a person reads it: {COMMAND}.")
+REHEARSE = ("\n## The second line\nThis change touches a part where a mistake costs the most, so once you say `merge` it is rehearsed before a person reads it: one "
+            "command is run for real by this change's own code over the owner's own install, with its real sizes and leftovers. Every write is thrown away, and "
+            "there is no network, no model and no running daemon in there, so a real form is as safe as a dry one and tells more. You name that command, from "
+            f"what you read and never because the builder says so: REPORT.md's SECOND line is exactly {COMMAND}. One plain command with its arguments: no shell "
+            "reads it, so no `&&`, pipe or variable, and nothing after it on the line. Give a real name where NAME stands, or say `none` when you cannot learn one.\n")
+
+
+def read_brief(r: dict[str, Any], repo: Path, check: str, wait: str = "", rehearse: bool = False) -> str:
+    """The cold read: a fresh worker, never the builder, reads the PR against main and says merge, fix first or unsure on line one (pipeline.py acts on it),
+    and for a change that is rehearsed (`rehearse`) names its command on line two (`rehearsal` reads it).
     Its test runs go through the hold's waiter as a builder's and a fix worker's do (`waits`): none with no hold set."""
     return (f"# Yerk: the cold read of PR {r.get('pr')}, need {r['n']} of {r['day']}: \"{r['ability']}\"\n\n"
             "The rooms filed it so:\n\n" + "".join(filed(a) + "\n" for a in r["asks"]) + "\n" + where(r, repo) + carried(r) +
@@ -547,7 +569,38 @@ def read_brief(r: dict[str, Any], repo: Path, check: str, wait: str = "") -> str
             "for every room, with tests, in the repo's style (README.md, STYLE.md), and break nothing? The repository is public: a fixture taken from a "
             "real conversation (its names changed or not), the owner's quoted words, a room's own name, or a real figure or number in a test, comment, doc "
             f"or commit message is `fix first`. {checked(check)}\n" + waits(wait) + "\nYour REPORT.md's first line is exactly one of `merge`, `fix first: <why>`, `unsure: "
-            "<why>`, and the rest is what you read. Never merge, push, open a PR or deploy, and change no file in the repo.\n")
+            "<why>`, and the rest is what you read. Never merge, push, open a PR or deploy, and change no file in the repo.\n" + REHEARSE * rehearse)
+
+
+def rehearsal(line: str) -> tuple[list[str], str]:
+    """(the command a cold read's second line names, as an argument list, "") or ([], why it is not rehearsed): the line is not there, says
+    `none`, or is no one plain command (it does not split, or holds what only a shell reads)."""
+    m = re.fullmatch(r"[`*]*rehearse[`*]*:[`*]*(.*)", line.strip(), re.I | re.S)
+    if not (what := m[1].strip().strip("`").strip() if m else ""):     # the line or its command as code, as a report writes one
+        return [], words.NEED_NO_COMMAND
+    if (none := re.fullmatch(r"none\b[\s,.:;]*(.*)", what, re.I | re.S)):
+        return [], words.NEED_NONE_REACHES + f" ({words.line(none[1], 160)})" * bool(none[1])
+    try:
+        lex = shlex.shlex(what, posix=True, punctuation_chars=True)      # an operator outside quotes is a word of its own here
+        lex.whitespace_split, lex.commenters = True, ""
+        command = [] if any(SHELL.fullmatch(w) for w in lex) else shlex.split(what)
+    except ValueError:                                     # a quote nothing closes
+        command = []
+    return (command, "") if command and "=" not in command[0] else ([], words.NEED_BAD_COMMAND.format(line=words.line(what, 80)))
+
+
+MAINS_TOO = " (main's run has it too, so it is not this branch's to mend)"           # beside a traceback of both runs (Pipeline.frames)
+
+
+def rehearsal_failed(command: list[str], how: str, frames: list[str], main: str, so: str) -> str:
+    """What a fix worker is told of a rehearsal that failed: the command, its exit or its cap (`how`), `frames` (Pipeline.frames), and how the
+    run of it by main's own code, the commit `main`, ended (`so`)."""
+    return (words.NEED_REHEARSAL_FAILED.format(command=f"`{shlex.join(command)}`", how=how) + "\n\nA rehearsal runs that command once with this branch's own code over "
+            "a real install: its real sizes and leftovers (hundreds of thousands of files or rows where a test has three), every write thrown away, no network, "
+            "no model and no running daemon. What it printed is the owner's own data and your commits are public, so this is all you are told of it, each "
+            "traceback's frames in yerk_ai and its exception's class:\n" + "".join(f"- {x}\n" for x in frames or ["it printed no traceback"]) +
+            f"\nMain's own code ({main[:11]}) then ran the same command over the same install, to tell this branch's fault from the install's: {so}.\n"
+            "\nMake it happen on a made-up install of such sizes, mend it, and keep that as a test. Never look in the real install for it.")
 
 
 def fix_brief(r: dict[str, Any], repo: Path, check: str, what: str, offered: dict[str, dict[str, str]] | None = None,

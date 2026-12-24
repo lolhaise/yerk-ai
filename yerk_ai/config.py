@@ -453,9 +453,14 @@ YERKD_WORDS = {
               "reach_minutes": "minutes a PR's head waits for the first status of its checks (the CI has not reached it yet) before "
                                "the need is stuck, and at most how long a need stuck on its checks keeps the queue shut after, "
                                "time the machine was held not counted (default 240)",
+              "rehearse_minutes": "minutes a rehearsal may run: a change on the sensitive list, once its cold read says merge, has the one "
+                                  "command that read names run for real over this install by the change's own code, every write thrown "
+                                  "away (`yerk rehearse`), before a person reads it; ended there, or with any exit but 0, main's own "
+                                  "code runs the command too, as long at most, and it is a fix only when that ends otherwise (default "
+                                  "15; 0: none is rehearsed)",
               "hold": "a file the machine's own program keeps fresh while the machine is in use: its first line the whole seconds "
                       "since the epoch it was last written (UTF-8, or UTF-16 with its BOM), a second line why. While it holds, the "
-                      "pipeline starts no builder, fix, cold read or deploy of its own, and a need worker's tests wait; keep it in a "
+                      "pipeline starts no builder, fix, cold read, rehearsal or deploy of its own, and a need worker's tests wait; keep it in a "
                       "folder of its own, holding nothing but the hold file and its writer's temporary files (its name and a dot), "
                       "which a need's own workers' units see read-only: while it holds anything else or cannot be listed, the "
                       "pipeline still reads the file, but a need worker started then is not shown it and does not wait, said once. A path "

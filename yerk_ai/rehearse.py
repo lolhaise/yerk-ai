@@ -19,7 +19,8 @@ What a run did is read off the layer, never off the live folders, which move mea
 too, for that is where a sandbox is wrong. All of it is the owner's own data: it goes to the terminal and to a file under <state>/rehearse/
 (0600, KEPT_DAYS), nowhere else. The layer goes once nothing holds its lock (ended): a process of its own waits for that, so a run that is
 killed leaves none; one whose waiter was killed too goes at the next rehearsal's start, in the night's sweep (retention.run) or with an
-erase (erase.rehearsed), whichever comes first (layers). An erase takes the files that name its room too.
+erase (erase.rehearsed), whichever comes first (layers). An erase takes the files that name its room too, the night's sweep those past their
+days (old). The needs pipeline runs one by itself for each risky build (Pipeline.rehearsal), in a unit of its own whose end is read back here (outcome).
 
 Not in there: yerkd, yerk-index and each model, so a command that asks one finds it away; the processes that hold a file of the install
 open; the checkout's .git; a package the commit wants and this version has not installed. An AF_VSOCK socket, a virtual machine's way to its host, is no network a wall of this kind shuts."""
@@ -54,6 +55,11 @@ LEFT = 1 << 30                                          # bytes of the disk no r
 SHOWN = 40                                              # folders the terminal names; the run's file has every file
 MADE = re.compile(r"\d+-[a-z0-9_]{8}")                  # a layer's name (layer)
 PARTS = {"lock", "deploy-check", "out", "held", "up", "work", "empty", "stand"}       # and all that lies at the top of one
+# the ExecStopPost of a run in a unit of its own (Pipeline.rehearsal_argv): systemd's word on its end, the last line of its file
+ENDS = '{ echo; echo "unit ended: $SERVICE_RESULT $EXIT_CODE $EXIT_STATUS"; } >> "$0"'
+ENDED = re.compile(r"unit ended: (\S*) (\S*) (\S*)")
+EXIT = re.compile(r"exit (\d+) in ([\d.]+) s(: ended, with under .+ left on the disk)?")             # a run's own line on its command (rehearsed)
+TAIL = 1 << 18                                          # bytes of a run's file its end is read in: its own lines are the last ones
 STAND = Path("/run/yerk-rehearse")                      # in there: systemd's stand-in, what it was asked, and `moves`
 LOGINS = ("backups", "session-env", "shell-snapshots")  # of an account's folder, beside the files at its top (its login, its servers' keys): their copies
 KEYS = (".key", ".token", ".secret", ".pem", ".env", "credentials.json")     # a file named so in the private layer or a memory folder
@@ -184,7 +190,7 @@ def layer(base: Path) -> Iterator[tuple[Path, int]]:
     door = os.open(base, os.O_RDONLY)
     try:
         fcntl.flock(door, fcntl.LOCK_EX)                    # none sweeps between another's folder and its lock
-        for left in base.iterdir():
+        for left in laid(base):
             ended(left, wait=False)
         top = Path(tempfile.mkdtemp(prefix=f"{os.getpid()}-", dir=base))
         fcntl.flock(lock := os.open(top / "lock", os.O_RDWR | os.O_CREAT, 0o600), fcntl.LOCK_EX)
@@ -200,18 +206,24 @@ def layer(base: Path) -> Iterator[tuple[Path, int]]:
         ended(top)
 
 
+def laid(base: Path) -> Iterator[Path]:
+    """Each folder in `base` that is a layer, by its name and by what it holds; any other there is somebody else's, and nothing here touches it.
+    One half gone counts: a delete that was cut may have taken the lock and left the ledger."""
+    for top in (p for p in sorted(base.iterdir()) if MADE.fullmatch(p.name) and p.is_dir() and not p.is_symlink()):
+        with contextlib.suppress(OSError):                  # gone meanwhile with its run, or a folder this user may not read: none of ours
+            if "lock" in (had := set(os.listdir(top))) or had <= PARTS:
+                yield top
+
+
 def layers(state: Path) -> dict[Path, bool]:
-    """Each layer that stands, and whether a process holds its lock: its run goes on, or its waiter takes it away now. Which folder above the
-    state folder they lie in hangs on the settings of their day (rehearsed), so each is looked in, and what is no layer by its name and by
-    what it holds is somebody else's."""
+    """Each layer that stands (laid), and whether a process holds its lock: its run goes on, or its waiter takes it away now. Which folder above
+    the state folder they lie in hangs on the settings of their day (rehearsed), so each is looked in."""
     state, out = state.resolve(), dict[Path, bool]()
     for base in (b for d in state.parents if (b := d / f"{state.name}-{FOLDER}").is_dir()):
         door = os.open(base, os.O_RDONLY)
         try:
             fcntl.flock(door, fcntl.LOCK_EX)                # as in layer: none is seen between its folder and its lock
-            for top in (p for p in sorted(base.iterdir()) if MADE.fullmatch(p.name) and p.is_dir() and not p.is_symlink()):
-                if "lock" in (had := set(os.listdir(top))) or had <= PARTS:      # a delete that was cut may have taken the lock and left the ledger
-                    out[top] = "lock" in had and used(top / "lock")
+            out |= {top: used(top / "lock") for top in laid(base)}
         finally:
             os.close(door)
     return out
@@ -505,8 +517,8 @@ def rehearsed(inst: Install, tree: Path, commit: str, command: Sequence[str], in
             pin.symlink_to(os.readlink(link))
         alike(inst, top)
         (kept := state / FOLDER).mkdir(mode=0o700, exist_ok=True)
-        for old in (f for f in kept.glob("*.txt") if time.time() - f.stat().st_mtime > KEPT_DAYS * 86400):
-            old.unlink(missing_ok=True)
+        for past in old(state, time.time()):
+            past.unlink(missing_ok=True)
         fd, file = tempfile.mkstemp(".txt", f"{time.strftime('%Y%m%d-%H%M%S')}-{commit[:8]}-", kept)      # 0600
         with os.fdopen(fd, "wb") as f:
             def say(out: bytes) -> None:
@@ -525,6 +537,42 @@ def rehearsed(inst: Install, tree: Path, commit: str, command: Sequence[str], in
             say(("\n".join(["", *lines, f"every file: {file}"]) + "\n").encode(errors="surrogateescape"))
             f.write("\n".join(["", *every, *(f"not seen: {x}" for x in hid), ""]).encode(errors="surrogateescape"))
     return rc
+
+
+# -- what it left to read
+def old(state: Path, now: float) -> list[Path]:
+    """The files of what runs said (FOLDER) that are past their days: the next rehearsal's start takes them, and the night's sweep."""
+    out = list[Path]()
+    for p in sorted((state / FOLDER).glob("*.txt")):
+        with contextlib.suppress(OSError):                  # gone meanwhile
+            if stat.S_ISREG((s := p.lstat()).st_mode) and now - s.st_mtime > KEPT_DAYS * 86400:
+                out.append(p)
+    return out
+
+
+def outcome(file: Path, began: float, cap: float) -> dict[str, Any]:
+    """How a run in a unit of its own ended, begun at `began` and ended by systemd after `cap` seconds, off `file`, where all it printed went.
+    Its exit is systemd's, in the last line (ENDS), written once every process of the unit is gone, so no output passes for one. `how`: "ran"
+    (`exit`, `seconds`, the line on `files`, and `note`, why the disk ended it); "cap"; "not run" (NOT_RUN, `why` its own reason); "cut", ended
+    with no exit of its command's: a shutdown, a kill, a power cut."""
+    try:
+        with open(file, "rb") as f:
+            f.seek(max(0, (s := os.fstat(f.fileno())).st_size - TAIL))
+            lines = f.read().decode(errors="replace").splitlines()
+    except OSError:
+        return {"how": "cut"}
+    if not (end := ENDED.fullmatch(lines[-1]) if lines else None):
+        return {"how": "cut"}
+    if end[1] == "timeout" and s.st_mtime - began >= cap:   # one that will not stop as the machine goes down is a timeout too, and comes sooner
+        return {"how": "cap"}
+    if end[2] == "exited" and end[3] == str(NOT_RUN):
+        said = next((x for x in reversed(lines) if x.startswith("not rehearsed: ")), f"exit {NOT_RUN}")
+        return {"how": "not run", "why": said.removeprefix("not rehearsed: ")}
+    ran = [(m, below) for x, below in zip(lines, lines[1:]) if (m := EXIT.fullmatch(x))]       # the run's own is the last
+    if not ran or (end[2], end[3]) != ("exited", ran[-1][0][1]):
+        return {"how": "cut"}
+    m, files = ran[-1]
+    return {"how": "ran", "exit": int(m[1]), "seconds": float(m[2]), "files": files, "note": (m[3] or "").removeprefix(": ")}
 
 
 def main(private: Path, state: Path, ref: str, command: Sequence[str], index: bool = False, read: Sequence[str] = ()) -> int:

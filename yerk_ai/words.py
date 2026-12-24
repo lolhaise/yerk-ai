@@ -1510,7 +1510,7 @@ NEED_OF = "{n} of {day}"         # needs.called: the {n} of a line above and bel
 # turn_down (need 201): a need declined on the owner's word, never built again, and taken back the same way
 NEED_DOWN = NOTHING + " need {n} turned down by the owner, so it is never built: {ability}"
 NEED_DOWN_STOPPED = "\nits {what} was stopped"                         # the worker it had, by the state it was in
-NEED_DOWN_WHAT = {"building": "builder", "reading": "cold read", "fixing": "fix worker", "folding": "fold worker"}
+NEED_DOWN_WHAT = {"building": "builder", "reading": "cold read", "rehearsing": "rehearsal", "fixing": "fix worker", "folding": "fold worker"}
 NEED_DOWN_PR = "\nits PR {pr} is left as it is on GitHub, for a person to close"
 NEED_DOWN_ALREADY = "need {n} is turned down already: {ability}"
 NEED_DOWN_LATE = "not turned down: need {n} is {state}, so a revert takes it out"
@@ -1539,10 +1539,30 @@ NEED_STUCK = NOT_DONE + " need {n} stuck: {ability}\n{why}"
 NEED_DEEPER = "the cold read said merge; it waits for a deeper check, since it changes {what}"   # [needs] sensitive's hold
 NEED_DEEPER_UNREAD = "the cold read said merge; it waits for a deeper check, since git could not read what it changes: {why}"
 NEED_DEEPER_PLUGIN = "the {name} plug-in"
+# the rehearsal of a change on that list (Pipeline.rehearse): its run opens the why above, or why there was none
+NEED_REHEARSING = WORKING + " need {n}: PR {pr} read cold, its rehearsal starts\n{command}"
+NEED_REHEARSING_MAIN = WORKING + " need {n}: PR {pr}'s rehearsal failed, main's own code runs it too, to see whose fault it is\n{command}"
+NEED_REHEARSED = "rehearsed: {command}, exit {exit} in {seconds:g} s, {files}; "
+NEED_REHEARSED_SO = "rehearsed: {command}, {how}; main's own code ends so too, so it is no word on the change; "
+NEED_UNREHEARSED = "not rehearsed: {why}; "
+NEED_NO_COMMAND = "the cold read's second line names no command"
+NEED_BAD_COMMAND = "the cold read's second line is no one plain command ({line})"
+NEED_NONE_REACHES = "the cold read says no command reaches it"
+NEED_REHEARSAL_GIT = "git could not read what it changes"
+NEED_REHEARSAL_START = "its unit did not start ({why})"
+NEED_REHEARSAL_CUT = "it was cut off twice before its command had ended"
+NEED_REHEARSAL_NOT_RUN = "it could not be run"
+NEED_REHEARSAL_LOST = "what its run printed is gone, so nothing says how it ended"
+NEED_REHEARSAL_EXIT, NEED_REHEARSAL_CAP = "exit {exit}", "not done at its {span}, so ended there"
+NEED_REHEARSAL_DID = " in {seconds:g} s, {files}"
+NEED_REHEARSAL_KILLED = "a kill, as when its memory runs out"
+NEED_REHEARSAL_FAILED = "its rehearsal failed: {command}, {how}"          # a fix worker's first line, and with SPENT the need's why
+NEED_REHEARSAL_SPENT = "its rehearsal failed after {k} fix{es}: {command}, {how}"
+NEED_TOLD_HELD = "read cold, a person decides"       # a rehearsed need as a room with people hears it: the command may name another room (needs.told)
 NEED_LATE = WORKING + " need {n}: PR {pr} checks all came in late, so it goes on"
 NEED_NO_BUILDER = "its builder did not start: {error}"
 NEED_CUT = WORKING + " need {n}: {what} on PR {pr} was cut off by a stop nobody asked for, so it starts again"
-NEED_CUT_WHAT = {"read": "the cold read", "fix": "the fix", "fold": "the fold"}
+NEED_CUT_WHAT = {"read": "the cold read", "fix": "the fix", "fold": "the fold", "rehearsal": "the rehearsal"}
 NEED_CUT_BUILD = WORKING + " need {n}: its builder was cut off by a stop nobody asked for, so it starts again: {ability}"
 # a need worker that died on its account's limit (Pipeline.rested, hit): no verdict, the account rests until its reset
 NEED_LIMIT = WORKING + " need {n}: {what} on PR {pr} hit the limit of account {account}, which resets {at}{goes}"
@@ -1586,7 +1606,7 @@ NEED_LINE_RESUMED = DONE + " the needs' land line goes on: merges start again by
 NEED_NO_ACCOUNT = (WORKING + " no account has room for a need's worker now (each rests, is past [needs] week_stop or runs "
                    "its need workers), so the next one waits and starts by itself")
 # [needs] hold (hold.py): the machine is in use, so the pipeline starts nothing of its own; each line said once a hold
-NEED_HOLD_BEGIN = WORKING + " the machine is held: no need's builder, fix, cold read or deploy starts, each waits and starts by itself once the hold ends"
+NEED_HOLD_BEGIN = WORKING + " the machine is held: no need's builder, fix, cold read, rehearsal or deploy starts, each waits and starts by itself once the hold ends"
 NEED_HOLD_END = WORKING + " the machine's hold ended: the needs that waited start again by themselves"
 NEED_QUEUED_HELD = WORKING + " need {n} from {room}: {ability}; queued while the machine is held"
 NEED_LET_GO = (WORKING + " need {n} no longer keeps the queue shut: its checks are still not all in {span} after it was stuck, so "
