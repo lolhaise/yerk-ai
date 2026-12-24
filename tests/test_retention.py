@@ -995,7 +995,8 @@ def test_the_folders_of_runs_that_ended_well_and_said_nothing_go_where_they_stan
     assert led.job_runs(limit=99) == rows, "each row stays, and says the run was and how it ended"
     out = capsys.readouterr().out
     assert f"empty_runs: 5 deleted, {words.size(given)}\n" in out and "jobs: 1 moved to the trash, 9 bytes\n" in out
-    assert f"empty_runs {words.size(given)} deleted" in retention.line(state, NOW)[1]
+    (state / retention.LAST).write_text(json.dumps(r | {"kinds": {"empty_runs": [5, 20480]}}))      # a size of the test's own: a folder takes no byte on a RAM disk
+    assert "empty_runs 20 KB deleted" in retention.line(state, NOW)[1]
     again = retention.run(priv, state, now=NOW)
     assert not again["kinds"] and "error" not in again
 
