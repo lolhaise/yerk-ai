@@ -393,7 +393,7 @@ def cmd_schedule(a: argparse.Namespace) -> int:
                                 a.tz or jobs.default_tz(rs, room, conf), a.deliver, a.cap, a.account or "",
                                 int(conf.get("jobs", {}).get("note_chars", jobs.NOTE_CHARS)), a.model or "", a.effort or "", models(conf),
                                 a.addon, rs[room], a.wakes, context.answering(priv, state, rs, room, conf), a.week_under,   # as the daemon answers it
-                                a.card)
+                                a.card, a.now)
     if a.json:
         print(json.dumps(out, default=str))
     elif not out["ok"]:
@@ -405,7 +405,7 @@ def cmd_schedule(a: argparse.Namespace) -> int:
     else:
         print(f"{out['name']}: {out['schedule']}, {out['kind']} job, room {out['room']}, deliver {out['deliver']}"
               + "".join(f", {k} {out[k]}" for k in ("wakes", "model", "effort", "addons") if k in out)
-              + f", {words.JOB_CARD}" * ("card" in out) + f"; next {out['next_text']}; unit {out['unit']}")
+              + f", {words.JOB_CARD}" * ("card" in out) + f", {words.JOB_NOW}" * ("now" in out) + f"; next {out['next_text']}; unit {out['unit']}")
     return 0 if out["ok"] else 1
 
 
@@ -1223,6 +1223,8 @@ def parser() -> argparse.ArgumentParser:
     sc.add_argument("--account", help="add: agent jobs, the account to run on")
     sc.add_argument("--week-under", type=int, metavar="PERCENT", help="add: agent jobs, a run starts only while the week of "
                     "the account it would run on reads under this percent, 1 to 99; else it is held and the machine room told")
+    sc.add_argument("--now", action="store_true", help="add: agent jobs, each run's worker starts the moment the job fires, as "
+                    "`yerk worker start --now` starts one: past the PC's hold and its account's line (a run with a deadline)")
     sc.add_argument("--model", help="add: agent jobs, the worker's model, an alias or a full id on the install's list (default [workers], else the room's)")
     sc.add_argument("--effort", help="add: agent jobs, the worker's thinking level, one of low, medium, high, xhigh, max (default [workers], else the room's)")
     sc.add_argument("--addon", action="append", default=[], help="add: agent jobs, one of the room's own add-on tools the worker gets "

@@ -3235,6 +3235,26 @@ free_path = "this is the free path"
 asked_as = ["worker with no card", "start a worker without a card", "a silent short worker", "check it in a worker without posting",
             "worker cards stacked up", "wait for the worker"]
 
+# need-2026-12-24-218: a timed agent job whose runs each have a deadline stood in its account's line as any worker's start
+# does, so a run fired behind a long worker started after its time had passed: neither the jobs file nor the `schedule`
+# tool had a key for a start past the line, and a worker started by hand with `now` is no timed job.
+[abilities.job-now]
+state = "built"
+what = "A timed agent job whose runs have a deadline starts its worker the moment it fires, past its account's line and the PC's hold: the job is marked `now`, as a worker started with `now` is."
+how = [
+  "The mark is `now = true` in the job's table in jobs.toml, `--now` on `yerk schedule add`, or `now` on the `schedule` tool's add in an owner's room; `yerk schedule add` and `yerk jobs list` then say each run starts at once, past the line.",
+  "Each run's worker waits in no line: with its account busy it starts on another account with room, and with none, beside the workers running on the one with the fewest; while the PC is held it starts past the hold.",
+  "Nothing more is posted for it: its card says where it started and why, a job whose `deliver` is \"silent\" stays silent, and no room gets a notice.",
+  "With a line on its account's week too (`week_under`) the run starts on the account that line read, past that account's line, and a week at or past the line still holds the run; a room with people still runs one worker of its own at a time.",
+  "A job without the mark waits its turn as before, and a script job or a note with it is refused in one line, since neither runs a worker.",
+]
+tier = "free"
+needs = "the jobs ability; nothing to set"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["job waits in line", "job waited in line", "job starts at once", "job past the line", "job with a deadline",
+            "start the job's worker now", "timed job that never waits"]
+
 # [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
 
 [menu.browser]
@@ -3450,6 +3470,7 @@ abilities = [
   "harness-docs",
   "job-cards",
   "job-fires",
+  "job-now",
   "jobs",
   "late-word",
   "lesson-keeps",

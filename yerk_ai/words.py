@@ -580,10 +580,11 @@ IN_LINE_SHORT = "waiting, {nth} in line"            # `yerk status`, phone width
 IN_LINE_PEOPLE = "{nth} in line for an account"      # a worker's card in a room with people: the account is the owner's, never named
 # [workers] hold: a worker's start waits in the same line while the machine's hold file says the PC is in use
 WAITING_PC, PC_ROOM = "waiting for room on the PC", "starts by itself when the PC has room"
-PAST_NOW = "started past the PC's hold, as asked"   # a start given `now` (the tool, `yerk worker start --now`)
+PAST_NOW = "started past the PC's hold, as asked"   # a start given `now` (the tool, `yerk worker start --now`, a job marked `now`)
 WORKER_MOVED = "{was} was busy with {by}, so it started on {to}"   # its account full for its kind, another free (Workers.start, next_in_line)
-WORKER_PAST_LINE = "{was} was busy with {by}, so it started on {to} past the line, on the owner's word"   # given `now`, every account full
+WORKER_PAST_LINE = "{was} was busy with {by}: started on {to} past the line, on the owner's word"   # given `now`, every account full
 WORKER_PAST_SHORT = "{was} was busy with {by}, so it started on {to} past the line, as a short check with no card does"
+WORKER_PAST_JOB = "{was} was busy with {by}: started on {to} past the line, as its job says"   # a job marked `now` (Jobs.fire)
 PAST_MOST = "started past the hold after {span}"     # held past [workers] hold_most
 WORKER_HOLD_REFUSED = NOT_DONE + " {key} {path} is not used, so no worker's start waits on it: {why}"   # once a daemon run
 
@@ -635,6 +636,7 @@ JOB_OUTPUT_HELD_LINE = ("job {name} ran, and its output was held for the owner, 
 WATCH_HELD ="{n} more {findings} held back {since}; the newest is below. "
 WATCH_KIND = "script that tells the room, at most {wakes} turns an hour"     # yerk jobs list, yerk schedule list
 JOB_CARD = "its card stays when the room has nothing to add"     # ... after the kind of a job with card = true
+JOB_NOW = "each run starts at once, past the line"               # ... and of an agent job with now = true
 TELL_NO_ROOM = "room {room!r} is not in rooms.toml, so the watch (deliver = \"tell\") has no room to tell"
 # where the owner is (location.py): an owner room's per-message line, and the day's places as one day-log line. The line
 # comes with every message once the table names a place: a room handed none cannot tell a phone outside every named place

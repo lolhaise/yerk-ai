@@ -90,8 +90,8 @@ PAGE = 500                         # a job's runs read back at a time (paged): a
 KEPT, UNHEARD, RETRY_WITHIN = "job.json", "undelivered: the daemon is not running", 86400.0   # an agent run no daemon took (Jobs.retry)
 MADE = "audience.json"             # state/jobs/NAME/: who the job's room answered when it was set (stamp)
 TAKEN = "generation.json"          # state/jobs/NAME/: the taking of the name the jobs file holds now (take)
-CONTENT = ("kind", "room", "payload", "deliver", "cap", "account", "model", "effort", "addons", "wakes", "week_under", "card")   # a taking's
-LATER = ("week_under", "card")     # keys of CONTENT added since takings held a fingerprint: counted only when not the default (fingerprint)
+CONTENT = ("kind", "room", "payload", "deliver", "cap", "account", "model", "effort", "addons", "wakes", "week_under", "card", "now")   # a taking's
+LATER = ("week_under", "card", "now")     # keys of CONTENT added since takings held a fingerprint: counted only when not the default (fingerprint)
 WEEK_FRESH = 2 * usage.EVERY       # a reading of an account's week older than this (two keeper rounds) is none to a job's line
 RETRY_EVERY, RETRY_SPARE = 3.0, 30.0     # an agent job's hand-off that finds no daemon listening yet (at boot the timers start before yerkd) is
                                          # tried every RETRY_EVERY s until its unit's limit less RETRY_SPARE s; a script or a note gives up at once
@@ -124,6 +124,12 @@ KEYS: dict[str, str] = {        # every key of a [jobs.NAME] table, in plain wor
                   "job has left this file or changed since (the lower line wins). No such reading, or one at or past it: the "
                   "run is held, not started, and the machine room told once a streak, never a room with people; the next fire "
                   "tries again, and a one-shot is spent. Unset, every run starts whatever its account's week reads",
+    "now": "agent jobs: true, and each run's worker starts the moment the job fires, as a worker given `now` does, for a run "
+           "with a deadline: past the PC's hold ([workers] hold) and past its account's line, on another account with room or, "
+           "with none, beside the workers running on the one with the fewest (with `week_under`, on the account its line read, "
+           "and a week at or past that line still holds the run). Nothing more is posted for it: its card says where it "
+           "started and why, and a room with people still runs one worker of its own at a time. false (default): a run "
+           "waits its turn in line as any worker does",
     "model": "agent jobs: the worker's model, an alias or a full id on the install's list (models.toml, or [models] in "
              "yerkd.toml); unset, [workers] model, else the room's live one",
     "effort": "agent jobs: the worker's thinking level, one of low, medium, high, xhigh, max; unset, [workers] effort, "
@@ -239,6 +245,7 @@ class Job:
     wakes: int = WAKES            # a watch (deliver = "tell"): the most turns it wakes its room in any hour
     week_under: int = 0           # agent jobs: a run starts only while its account's week reads under this percent; 0: unset
     card: bool = False            # a note or a watch: True, its told turn keeps its card when it ends with nothing to say
+    now: bool = False             # agent jobs: True, each run's worker starts as one given `now` does, past the hold and the line
 
     @property
     def unit(self) -> str:
@@ -279,7 +286,7 @@ def make_job(name: str, raw: dict[str, Any], now: float | None = None) -> Job:
         raise JobError(f"unknown key{'s' if len(bad) > 1 else ''} {', '.join(bad)}; the keys are {', '.join(KEYS)}")
     if (kind := str(raw.get("kind", ""))) not in KINDS:
         raise JobError('`kind` must be "script", "agent" or "note"' + (f", not {kind!r}" if kind else ""))
-    if kind == "note" and (extra := [k for k in ("command", "account", "cap", "model", "effort", "addons", "week_under") if k in raw]):
+    if kind == "note" and (extra := [k for k in ("command", "account", "cap", "model", "effort", "addons", "week_under", "now") if k in raw]):
         raise JobError(f"a note runs nothing, so it takes no `{extra[0]}`: its `message` is what its room is told")
     whens = [k for k in ("schedule", "at") if k in raw]
     if len(whens) != 1:
@@ -320,6 +327,8 @@ def make_job(name: str, raw: dict[str, Any], now: float | None = None) -> Job:
         raise JobError(f"`effort` must be one of {', '.join(EFFORTS)}, or left out for the room's level")
     if isinstance(under := raw.get("week_under", 0), bool) or not isinstance(under, int) or "week_under" in raw and not 1 <= under <= 99:
         raise JobError("`week_under` must be a whole number from 1 to 99: the percent of its account's week a run starts under")
+    if not isinstance(at_once := raw.get("now", False), bool):
+        raise JobError("`now` must be true or false: true, and each run's worker starts at once, past the PC's hold and its account's line")
     if kind == "script":
         if "message" in raw:
             raise JobError("a script job has `command`, not `message`")
@@ -331,6 +340,8 @@ def make_job(name: str, raw: dict[str, Any], now: float | None = None) -> Job:
             raise JobError("a script job runs no worker; `addons` is for agent jobs")
         if under:
             raise JobError("a script job runs with no account, so no week to read; `week_under` is for agent jobs")
+        if "now" in raw:
+            raise JobError("a script job runs no worker, so it waits in no line; `now` is for agent jobs")
         payload = str(raw.get("command", "") or "")
         if not payload.strip():
             raise JobError("a script job needs `command`, the shell line to run")
@@ -354,7 +365,7 @@ def make_job(name: str, raw: dict[str, Any], now: float | None = None) -> Job:
             tz_name = "UTC"
         if at_epoch <= now:
             raise JobError(f"`at` {when_text(at_epoch, tz_name)} is in the past")
-    return Job(name, kind, room, when, spec, tz_name, cap, deliver, payload, account, at_epoch, model, effort, tuple(addons), wakes, under, card)
+    return Job(name, kind, room, when, spec, tz_name, cap, deliver, payload, account, at_epoch, model, effort, tuple(addons), wakes, under, card, at_once)
 
 
 def load(path: Path, now: float | None = None) -> tuple[dict[str, Job], dict[str, str]]:
@@ -477,7 +488,7 @@ def remove(path: Path, name: str, mine: Callable[[], bool] | None = None, after:
 
 def fields_for(kind: str, when: str, what: str, room: str, tz: str, deliver: str = "announce", cap: float = 0.0,
                account: str = "", model: str = "", effort: str = "", addons: Collection[str] = (), wakes: int = 0,
-               week_under: int | None = None, card: bool = False) -> dict[str, Any]:
+               week_under: int | None = None, card: bool = False, now: bool = False) -> dict[str, Any]:
     """The table a `schedule add` writes: `when` is a time (a one-shot) or a systemd calendar line
     (recurring); `what` is the message (agent, note) or the command (script)."""
     w = when.strip()
@@ -500,6 +511,8 @@ def fields_for(kind: str, when: str, what: str, room: str, tz: str, deliver: str
         out["account"] = account
     if week_under is not None:                  # 0 too: refused in the job's own words (make_job)
         out["week_under"] = week_under
+    if now:
+        out["now"] = True
     out.update({k: v for k, v in (("model", model), ("effort", effort)) if v})
     if addons:
         out["addons"] = list(addons)
@@ -792,8 +805,10 @@ def read_lines(back: dict[str, dict[str, Any]], jobs: dict[str, Job], now: float
 
 
 def kind_text(job: Job) -> str:
-    """The job's kind as its list line says it: a watch is a script that tells, with its bound; a job that asks for its card says so."""
-    return (words.WATCH_KIND.format(wakes=job.wakes) if job.deliver == "tell" else job.kind) + (f", {words.JOB_CARD}" if job.card else "")
+    """The job's kind as its list line says it: a watch is a script that tells, with its bound; a job that asks for its card says so,
+    and so does one whose runs start at once (`now`)."""
+    return ((words.WATCH_KIND.format(wakes=job.wakes) if job.deliver == "tell" else job.kind) + (f", {words.JOB_CARD}" if job.card else "")
+            + (f", {words.JOB_NOW}" if job.now else ""))
 
 
 def phone(text: str) -> str:
@@ -939,7 +954,7 @@ def take(state: Path, name: str, job: Job, gen: str = "") -> str:
 def fingerprint(job: Job) -> str:
     """What a taking holds of the job it was taken for: the first 16 hex of SHA-256 over the job's CONTENT in one fixed form, its
     kind, room and what it runs or says (the brief, message or command, where its words go, its cap, account, model, thinking
-    level, add-ons, a watch's wakes, a line on its account's week and a card it keeps), never its name or its time (schedule, one time,
+    level, add-ons, a watch's wakes, a line on its account's week, a card it keeps and a start at once), never its name or its time (schedule, one time,
     zone): a job only re-timed is the same. A key of LATER counts only when it is not its default (Job's own), so a job without it
     holds what it held before the key."""
     counted = [k for k in CONTENT if k not in LATER or getattr(job, k) != getattr(Job, k)]
@@ -1153,7 +1168,7 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
                  deliver: str = "announce", cap: float = 0.0, account: str = "", note_chars: int = NOTE_CHARS,
                  model: str = "", effort: str = "", models: dict[str, str] | None = None, addons: Collection[str] = (),
                  room_conf: dict[str, Any] | None = None, wakes: int = 0, made: str = "", week_under: int | None = None,
-                 card: bool = False) -> dict[str, Any]:
+                 card: bool = False, now: bool = False) -> dict[str, Any]:
     """Write the job to the file, sync, and answer with the next fire time read back from systemd;
     a job systemd will not schedule is taken out of the file again. A note longer than `note_chars` is refused, and so is
     a `model` off the install's list (`models`, alias = full id), an alias kept as its lowercase name so the job follows the list,
@@ -1184,7 +1199,7 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
         except OSError as e:
             raise Untaken(str(e)) from e
     try:
-        fields = fields_for(kind, when, what, room, tz, deliver, cap, account, model, effort, addons, wakes, week_under, card)
+        fields = fields_for(kind, when, what, room, tz, deliver, cap, account, model, effort, addons, wakes, week_under, card, now)
         try:
             job = add(path, name, fields, taking=taking if env.state.is_dir() else None)
         except Untaken as e:
@@ -1209,11 +1224,10 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
         why = p.errors.get(name) or p.failed.get(name) or "systemd shows no timer for it"
         out_again()
         return {"ok": False, "error": f"not scheduled: {why}; the job was taken out of the file again"}
-    now = time.time()
     return {"ok": True, "name": name, "unit": r["unit"], "schedule": job.describe(), "room": room, "tz": job.tz,
             "kind": kind, "deliver": job.deliver, **({"wakes": job.wakes} if job.deliver == "tell" else {}), **({"card": True} if job.card else {}),
-            **job.runs_on(), "next": r["next"],
-            "next_text": f"{when_text(r['next'], job.tz)} ({in_text(r['next'], now)})", "diff": diff_lines(p)}
+            **({"now": True} if job.now else {}), **job.runs_on(), "next": r["next"],
+            "next_text": f"{when_text(r['next'], job.tz)} ({in_text(r['next'], time.time())})", "diff": diff_lines(p)}
 
 
 def schedule_remove(path: Path, units: Systemd, env: Env, name: str) -> dict[str, Any]:
@@ -1357,7 +1371,7 @@ def schedule_list(path: Path, units: Systemd, only: set[str] | None = None) -> d
                                                                              if r["next"] else ""),
              **({"schedule": jobs[n].describe(), "room": jobs[n].room, "kind": jobs[n].kind, "deliver": jobs[n].deliver,
                  **({"wakes": jobs[n].wakes} if jobs[n].deliver == "tell" else {}), **({"card": True} if jobs[n].card else {}),
-                 **jobs[n].runs_on()} if n in jobs else {})}
+                 **({"now": True} if jobs[n].now else {}), **jobs[n].runs_on()} if n in jobs else {})}
             for n, r in back.items()]
     lines = read_lines(back, jobs, now, kept) + [f"! {n}: cannot be scheduled: {w}" for n, w in sorted(errors.items())]
     return {"ok": True, "jobs": rows, "errors": errors, "lines": lines}
@@ -1535,7 +1549,8 @@ class Jobs:
                            str(req.get("deliver") or "announce"), float(req.get("cap_minutes") or 0),
                            str(req.get("account") or ""), int(self.conf.get("note_chars", NOTE_CHARS)),
                            str(req.get("model") or ""), str(req.get("effort") or ""), self.workers.models,
-                           [str(a) for a in req.get("addons") or []], self.room_confs[room], int(req.get("wakes") or 0), made)
+                           [str(a) for a in req.get("addons") or []], self.room_confs[room], int(req.get("wakes") or 0), made,
+                           now=req.get("now") is True)
         if out["ok"]:
             log.info("job %s: added from %s (%s), next %s", out["name"], caller or "the command line", out["schedule"], out["next_text"])
         return out
@@ -1582,7 +1597,9 @@ class Jobs:
         is not the owner's, the worker is that room's own people worker (Workers.start's walls), one at a time, and none where the
         daemon's test (people) says the room has no walls of its own. A job with a line on its account's week (week_under) starts
         only on an account whose week reads under it (under_line), else its run is held; its run names its worker before any
-        launch of it, where the line is read again (launch_line), and a launch held there is the same hold, never a failure."""
+        launch of it, where the line is read again (launch_line), and a launch held there is the same hold, never a failure.
+        A job marked `now` hands its worker's start that word (Workers.start's `now`): past the hold and its account's line, on
+        the account its week's line picked when it has one (`stay`), with nothing more posted than its card."""
         if (run := self.ledger.job_run_get(run_id)) is None:
             return {"ok": False, "error": f"no run {run_id}"}
         if run["kind"] == "note":
@@ -1622,6 +1639,7 @@ class Jobs:
                                        cap_minutes=job.cap, job=name, effort=job.effort, addons=list(job.addons), model=model,
                                        people=walled,            # its room's own walls, model, cap and worker_addons
                                        stay=bool(job.week_under),   # its line read its account's week: never moved off it
+                                       now=job.now,              # a run with a deadline: it waits for no hold and in no line
                                        made=lambda wid: self.ledger.job_run_set(run_id, worker=wid))   # before any launch reads it
         if out.get("held"):                                      # its line read again at its own launch held it (launch_line)
             return {"ok": True, "run": run_id, "held": True}

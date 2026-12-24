@@ -193,7 +193,9 @@ account); "agent", the brief a worker gets (a headless run with a card here, its
 by this room, exactly NO_REPLY for silence; `effort` its thinking level, low, medium, high, xhigh or max, and
 `model` one from the install's list, default this room's live ones; it has a shell, files and the web, of your tools
 only the add-ons this room gives every worker, those `addons` names and recall and read_memory where the install gives
-workers those, never send, text or email, so a light timed check needing your tools is a note); "script", the shell
+workers those, never send, text or email, so a light timed check needing your tools is a note; `now` true for a run
+with a deadline: its worker starts as it fires, past the PC's hold and its account's line, as a worker given `now`
+does, where another waits its turn); "script", the shell
 line to run (no model call, its output posted as is, exit 0 with no output posts nothing, a failure alerts the ops room). Any room
 adds, lists and removes its own notes; an agent or script job runs as the owner, so only the owner's
 rooms set one; an owner room that is not sealed names any room by `room` (a room with people's agent job runs behind that room's walls). `deliver`
@@ -227,6 +229,7 @@ held for their approve, on their own words in this turn (`said`, three or more);
 - `addons`: list of string or null, default null
 - `wakes`: integer, default 0
 - `said`: string, default ""
+- `now`: boolean, default false
 
 ## settings
 

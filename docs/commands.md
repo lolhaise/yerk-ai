@@ -186,6 +186,7 @@ add a one-shot or a recurring job, remove one, or list them (the room's `schedul
 - `--cap CAP`: add: minutes before the run is stopped
 - `--account ACCOUNT`: add: agent jobs, the account to run on
 - `--week-under PERCENT`: add: agent jobs, a run starts only while the week of the account it would run on reads under this percent, 1 to 99; else it is held and the machine room told
+- `--now`: add: agent jobs, each run's worker starts the moment the job fires, as `yerk worker start --now` starts one: past the PC's hold and its account's line (a run with a deadline)
 - `--model MODEL`: add: agent jobs, the worker's model, an alias or a full id on the install's list (default [workers], else the room's)
 - `--effort EFFORT`: add: agent jobs, the worker's thinking level, one of low, medium, high, xhigh, max (default [workers], else the room's)
 - `--addon ADDON`: add: agent jobs, one of the room's own add-on tools the worker gets too, a tool or a server's name (repeat for each), beside the room's worker_addons; repeat for each
