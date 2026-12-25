@@ -2409,18 +2409,22 @@ class Yerkd:
         as the exact call the text-out gate showed the owner and released on their word, once (a hook that failed open sends
         nothing); its outcome a gate row, the receipt after the hold, the word and the release. A list (`many`) is one such
         call, shown whole and released by one word: each of its texts goes in its order with a receipt of its own, and the
-        first that does not go stops it, so nothing follows a text that failed or may have gone (texts.result)."""
+        first that does not go stops it, so nothing follows a text that failed or may have gone (texts.result). /stop, or yerkd's
+        own stop, ends a list after the text on its way."""
         ti = {"to": to, "text": text, "many": many}
         if why := self.text_refusal(room, ti) if room in self.rooms else words.TEXT_OWNER_ROOMS:
             return {"ok": False, "maybe_sent": False, "error": words.TEXT_NOT_SENT.format(why=why)}
         if (room, key := gates.call_key(texts.TOOL, texts.normal(ti))) not in self.released:
             return {"ok": False, "maybe_sent": False, "error": words.TEXT_NOT_RELEASED}
         self.released.discard((room, key))
-        rows, got, rp = texts.listed(ti), list[dict[str, Any]](), self.rooms[room].rp
+        rows, got, here = texts.listed(ti), list[dict[str, Any]](), self.rooms[room]
+        rp, turn, stops = here.rp, here.turn_key, here.stops
         for t in rows or [{"to": to, "text": text}]:
+            if got and (here.closing or here.stops != stops):    # stopped since the last one went: the rest stay
+                break
             got.append(r := await texts.send(self.imessage(), t["to"], t["text"]))
             how = "sent" if r["ok"] else "maybe sent" if r["maybe_sent"] else "failed"
-            self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="text", decision=how, tool=texts.TOOL,
+            self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=turn, gate="text", decision=how, tool=texts.TOOL,
                              rule="text-out", detail=f"to {texts.who(t['to'])}, {len(t['text'])} characters, {r.get('guid') or r.get('error')}"[:300])
             log.info("text: %s, %s, %d characters", room, how, len(t["text"]))
             if not r["ok"]:

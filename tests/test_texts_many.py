@@ -171,6 +171,41 @@ def test_a_list_stops_at_the_first_text_that_does_not_go_and_says_how_each_one_e
     assert "send none of them again unasked" in words.TEXT_MANY_SOME
 
 
+def test_a_stop_while_a_list_is_on_its_way_leaves_the_rest_unsent(tmp_path, monkeypatch):
+    """/stop says the turn is stopped, so no text of its list goes after the one on its way: neither in the moment after it
+    nor when the room's next turn began first (it clears the stop and has a key of its own). yerkd's own stop ends a list the
+    same way. A next turn alone, with no stop, ends nothing: a slow list may outlive the turn that asked for it. What went
+    has its receipt, in the turn that asked."""
+    y, room, ch, log = setup(tmp_path)
+    real, how = texts.send, ""
+
+    async def send(conf: dict, to: str, words_: str) -> dict:
+        got = await real(conf, to, words_)
+        if to == B["to"]:                                     # the second of three is on its way
+            if "stop" in how:
+                room.turning = True
+                assert room.stop()
+            if "yerkd" in how:
+                room.closes()
+            if "next turn" in how:                            # a message typed right after it: a turn before this text is back
+                room.halt.clear()
+                room.turn_key = "the-next-turn"
+        return got
+    monkeypatch.setattr(texts, "send", send)
+    went: list[str] = []
+    for how, sent in (("stop", 2), ("stop, then the next turn", 2), ("the next turn alone", 3), ("yerkd", 2)):
+        room.halt.clear()
+        room.turn_key = "the-turn-that-asked"
+        assert held(pre(y, MANY))
+        word(y, room)
+        assert pre(y, MANY) == {}
+        got = many(y, MANY)
+        assert (got["ok"], got["sent"], got["of"], got["texts"][2]["ok"]) == (sent == 3, sent, 3, sent == 3), how
+        assert sends(log) == (went := went + [texts.handle(t["to"]) for t in (A, B, C)[:sent]]), how
+    rows = [r for r in reversed(y.ledger.rows(40, "gates")) if r["gate"] == "text"]
+    assert [(r["decision"], r["turn"]) for r in rows] == [("sent", "the-turn-that-asked")] * len(went)
+
+
 def test_no_line_of_a_text_and_no_name_reads_as_another_text_on_the_card():
     """A card is read before a yes: a text whose own words look like the next text's line, or a name that carries a line
     break and a second number, never adds a line that starts where a text's first line does."""
