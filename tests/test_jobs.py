@@ -715,6 +715,26 @@ def test_a_script_run_its_unit_cut_mid_run_is_closed_at_the_next_start_with_the_
     assert len(ops.notified) == 1 and rec.notified == rec.sent == []
 
 
+def test_a_script_run_its_unit_cut_is_closed_and_alerts_however_many_reminders_wait_that_came_after_it(setup, tmp_path):
+    """A reminder's run has no end until it was told. Fifty that wait for a busy room, each newer than the run that was cut, are as many as the
+    sweep once read of the runs with no end: the one that was cut stood behind them, open and unsaid."""
+    s = setup
+    rec, ops = Rec(), Rec()
+    j, w, sd, priv, state = manager(setup, tmp_path, {"r": s.room(), "ops": s.room("ops")}, {"r": rec, "ops": ops},
+                                    conf={"ops_room": "ops"})
+    write_jobs(priv / "jobs.toml", '[jobs.slow]\nkind = "script"\nschedule = "*:00"\ntz = "UTC"\nroom = "r"\ncap = 1\ncommand = "sleep 600"\n')
+    now, asked = time.time(), []
+    j.tell = lambda r: asked.append(int(r["id"]))         # its room is at work: each is put back in line, and told later
+    cut = s.ledger.job_run_add(job="slow", kind="script", room="r", planned=now - 9000, fired=now - 9000)
+    notes = [s.ledger.job_run_add(job=f"n{i}", kind="note", room="r", planned=now - 8000 + i, fired=now - 8000 + i, delivery=jobs.WAITING)
+             for i in range(50)]
+    asyncio.run(j.reattach())
+    r = s.ledger.job_run_get(cut)
+    assert (r["ended"], r["exit"], r["result"], r["delivery"]) == (now - 9000 + 180, "cut", "cut", "alert")
+    assert ops.notified == [("ops", f"{W.NOT_DONE} job slow failed: it was killed")] and asked == notes
+    assert {s.ledger.job_run_get(i)["ended"] for i in notes} == {None}, "a reminder that waits is no run that was cut"
+
+
 def test_an_agent_job_becomes_a_worker_with_the_right_account_and_cap_and_relays(setup, tmp_path):
     s = setup
     rec = Rec()

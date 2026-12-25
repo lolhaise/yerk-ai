@@ -133,7 +133,7 @@ from .engine import CRASHED, Turn, answers, claude_bin, count_of, total_of
 from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
 from .ledger import Ledger
 from .lifted.classify import FailureTable
-from .room import GO_ON, LATE, CardText, Inbound, begun, go_on
+from .room import GO_ON, LATE, CardText, Inbound, begun, go_on, goes
 from .usage import reset_at
 
 log = logging.getLogger("yerk.workers")
@@ -1916,6 +1916,15 @@ def one_turn(turn: list[Inbound]) -> None:
     turn[0].along = tuple(turn[1:])
 
 
+def goes_on(turn: list[Inbound], ends: list[float]) -> None:
+    """What the long turns that ended at `ends` left (`turn`, Workers.together), as its own turn starts: one message, the first one's, with the
+    line on their cut reply under it, the same for each, since one turn was cut; the others go along with no text of their own."""
+    turn[0].text = words.go_on(ends, turn[0].late) + (turn[0].cut[0][1] if turn[0].cut else "")
+    for m in turn[1:]:
+        m.text = ""
+    turn[0].along = tuple(turn[1:])
+
+
 class Workers:
     """The daemon's workers: start, stop, the watch, the cards, completion, the relay, re-attach.
     Lives on the daemon's event loop; `rooms` and `channels` are the daemon's own tables."""
@@ -1973,7 +1982,7 @@ class Workers:
         self.launches: list[Callable[[dict[str, Any]], Awaitable[str]]] = []
         # harness turns waiting for an idle room (relays, notes): in order, one at a time
         self.waiting: dict[str, list[Inbound]] = {}
-        self.asked: dict[str, str] = {}                 # room -> the harness turn it is running now
+        self.asked: dict[str, str] = {}                 # room -> the harness turn it is running now, each message of it
         self.filling = False                            # a start is putting the lines back (Jobs.reattach): none starts until each is whole
         self.tokens: dict[str, tuple[str, str]] = {}    # a people room's worker's id -> its memory token and its room (token_room)
         self.heard_by: dict[str, str] = {}              # and -> who its worker.json says it was started for (heard_in)
@@ -2940,7 +2949,7 @@ class Workers:
         self.ask(row["room"], msg)
         return held
 
-    # harness turns: one at a time per room, in order, each alone but the reminders and findings that waited (together), when the room is idle
+    # harness turns: one at a time per room, in order, when it is idle, each alone but the reminders and findings that waited, and what long turns left (together)
     def ask(self, room: str, msg: Inbound) -> None:
         """Queue a harness turn for `room`; it runs when the room is idle, no other harness turn
         of this daemon is running there and no copy of the room's session is to be waited for (copying)."""
@@ -2967,7 +2976,7 @@ class Workers:
     def stop_rest(self, room: str) -> bool:
         """/stop while what a long turn left waits in line (ask_next): it does not start. True when one waited."""
         q = self.waiting.get(room) or []
-        rest = [m for m in q if m.id.startswith(f"{GO_ON}-")]
+        rest = [m for m in q if goes(m)]
         for m in rest:
             q.remove(m)
             self.ledger.inbound_set(m.id, state="stopped", note="/stop")
@@ -2983,18 +2992,15 @@ class Workers:
         elif n >= 2 or name not in self.rooms:
             self.ledger.inbound_set(mid, state="abandoned", note="redelivered once already" if n >= 2 else "no such room in this daemon")
         else:
-            msg = go_on(mid.removeprefix(f"{GO_ON}-"), str(r.get("audience") or "") or OWNER_AUDIENCE, self.conf.relay_reply,
-                        float(r["received"]) if r.get("note") == LATE else 0.0)
-            turn = str(r.get("cut_turn") or "")
-            msg.attempt = n
-            if cut := cuts.of(self.ledger, name, turn, "", self.ledger.files_sent_for([mid])) if turn else ():
-                msg.text, msg.cut = msg.text + cut[0][1], cut
+            msg = go_on(mid.removeprefix(f"{GO_ON}-"), str(r.get("audience") or "") or OWNER_AUDIENCE, self.conf.relay_reply, r.get("note") == LATE)
+            msg.attempt, turn = n, str(r.get("cut_turn") or "")
+            msg.cut = cuts.of(self.ledger, name, turn, "", self.ledger.files_sent_for([mid])) if turn else ()
             self.ledger.inbound_set(mid, state="received")
             self.waiting.setdefault(name, []).insert(0, msg)
 
     def pump(self, name: str) -> None:
         """The room, idle, starts one harness turn of its line: the first a restart cut, wherever it stands (cut_first), else the front
-        (in_place), with the reminders and findings that go in the same turn (together), unless it waits for a copy of the session (copying)."""
+        (in_place), with those of its kind that go in the same turn (together), unless it waits for a copy of the session (copying)."""
         q, room = self.waiting.get(name), self.rooms.get(name)
         if self.filling or not q or room is None or self.asked.get(name) or room.idle_reason(self.conf.idle_seconds):
             return
@@ -3004,22 +3010,26 @@ class Workers:
         if at is None and self.copying(turn, room):
             return
         q[:] = [m for m in q if not any(m is x for x in turn)]
-        if len(turn) > 1:
+        if goes(turn[0]):
+            goes_on(turn, [self.came(m) for m in turn])
+        elif len(turn) > 1:
             one_turn(turn)
-        msg, last = turn[0], turn[-1]
+        msg, last, mids = turn[0], turn[-1], ",".join(m.id for m in turn)
         done = last.then                                 # the room ends them in order: the line goes on once the last has ended
 
         def then(state: str, ids: list[str], chars: int) -> None:
-            if done:
-                done(state, ids, chars)
-            self.asked.pop(name, None)
-            if self.loop is not None:                    # the room's thread: the next one from the loop
-                self.loop.call_soon_threadsafe(self.pump, name)
+            try:
+                if done:
+                    done(state, ids, chars)
+            finally:                                     # an end the ledger did not take (a full disk) is the log's: the line goes on
+                self.asked.pop(name, None)
+                if self.loop is not None:                # the room's thread: the next one from the loop
+                    self.loop.call_soon_threadsafe(self.pump, name)
         last.then = then
-        self.asked[name] = msg.id
+        self.asked[name] = mids
         if msg.id.startswith("relay-"):
             self.ledger.worker_set(msg.id.removeprefix("relay-"), relay="sent", relay_note=f"inbound {msg.id}")
-        log.info("harness turn %s asked in %s", ",".join(m.id for m in turn), name)   # first: the turn runs on the room's thread, and a short one was over before this line
+        log.info("harness turn %s asked in %s", mids, name)   # first: the turn runs on the room's thread, and a short one was over before this line
         room.submit(msg)
 
     def cut_first(self, q: list[Inbound], room: Any) -> int | None:
@@ -3038,13 +3048,17 @@ class Workers:
         room answers now, those and every other such one of the line, oldest first by when each was due, whole ones only and
         TOGETHER_MOST characters at most; the rest waits for the line's next turn. A turn each was slower than they come (seen live: six
         heard in ten hours and 24 left, the oldest a day old), each a long one, since the room goes on with its work in it. One a
-        restart cut goes with those of the turn it was cut in alone, so what was told together comes back together."""
-        def like(m: Inbound) -> tuple[bool, str, bool]:
-            row = self.ledger.inbound_get(m.id) or {}
-            return bool(m.due) and answers(m.made, now), str(row.get("cut_turn") or ""), bool(row.get("attempts"))
+        restart cut goes with those of the turn it was cut in alone, so what was told together comes back together. What long turns
+        left (go_on) goes in one turn the same way, all of it, oldest first by when each of those turns ended: a turn each left one more
+        at the line's back every round (seen live: twelve, some eight hours ahead of the next reminder), and most of it was done since."""
+        def like(m: Inbound) -> tuple[str, str, bool]:
+            row, kind = self.ledger.inbound_get(m.id) or {}, "due" if m.due else GO_ON if goes(m) else ""
+            return kind if answers(m.made, now) else "", str(row.get("cut_turn") or ""), bool(row.get("attempts"))
         now = self.answering(name)
-        if not msg.due or not (kind := like(msg))[0]:
+        if not (kind := like(msg))[0]:
             return [msg]
+        if goes(msg):
+            return sorted((m for m in q if like(m) == kind), key=self.came)
         turn, size = list[Inbound](), 0
         for m in sorted((m for m in q if m.due and like(m) == kind), key=lambda m: m.due):
             if turn and size + len(bare(m)) > TOGETHER_MOST:
@@ -3058,8 +3072,12 @@ class Workers:
         (seen live: eighteen long turns in eleven hours, each what the one before left, and seventeen reports, notes and findings
         behind them). What came after it stays behind it, so the work waits for those alone."""
         if q[0].late:
-            came = [float((self.ledger.inbound_get(m.id) or {}).get("received") or m.received) for m in q]
+            came = [self.came(m) for m in q]
             q[:] = [*(m for m, t in zip(q, came) if t < came[0]), q[0], *(m for m, t in zip(q[1:], came[1:]) if t >= came[0])]
+
+    def came(self, m: Inbound) -> float:
+        """When a turn came into its room's line, by its row; what a long turn left, when that one ended."""
+        return float((self.ledger.inbound_get(m.id) or {}).get("received") or m.received)
 
     def copying(self, q: list[Inbound], room: Any) -> bool:
         """The turn at the front of the room's line, one never begun (cut_first), waits for a copy of its session (Room.copy_first, a room
@@ -3147,7 +3165,7 @@ class Workers:
     async def go_on_left(self, late: bool = True) -> None:
         """What long turns left, asked again after a restart. `late`: what a turn that itself went on left, its own never begun, once the
         reports, and the notes and findings (Jobs.reattach), are back in line: it stands behind those (in_place), and alone it would start."""
-        here = {m.id for q in self.waiting.values() for m in q} | set(self.asked.values())
+        here = {m.id for q in self.waiting.values() for m in q} | set(",".join(self.asked.values()).split(","))
         left = [r for r in self.ledger.inbound_open() if r["channel"] == GO_ON and str(r["message_id"]) not in here
                 and late == (r.get("note") == LATE and not r["attempts"] and not r.get("cut_turn"))]
         for r in reversed(left):                         # so the oldest ends up first in line
