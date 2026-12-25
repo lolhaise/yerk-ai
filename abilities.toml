@@ -2708,22 +2708,27 @@ asked_as = ["hand the browser tab to the person", "captcha in the browser_ tools
 # need-2026-12-22-209: a room driving a Playwright MCP server's browser met a picture in another site's frame that had to be
 # dragged to its place, and browser_drag goes from one element to another: the picture holds no element to drop on, and
 # no tool of that browser's pressed, moved and let go at a point.
+# need-2026-12-24-220: a room whose server keeps pictures out of its answers and saves each to a file was told no picture
+# of the window had come, right after it took one: the proxy read a picture's size from the answer alone. The measure of
+# such a picture is the same tool's, so it is this entry's too: a key of its own would add its name to the census.
 [abilities.browser-mouse]
 state = "built"
-what = "Moves, clicks and drags the pointer at a point of the page in a room's Playwright MCP server's browser, for what no element names (a canvas, a map, a slider, a picture in another site's frame): the web plug-in's hand proxy, which such a server runs behind with hand = true or tick = true in its rooms.toml table, adds browser_mouse, and the room reads x and y off the picture browser_take_screenshot gave of the window, the point scaled to the page for it."
+what = "Moves, clicks and drags the pointer at a point of the page in a room's Playwright MCP server's browser, for what no element names (a canvas, a map, a slider, a picture in another site's frame): the web plug-in's hand proxy, which such a server runs behind with hand = true or tick = true in its rooms.toml table, adds browser_mouse, and the room reads x and y off the picture browser_take_screenshot gave of the window, in its answer or as a file, the point scaled to the page for it."
 how = [
   "The proxy answers browser_mouse itself through one call of the server's own browser_run_code_unsafe, code of a fixed shape with the points, the button and the count as literals in it; that tool stays out of the room's allow.",
   "action click (the default), move, drag (pressed at x, y, on to to_x, to_y in a straight line of even steps, let go there), down and up (a drag of more than one leg); button left, right or middle; count 2 is a double click. The answer says where on the page it landed.",
   "A picture's pixels are not always the page's points: a server may give a large picture smaller or one in the screen's own pixels, and a screen may draw more than one pixel a point. The proxy reads the size of each picture of the window as its answer passes (a fullPage picture or one element's never counts) and scales the room's point by the window's size, read in the same call; on page takes the page's own points as they are.",
-  "Refused in words, with nothing pressed: no picture of the window yet, a window whose shape is no longer the picture's (the picture is taken again), a point off the picture, and any call while a hand holds the tab. A worker's copy of the server runs without the proxy, so it has no browser_mouse.",
+  "A picture that came as a file counts too: a server started to keep pictures out of its answers (Playwright MCP's --image-responses omit), or a call that names a file, answers with the file's link and no picture, and the file may lie in a container the proxy cannot open. The proxy measures such a picture as its answer passes, by one call of its own that takes the window's picture the same way and gives back its first 24 bytes alone; a point asked for meanwhile waits for the measure.",
+  "Refused in words, with nothing pressed: no picture of the window yet, a picture that came as a file and could not be measured (with why), a window whose shape is no longer the picture's (the picture is taken again), a point off the picture, and any call while a hand holds the tab. A worker's copy of the server runs without the proxy, so it has no browser_mouse.",
   "It is a plain pointer: nothing in it reads the page or works out where to point, and no path is made to look like a hand's.",
 ]
 tier = "free"
-needs = "a stdio Playwright MCP server in the room's mcp tables with hand = true or tick = true, one that answers browser_run_code_unsafe and gives its pictures in its answers, mcp__SERVER__browser_mouse in the room's allow, and node on the daemon's PATH"
+needs = "a stdio Playwright MCP server in the room's mcp tables with hand = true or tick = true, one that answers browser_run_code_unsafe, its pictures in its answers or saved as files, mcp__SERVER__browser_mouse in the room's allow, and node on the daemon's PATH"
 price = "none"
 free_path = "this is the free path"
 asked_as = ["click at a point", "click by x and y", "drag by x and y", "drag by coordinates", "drag on a canvas", "move a slider",
-            "drag a picture in a frame", "mouse down and up at a point", "browser_drag has no element to drop on"]
+            "drag a picture in a frame", "mouse down and up at a point", "browser_drag has no element to drop on",
+            "screenshot saved as a file", "click a point on a saved screenshot"]
 
 # need-2026-12-13-191: a room whose person reaches it from a website, on a device of their own at home, was to hand them a
 # tab for a step only they could do, and the hand's link was the view's own address: the box's tailnet or its network,

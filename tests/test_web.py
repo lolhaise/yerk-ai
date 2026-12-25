@@ -375,6 +375,27 @@ def test_a_browser_table_behind_the_hand_proxy_has_the_mouse_and_yerk_explain_sa
     assert any("nothing in it reads the page or works out where to point" in x for x in lines)
 
 
+def test_the_mouse_measures_a_picture_that_came_as_a_file_and_yerk_explain_says_so(tmp_path, capsys):
+    """Need 220's wall as a room met it: a server started to keep pictures out of its answers saves each screenshot to a file and
+    answers with the file's link, the proxy read a picture's size from the answer alone, and so browser_mouse said no picture of
+    the window had come right after one was taken. The proxy now measures such a picture by one call of its own as the answer
+    passes (CODE.size; plugins/web/test/pwhand.test.mjs M11 to M13 has the proxy, browser-engine.test.mjs a real page) and never
+    opens the file, which a server in a container keeps where the proxy cannot read; the entry asks no more for a server that
+    gives its pictures in its answers, its place in the menu is the one it had, and explain says the file's way."""
+    lib = (REPO / "plugins" / "web" / "lib" / "pwhand.mjs").read_text()
+    assert "shot = pictureOf(msg.result) ?? (filed(msg.result) ? sized(was.scale) : null);" in lib
+    assert 'b.subarray(0, 24).toString("base64")' in lib and "node:fs" not in lib and "readFile" not in lib
+    assert "whether it came in the answer or as a file you opened" in lib
+    entry = abilities.manifest()["browser-mouse"]
+    assert "gives its pictures in its answers" not in entry["needs"] and "its pictures in its answers or saved as files" in entry["needs"]
+    assert "in its answer or as a file" in entry["what"] and "screenshot saved as a file" in entry["asked_as"]
+    assert "browser-mouse" in tomllib.loads((REPO / "abilities.toml").read_text())["menu"]["browser"]["abilities"]
+    assert cli.main(["explain", "browser-mouse", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "A picture that came as a file counts too" in out and "gives back its first 24 bytes alone" in out
+    assert "a picture that came as a file and could not be measured (with why)" in out
+
+
 def test_t1_a_browser_table_with_tick_runs_behind_the_hand_proxy_with_no_hand_and_neither_key_reaches_claude_code(tmp_path):
     """The tick: a stdio table that says tick = true runs behind hand-proxy.mjs with --no-hand, which clicks a robot check's box
     on a page once itself and adds no browser_hand; hand = true alone wraps it as before, no --no-hand (it ticks too), both is
