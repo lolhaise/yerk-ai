@@ -122,7 +122,7 @@ def test_a_list_that_cannot_go_is_said_before_the_owner_is_asked_for_a_word(tmp_
     cases = [({"many": [A, {**B, "to": "Lantern Person"}]}, at(n=2, why=words.TEXT_NO_HANDLE.format(given="Lantern Person"))),   # a name for a number
              ({"many": [A, B, {**C, "text": " \n"}]}, at(n=3, why=words.TEXT_EMPTY)),
              ({"many": [{"to": A["to"], "text": A["text"]}, B]}, at(n=1, why=words.TEXT_MANY_NO_NAME)),   # no name for its card
-             ({"many": [A, B, {**C, "to": "1 (555) 000-1111"}]}, words.TEXT_MANY_TWICE.format(a=1, b=3)),   # one number, two names
+             ({"many": [A, B, {**C, "to": "1 (555) 0001111"}]}, words.TEXT_MANY_TWICE.format(a=1, b=3)),    # one number, two names
              ({"many": [A, {**B, "to": "+1 555 0004444, +1 555 0005555"}, {**C, "to": "15550005555,15550004444"}]},
               words.TEXT_MANY_TWICE.format(a=2, b=3)),                                                      # one group chat, twice
              ({**TEXT, "many": [A, B]}, words.TEXT_MANY_SHAPE),                                             # a text beside the list

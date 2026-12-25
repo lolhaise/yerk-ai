@@ -79,7 +79,7 @@ def room(tmp_path: Path, mode: str = "ok") -> tuple[Yerkd, object, Rec, Path]:
 def test_every_room_s_text_tool_names_a_group_chat_by_its_people_where_it_took_one_person(tmp_path):
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     tool = {t.name: t for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())}["text"]
-    assert list(tool.inputSchema["properties"])[:2] == ["to", "text"]            # the same call, so the same exact-call word
+    assert list(tool.inputSchema["properties"]) == ["to", "text", "many"]        # a group is named in `to`: the same exact-call word
     assert "for a group chat" in str(tool.description) and "comma-separated" in str(tool.description)
 
 
