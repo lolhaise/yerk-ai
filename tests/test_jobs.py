@@ -1359,7 +1359,7 @@ def test_a_watchs_finding_a_restart_kept_from_its_room_is_told_once_at_the_next_
     first, ids = asyncio.run(go())
     assert [r["delivery"] for r in first] == ["delivered"] * 4 and first[3]["message_ids"] == "d1"
     assert sorted(m.id for _, m in v.asked) == sorted(f"watch-{i}" for i in ids)            # each asked once, and no more
-    assert sorted(inbound[0] for _, inbound in s.chan.replies) == sorted(f"watch-{i}" for i in ids)
+    assert sorted(i for _, inbound in s.chan.replies for i in inbound) == sorted(f"watch-{i}" for i in ids)     # two waited, so one turn
     assert v.rec.sent == v.ops.notified == []
 
 
