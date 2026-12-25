@@ -54,8 +54,9 @@ def asked(call: str) -> tuple[str, str, str]:
         ti = json.loads(rest) if tool in (emails.TOOL, texts.TOOL, deletes.TOOL) else {}
         if tool == emails.TOOL:
             return tool, emails.receipt(ti, {"id": "", "error": ""}), f"to {', '.join(ti['to'])}"
-        if tool == texts.TOOL:
-            return tool, f"to {texts.who(ti['to'])}, {len(ti['text'])} characters, ", f"to {texts.who(ti['to'])}"
+        if tool == texts.TOOL:                            # a list's last text is the last receipt its call writes
+            rows = texts.listed(ti) or [ti]
+            return tool, f"to {texts.who(rows[-1]['to'])}, {len(rows[-1]['text'])} characters, ", f"to {', '.join(texts.who(r['to']) for r in rows)}"
         if tool == deletes.TOOL:
             return tool, ", ".join(ti["paths"]), ", ".join(ti["paths"])
     except (ValueError, KeyError, TypeError):             # no call these tools make: said as it is

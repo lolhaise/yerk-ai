@@ -112,7 +112,7 @@ class Daemon(Protocol):
     async def tool_seen(self, room: str, path: str, text: str, shows: str) -> dict[str, Any]: ...
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]: ...
     async def tool_turn_down(self, room: str, need: str, said: str, why: str = "", back: bool = False) -> dict[str, Any]: ...
-    async def tool_text(self, room: str, to: str, text: str) -> dict[str, Any]: ...
+    async def tool_text(self, room: str, to: str, text: str, many: list[dict[str, str]] | None = None) -> dict[str, Any]: ...
     async def tool_delete(self, room: str, paths: list[str]) -> dict[str, Any]: ...
     async def tool_email(self, room: str, ti: dict[str, Any]) -> dict[str, Any]: ...
     async def tool_github_state(self, room: str, branch_or_pr: str) -> dict[str, Any]: ...
@@ -616,13 +616,16 @@ def build(daemon: Daemon, port: int, hook: Handler, control: Handler | None = No
         return json_out(await daemon.tool_turn_down(caller_room(ctx), need, said, why, back))
 
     @mcp.tool()
-    async def text(to: str, text: str, *, ctx: Context) -> str:
+    async def text(to: str = "", text: str = "", many: list[dict[str, str]] | None = None, *, ctx: Context) -> str:
         """Texts as the owner when the owner asks you to: an iMessage, else an SMS, from the owner's Mac. `to` is one
         person's phone number or email address, never a name (recall it from the owner's texts, or ask); for a group chat
         the owner already has, those of everyone in it but the owner, comma-separated, and it goes into that chat. `text`
         the message exactly as it should arrive. It is held for the owner to read first: once they say the word, call it
-        again the same and it goes once. A result with `maybe_sent` may have gone out: say so, and never send it again unasked."""
-        return json_out(await daemon.tool_text(caller_room(ctx), to, text))
+        again the same and it goes once. A result with `maybe_sent` may have gone out: say so, and never send it again unasked.
+        Several people, each their own words: `many` alone, a list of {"to", "text", "name"} (`name` who that is to the
+        owner, shown on the card beside the number). One card shows every text, one word sends them in order, and the list
+        stops at the first that does not go: `texts` in the result says how each ended."""
+        return json_out(await daemon.tool_text(caller_room(ctx), to, text, many))
 
     @mcp.tool()
     async def email(to: list[str], subject: str, text: str, files: list[str] | None = None, *, ctx: Context) -> str:

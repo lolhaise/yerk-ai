@@ -1068,6 +1068,17 @@ TEXT_GROUP, TEXT_GROUP_TWO = "the group chat with {people}", "a group chat is na
 TEXT_NO_CHATS = "the Mac's bridge did not list the owner's chats, so the group chat was not found"
 TEXT_NO_GROUP = ("the owner has no group chat with exactly these people in it besides the owner (each number with its country "
                  "code, as the owner's texts show it), and a text never starts a new group")
+# a list of texts held on one card (texts.unfit, texts.result): what its card calls it, why one cannot go, how one that stopped is told
+TEXT_MANY = "{n} texts in your name"
+TEXT_MANY_SHAPE = ("`many` is a list of texts, each with its own `to`, `text` and `name` in plain words, and `to` and `text` "
+                   "beside the list stay empty")
+TEXT_MANY_MOST = "a list holds {most} texts at most and this one has {n}: send the rest as a second list"
+TEXT_MANY_AT = "text {n} of the list: {why}"
+TEXT_MANY_NO_NAME = "it has no `name`, who it goes to as the owner knows them, shown on the card beside the number"
+TEXT_MANY_TWICE = "texts {a} and {b} of the list go to the same person: check each number, since a list holds one text a person"
+TEXT_MANY_STOPPED = "not sent: the list stopped at a text before this one that did not go"
+TEXT_MANY_SOME = ("{sent} of {n} went and the list stopped at the first that did not: say which went, which did not and which "
+                  "may have, and send none of them again unasked")
 # texting (texting/): the machine room hears the bridge go and come back; the report room the texts too old to answer
 TEXTING_AWAY = "texting: the Mac's bridge is away\nno answer for 5 minutes; texts wait there and are read when it is back"
 TEXTING_BACK = "texting: the Mac's bridge is back\nwhat came meanwhile is read"

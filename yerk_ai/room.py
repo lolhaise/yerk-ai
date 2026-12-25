@@ -411,6 +411,7 @@ class Room:
         self.out_of = ""                          # the pinned model every account is out of: the turn runs on rooms.toml's
         self.turning = False                      # a turn runs (_turn to its end in _run): busy without it is a compaction, a take-back or a start
         self.stopped = False                      # /stop: the running turn ends now and is never run again
+        self.stops = 0                            # ... how many so far: a call still at work after its turn sees one (Yerkd.tool_text)
         self.halt = threading.Event()             # ... and a rerun's wait ends at once
         self.closing = False                      # the daemon is stopping (shutdown): nothing more starts or is written
         self.window, self.compact_at, self.compact_after, self.compact_within = compact   # idle_compact's and _ended's; a 0 is off
@@ -1817,6 +1818,7 @@ class Room:
             if not self.busy or not self.turning:
                 return False
             self.stopped, rp = True, self.rp if self.reading else None
+            self.stops += 1
             self.halt.set()
         if rp:
             rp.end_now()

@@ -264,6 +264,25 @@ asked_as = ["text her for me", "text him for me", "text them for me", "send a te
             "send it to the group", "answered my text", "replied to my text", "texted back since", "texts from one person",
             "texts since"]
 
+# need-2026-12-25-221: a room asked to text several people, each a line of their own, could hold each text only on a card of
+# its own, and the owner's word released the newest one alone: texts already read took a word apiece.
+[abilities.text-list]
+state = "built"
+what = "A room the owner asks to text several people, each with words of their own, sends them as one list through the text tool: one card in the room shows every text of the list as it will read, who each goes to and the name the room gave them, and the owner's approval word, said once, sends them all in that order, each one once."
+how = [
+  "One call: the text tool's `many` is a list of texts, each with the person's number or address (or a group chat's people), its words and the person's name, with the tool's own `to` and `text` left out; the list is held, keyed and released as one call, so the word is for that exact list and a changed word, number, name, order or length is another call with a card of its own.",
+  "The card: every text numbered in the order it goes, its first line who it goes to exactly as the send has it and then the room's name for them in brackets, on one line, its words under it set in by two spaces, so no line of a text and no name reads as another text's first line; a list too long for one message is shown whole in the file under its card.",
+  "Before the ask: a list is refused at the gate, and the owner asked nothing, when a text of it names no number or address, has no words or no name (said by its place in the list), when two of its texts go to the same person or the same group chat, when it holds more than 20 texts, when the tool's own `to` or `text` stands beside it, or from a person's room.",
+  "In order, and stopped: on the word each text goes on a connection of its own, as one text does, with a receipt of its own in the ledger; the first that does not go, or may have gone, stops the list, the texts after it are not tried, and the result names each text with how it ended, so the room says which went and sends none again unasked; /stop ends the list after the text on its way.",
+  "Once: the word releases the list one time, so what a stopped list left unsent goes only as a new list, on a new card and a new word; with the text-out rule off for the room or a hook that failed open, no list goes.",
+]
+tier = "free"
+needs = "what the text tool needs: a Mac signed into the owner's Messages with the bridge app, and an ssh path from the box"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["text all of them", "text each of them", "text everyone", "a text to each", "send them all a text", "send all the texts",
+            "several texts at once", "one approve for all the texts", "a list of texts"]
+
 [abilities.delete-outside]
 state = "built"
 what = "The delete tool on Yerk's own MCP server: a room the owner orders to delete files or folders outside its work folder (old crash dumps, a full trash, old backups, to make room on the disk) names their whole paths, and the daemon deletes them for good, not to the trash, once the owner has read each path in the room and said the approval word, or at once in an owner room whose `gates_off` names delete-outside; a room's shell deletes only inside its work folder, and Claude Code's sandbox keeps the rest of the disk read-only to it."
@@ -3384,6 +3403,7 @@ default = "off"
 abilities = [
   "text",
   "text-as-you",
+  "text-list",
 ]
 needs = ["mac"]
 
