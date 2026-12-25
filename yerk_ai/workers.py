@@ -129,7 +129,7 @@ from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
 from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, TOLD_COST, audience, clamped_window, owner_alone, room_settings, uncapped, write_private
 from .context import layer_dir
-from .engine import CRASHED, Turn, claude_bin, count_of, total_of
+from .engine import CRASHED, Turn, answers, claude_bin, count_of, total_of
 from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
 from .ledger import Ledger
 from .lifted.classify import FailureTable
@@ -222,6 +222,7 @@ TAIL_MOST, TAIL_BLOCK = 8 << 20, 1 << 20       # bytes: the most of a stdout.jso
 # REPORT.md for its first line, exit.json, a worktree's .git pointer; the report's text reads 4 bytes a character it shows
 ROWS_MOST, LINE_MOST, EXIT_MOST, POINTER_MOST = 256 << 10, 64 << 10, 64 << 10, 8 << 10
 PUMP_EVERY = 5.0                               # seconds between looks for an idle room with a relay waiting
+TOGETHER_MOST = 30000                          # characters of the reminders and findings told in one turn, at most (Workers.together)
 YOUNG = 120.0                                  # seconds after its start a worker missing from the unit list is not lost yet
 MEMORY_MAX = "4G"                              # a worker unit's memory ceiling (MemoryMax), no swap past it
 HOLD_MOST = 60.0                               # [workers] hold_most: minutes a worker waits in line while the PC is held
@@ -1898,6 +1899,23 @@ def retold(end: dict[str, Any]) -> str:
     return "\n" + words.RELAY_AGAIN if end.get("again") or end.get("cut") else ""
 
 
+def bare(m: Inbound) -> str:
+    """A reminder's or a finding's text for a turn of several: without its reply's limit and the line on its cut reply, each said once there."""
+    text, limit = m.text.removesuffix(m.cut[0][1] if m.cut else ""), words.under(m.cap)
+    return "".join(text.rsplit(limit, 1)) if limit else text
+
+
+def one_turn(turn: list[Inbound]) -> None:
+    """The reminders and findings of `turn` (Workers.together) made one message (Inbound.along): Yerk AI's own line above them, then each
+    bare, a blank line between two, and under the last the line on their cut reply, the same for each, since one turn was cut."""
+    cut = turn[-1].cut
+    for m in turn:
+        m.text, m.cut = bare(m) + "\n", ()
+    turn[-1].text, turn[-1].cut = turn[-1].text[:-1] + (cut[0][1] if cut else ""), cut
+    turn[0].text = f"{words.TOGETHER.format(n=len(turn), under=words.under(turn[0].cap))}\n\n{turn[0].text}"
+    turn[0].along = tuple(turn[1:])
+
+
 class Workers:
     """The daemon's workers: start, stop, the watch, the cards, completion, the relay, re-attach.
     Lives on the daemon's event loop; `rooms` and `channels` are the daemon's own tables."""
@@ -1956,6 +1974,7 @@ class Workers:
         # harness turns waiting for an idle room (relays, notes): in order, one at a time
         self.waiting: dict[str, list[Inbound]] = {}
         self.asked: dict[str, str] = {}                 # room -> the harness turn it is running now
+        self.filling = False                            # a start is putting the lines back (Jobs.reattach): none starts until each is whole
         self.tokens: dict[str, tuple[str, str]] = {}    # a people room's worker's id -> its memory token and its room (token_room)
         self.heard_by: dict[str, str] = {}              # and -> who its worker.json says it was started for (heard_in)
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -2921,7 +2940,7 @@ class Workers:
         self.ask(row["room"], msg)
         return held
 
-    # harness turns: one at a time per room, in order, each alone, when the room is idle
+    # harness turns: one at a time per room, in order, each alone but the reminders and findings that waited (together), when the room is idle
     def ask(self, room: str, msg: Inbound) -> None:
         """Queue a harness turn for `room`; it runs when the room is idle, no other harness turn
         of this daemon is running there and no copy of the room's session is to be waited for (copying)."""
@@ -2975,16 +2994,20 @@ class Workers:
 
     def pump(self, name: str) -> None:
         """The room, idle, starts one harness turn of its line: the first a restart cut, wherever it stands (cut_first), else the front
-        (in_place), unless that one waits for a copy of the session (copying)."""
+        (in_place), with the reminders and findings that go in the same turn (together), unless it waits for a copy of the session (copying)."""
         q, room = self.waiting.get(name), self.rooms.get(name)
-        if not q or room is None or self.asked.get(name) or room.idle_reason(self.conf.idle_seconds):
+        if self.filling or not q or room is None or self.asked.get(name) or room.idle_reason(self.conf.idle_seconds):
             return
         if (at := self.cut_first(q, room)) is None:
             self.in_place(q)
-            if self.copying(q, room):
-                return
-        msg = q.pop(at or 0)
-        done = msg.then
+        turn = self.together(name, q, q[at or 0])
+        if at is None and self.copying(turn, room):
+            return
+        q[:] = [m for m in q if not any(m is x for x in turn)]
+        if len(turn) > 1:
+            one_turn(turn)
+        msg, last = turn[0], turn[-1]
+        done = last.then                                 # the room ends them in order: the line goes on once the last has ended
 
         def then(state: str, ids: list[str], chars: int) -> None:
             if done:
@@ -2992,11 +3015,11 @@ class Workers:
             self.asked.pop(name, None)
             if self.loop is not None:                    # the room's thread: the next one from the loop
                 self.loop.call_soon_threadsafe(self.pump, name)
-        msg.then = then
+        last.then = then
         self.asked[name] = msg.id
         if msg.id.startswith("relay-"):
             self.ledger.worker_set(msg.id.removeprefix("relay-"), relay="sent", relay_note=f"inbound {msg.id}")
-        log.info("harness turn %s asked in %s", msg.id, name)   # first: the turn runs on the room's thread, and a short one was over before this line
+        log.info("harness turn %s asked in %s", ",".join(m.id for m in turn), name)   # first: the turn runs on the room's thread, and a short one was over before this line
         room.submit(msg)
 
     def cut_first(self, q: list[Inbound], room: Any) -> int | None:
@@ -3009,6 +3032,25 @@ class Workers:
         if not getattr(room, "copy_first_at", 0) and not getattr(room, "handover_at", 0):
             return None
         return next((i for i, m in enumerate(q) if begun(self.ledger, m)), None)
+
+    def together(self, name: str, q: list[Inbound], msg: Inbound) -> list[Inbound]:
+        """The turn `msg` of the line `q` is next in: `msg` alone, or, where it is a reminder or a watch's finding (Inbound.due) for who the
+        room answers now, those and every other such one of the line, oldest first by when each was due, whole ones only and
+        TOGETHER_MOST characters at most; the rest waits for the line's next turn. A turn each was slower than they come (seen live: six
+        heard in ten hours and 24 left, the oldest a day old), each a long one, since the room goes on with its work in it. One a
+        restart cut goes with those of the turn it was cut in alone, so what was told together comes back together."""
+        def like(m: Inbound) -> tuple[bool, str, bool]:
+            row = self.ledger.inbound_get(m.id) or {}
+            return bool(m.due) and answers(m.made, now), str(row.get("cut_turn") or ""), bool(row.get("attempts"))
+        now = self.answering(name)
+        if not msg.due or not (kind := like(msg))[0]:
+            return [msg]
+        turn, size = list[Inbound](), 0
+        for m in sorted((m for m in q if m.due and like(m) == kind), key=lambda m: m.due):
+            if turn and size + len(bare(m)) > TOGETHER_MOST:
+                break
+            turn, size = [*turn, m], size + len(bare(m))
+        return turn
 
     def in_place(self, q: list[Inbound]) -> None:
         """What a turn that itself went on left (Inbound.late), at the front of the line, goes behind each turn that waited when it came, by

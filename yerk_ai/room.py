@@ -67,7 +67,8 @@ adapter's event loop.
   one's words) neither the final nor a `send` posted after it was taken in names, bounces once (fold).
 - A message from the harness itself (sender `yerk`: a worker's relay) runs like any other but is
   not a human message for the clock line or the idle rule; it may cap its reply and name a line the
-  reply must carry, and it hears how its turn ended.
+  reply must carry, and it hears how its turn ended. The reminders and findings that waited for the room
+  while it worked come in one turn, written as one line, each ended as itself (Inbound.along, workers.together).
 """
 from __future__ import annotations
 
@@ -113,7 +114,7 @@ class Inbound:
     must: str = ""                        # ... a line the reply must carry (a relay's "report saved" line)
     then: Callable[[str, list[str], int], None] | None = None   # (answered or failed, message ids, chars)
     alone: bool = False                   # a harness turn of its own: never folded into a running turn, never
-                                          # batched with another message (a relay, a note); in a
+                                          # batched with another message (a relay, a note) but those `along`; in a
                                           # closed room it resumes the room's session, as any message does
     after: bool = False                   # it folded into a turn that failed: it runs next as its own turn, and its card says so
     sent: str = ""                        # the exact text written to stdin (a recap or the fold's line ahead of it too): what its replay carries
@@ -128,6 +129,10 @@ class Inbound:
                                           # line in `text` that tells it so, and the line any other session is given there (_write)
     into: str = ""                        # the session it was last written into: the one a stop cuts it in (shutdown)
     late: bool = False                    # what a turn that itself went on left (go_on): behind all that waited when it came
+    due: float = 0.0                      # when a reminder or a watch's finding was due, 0 for anything else and for `held`'s line told
+                                          # in its place: what may go in one turn with others that wait (Workers.together)
+    along: tuple[Inbound, ...] = ()       # ... those that go in this one's: a batch written as one line (_write), so Claude Code runs one
+                                          # turn with one reply, each with its own row, its own end and its own `then`
 
     def __post_init__(self) -> None:
         self.text = hidden.out(self.text)  # whoever made it: never a character a screen does not show (hidden.py)
@@ -1841,12 +1846,13 @@ class Room:
         return busy
 
     # the room's thread
-    def _write(self, msg: Inbound, recap: str | None = None, folded: bool = False) -> None:
+    def _write(self, msg: Inbound, recap: str | None = None, folded: bool = False, part: bool = False) -> str:
         """`folded`: submit's path, a turn being read. The fold's line goes ahead of the text, decided here and never kept on
         the message, so the same message written again (a rerun, its own turn after a failed one) goes bare; a message from
         the channel the room watches says how it is answered (words.THERE) and goes bare too. Its seconds are since the
         message written before it (the person's previous one, unless the turn is a relay's); it names who sent it by class
-        (the owner, a person), never by name."""
+        (the owner, a person), never by name. A message with others `along` is one line with them, each still pending and in flight as
+        itself (`part`: such a one, its text handed back for that line): joined as covered_by takes a replay apart."""
         assert self.rp
         if folded and not msg.text.startswith(words.THERE):
             above = self.inflight[-1].received if self.inflight else (msg.prev_human or msg.received)
@@ -1870,7 +1876,12 @@ class Room:
         if recap or others:
             self.seen[text.strip()] = msg
         msg.sent = text
-        self.rp.send(text)
+        if msg.along:
+            text = "\n".join([text, *(self._write(m, part=True) for m in msg.along)])
+            self.seen[text.strip()] = msg
+        if not part:
+            self.rp.send(text)
+        return text
 
     def _start(self, account: Account, fresh: bool = False) -> None:
         self.exited.wait(30)                      # a message that came in while the idle close still waited for the old process
@@ -1956,6 +1967,7 @@ class Room:
                         self.last_active = time.time()
                     else:
                         batch = [self.queue.popleft()]
+                        batch += batch[0].along
                         while not batch[0].alone and self.queue and not self.queue[0].alone and joins(self.queue[0], batch):
                             batch.append(self.queue.popleft())
                 if took:
@@ -2213,6 +2225,7 @@ class Room:
             for m in resend:                      # a report briefed for others than the session it is written into (`made`, read
                 if m.made and not answers(made, m.made):   # once; unstamped, the owner's), never the conf again: the line alone,
                     m.text, m.must, m.made, m.card = m.held or words.RELAY_HELD, "", "", True   # owed to the room, card and all
+                    m.along = ()                  # ... and a line of its own again, for each that went along
             drained: list[Inbound] = []           # what waited meanwhile and is written into the turn as it starts (_drain)
             with self.lock:                       # Room.stop sets `stopped` under this lock: it sees `reading`
                 halted = self.stopped             # and TERMs the process, or nothing is written here
@@ -2224,7 +2237,8 @@ class Room:
                     if pack is not None and resend:       # kept before the write: the prompt hook takes it off by that file
                         self._pack_given(resend[0], pack)     # owed until Claude Code takes the message (_results)
                     for i, m in enumerate(resend):
-                        self._write(m, first if i == 0 else None)
+                        if not any(m is x for x in self.inflight):     # else written already, along with the one before it
+                            self._write(m, first if i == 0 else None)
                         self.ledger.inbound_set(m.id, state="running", attempts=m.attempt + 1, cut_turn=None)
                     if tail:
                         tail[1].unlink(missing_ok=True)   # given once: a rerun of this message goes without it
@@ -2369,6 +2383,8 @@ class Room:
             with self.lock:
                 n = max(covered_by(turn.replayed, [m.sent for m in self.pending]), len(turn.accepted)) or (1 if turn.outcome == "ok" else 0)
                 covered = [self.pending.popleft() for _ in range(min(n, len(self.pending)))]
+                while self.pending and any(self.pending[0] is a for m in covered for a in m.along):    # one line, so one end, whatever
+                    covered.append(self.pending.popleft())                                             # its replay reads
                 self.carried = [m for m in (*self.carried, *self.folds) if any(m is p for p in self.pending)]   # its mark, there
                 self.folds, self.took = [], {}    # its Stop has run: a fold it did not take opens the next result
                 if self.pack_msg is not None and any(m is self.pack_msg for m in covered):   # Claude Code took the pack:

@@ -304,8 +304,9 @@ def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | Non
     """The jobs as they stand, read only (it starts, stops, edits or removes nothing): a job whose room or account is not on
     file, a one-shot past its time still in the jobs file and not running, a job's runs of the last day that did not start,
     were cut or are not delivered (not one that did not start or was cut when the job's next run, begun inside the hour after it,
-    ended well: a restart cuts one run of a job that runs each minute, and it is over), a recurring job whose runs keep failing (failing_line), and a watch's findings held more
-    than a day. A file that cannot be read is said."""
+    ended well: a restart cuts one run of a job that runs each minute, and it is over), a room that has not come to the reminders and
+    findings that wait for its turn, the oldest over an hour (its line, no fault of their jobs), a recurring job whose runs keep failing
+    (failing_line), and a watch's findings held more than a day. A file that cannot be read is said."""
     table, errors = jobs.load(path := private / jobs.FILE, now=0)
     if "(file)" in errors:
         return [f"{RED} jobs: the jobs file cannot be read ({words.no_paths(errors['(file)'])[:80]}); no job was reviewed"]
@@ -320,24 +321,26 @@ def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | Non
                     path, units or jobs.Systemd(), jobs.load(path, now)[1])))]
     try:
         with closing(sqlite3.connect((state / "ledger.sqlite").resolve().as_uri() + "?mode=rw", uri=True)) as db:   # never made
-            runs = db.execute("SELECT job, fired, result, delivery, lead(fired) OVER next, lead(result) OVER next, lead(delivery) OVER next FROM job_runs "
-                              "WHERE fired >= ? OR delivery = ? WINDOW next AS (PARTITION BY job ORDER BY fired, id) ORDER BY fired",
-                              (now - DAY, jobs.HELD)).fetchall()       # a SELECT alone: its -wal and -shm go as it closes
+            runs = db.execute("SELECT job, room, fired, result, delivery, lead(fired) OVER next, lead(result) OVER next, lead(delivery) OVER next FROM job_runs "
+                              "WHERE fired >= ? OR delivery IN (?, ?) WINDOW next AS (PARTITION BY job ORDER BY fired, id) ORDER BY fired",
+                              (now - DAY, jobs.HELD, jobs.WAITING)).fetchall()       # a SELECT alone: its -wal and -shm go as it closes
             read = lambda job, limit, before=2**63 - 1: [dict(zip(("id", "kind", "ended", "result"), x)) for x in db.execute(  # noqa: E731
                 "SELECT id, kind, ended, result FROM job_runs WHERE job = ? AND id < ? ORDER BY id DESC LIMIT ?", (job, before, limit))]
             failing = [failing_line(n, *f, next(jobs.ended(jobs.paged(read, job=n))), now) for n, f in jobs.failing_jobs(table, read).items()]
     except sqlite3.Error as e:
         return out + [f"{ORANGE} jobs: the ledger cannot be read ({e}); no run was reviewed"]
-    bad, held = dict[str, list[float]](), dict[str, list[float]]()
-    for job, fired, result, delivery, then, how, went in runs:       # a stop is a person's: neither did not start nor cut; then: its next run's
+    bad, held, waits = dict[str, list[float]](), dict[str, list[float]](), dict[str, list[float]]()
+    for job, room, fired, result, delivery, then, how, went in runs:       # a stop is a person's: neither did not start nor cut; then: its next run's
         over = then is not None and then <= fired + 3600 and how in jobs.WELL and not str(went).startswith("undelivered")
-        if fired >= now - DAY and (result in ("did not start", "cut") and not over or str(delivery).startswith("undelivered")
-                                   and not (delivery == jobs.WAITING and fired > now - 3600)):
+        if delivery == jobs.WAITING:
+            waits.setdefault(room, []).append(fired)
+        elif fired >= now - DAY and (result in ("did not start", "cut") and not over or str(delivery).startswith("undelivered")):
             bad.setdefault(job, []).append(fired)
         if delivery == jobs.HELD and fired < now - DAY:
             held.setdefault(job, []).append(fired)
     out += [f"{ORANGE} job {n}: {len(t)} of its runs in the last day did not start, were cut or are not delivered, the last at "
             f"{words.clock(t[-1], now)}; `yerk status --full` and the runs' folders say why" for n, t in bad.items()] + failing
+    out += [f"{ORANGE} " + words.ROOM_WAITS.format(room=n, n=len(t), since=words.clock(t[0], now)) for n, t in waits.items() if t[0] <= now - 3600]
     return out + [f"{ORANGE} watch {n}: {len(t)} of its findings held more than a day, the oldest from {words.clock(t[0], now)}; "
                   "a daemon start tells them" for n, t in held.items()]
 

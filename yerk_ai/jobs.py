@@ -23,7 +23,8 @@ it ends its last message is told by the room's own session; a last message of ex
 silence. Its worker has a shell, files and the web, and of the room's own tools only the add-ons the room gives every worker (rooms.toml
 worker_addons), the ones its `addons` names, checked against the room when it is booked and at each sync that can read the rooms file, and recall
 and read_memory where [workers] yerk_tools gives workers those; never send, text or email. A note runs nothing: when it is due, its room's own
-session is told `[reminder NAME due]` and its `message` in a harness turn of its own and says it in its voice (no worker, shell, account or cap).
+session is told `[reminder NAME due]` and its `message` in a harness turn, its own or one with others that waited, and says it in its voice (no
+worker, shell, account or cap).
 `deliver = "silent"` keeps a job's output and relay out of the room (the ledger has them);
 a failure still alerts. Every run is a row in the ledger's job_runs table: the job, when it was
 planned and when it fired, how it ended, what was delivered or why nothing was. What a run printed is in its folder,
@@ -1740,8 +1741,8 @@ class Jobs:
     def tell(self, run: dict[str, Any]) -> dict[str, Any]:
         """A note is due, or a watch found something (a script job with deliver = "tell" whose run had output): its room's
         own session is told the text the runner kept in the run's folder (the note's message, the script's stdout), in a
-        harness turn of its own once the room is idle (as a job worker's result is), and says it in its voice. The run
-        reads undelivered until that turn ends, so a restart before then has it told at the next start (reattach). Its job
+        harness turn once the room is idle (as a job worker's result is), with the others that waited by then (Workers.together),
+        and says it in its voice. The run reads undelivered until that turn ends, so a restart before then has it told at the next start (reattach). Its job
         set for others than the room answers now (its stamp; none kept, in a room not the owner's alone): the room is told the
         note's or the watch's own held line alone and the run reads held, its text left in the run's folder for the owner.
         Told, the turn carries that stamp (`made`), so the room's write holds it from a session made for others, the same line.
@@ -1777,7 +1778,8 @@ class Jobs:
             self.ledger.job_run_set(rid, **({**done, "ended": time.time()} if note else {}), message_ids=",".join(ids),
                                     delivery=words.JOB_HELD if not msg.made else "delivered" if state == "answered" else "failed")
         msg = Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, then=then, alone=True, held=line, cut=cut,
-                      made="" if held else had or OWNER_AUDIENCE, card=held or card_of(run))     # made cleared: the room's write held it
+                      made="" if held else had or OWNER_AUDIENCE, card=held or card_of(run),     # made cleared: the room's write held it
+                      due=0.0 if held else float(run["planned"]))       # it may go in one turn with the others that wait (Workers.together)
         self.workers.ask(room, msg)
         log.info("%s %s: run %d %s in %s", "note" if note else "watch", run["job"], rid, "held" if held else "asked a turn", room)
         return {"ok": True, "run": rid, "inbound": mid, **({"held": True} if held else {})}
@@ -2123,7 +2125,18 @@ class Jobs:
         """After a daemon start: a script run that ended while no daemon was up is delivered late (a watch's: its result
         now, as it would have been then); a note that fired then, or a note or a watch's finding whose turn the restart
         cut, is told now, unless its reply was in the room already. A script run with no end past its unit's limit was
-        cut mid-run (the limit, or any stop): it is closed and alerts as a failed run does."""
+        cut mid-run (the limit, or any stop): it is closed and alerts as a failed run does. No room's line goes on before all of it is
+        back, so a turn the restart cut is the first and the rest goes together (Workers.cut_first, together)."""
+        self.workers.filling = True
+        try:
+            await self.put_back()
+        finally:
+            self.workers.filling = False
+            for name in list(self.workers.waiting):
+                self.workers.pump(name)
+
+    async def put_back(self) -> None:
+        """reattach's walk: every run that waits, however many, the oldest first."""
         for r in self.ledger.job_runs(unended=True):        # a script whose job has left the file: the default cap, nobody to tell
             job = self.job_of(r) if r["kind"] == "script" else None
             limit = start_limit(job) if job else int(DEFAULT_CAP["script"] * 60) + 120
@@ -2132,7 +2145,7 @@ class Jobs:
             self.ledger.job_run_set(int(r["id"]), ended=end, exit="cut", result="cut", delivery="alert" if job else "none")
             if job is not None:
                 await self.alert(job, words.job_line(job.name, "failed", result="signal"), int(r["id"]), str(r["room"]))
-        for r in self.ledger.job_runs(undelivered=True):
+        for r in reversed(self.ledger.job_runs(undelivered=True, limit=10**6)):
             if r["kind"] == "note" or r["delivery"] == WAITING:          # a note, or a watch's finding told to its room
                 if r["delivery"] == WAITING and (float(r["fired"]) >= self.started or r["kind"] == "script" and int(r["id"]) in self.told):
                     continue                                              # one told here is in hand (a script may end after the start)
