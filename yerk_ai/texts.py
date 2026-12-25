@@ -10,6 +10,9 @@ text goes by `chat_id` into the one with exactly those people (chat_for), never 
 is told apart from one that may have: no answer to the status, or an error to the send, is not sent; no answer to the
 send, or the bridge's own "may have completed" (-32001), may have gone, and nothing here ever sends it again. The gate
 shows the owner the text first (gates.py, the text-out rule), and the daemon sends only a call that gate released.
+A list of texts (`many`: several people, each their own words) is one call, so one hold, one card and one word: the card
+shows every text of it (preview), and on the word each goes in its order, a connection of its own as ever, the list
+stopping at the first that does not go (result).
 """
 from __future__ import annotations
 
@@ -30,6 +33,7 @@ SEND = 60.0                  # seconds a send waits on Messages itself ([imessag
 LINE = 16 * 1024 * 1024      # the longest line read from the bridge: a list of chats (texting's bridge reads as long)
 CHATS = 1000                 # the chats listed where a group chat is looked for (as many as texting's link lists)
 MAYBE = -32001               # imsg: the operation may have completed or remains in flight
+MOST, NAME = 20, 40          # the texts one list holds at most; the columns of a person's name on its card
 PHONE, EMAIL = re.compile(r"\+?[\d\s().-]+"), re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 SOCKET = "imessage_socket"   # the Mac's bridge socket in an add-on's mac.json, beside its ssh: a whole path, nothing a shell reads
 WHOLE = re.compile(r"/[\w.@+/-]+", re.ASCII)
@@ -129,9 +133,60 @@ def chat_for(listed: Any, people: list[str]) -> dict[str, Any] | None:
     return max(found, key=lambda c: str(c.get("last_message_at") or ""), default=None)
 
 
+def listed(ti: dict[str, Any]) -> list[dict[str, str]]:
+    """The texts of a call's list (`many`), each its `to`, its `text` and its `name` as written, in the order they go; []
+    for a call that is one text, and for a list in no shape to read (unfit says so)."""
+    rows = ti.get("many")
+    if not isinstance(rows, list) or not all(isinstance(r, dict) and all(isinstance(v, str) for v in r.values()) for r in rows):
+        return []
+    return [{k: r.get(k, "") for k in ("to", "text", "name")} for r in rows]
+
+
+def normal(ti: dict[str, Any]) -> dict[str, Any]:
+    """A text call as the gate keys its hold and the tool its send, so the word for the one shown is for the one sent: a
+    list as its texts alone, one text as its `to` and `text`."""
+    rows = listed(ti)
+    return {"many": rows} if rows else {"to": ti.get("to") or "", "text": ti.get("text") or ""}
+
+
+def unfit(ti: dict[str, Any]) -> str:
+    """Why the call `ti` holds no text that can go, "" when it does. One text: who it goes to (refusal) and its words. A
+    list: alone in its call, MOST texts at most, each with who it goes to, its words and the name its card shows, said by
+    its place in the list, and no person twice, since one number under two names gives one of them the other's text."""
+    if not ti.get("many"):
+        return refusal(str(ti.get("to") or "")) or ("" if str(ti.get("text") or "").strip() else words.TEXT_EMPTY)
+    rows, first = listed(ti), dict[frozenset[str], int]()
+    if not rows or ti.get("to") or ti.get("text"):
+        return words.TEXT_MANY_SHAPE
+    if len(rows) > MOST:
+        return words.TEXT_MANY_MOST.format(most=MOST, n=len(rows))
+    for i, r in enumerate(rows, 1):
+        if why := refusal(r["to"]) or ("" if r["text"].strip() else words.TEXT_EMPTY) or ("" if r["name"].strip() else words.TEXT_MANY_NO_NAME):
+            return words.TEXT_MANY_AT.format(n=i, why=why)
+        if (a := first.setdefault(frozenset(same(p) for p in named(r["to"])), i)) != i:
+            return words.TEXT_MANY_TWICE.format(a=a, b=i)
+    return ""
+
+
+def result(rows: list[dict[str, str]], got: list[dict[str, Any]]) -> dict[str, Any]:
+    """A list's outcome for the room, `got` each send's own in the order tried: `ok` when every text went, `maybe_sent`
+    when the one it stopped at may have, how many went of how many, and each text by its name with its own outcome, one
+    the list stopped before said as never tried."""
+    rest = {"ok": False, "maybe_sent": False, "error": words.TEXT_MANY_STOPPED}
+    each = [{"name": r["name"], "to": who(r["to"]), **(got[i] if i < len(got) else rest)} for i, r in enumerate(rows)]
+    sent = sum(1 for g in got if g["ok"])
+    out = {"ok": sent == len(rows), "maybe_sent": any(g.get("maybe_sent") for g in got), "sent": sent, "of": len(rows), "texts": each}
+    return out if out["ok"] else {**out, "error": words.TEXT_MANY_SOME.format(sent=sent, n=len(rows))}
+
+
 def preview(ti: dict[str, Any]) -> str:
     """A held text as the owner reads it before the word: its first line who it goes to exactly as the send has it (who,
-    one line), never as the room wrote it or as no_paths would cut a path-shaped address to its name; then its words."""
+    one line), never as the room wrote it or as no_paths would cut a path-shaped address to its name; then its words. A
+    list: every text in the order it goes, its numbered line who it goes to the same way and then, in brackets, the name
+    the room gave them, on one line; its words under it, each line set in, so no line of a text reads as the next one's."""
+    if rows := listed(ti):
+        return "\n".join(f"{i}. to: {who(r['to'])} ({words.line(r['name'], NAME)})\n" + "\n".join(f"  {x}" for x in r["text"].splitlines())
+                         for i, r in enumerate(rows, 1))
     return f"to: {who(str(ti.get('to') or ''))}\n{ti.get('text') or ''}"
 
 

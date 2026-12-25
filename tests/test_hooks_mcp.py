@@ -111,7 +111,7 @@ def test_the_preloaded_tools_with_slim_schemas(tmp_path):
     assert list(tools["attachments"].inputSchema["properties"]) == ["message", "name"]
     assert list(tools["page"].inputSchema["properties"]) == ["code", "tests", "marks", "hint", "bar", "timer", "stall", "chat", "open", "where",
                                                            "screen", "off"]
-    assert list(tools["text"].inputSchema["properties"]) == ["to", "text"]
+    assert list(tools["text"].inputSchema["properties"]) == ["to", "text", "many"]   # many: a list of texts on one card
     assert list(tools["email"].inputSchema["properties"]) == ["to", "subject", "text", "files"]
     assert list(tools["texts"].inputSchema["properties"]) == ["limit", "who", "since", "until"]   # need 211: one person's, from a time on
     assert list(tools["texting"].inputSchema["properties"]) == ["op", "person", "value", "said"]

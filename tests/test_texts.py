@@ -95,7 +95,7 @@ def test_every_room_is_handed_the_text_tool_where_the_room_of_the_need_had_none(
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     y.add_room("example-room", Rec())
     tools = {t.name: t for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())}
-    assert list(tools["text"].inputSchema["properties"]) == ["to", "text"] and texts.TOOL in YERK_TOOLS
+    assert list(tools["text"].inputSchema["properties"]) == ["to", "text", "many"] and texts.TOOL in YERK_TOOLS
     assert "from the owner's Mac" in str(tools["text"].description) and "never a name" in str(tools["text"].description)
     assert texts.TOOL in y.spec_for("example-room").settings["permissions"]["allow"]
     assert gates.external_hit(texts.TOOL, TEXT, "example-room", y.gates)[:2] == ("text-out", "a text in your name")

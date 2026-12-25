@@ -2395,31 +2395,37 @@ class Yerkd:
         conf = self.conf.get("video")
         return self.owner(room) and flag(conf.get("motion") if isinstance(conf, dict) else None)
 
-    def text_refusal(self, room: str, to: str, text: str) -> str:
-        """Why a text from `room` to `to` cannot go, "" when it can: asked at the gate, so the owner is never asked to approve
-        one that would not go, and again by the tool."""
+    def text_refusal(self, room: str, ti: dict[str, Any]) -> str:
+        """Why the text call `ti` from `room` cannot go, "" when it can: asked at the gate, so the owner is never asked to
+        approve one that would not go, and again by the tool."""
         if not self.owner(room):
             return words.TEXT_OWNER_ROOMS
         if not texts.transport(self.imessage()):
             return words.TEXT_NO_SETUP
-        return texts.refusal(to) or ("" if text.strip() else words.TEXT_EMPTY)    # a number or an address each, a group two
+        return texts.unfit(ti)                                # a number or an address each, a group two; a list's every text
 
-    async def tool_text(self, room: str, to: str, text: str) -> dict[str, Any]:
+    async def tool_text(self, room: str, to: str, text: str, many: list[dict[str, str]] | None = None) -> dict[str, Any]:
         """The `text` tool: one text in the owner's name from the Mac (texts.send), from an owner's room only, and only
         as the exact call the text-out gate showed the owner and released on their word, once (a hook that failed open sends
-        nothing); its outcome a gate row, the receipt after the hold, the word and the release."""
-        if why := self.text_refusal(room, to, text) if room in self.rooms else words.TEXT_OWNER_ROOMS:
+        nothing); its outcome a gate row, the receipt after the hold, the word and the release. A list (`many`) is one such
+        call, shown whole and released by one word: each of its texts goes in its order with a receipt of its own, and the
+        first that does not go stops it, so nothing follows a text that failed or may have gone (texts.result)."""
+        ti = {"to": to, "text": text, "many": many}
+        if why := self.text_refusal(room, ti) if room in self.rooms else words.TEXT_OWNER_ROOMS:
             return {"ok": False, "maybe_sent": False, "error": words.TEXT_NOT_SENT.format(why=why)}
-        if (room, key := gates.call_key(texts.TOOL, {"to": to, "text": text})) not in self.released:
+        if (room, key := gates.call_key(texts.TOOL, texts.normal(ti))) not in self.released:
             return {"ok": False, "maybe_sent": False, "error": words.TEXT_NOT_RELEASED}
         self.released.discard((room, key))
-        r = await texts.send(self.imessage(), to, text)
-        how = "sent" if r["ok"] else "maybe sent" if r["maybe_sent"] else "failed"
-        rp = self.rooms[room].rp
-        self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="text", decision=how,
-                         tool=texts.TOOL, rule="text-out", detail=f"to {texts.who(to)}, {len(text)} characters, {r.get('guid') or r.get('error')}"[:300])
-        log.info("text: %s, %s, %d characters", room, how, len(text))
-        return r
+        rows, got, rp = texts.listed(ti), list[dict[str, Any]](), self.rooms[room].rp
+        for t in rows or [{"to": to, "text": text}]:
+            got.append(r := await texts.send(self.imessage(), t["to"], t["text"]))
+            how = "sent" if r["ok"] else "maybe sent" if r["maybe_sent"] else "failed"
+            self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="text", decision=how, tool=texts.TOOL,
+                             rule="text-out", detail=f"to {texts.who(t['to'])}, {len(t['text'])} characters, {r.get('guid') or r.get('error')}"[:300])
+            log.info("text: %s, %s, %d characters", room, how, len(t["text"]))
+            if not r["ok"]:
+                break
+        return texts.result(rows, got) if rows else got[0]
 
     def email_check(self, room: str, ti: dict[str, Any]) -> tuple[dict[str, Any], list[emails.Part], str]:
         """The email `ti` from `room` as the gate holds it and the tool sends it (emails.checked: its call with each file's
@@ -4897,7 +4903,7 @@ class Yerkd:
         if theirs and not self.owner(name):                   # an owner room's is held below (the people-files rule)
             v = gates.Verdict("people-files", "deny", words.PEOPLE_FILES_HERE,
                               detail=f"{theirs}: {str(ti.get('command') or ti.get('file_path') or ti.get('notebook_path') or '')[:200]}")
-        if v is None and tool == texts.TOOL and (why := self.text_refusal(name, str(ti.get("to") or ""), str(ti.get("text") or ""))):
+        if v is None and tool == texts.TOOL and (why := self.text_refusal(name, ti)):
             v = gates.Verdict("text", "deny", words.TEXT_NOT_SENT.format(why=why), detail=why)    # it could not go: nothing to approve
         if v is None and tool == deletes.TOOL and (why := self.delete_refusal(name, deletes.paths_of(ti))):
             v = gates.Verdict("delete", "deny", words.NOT_DELETED.format(why=why), detail=why)    # the same: nothing to approve
@@ -4917,7 +4923,10 @@ class Yerkd:
             v = gates.Verdict("approval", "standing", detail=f"{hit[1]}: {hit[2]}; on the owner's standing word, {given.get('by')}", rule=hit[0])
         elif hit:
             rule, what, call = hit
-            key = gates.call_key(tool, mail[0] if mail else ti)    # an email with every field and its files' sha256, as the tool sends it
+            if tool == texts.TOOL and len(many := texts.listed(ti)) > 1:
+                what = words.TEXT_MANY.format(n=len(many))         # a list is one call: its card says how many texts the word sends
+            # an email with every field and its files' sha256, a text with its list or its one person, each as its tool sends it
+            key = gates.call_key(tool, mail[0] if mail else texts.normal(ti) if tool == texts.TOOL else ti)
             buy = paycards.preview(self.private, tool, ti)                 # a purchase in plain words, its total first
             shown = (texts.preview(ti) if tool == texts.TOOL               # no JSON: a text as it reads, to whom it goes
                      else emails.preview(mail[0], mail[1], dict(self.conf.get("gmail") or {})) if mail
