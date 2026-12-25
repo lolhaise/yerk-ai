@@ -47,8 +47,9 @@ adapter's event loop.
   step of a call that started at that share of the window or more, to finish that step and end (_hand_over: words.HAND_OVER, a line
   written into the running turn as a fold is); what it left goes on by itself as the room's next turn (_rest: words.GO_ON, ahead of
   Yerk AI's other turns but one a restart cut), which copy_first gives a small session. What that one leaves in its turn stands behind
-  all that waited when it came (Inbound.late, workers.in_place). A turn that starts there or past it, no copy having come, is asked a
-  tenth of the window later (_ask_from). A turn a person's message started is never asked.
+  all that waited when it came (Inbound.late, workers.in_place), and all that such turns left goes on in one (workers.together). A turn
+  that starts there or past it, no copy having come, is asked a tenth of the window later (_ask_from). A turn a person's message started
+  is never asked.
 - Each turn owns one card (card.py), fed from the stream; every outbound part carries the turn's
   key. A turn that was sent an image and never read it is bounced once at Stop, naming the file;
   a working turn answering a person that ends with nothing visible in the room bounces once,
@@ -132,7 +133,8 @@ class Inbound:
     due: float = 0.0                      # when a reminder or a watch's finding was due, 0 for anything else and for `held`'s line told
                                           # in its place: what may go in one turn with others that wait (Workers.together)
     along: tuple[Inbound, ...] = ()       # ... those that go in this one's: a batch written as one line (_write), so Claude Code runs one
-                                          # turn with one reply, each with its own row, its own end and its own `then`
+                                          # turn with one reply, each with its own row, its own end and its own `then`; one with no
+                                          # text is said in this one's (what several long turns left: workers.goes_on)
 
     def __post_init__(self) -> None:
         self.text = hidden.out(self.text)  # whoever made it: never a character a screen does not show (hidden.py)
@@ -303,12 +305,16 @@ GO_ON = "go-on"                           # the channel of the row, and the head
 LATE = "left by a turn that itself went on"   # ... and that row's note, where it was (Inbound.late), so a restart knows it too
 
 
-def go_on(turn: str, made: str, cap: int = 0, late: float = 0.0) -> Inbound:
+def go_on(turn: str, made: str, cap: int = 0, late: bool = False) -> Inbound:
     """The message that goes on with what turn `turn` (its key) left, once it was asked to end (Room._hand_over): Yerk AI's own, and
     only for a session `made` for who that turn's was (another gets the held line alone, as a report or a note does). `late`: that
-    turn itself went on, and when it ended, which the message says, since the turns that waited run between the two."""
-    text = words.GO_ON.removesuffix("]") + words.GO_ON_LATE.format(at=time.strftime("%H:%M", time.localtime(late))) if late else words.GO_ON
-    return Inbound(f"{GO_ON}-{turn}", HARNESS, text, cap=cap, alone=True, made=made, held=words.GO_ON_HELD, late=bool(late))
+    turn itself went on, so those that waited run between the two. What it says is settled as it starts (workers.goes_on)."""
+    return Inbound(f"{GO_ON}-{turn}", HARNESS, words.GO_ON, cap=cap, alone=True, made=made, held=words.GO_ON_HELD, late=late)
+
+
+def goes(m: Inbound) -> bool:
+    """What a long turn left (go_on)."""
+    return m.id.startswith(f"{GO_ON}-")
 
 
 def begun(ledger: Ledger, m: Inbound) -> bool:
@@ -782,7 +788,7 @@ class Room:
         """Under the lock, a result delivered on the live session while a copy compacts or waits to be taken: its exchange,
         for the copy's tail; `ran`: the turn the copy was made in, mid-turn (_midturn), which the copy holds cut off."""
         if (self.fork is not None or self.ready is not None) and covered:
-            self.tail.append({"messages": [(m.id, m.sender, m.received, m.text) for m in covered], "at": at, "reply": reply,
+            self.tail.append({"messages": [(m.id, m.sender, m.received, m.text) for m in covered if m.text or not goes(m)], "at": at, "reply": reply,
                               "ran": bool(self.midturn_of) and self.midturn_of == self.turn_key})
 
     def _tail(self) -> str:
@@ -1852,7 +1858,8 @@ class Room:
         the channel the room watches says how it is answered (words.THERE) and goes bare too. Its seconds are since the
         message written before it (the person's previous one, unless the turn is a relay's); it names who sent it by class
         (the owner, a person), never by name. A message with others `along` is one line with them, each still pending and in flight as
-        itself (`part`: such a one, its text handed back for that line): joined as covered_by takes a replay apart."""
+        itself (`part`: such a one, its text handed back for that line): joined as covered_by takes a replay apart. One of them with no
+        text adds nothing to that line, so no replay is waited for that would carry it: in flight alone, it ends with the line (_results)."""
         assert self.rp
         if folded and not msg.text.startswith(words.THERE):
             above = self.inflight[-1].received if self.inflight else (msg.prev_human or msg.received)
@@ -1861,7 +1868,8 @@ class Room:
             if msg.sender == "owner" and next((m.sender for m in self.inflight if m.sender != HARNESS), "owner") != "owner":
                 recap = f"{recap[:-1]}{words.FOLDED_OWNER_IN}]"     # into a person's turn: what that turn cannot do
             self.folds.append(msg)
-        self.pending.append(msg)
+        if msg.text or not part:
+            self.pending.append(msg)
         self.inflight.append(msg)
         for f in msg.files:
             kind, name = str(f.get("type", "")), str(f.get("name", ""))
@@ -1877,7 +1885,7 @@ class Room:
             self.seen[text.strip()] = msg
         msg.sent = text
         if msg.along:
-            text = "\n".join([text, *(self._write(m, part=True) for m in msg.along)])
+            text = "\n".join([text, *filter(None, [self._write(m, part=True) for m in msg.along])])
             self.seen[text.strip()] = msg
         if not part:
             self.rp.send(text)
@@ -2102,11 +2110,11 @@ class Room:
         (Workers.reattach). None after a /stop, nor once a turn that went on says nothing is left (NO_REPLY, as its message asks)."""
         if not any(asks(m) for m in covered):
             return
-        self.handed, went_on = None, any(m.id.startswith(f"{GO_ON}-") for m in covered)
+        self.handed, went_on = None, any(goes(m) for m in covered)
         if self.stopped or self.ask_next is None or quiet and went_on:
             return
         self.rest = go_on(self.turn_key, made := self.rp.spec.audience if self.rp else "",
-                          min((m.cap for m in covered if m.sender == HARNESS and not asks(m)), default=0), time.time() if went_on else 0.0)
+                          min((m.cap for m in covered if m.sender == HARNESS and not asks(m)), default=0), went_on)
         self.ledger.inbound_add(self.rest.id, self.name, GO_ON, HARNESS, len(self.rest.text), audience=made)
         if went_on:
             self.ledger.inbound_set(self.rest.id, note=LATE)
@@ -2385,6 +2393,7 @@ class Room:
                 covered = [self.pending.popleft() for _ in range(min(n, len(self.pending)))]
                 while self.pending and any(self.pending[0] is a for m in covered for a in m.along):    # one line, so one end, whatever
                     covered.append(self.pending.popleft())                                             # its replay reads
+                covered = [x for m in covered for x in (m, *(a for a in m.along if not a.text))]        # said in its words: over with it
                 self.carried = [m for m in (*self.carried, *self.folds) if any(m is p for p in self.pending)]   # its mark, there
                 self.folds, self.took = [], {}    # its Stop has run: a fold it did not take opens the next result
                 if self.pack_msg is not None and any(m is self.pack_msg for m in covered):   # Claude Code took the pack:

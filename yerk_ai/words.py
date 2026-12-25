@@ -1376,13 +1376,30 @@ HAND_CUT_HELD = ("[an ask made before who this room answers changed was cut by a
 NO_REPLY, QUIET = "NO_REPLY", "read it, nothing to add"   # a final of exactly NO_REPLY posts nothing; its card says QUIET
 # what goes on with a turn that was asked to end (HAND_OVER; Room._rest): a message of Yerk AI's own, ahead of its others but one a restart
 # cut; and, where that turn itself went on so, behind those that waited then (Workers.in_place), its last words in place of the bracket
+GO_ON_REST = ("do no finished step again. If someone here has said since that the work changed or should stop, that comes first. When "
+              f"nothing is left, answer with exactly {NO_REPLY}.]")
 GO_ON = ("[Yerk AI: this goes on from your last long turn here, which was asked to end before its work was done. Go on with what your "
-         "reply there says is left, from the first step that is not done, and do no finished step again. If someone here has said "
-         f"since that the work changed or should stop, that comes first. When nothing is left, answer with exactly {NO_REPLY}.]")
+         f"reply there says is left, from the first step that is not done, and {GO_ON_REST}")
 GO_ON_LATE = " The turn meant here is the one that ended at {at}: others that were waiting ran since.]"
+# ... and what several such turns left, gone on with in one (Workers.together): the newest GO_ON_ENDS of them by when each ended
+GO_ONS = ("[Yerk AI: this goes on from {n} long turns here, each asked to end before its work was done. They ended at {ends}{more}. Go on "
+          "with what your replies there say is left and no later turn has done, the newest first, since a later reply can already carry "
+          f"what an earlier one left, and {GO_ON_REST}")
+GO_ONS_MORE, GO_ON_ENDS = ", and {n} before them since {since}", 6
 # ... and the one line the room gets in its place, where who it answers changed since (Inbound.held)
 GO_ON_HELD = ("[a long turn here was asked to end before who this room answers changed; what it left is kept for the owner and is not "
               "gone on with here: say that in one line, nothing more]")
+
+
+def go_on(ends: list[float], late: bool) -> str:
+    """What goes on with the turns that ended at `ends`, the oldest first, as it is said when its own turn starts, so that one of another
+    day has its weekday: one alone (`late`: others ran since), or several at once, never the same words twice."""
+    if len(ends) == 1:
+        return GO_ON.removesuffix("]") + GO_ON_LATE.format(at=clock(ends[0])) if late else GO_ON
+    more, said = len(ends) - GO_ON_ENDS, [clock(t) for t in reversed(ends[-GO_ON_ENDS:])]
+    return GO_ONS.format(n=len(ends), ends=few(said, GO_ON_ENDS), more=GO_ONS_MORE.format(n=more, since=clock(ends[0])) if more > 0 else "")
+
+
 # ... or it leaves no card (Room._no_card): why its row closed, a turn that had posted its answer, one nobody typed for
 CARD_SPOKE, CARD_NONE = "the turn's answer was posted before it ended", "nobody typed for it, and it had nothing to say"
 # The live page (channels/page.py): what a room reads of what the owner did on its page, and the page's own lines.

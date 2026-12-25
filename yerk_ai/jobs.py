@@ -2136,8 +2136,9 @@ class Jobs:
                 self.workers.pump(name)
 
     async def put_back(self) -> None:
-        """reattach's walk: every run that waits, however many, the oldest first."""
-        for r in self.ledger.job_runs(unended=True):        # a script whose job has left the file: the default cap, nobody to tell
+        """reattach's walk: every run that waits, however many, the oldest first; before them each script run that was cut, wherever it
+        stands among them (a reminder's run has no end either until it was told)."""
+        for r in self.ledger.job_runs(unended=True, limit=10**6):       # a script whose job has left the file: the default cap, nobody to tell
             job = self.job_of(r) if r["kind"] == "script" else None
             limit = start_limit(job) if job else int(DEFAULT_CAP["script"] * 60) + 120
             if r["kind"] != "script" or (end := float(r["fired"]) + limit) > time.time():
