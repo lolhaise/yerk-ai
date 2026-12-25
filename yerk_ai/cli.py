@@ -410,10 +410,14 @@ def cmd_schedule(a: argparse.Namespace) -> int:
 
 
 def _engine(a: argparse.Namespace) -> tuple[Any, ...]:
+    """The folders, the accounts and their rests. On the example layer because nobody named a folder there is no account: its
+    `one` is ~/.claude, the reader's own login, and the card's meters or a health check would start Claude Code on it unasked."""
+    import os
     from .accounts import Cooldowns, load_accounts
     from .config import state_dir
     priv, state = private_dir(a.private), state_dir(a.state)
-    return priv, state, load_accounts(priv / "accounts.toml"), Cooldowns(state / "cooldowns.json")
+    accounts = load_accounts(priv / "accounts.toml") if a.private or os.environ.get("YERK_PRIVATE") else []
+    return priv, state, accounts, Cooldowns(state / "cooldowns.json")
 
 
 def _clock(t: float) -> str:
