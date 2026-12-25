@@ -10,6 +10,7 @@ import contextlib
 import logging
 import re
 import time
+import types
 
 import pytest
 from test_jobs_care import Units, review_tree
@@ -18,9 +19,10 @@ from test_restart_at_once import Box, crash, cut_line, part_sent, seen
 from test_restart_leftovers import answered, cut_said, note_due
 
 from yerk_ai import doctor, jobs, words
-from yerk_ai.config import audience
+from yerk_ai.config import OWNER_AUDIENCE, audience
 from yerk_ai.engine import RoomProcess
 from yerk_ai.room import Inbound
+from yerk_ai.workers import Workers
 
 LIMIT = ", under 1,500 characters"
 HOUR = 3600
@@ -463,3 +465,57 @@ def test_the_check_says_nothing_of_a_line_under_an_hour_old_and_names_each_room_
 def test_the_line_over_them_and_the_checks_line_put_the_words_first_and_hold_no_name_of_a_person():
     assert re.fullmatch(r"room \{room\}: [a-z ]+: \{n\}, the oldest since \{since\}", words.ROOM_WAITS)
     assert words.TOGETHER.format(n=60, under=words.under(1500)) == above(60) and words.TOGETHER.format(n=2, under="").endswith("in ONE reply.]")
+
+
+# what four breaks of the judge's found unguarded
+def test_a_start_whose_walk_dies_leaves_no_line_shut(tmp_path, monkeypatch):
+    """The walk puts one back and meets a full disk: what is back is told, and no room waits for the next start."""
+    runs = []
+
+    async def before(y, box):  # noqa: F811
+        runs.extend(waits(y, tmp_path, n, f"{n} has words", ago, delivery=jobs.WAITING) for n, ago in (("old", 9000), ("mid", 6000)))
+
+    async def after(y, box):  # noqa: F811
+        tell = y.jobs.tell
+
+        def told(run):
+            if run["id"] != runs[0]["id"]:
+                raise OSError("the disk is full")
+            return tell(run)
+        y.jobs.tell = told
+        with pytest.raises(OSError):
+            await y.jobs.reattach()
+        assert not y.workers.filling
+        await ends(y, runs[0])
+        assert box.said() == [text(runs[0], "old has words", LIMIT)]
+    played(tmp_path, monkeypatch, before, after)
+
+
+def test_a_reminder_that_names_a_limit_of_its_own_keeps_it_among_others(tmp_path, monkeypatch):
+    runs, own_words = [], f"write the summary{LIMIT}, then file it"
+
+    async def before(y, box):  # noqa: F811
+        runs.extend(waits(y, tmp_path, n, said, ago, delivery=jobs.WAITING) for n, said, ago in (("old", own_words, 9000), ("mid", "mid has words", 6000)))
+
+    async def after(y, box):  # noqa: F811
+        await y.jobs.reattach()
+        await ends(y, *runs)
+        assert box.said() == [one((runs[0], own_words), (runs[1], "mid has words"))]
+    played(tmp_path, monkeypatch, before, after)
+
+
+def taken(*line, rows=None):
+    """The ids of the turn Workers.together makes of a line of these, by the rows the ledger has of them."""
+    w = types.SimpleNamespace(ledger=types.SimpleNamespace(inbound_get=(rows or {}).get), answering=lambda name: OWNER_AUDIENCE)
+    return [m.id for m in Workers.together(w, ROOM, list(line), line[0])]
+
+
+def test_one_that_does_not_fit_is_told_before_a_shorter_one_that_was_due_after_it():
+    line = [Inbound(f"note-{i}", "yerk", "x" * n, due=float(i), made=OWNER_AUDIENCE) for i, n in ((1, 20000), (2, 15000), (3, 5000))]
+    assert taken(*line) == ["note-1"] and taken(*line[1:]) == ["note-2", "note-3"]
+
+
+def test_those_cut_in_two_turns_come_back_as_two():
+    line = [Inbound(f"note-{i}", "yerk", "x", due=float(i), made=OWNER_AUDIENCE) for i in (1, 2, 3)]
+    rows = {f"note-{i}": {"cut_turn": turn, "attempts": 1} for i, turn in ((1, "a"), (2, "b"), (3, "a"))}
+    assert taken(*line, rows=rows) == ["note-1", "note-3"]
