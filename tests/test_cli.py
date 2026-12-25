@@ -65,6 +65,27 @@ def test_a_command_on_the_example_layer_says_so_once_on_stderr(tmp_path):
     assert q.returncode == 0 and q.stdout == r.stdout and q.stderr == ""
 
 
+def test_nothing_starts_claude_code_on_the_example_layer_nobody_named(tmp_path, monkeypatch, capsys):
+    """The example layer's account `one` is ~/.claude, which is a real login on most machines: with no --private and no
+    $YERK_PRIVATE, `yerk status` with no daemon answering and `yerk accounts health` start nothing there; named outright, the
+    layer is asked as any other."""
+    from yerk_ai import cli
+    fake, ran = tmp_path / "claude", tmp_path / "ran"
+    fake.write_text(f'#!/bin/sh\necho "$CLAUDE_CONFIG_DIR" >> {ran}\necho "{{}}"\n')
+    fake.chmod(0o755)
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("YERK_CLAUDE", str(fake))
+    monkeypatch.delenv("YERK_PRIVATE", raising=False)
+    for args in (["status"], ["accounts", "health"]):
+        assert cli.main([*args, "--state", str(tmp_path / "s")]) == 0
+    assert not ran.exists(), ran.read_text()
+    cli.main(["status", "--private", str(ROOT / "examples" / "private"), "--state", str(tmp_path / "s")])
+    assert ran.read_text().split() == [str(home / ".claude")]
+    capsys.readouterr()
+
+
 def test_add_and_deploy_never_say_the_example_layer(tmp_path, monkeypatch, capsys):
     """F9-12: the two commands that never answer on the example layer say nothing of it: `yerk add` refuses there with its
     own line, and `yerk deploy` takes the running daemon's own layer, else refuses."""
