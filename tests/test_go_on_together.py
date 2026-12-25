@@ -21,7 +21,7 @@ from test_restart_leftovers import cut_said
 from yerk_ai import words
 from yerk_ai.config import OWNER_AUDIENCE
 from yerk_ai.engine import RoomProcess
-from yerk_ai.room import Inbound
+from yerk_ai.room import Inbound, OtherAudience
 
 ON = "[Yerk AI: this goes on from "                      # how it opens, whether one turn's or several's
 STEP = 100000                                            # each step of a job grows the session by what a turn is asked to end at
@@ -286,6 +286,48 @@ def test_a_message_somebody_sends_into_their_turn_is_answered_in_it_and_the_turn
     assert not room.pending and not room.busy
     assert set(heard(busy)[-1]) == {*mids, "7"} and {busy.ledger.inbound_get(m)["reply_ids"] for m in (*mids, "7")} == {"m2"}
     assert chan.replies[1].startswith("did 2, left 3 4 5 6 7 8 9: and also ") and [m.late for m in busy.workers.waiting[ROOM]] == [True]
+
+
+def test_their_turn_run_again_is_the_same_one_message_and_no_empty_line_for_the_others(busy, monkeypatch):
+    """An empty answer has the room ask its session once more, as an account that ran out has it go on with the next: each still ends once."""
+    room, real, outcomes = opened(busy, chan=(chan := Talk())), RoomProcess.read_turn, []
+
+    def read_turn(self, *a, **k):
+        t = real(self, *a, **k)
+        t.outcome = t.outcome if outcomes else "empty"
+        outcomes.append(t.outcome)
+        return t
+    monkeypatch.setattr(RoomProcess, "read_turn", read_turn)
+    with working(busy):
+        mids = left(busy, *(ends := since(3)))
+    wait_idle(room)
+    assert outcomes == ["empty", "ok"] and busy.sent == [several(ends)] * 2 and heard(busy) == [mids]
+    assert [(state(busy, m), busy.ledger.inbound_get(m)["attempts"]) for m in mids] == [("answered", 1)] * 3 and chan.quiet == [None]
+    assert not room.pending and not room.inflight and ROOM not in busy.workers.asked
+
+
+def test_who_the_room_answers_changes_as_their_reply_goes_out_and_each_is_its_own_one_line_there(busy, paced):  # noqa: F811
+    """The reply was for the owner and is not posted: the three run again for who the room answers now, nothing of the work in it."""
+    room = opened(busy, chan=(chan := Talk()))
+    own(busy, "note-0", JOB)
+    over(room, paced)
+    busy.workers.stop_rest(ROOM)
+    real, began = chan.reply, len(busy.sent)
+
+    def reply(*a, **k):
+        if not busy.room_confs[ROOM].get("people"):
+            busy.room_confs[ROOM].update(privacy="family", people=[31])
+            raise OtherAudience()
+        return real(*a, **k)
+    chan.reply = reply
+    with working(busy):
+        mids = left(busy, *(ends := since(3)))
+    until(lambda: room.handed)
+    paced()
+    until(lambda: {state(busy, m) for m in mids} == {"answered"} and not room.busy)
+    after = [x.split("\n\n")[-1] for x in busy.sent[began:]]
+    assert after == [several(ends), words.HAND_OVER, *[words.GO_ON_HELD] * 3], "their one message first, then a line each"
+    assert not room.pending and not room.inflight and busy.workers.asked == {} and set(rest(busy)) <= {"stopped", "answered", "abandoned"}
 
 
 # a restart
