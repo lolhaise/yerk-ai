@@ -316,6 +316,47 @@ def test_t9_a_line_kept_while_this_start_waits_is_said_and_an_unknown_room_s_goe
     assert posted == [("example-room", line), ("example-quiet", line)] and not (box.state / setup.TOLD).exists()
 
 
+def test_t9_a_line_kept_while_another_is_posted_is_said_too_and_one_said_before_a_stop_is_not_said_again(box):
+    """The file was read once and removed after the last post, and a line kept there meanwhile went with it, said by nobody."""
+    posted: list[str] = []
+    lines = [f"{words.DONE} line {i}" for i in range(4)]
+    room = [{"room": "example-room"}]
+
+    async def notify(to, text):
+        posted.append(text)
+        if text == lines[0]:
+            setup.told(box.state, room, lines[1])                          # kept by the waiting restart while this post is out
+        if text == lines[2]:
+            raise asyncio.CancelledError                                    # yerkd stops while this one is posted
+        return ["1"]
+    box.dc.notify = notify
+    setup.told(box.state, room, lines[0])
+    asyncio.run(box.y.say_told(wait=0.0, every=0.01))
+    assert posted == lines[:2] and not (box.state / setup.TOLD).exists()
+    for line in lines[1:]:
+        setup.told(box.state, room, line)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(box.y.say_told(wait=0.0, every=0.01))
+    assert [t["line"] for t in setup.told_lines(box.state)] == lines[2:]    # the one said is out, the one cut and the one after it wait
+    (box.state / setup.TOLD).write_text('["no line"]')                      # nothing in it to say: gone too, as before
+    asyncio.run(box.y.say_told(wait=0.0, every=0.01))
+    assert not (box.state / setup.TOLD).exists()
+
+
+def test_t9_lines_kept_and_taken_out_at_once_by_two_processes_lose_none(tmp_path):
+    def keep(name: str) -> None:
+        for i in range(30):
+            setup.told(tmp_path, [{"room": name}], str(i))
+            if i % 2:
+                setup.untold(tmp_path, {"room": name, "line": str(i)})
+    threads = [threading.Thread(target=keep, args=(n,)) for n in "abc"]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted((t["room"], int(t["line"])) for t in setup.told_lines(tmp_path)) == [(n, i) for n in "abc" for i in range(0, 30, 2)]
+
+
 def test_t10_an_add_changes_one_line_of_a_hand_written_yerkd_toml_and_keeps_every_other_byte(box):
     (box.work / "hook.url").write_text(ADDRESS + "\n")
     assert config(box, "test-sender-add", file="hook.url")["ok"]

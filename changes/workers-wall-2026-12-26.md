@@ -15,5 +15,6 @@
   you took out of a room comes back.
 - A room runs four short checks with no card at once. Several started together while another worker waited for its account all
   ran, however many; now the fifth is refused.
+- After a restart asked for in a room, a line kept there while another was being posted was lost. It is said too now.
 
 **Upgrading:** nothing to do.
