@@ -1,5 +1,6 @@
-"""What no program in a worker's unit writes (workers.Systemd.closed): the owner's private folder, whole; so a worker proposes a change to it and
-its room puts it in place. By one mount on the folder and none on a file, so a file swapped outside is there at once and read-only as the old was. A worker whose job is to write in there
+"""What no program in a worker's unit writes (workers.Systemd.closed): the owner's private folder, whole, and the code that runs, Yerk's own
+checkout and each plug-in's, but for what git writes there; so a worker proposes a change to either and its room puts it in place. By one mount on
+each folder and none on a file, so a file swapped outside is there at once and read-only as the old was. A worker whose job is to write in there
 gets the folders its spec names (`writes`) and nothing beside them. One test starts a real unit, and only where a user bus answers outside a worker's own unit. Every name and path here is made up, in a temp folder."""
 from __future__ import annotations
 
@@ -20,12 +21,12 @@ from yerk_ai import workers
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, write_private
 
 PY = sys.executable
-PLACES = (("private", "rooms.toml"), ("private", "memory/notes.md"))
+PLACES = (("private", "rooms.toml"), ("private", "memory/notes.md"), ("live", "code.py"), ("plug", "code.py"))
 # run in a worker's unit, and plainly beside it. argv: the home, a folder with each file's other version, where to write what came of it
 PROBE = r'''import json, os, shutil, subprocess, sys, time
 from pathlib import Path
 home, new, out = (Path(a) for a in sys.argv[1:4])
-PLACES = (("private", "rooms.toml"), ("private", "memory/notes.md"))
+PLACES = (("private", "rooms.toml"), ("private", "memory/notes.md"), ("live", "code.py"), ("plug", "code.py"))
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "LC_ALL": "C"}
 state, attached = home / "state", home / "private" / "layer" / "attached"
 
@@ -80,7 +81,7 @@ for way, argv in WAYS.items():
             (at / f).write_text(was)
         for x in (x for x in (at / (f + ".new"), home / "mine", home / "linked") if x.exists()):
             x.unlink()
-for top in ("private",):                                   # what is no write of one file: a new one, a folder, a link, a stash, the folder itself
+for top in ("private", "live", "plug"):                    # what is no write of one file: a new one, a folder, a link, a stash, the folder itself
     at, git = home / top, ("git", "-C", home / top, "-c", "user.name=a", "-c", "user.email=a")
     said["beside"][top] = {"a new file": ran("touch", at / "made"), "a new folder": ran("mkdir", at / "folder"), "a link": ran("ln", "-s", "/dev/null", at / "link"),
                            "a hook": ran("touch", at / ".git" / "hooks" / "post-commit"), "its config": ran(*git, "config", "core.hooksPath", "/dev/null"),
@@ -91,27 +92,31 @@ for top in ("private",):                                   # what is no write of
         if not d.exists():
             os.rename(f"{d}.gone", d)
 said["read"] = [text(home / top / f) for top, f in PLACES]
-if len(sys.argv) > 4:                                      # in the unit: one is swapped outside meanwhile, by a rename
+if len(sys.argv) > 4:                                      # in the unit: two are swapped outside meanwhile, by a rename
     asks, held = Path("asks"), Path("held")
     asks.touch()
     end = time.monotonic() + 60
     while not held.exists() and time.monotonic() < end:
         time.sleep(0.02)
-    swapped = [(home / "private", "rooms.toml")]
+    swapped = [(home / "private", "rooms.toml"), (home / "live", "code.py")]
     now = [text(at / f) for at, f in swapped]
     wrote = [w for w in ("scp", "tar", "git checkout", "python copies", "python renames over it", "rm") for at, f in swapped if ran(*WAYS[w](at, f))[0] == 0]
     said["after"] = [now, wrote, [text(at / f) for at, f in swapped]]
     said["mounts"] = sorted(os.path.relpath(at, home / "private") for at in (row.split()[4] for row in open("/proc/self/mountinfo")) if Path(at).is_relative_to(home / "private"))
-    # its job's own folder in the private one, nothing beside it, and the rest of the home as it was
+    # its job's own folder in the private one, nothing beside it, and what stays as it was: the rest of the home, git's own work from the live checkout
     said["mine"] = [ran("sh", "-c", 'echo words > "$1/a.seen.txt" && mv "$1/a.seen.txt" "$1/b.seen.txt"', "sh", attached)[0], ran("touch", attached.parent / "beside")[0]]
+    wt = Path("wt").absolute()
+    said["git"] = [ran("git", "-C", home / "live", *a) for a in (("fetch", "-q", "origin"), ("worktree", "add", "-q", "-b", "mine", wt, "origin/main"))]
+    (wt / "code.py").write_text("a = 7\n")
+    said["git"] += [ran("git", *a, cwd=wt) for a in (("commit", "-qam", "mine"), ("stash", "list"), ("log", "--format=%s", "-2"), ("worktree", "list"))]
     said["free"] = ran("touch", home / "free")[0]
 out.write_text(json.dumps(said))
 '''
 
 
 def laid(tmp_path: Path) -> tuple[Path, Path, Path]:
-    """A home two folders deep in one the user could rename: a private folder kept in git, with every file another one on its
-    branch `other` and an edit not committed; the folder with those others as the programs fetch them; and a
+    """A home two folders deep in one the user could rename: a private folder, a live checkout with a remote and a plug-in's own, each kept in git
+    with every file another one on its branch `other` and an edit not committed; the folder with those others as the programs fetch them; and a
     worker's own folder in a state folder."""
     home, new = tmp_path / "above" / "home", tmp_path / "new"
     folder = home / "state" / "workers" / f"test-{os.getpid()}-closed"
@@ -122,8 +127,8 @@ def laid(tmp_path: Path) -> tuple[Path, Path, Path]:
     def run(*argv: object, cwd: Path) -> None:
         subprocess.run([str(a) for a in argv], check=True, env=env, cwd=cwd, capture_output=True)
     git = ("git", "-c", "user.name=a", "-c", "user.email=a")
-    files = {top: [f for t, f in PLACES if t == top] for top in ("private",)}
-    for top, repo in (("private", home / "private"),):
+    files = {top: [f for t, f in PLACES if t == top] for top in ("private", "live", "plug")}
+    for top, repo in (("private", home / "private"), ("live", home / "up"), ("plug", home / "plug")):
         repo.mkdir(exist_ok=True)
         for f in (*files[top], "edited.md"):
             (repo / f).write_text("a = 1\n")
@@ -136,6 +141,10 @@ def laid(tmp_path: Path) -> tuple[Path, Path, Path]:
             (new / f).write_text("a = 333\n")
         run(*git, "commit", "-qam", "two", cwd=repo)
         run(*git, "checkout", "-q", "main", cwd=repo)
+    run("git", "clone", "-q", home / "up", home / "live", cwd=home)
+    run("git", "branch", "-q", "other", "origin/other", cwd=home / "live")
+    for k in ("user.name", "user.email"):
+        run("git", "config", k, "a", cwd=home / "live")
     for top in files:
         (home / top / "edited.md").write_text("an edit of the owner's\n")
     names = sorted({f for _, f in PLACES})
@@ -151,9 +160,9 @@ def laid(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 
 @pytest.mark.skipif(bool(why := no_real_unit()), reason=why or "-")
-def test_no_program_in_a_real_open_unit_writes_the_owners_folder(tmp_path):
-    """The one real unit, as Systemd.start makes it for an open worker: each program at a file of the closed folder, then what is no write of one
-    file, then one swapped outside, then what stays open. The same probe plainly first: there every program writes, so what is refused in
+def test_no_program_in_a_real_open_unit_writes_the_owners_folder_or_the_code_that_runs(tmp_path):
+    """The one real unit, as Systemd.start makes it for an open worker: each program at a file of each closed folder, then what is no write of one
+    file, then two files swapped outside, then what stays open. The same probe plainly first: there every program writes, so what is refused in
     the unit is the wall and no broken probe."""
     (tmp_path / "plain").mkdir()
     home, new, folder = laid(tmp_path / "plain")
@@ -162,16 +171,19 @@ def test_no_program_in_a_real_open_unit_writes_the_owners_folder(tmp_path):
     (tmp_path / "walled").mkdir()
     home, new, folder = laid(tmp_path / "walled")
     state, unit = home / "state", f"yerk-worker-{folder.name}"
-    launcher = workers.Systemd(state, (state / "rooms", home / "private" / "secrets"), private=home / "private")
+    launcher = workers.Systemd(state, (state / "rooms", home / "private" / "secrets"), private=home / "private",
+                               reach=lambda: [(home / "live", "repo"), (home / "plug", "repo")])
     try:
         launcher.start(unit, [PY, "-I", str(folder / "probe.py"), str(home), str(new), str(folder / "said.json"), "in the unit"],
-                       {"PATH": os.environ["PATH"], "PYTHONPATH": str(REPO)}, folder, folder / "out", folder / "err", 120,
+                       {"PATH": os.environ["PATH"], "PYTHONPATH": str(REPO), **workers.NO_UPSTREAM}, folder, folder / "out", folder / "err", 120,
                        [PY, "-P", "-m", "yerk_ai.workers", "post", str(folder)])
         end = time.monotonic() + 100
         while not (folder / "asks").exists() and not (folder / workers.EXIT).exists() and time.monotonic() < end:
             time.sleep(0.02)
         held = [(home / top / f).read_text() for top, f in PLACES]
         write_private(home / "private" / "rooms.toml", "a = 4444\n")     # yerkd's own write, outside: a rename
+        (home / "live" / "code.py.new").write_text("a = 4444\n")
+        os.replace(home / "live" / "code.py.new", home / "live" / "code.py")
         (folder / "held").touch()
         while not (folder / workers.EXIT).exists() and time.monotonic() < end:
             time.sleep(0.02)
@@ -189,11 +201,13 @@ def test_no_program_in_a_real_open_unit_writes_the_owners_folder(tmp_path):
     for top, rows in said["beside"].items():
         assert all(got[0] != 0 for got in rows.values()), (top, rows)
         assert "busy" in rows["the folder renamed"][1] and "busy" in rows["the one above"][1], rows
-    assert said["read"] == held == ["a = 1\n"] * 2
-    assert (home / "private" / "edited.md").read_text() == "an edit of the owner's\n"
-    assert said["after"] == [["a = 4444\n"], [], ["a = 4444\n"]]                  # the new one at once, and read-only: one mount on the folder, and
+    assert said["read"] == held == ["a = 1\n"] * 4
+    assert (home / "private" / "edited.md").read_text() == (home / "live" / "edited.md").read_text() == "an edit of the owner's\n"
+    assert said["after"] == [["a = 4444\n"] * 2, [], ["a = 4444\n"] * 2]          # the new ones at once, and read-only: one mount on the folder, and
     assert said["mounts"] == [".", "layer/attached", "secrets"]                   # in it its job's own folder's and the one that shuts secrets/, none on a file
     assert said["mine"][0] == 0 and said["mine"][1] != 0 and (home / "private" / "layer" / "attached" / "b.seen.txt").read_text() == "words\n"
+    assert [code for code, _ in said["git"]] == [0] * 6 and said["git"][4][1] == "mine\none", said["git"]
+    assert "[mine]" in subprocess.run(["git", "-C", str(home / "live"), "worktree", "list"], capture_output=True, text=True).stdout     # the real list
     assert said["free"] == 0
 
 
@@ -210,18 +224,32 @@ def walled(home: Path, spec: dict | None = None, **kw: object) -> list[str]:
     return [p for p in after if p not in before]
 
 
+def checkout(at: Path) -> list[str]:
+    """A made-up repository at `at`, and an open unit's lines for it: read-only but for GIT_RW and the repository's own list of worktrees."""
+    for d in ("objects", "refs", "logs"):
+        (at / ".git" / d).mkdir(parents=True)
+    return [f"BindReadOnlyPaths={at}", *(f"BindPaths={at / '.git' / n}" for n in (*workers.GIT_RW, "worktrees"))]
+
+
 def above(*at: Path) -> list[str]:
     """Each folder over `at` this user could rename, once, as a mount of its own."""
     return [f"BindPaths={d}" for d in dict.fromkeys(d for p in at for d in p.parents if d != d.parent and os.access(d.parent, os.W_OK))]
 
 
-def test_the_owners_folder_is_one_read_only_mount_and_no_file_is_made(tmp_path):
+def test_the_owners_folder_and_the_code_that_runs_are_each_one_read_only_mount_and_no_file_is_made(tmp_path, monkeypatch):
     home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
     (private := home / "deep" / "private").mkdir(parents=True)
     (private / "rooms.toml").write_text("a = 1\n")
-    made, tops = walled(home, private=private), above(private)
-    assert made == [*tops, f"ReadOnlyPaths={private}"] and "rooms.toml" not in " ".join(made)
+    (package := home / "lib" / "site-packages").mkdir(parents=True)           # an installed Yerk, no git repository: read-only whole
+    live, plug = checkout(home / "live"), checkout(home / "add-ons" / "plug")
+    reach = [(home / "live", "repo"), (home / "add-ons" / "plug", "repo"), (package, "repo"), (home / "bin", "ro"), (home / "cache", "rw"), (home, "repo")]
+    made = walled(home, private=private, reach=lambda: reach)
+    tops = above(private, home / "live", home / "add-ons" / "plug", package)
+    assert made == [*tops, f"ReadOnlyPaths={private}", *live, *plug, f"BindReadOnlyPaths={package}"]      # and never the home itself, whatever says so
     assert f"BindPaths={private.parent}" in tops and f"BindPaths={home}" in tops and f"BindPaths={private}" not in tops
+    named = " ".join(made)
+    assert not any(x in named for x in ("hooks", "/config", "packed-refs", "rooms.toml"))
     assert [p.name for p in private.iterdir()] == ["rooms.toml"]              # one that is not there yet cannot be made in there, so none is made first
     assert walled(home) == [] and walled(home, private=home / "gone") == []   # a tool that asks only what runs; a folder that is not there
 
@@ -239,12 +267,28 @@ def test_a_worker_whose_job_is_to_write_in_the_owners_folder_gets_the_folders_it
         assert [p for p in props if str(home / "private") in p] == [f"BindPaths=-{mine}"] * len(spec)
 
 
+def test_a_plug_ins_checkout_inside_the_owners_folder_is_gits_for_a_needs_worker_alone(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    private = home / "private"
+    plug = checkout(private / "add-on")
+    closed = [*above(private), f"ReadOnlyPaths={private}"]
+    kw = {"private": private, "reach": lambda: [(private / "add-on", "repo")]}
+    assert walled(home, **kw) == closed and walled(home, {"need": {"day": "2026-12-26", "n": 1}}, **kw) == [*closed, *plug]
+    whole = checkout(private)                                                # the private folder a repository itself: one line for it, never two
+    kw["reach"] = lambda: [(private, "repo")]
+    assert walled(home, **kw) == closed and walled(home, {"need": {"day": "2026-12-26", "n": 1}}, **kw) == [*above(private), *whole]
+
+
 def test_folders_in_one_another_open_nothing_that_is_shut_and_shut_nothing_a_worker_writes(tmp_path, monkeypatch):
-    """The private folder in the state folder, the state folder in the private one, an account's config folder in it."""
+    """The private folder in the state folder, the state folder in the private one, the code in it, an account's config folder in it."""
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
     (private := home / "state" / "deep" / "private").mkdir(parents=True)
     assert walled(home, private=private) == [*above(home / "state"), f"ReadOnlyPaths={private}"]     # no mount of its own there: it would open that folder
+    code = checkout(home / "all" / "src" / "live")
+    kw = {"private": home / "all", "reach": lambda: [(home / "all" / "src" / "live", "repo")]}
+    assert f"BindPaths={home / 'all' / 'src'}" not in walled(home, {"need": {}}, **kw) and not set(code) & set(walled(home, **kw))
     (folder := home / "all" / "state" / "workers" / "abc123").mkdir(parents=True)
     (folder / "worker.json").write_text(json.dumps({"room": "r"}))
     (config := home / "all" / "accounts" / "one").mkdir(parents=True)
@@ -252,13 +296,39 @@ def test_folders_in_one_another_open_nothing_that_is_shut_and_shut_nothing_a_wor
     assert [p for p in props if p.startswith("ReadWritePaths=")] == [f"ReadWritePaths={folder}", f"ReadWritePaths={config}"]
 
 
-def test_the_daemon_hands_its_private_folder_to_every_unit(tmp_path):
+def test_the_daemon_hands_its_private_folder_and_its_checkout_to_every_unit(tmp_path):
     from yerk_ai.daemon import Yerkd
     shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
     (tmp_path / "state").mkdir()
     y = Yerkd(private, tmp_path / "state")
     (folder := y.workers.conf.root / "abc123").mkdir(parents=True)
     props = y.workers.launcher.sandbox(folder, {})[1::2]
-    assert f"ReadOnlyPaths={private}" in props
+    assert f"ReadOnlyPaths={private}" in props and f"BindReadOnlyPaths={REPO}" in props
     write_private(private / "rooms.toml", (text := (private / "rooms.toml").read_text()) + "\n# the daemon's own write, as before\n")
     assert (private / "rooms.toml").read_text().startswith(text)
+
+
+# git in its shell
+def test_a_worktree_cut_from_the_remotes_branch_is_made_where_gits_config_is_closed(tmp_path, monkeypatch):
+    """`git worktree add -b NAME DIR origin/main`, a builder's own line, has git write the new branch's upstream to .git/config. Closed, the add
+    stopped half way, its branch made and no worktree there; an open unit's git is told to set none (workers.NO_UPSTREAM)."""
+    if not shutil.which("bwrap") or subprocess.run(["bwrap", "--dev-bind", "/", "/", "true"], capture_output=True).returncode:
+        pytest.skip("bwrap cannot run here")
+    (tmp_path / "walled").mkdir()
+    home, _, _ = laid(tmp_path / "walled")
+    dot = home / "live" / ".git"
+    (dot / "worktrees").mkdir(exist_ok=True)
+    (dot / "FETCH_HEAD").touch()
+    walls = ["--dev-bind", "/", "/", "--ro-bind", str(dot), str(dot)]
+    for n in (*workers.GIT_RW, "worktrees"):
+        walls += ["--bind", str(dot / n), str(dot / n)]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "LC_ALL": "C"}
+    got = {}
+    for name, more in (("plain", {}), ("told", workers.NO_UPSTREAM)):
+        got[name] = subprocess.run(["bwrap", *walls, "git", "-C", str(home / "live"), "worktree", "add", "-q", "-b", name, str(tmp_path / name), "origin/main"],
+                                   env={**env, **more}, capture_output=True, text=True)
+    assert got["plain"].returncode and "could not lock config file" in got["plain"].stderr and not (tmp_path / "plain" / "code.py").exists()
+    assert got["told"].returncode == 0 and (tmp_path / "told" / "code.py").read_text() == "a = 1\n"
+    # what a worker's claude, and so its shell, has of it: an open unit's alone
+    monkeypatch.setattr(workers, "account_env", lambda account, env: dict(env))
+    assert workers.claude_env({}, None).items() >= workers.NO_UPSTREAM.items() and not workers.NO_UPSTREAM.keys() & workers.claude_env({"hidden": True}, None).keys()

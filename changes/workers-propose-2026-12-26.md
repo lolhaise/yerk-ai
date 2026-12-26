@@ -1,11 +1,12 @@
-### workers-propose-2026-12-26 (a worker can no longer change what your rooms are told: it proposes, and its room puts it in place)
+### workers-propose-2026-12-26 (a worker can no longer change what your rooms are told or the code that runs: it proposes, and its room puts it in place)
 
 - Your private folder says which tools and which people each room has, what every room is told and what all of them remember. A
-  worker reads web pages, mail and other people's files, and could write all of it. Now that folder is read-only in every worker,
-  to every program it runs. A worker writes a change to it as a file in its own folder, its report says where it goes, and the
-  room that started it puts it in place.
-- What worked before works: a worker reads that folder and has a file you change there at once. `yerk pictures backfill ROOM
-  --root FOLDER` still writes beside your pictures, in that folder alone.
+  worker reads web pages, mail and other people's files, and could write all of it, and the code Yerk AI runs from too. Now both
+  are read-only in every worker, to every program it runs, each add-on's own git checkout as well. A worker writes a change to
+  either as a file in its own folder, its report says where it goes, and the room that started it puts it in place.
+- What worked before works: a worker reads that folder, has a file you change there at once, and builds in a worktree of Yerk's
+  checkout. `yerk pictures backfill ROOM --root FOLDER` still writes beside your pictures, in that folder alone. A branch a worker
+  cuts from `origin/main` no longer follows it by itself, since that is kept in a file it cannot write now.
 
-**Upgrading:** a job or a brief of yours that has a worker write in the private folder stops at that step: have the worker write the
-file in its own folder and its room put it in place.
+**Upgrading:** a job or a brief of yours that has a worker write in the private folder, or in Yerk's checkout, stops at that step: have
+the worker write the file in its own folder and its room put it in place.

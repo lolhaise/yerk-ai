@@ -1,6 +1,6 @@
 """Checks the [workers] home setting: how much of your home folder a worker sees (workers.Systemd.sandbox). From the walls audit of 2026-11-09
 (G9): a worker's unit read the whole home (an SSH key, a netrc, every account's login, the owner's workspaces) beside the web
-pages it reads. "open" is today's unit to the letter; "hidden" an empty read-only home with only what a worker's job reaches
+pages it reads. "open" is the unit it was to the letter, but for what is closed in it (test_closed_folders.py); "hidden" an empty read-only home with only what a worker's job reaches
 bound back; "needs" hidden for a need's builder, cold read and fix only."""
 from __future__ import annotations
 
@@ -53,9 +53,9 @@ def _env(home: Path, keys: Path) -> dict[str, str]:
     return {"CLAUDE_CONFIG_DIR": str(home / ".claude-acct2"), "YERK_TOKEN_FILE": str(keys / "claude-two.token")}
 
 
-def test_open_is_todays_unit_to_the_letter_and_never_asks_what_a_job_reaches(tmp_path, monkeypatch):
-    # D1: "open", the default, is the property list every unit had before the setting, the whole list held here, and it
-    # never asks the daemon's reach, so nothing new runs at a launch
+def test_open_is_todays_unit_to_the_letter_and_takes_nothing_of_what_a_job_reaches_but_its_checkouts(tmp_path, monkeypatch):
+    # D1: "open", the default, is the property list every unit had before the setting, the whole list held here. It asks the
+    # daemon's reach once a launch, for the checkouts it closes alone (test_closed_folders.py); any other path of it adds nothing
     home, _ = _home(tmp_path, monkeypatch)
     monkeypatch.setattr(workers, "twins", lambda: [])           # a machine whose disk has one name (test_gates_per_room_2, T9: one with two)
     state, keys, folder, hidden = _walled(home)
@@ -73,8 +73,8 @@ def test_open_is_todays_unit_to_the_letter_and_never_asks_what_a_job_reaches(tmp
         for name, env in (("outside", _env(home, keys)), ("inside", inside)):
             assert s.sandbox(folder, env)[1::2] == today[name]
     (folder / "worker.json").write_text(json.dumps({"room": "r", "need": {"day": "2026-11-24", "n": 1}}))
-    assert workers.Systemd(state, hidden, workers.MEMORY_MAX, "open", lambda: asked.append(1) or []).sandbox(folder, inside)[1::2] == today["inside"]
-    assert asked == []
+    assert workers.Systemd(state, hidden, workers.MEMORY_MAX, "open", lambda: asked.append(1) or [(home, "ro")]).sandbox(folder, inside)[1::2] == today["inside"]
+    assert asked == [1] * 3
 
 
 def test_the_home_setting_reads_and_a_misspelt_one_stops_yerkd(tmp_path):
@@ -253,11 +253,11 @@ def test_a_hidden_home_gives_back_of_the_state_folder_only_docs_the_same_needs_w
 
 def test_needs_hides_the_home_from_a_needs_workers_and_leaves_a_room_started_one_open(tmp_path, monkeypatch):
     # D1, P6: "needs" is the trial on the needs pipeline; a need's builder, cold read and fix carry the need in their spec
-    # (Workers.start), and every other worker keeps today's unit to the letter
+    # (Workers.start), and every other worker keeps an open unit to the letter
     home, reach = _home(tmp_path, monkeypatch)
     state, keys, folder, hidden = _walled(home)
     env = _env(home, keys)
-    opened = workers.Systemd(state, hidden).sandbox(folder, env)
+    opened = workers.Systemd(state, hidden, reach=reach).sandbox(folder, env)
     needs = workers.Systemd(state, hidden, workers.MEMORY_MAX, "needs", reach)
     assert needs.sandbox(folder, env) == opened                       # a room's worker: as it was
     for role in ({}, {"role": "read"}, {"role": "fix"}):
