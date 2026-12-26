@@ -548,6 +548,7 @@ def died(result: str) -> str:
 # `yerk status --full`, never in the line
 JOB_FAILED, JOB_STOPPED = "job {name} failed: {why}", "job {name} {stopped}"
 JOB_CUT_NOTE = "its runner was gone before it could write how the run ended"     # a script run's note (Jobs.reconcile), in `yerk status --full`
+JOB_UNHEARD_NOTE = "its runner was gone before Yerk AI heard of the run, so nothing of it ran"      # an agent job's, or a reminder's that wrote no words
 JOB_RUNNING = "{name}: running"        # yerk status and the jobs list: a one-shot whose own run is going
 JOB_IDLE = "nothing of {name} is running; it last ran {last}, next {next}"     # `yerk jobs stop`, the tool's stop
 JOB_STOP = "stopped {name}'s {what} after {ran}; next fire {next}"

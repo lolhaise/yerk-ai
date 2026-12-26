@@ -1353,6 +1353,8 @@ class Jobs:
         self.ops_room = str(conf.get("ops_room", ""))
         self.started = time.time()                      # a note fired before this is the last process's (reattach)
         self.told: set[int] = set()                     # runs this process asked a told turn for: in hand (reattach)
+        self.firing: set[int] = set()                   # agent runs whose worker is being started right now: in hand (reconcile)
+        self.walked = False                             # the start's walk is over (reattach): until then a note nobody told is its to tell
         self.stopping: set[str] = set()                 # script jobs a person's stop is under way for: their rows are its to close (reconcile)
         self.read: tuple[str, dict[str, Job]] = "", {}   # the jobs file as it stood when its script jobs were read, and those (scripts)
         self.releases: dict[str, asyncio.TimerHandle] = {}   # a watch whose findings the bound holds: its release
@@ -1562,6 +1564,14 @@ class Jobs:
 
     # the runner's hand-offs
     async def fire(self, name: str, run_id: int, job: Job | None = None) -> dict[str, Any]:
+        """A run the runner made, fired (_fire), and in hand until that is done: the minute's look never takes it for one nobody heard of."""
+        self.firing.add(run_id)
+        try:
+            return await self._fire(name, run_id, job)
+        finally:
+            self.firing.discard(run_id)
+
+    async def _fire(self, name: str, run_id: int, job: Job | None) -> dict[str, Any]:
         """A run the runner made, fired: a note's told from the run's own record (tell); an agent job's worker started in the run's room only while the
         room answers the stamp the run was made with (made_of), its definition the job's while the name still holds one of the run's kind for that room
         (job_of). In a room with people the worker is that room's own people worker. A job marked `now` hands its worker's start that word."""
@@ -2042,12 +2052,18 @@ class Jobs:
         log.info("job %s: run %d, which no daemon took, fired again", name, rid)
         await self.fire(name, rid, job)
 
+    def lone(self, r: dict[str, Any]) -> bool:
+        """A run nobody will end once its runner is gone. In hand, and never one: a script a person stops; an agent job's run that has a worker or is
+        being given one; a note told already, or any before the start's own walk has told what waited."""
+        rid, kind = int(r["id"]), r["kind"]
+        return r["ended"] is None and (kind == "script" and r["job"] not in self.stopping or kind == "agent" and not r["worker"] and rid not in self.firing
+                                       or kind == "note" and not r["delivery"] and rid not in self.told and self.walked)
+
     async def reconcile(self) -> None:
-        """The minute's look for a script's run whose runner died and so wrote no end (the kernel's kill for memory takes a unit whole): closed as cut,
-        once, and told as any failed run is. It is one with no end YOUNG s after it fired whose unit two lists in a row lack, or whose unit goes in a
-        later run (one unit runs one at a time). A minute with none that old, as every quiet check's is, asks the ledger alone, never systemd."""
-        rows = [r for r in self.ledger.job_runs(unended=True, limit=10**6)
-                if r["kind"] == "script" and time.time() - float(r["fired"]) >= YOUNG and r["job"] not in self.stopping]
+        """The minute's look for a run whose runner died (a kill for memory takes a unit whole) before it wrote its script's end, or before the daemon heard of
+        an agent job's or a note's (lone): closed as cut, once, and told as any failed run is; a note is told to its room. YOUNG s after it fired two unit
+        lists in a row lack its unit, or that goes in a later run. With none that old, as after any quiet check, the ledger alone is asked, never systemd."""
+        rows = [r for r in self.ledger.job_runs(unended=True, limit=10**6) if time.time() - float(r["fired"]) >= YOUNG and self.lone(r)]
         for _ in range(2):                               # one list can be stale (Workers._gone): a fresh one has to miss it too
             if not rows:
                 return
@@ -2057,7 +2073,11 @@ class Jobs:
                 return log.warning("jobs: the unit list could not be read (%s); the next look tries again", e)
             rows = [r for r in rows if f"{UNIT}{r['job']}" not in going or self.ledger.job_run_passed(int(r["id"]))]
         for r in reversed(rows):                         # the oldest first, so a job's next one is told on its post; an end of its own stands
-            if self.ledger.job_run_cut(int(r["id"]), time.time(), "alert", words.JOB_CUT_NOTE):
+            if not self.lone(self.ledger.job_run_get(int(r["id"])) or r):
+                continue                                 # ended or taken up while the lists were read
+            if r["kind"] == "note" and (Path(str(r["folder"])) / "message").is_file():    # none: it died before it wrote what to say
+                self.tell(r)
+            elif self.ledger.job_run_cut(int(r["id"]), time.time(), "alert", words.JOB_CUT_NOTE if r["kind"] == "script" else words.JOB_UNHEARD_NOTE):
                 log.info("job %s: run %d closed as cut, its unit gone and no end written", r["job"], r["id"])
                 await self.failed(self.job_of(r), words.job_line(str(r["job"]), "failed", result="signal"), int(r["id"]), str(r["room"]), "cut")
 
@@ -2069,7 +2089,7 @@ class Jobs:
         try:
             await self.put_back()
         finally:
-            self.workers.filling = False
+            self.workers.filling, self.walked = False, True
             for name in list(self.workers.waiting):
                 self.workers.pump(name)
 

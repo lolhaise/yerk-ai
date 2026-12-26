@@ -4914,7 +4914,7 @@ class Yerkd:
             except Exception:
                 log.exception("workers: the reconcile pass failed")
             try:
-                await self.jobs.reconcile()            # a script's run whose runner died with no end written
+                await self.jobs.reconcile()            # a run whose runner died with no end written, or before anyone heard of it
             except Exception:
                 log.exception("jobs: the look for a run cut off failed")
 
