@@ -34,7 +34,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Coroutine
+from typing import Any, Awaitable, Callable, Coroutine, ParamSpec
 from zoneinfo import ZoneInfo
 
 from . import (beat, cgroups, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
@@ -45,8 +45,8 @@ from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .card import short
 from .channels import page
 from .channels.page import Page
-from .config import (EFFORTS, REPO, SHELLS, STARTS, RoomTable, account_and_model, account_named, added, assistants, audience, budgets, change_override, clamped_window, discord_id, fast_on,
-                     flag, joined, kept_json, load_toml, models, override, owner_alone, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools,
+from .config import (EFFORTS, REPO, SHELLS, STARTS, OverrideUnread, RoomTable, account_and_model, account_named, added, assistants, audience, budgets, change_override, clamped_window, discord_id, fast_on,
+                     flag, joined, kept_json, load_toml, models, override, override_kept, owner_alone, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools,
                      rooms, state_dir, table, trusted, uncapped, write_private, writes_own)
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Side, answers, fast_probe, made_for
 from .ledger import ASIDE, SIDE_CHANNEL, Ledger, problem_key
@@ -163,6 +163,21 @@ async def to_end(step: Coroutine[Any, Any, Any]) -> Any:
             except asyncio.CancelledError:
                 if task.cancelled():
                     raise
+
+
+P = ParamSpec("P")
+
+
+def reads_kept(call: Callable[P, Awaitable[dict[str, Any]]]) -> Callable[P, Awaitable[dict[str, Any]]]:
+    """A tool or a command that changes what a room keeps of its own (its override): with that file there and not readable, the refusal
+    in words (config.OverrideUnread) as every other refusal of it is answered, to whoever asked. Nothing is written."""
+    @functools.wraps(call)
+    async def answered(*args: P.args, **kwargs: P.kwargs) -> dict[str, Any]:
+        try:
+            return await call(*args, **kwargs)
+        except OverrideUnread as e:
+            return {"ok": False, "line": str(e)}
+    return answered
 
 
 def refusal(why: str) -> bool | str:
@@ -1551,6 +1566,7 @@ class Yerkd:
             log.info("page: room %s, the %s screen%s, %s", room, screen, "" if got["ok"] else " not placed", "painted" if painted else "not painted")
         return {"ok": True, "opened": opened, "line": "; ".join(lines)}
 
+    @reads_kept
     async def tool_page(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """The `page` tool: `open` turns the calling room's live page on and opens it on the owner's screen (page_open; a `where` or a
         `screen` alone opens too), `off` turns it off; what it draws goes on the page (channels/page.py) on every open tab; a new program or
@@ -2634,6 +2650,7 @@ class Yerkd:
         return next((m for m in self.rooms[room].owner_turn()
                      if len(want.split()) >= 3 and m.sender == "owner" and want in " ".join(m.text.split()).casefold()), None)
 
+    @reads_kept
     async def tool_people(self, room: str, op: str, person: str = "", said: str = "", of: str = "") -> dict[str, Any]:
         """The `people` tool: who `room` answers besides the owner, with no op; on the owner's own words of this turn (`said`,
         owner_said), one more from their next message on, a person who wrote in its own channel, by that message (`add`), a site
@@ -2644,6 +2661,7 @@ class Yerkd:
         there, op, given = of.strip().lstrip("#") or room, op.strip().lower(), person.strip()
         if there != room and (why := self.elsewhere(room, there)):
             return {"ok": False, "line": why}
+        override_kept(self.state, there)                    # one that does not read is said, never "no one added here"
         kept, hooks = added(self.state, there), added(self.state, there, "sites")
         def who(p: dict[str, str]) -> str:
             return f"@{p['name']}" if p.get("name") else p["id"]
@@ -2798,6 +2816,7 @@ class Yerkd:
             return "", words.NEW_ROOM_VOICE_SIZE.format(name=p.name, most=most)
         return ("", words.NEW_ROOM_VOICE_WHERE.format(name=p.name)) if doctor.first_secret({"voice": text}, ()) else (text, "")
 
+    @reads_kept
     async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "",
                             standing: str = "") -> dict[str, Any]:
         """The `new_room` tool: a person's room made from an owner room by `yerk room add`'s own road with no chat moved in (new_room), and
@@ -2818,6 +2837,7 @@ class Yerkd:
         """new_room's `standing`: with `like`, the owner's standing word that a room made from `room` like it needs no words of
         theirs each time (on), or needs them again (off), on their own words of this turn (owner_said); with no `like`, the
         rooms it holds one for. Kept in its override, the daemon's own file (rooms.toml is never written)."""
+        override_kept(self.state, room)
         kept, like, rs = self.makes(room), like.strip().lstrip("#"), rooms(self.private, own=True)
         if not like:
             listed = ", ".join(words.STANDING_ONE.format(room=r, day=s.get("day", "")) for r, s in kept.items())
@@ -2940,7 +2960,10 @@ class Yerkd:
                 log.exception("new room %s: what it wrote could not be put back", name)
                 line = words.NEW_ROOM_LEFT
             return {"ok": False, "line": line.format(why=why, room=name, channel=setup.channel_line(gone or {name: "kept"}))}
-        jobs = self.made_on(room, like, name) if word else ""
+        try:
+            jobs = self.made_on(room, like, name) if word else ""
+        except OverrideUnread as e:              # not readable since the word was read there: the room is made all the same
+            jobs = f"\n{e}"
         line = words.NEW_ROOM_MADE.format(room=name, like=like, channel=channel) + (words.NEW_ROOM_TOOLS.format(like=like) if tools else "")
         if what == "served":
             self.made.discard(name)                      # served: no restart is waited for
@@ -2949,6 +2972,7 @@ class Yerkd:
         later = await asyncio.to_thread(setup.restarting, self.private, self.state, change, words.NEW_ROOM_BY_HAND)
         return {"ok": True, "line": "\n".join(x for x in (line + jobs, why, later) if x)}
 
+    @reads_kept
     async def tool_config(self, room: str, kind: str, to: str = "", name: str = "", file: str = "", hook: str = "", said: str = "") -> dict[str, Any]:
         """The `config` tool: an owner room changes Yerk's own settings on the owner's own words of this turn, one named change at a time
         (configure): a test sender added, taken out or made, a key moved into the secrets folder, or setup's restart. The answer's ok is true
@@ -2988,6 +3012,8 @@ class Yerkd:
                     else:
                         line += "\n" + words.CONFIG_ON_WORD.format(like=taken.get("like", ""))
                     what = ", ".join([*([what] if what else []), f"on the standing word {taken.get('by', '')}"])
+        except OverrideUnread as e:              # not readable since the standing word was read there: refused, with its row
+            ok, line, what = False, str(e), ""
         except asyncio.CancelledError:
             self.config_said(room, kind, *CUT.get())
             raise
@@ -3301,23 +3327,24 @@ class Yerkd:
         self.later_on(self.say_told())
 
     async def say_told(self, wait: float = 120.0, every: float = 2.0) -> None:
-        """setup.restart's lines for a change the config tool asked (setup.told), each said in the room that asked when that room
-        is the owner's at this start, else in the machine room when it is the owner's, else in the log alone: never in a room with
-        people. Then the file removed, once no change waits for the restart that started this yerkd, `wait` s at most."""
+        """setup.restart's lines for a change the config tool asked (setup.told), each said in the room that asked when that room is the owner's
+        at this start, else in the owner's machine room, else in the log alone, and then out of the file; until none is left there. Begun once
+        no change waits for the restart that started this yerkd, `wait` s at most."""
         end = time.monotonic() + wait
         while setup.waits(self.state).get("changes") and time.monotonic() < end:
             await asyncio.sleep(every)
         machine = next((n for n, c in self.room_confs.items() if c.get("role") == "machine" and n in self.channels), "")
         home = machine if self.owner(machine) else ""          # the machine room only when it is the owner's
-        for t in setup.told_lines(self.state):
-            if not (to := t["room"] if t["room"] in self.channels and self.owner(t["room"]) else home):
+        while (self.state / setup.TOLD).exists():               # read again after each: one kept there meanwhile is said too
+            t = next(iter(setup.told_lines(self.state)), {})    # {}: a file with no line in it, gone all the same
+            if t and not (to := t["room"] if t["room"] in self.channels and self.owner(t["room"]) else home):
                 log.warning("config: no room of the owner's to say it in: %s", t["line"])
-                continue
-            try:
-                await self.channels[to].notify(to, t["line"])
-            except Exception:
-                log.exception("config: not said in %s: %s", to, t["line"])
-        (self.state / setup.TOLD).unlink(missing_ok=True)
+            elif t:
+                try:
+                    await self.channels[to].notify(to, t["line"])
+                except Exception:
+                    log.exception("config: not said in %s: %s", to, t["line"])
+            setup.untold(self.state, t)
 
     def texting_read(self, file: Path, op: str, key: str, day: str) -> dict[str, Any]:
         """`sheet`: a person's sheet and standing release; `log`: their texts and decisions on `day` (YYYY-MM-DD, default
@@ -3914,6 +3941,7 @@ class Yerkd:
             return await self.worker_there(named, req)
         return await self.workers.handle(room, req, people=self.people(room))
 
+    @reads_kept
     async def tool_schedule(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """The `schedule` tool (add, remove, list). A job runs as the owner's user, so an owner's room adds one by the worker rule (for
         itself; an admin room's for any room, a room with people's agent job behind that room's walls) and lists or removes any. A note runs
@@ -3937,6 +3965,7 @@ class Yerkd:
         rooms it holds one for. An admin room's alone; kept in its override, the daemon's own file (rooms.toml is never written)."""
         if not self.admin(room):
             return {"ok": False, "line": words.STANDING_ADMIN}
+        override_kept(self.state, room)
         kept, word = self.standing(room), self.gates.word
         if not (given := str(req.get("room") or "").strip().lstrip("#")):
             listed = ", ".join(words.STANDING_ONE.format(room=r, day=s.get("day", "")) for r, s in kept.items())
@@ -3965,6 +3994,7 @@ class Yerkd:
         hid = self.ledger.hold(room, wait_for, reason)
         return {"ok": True, "hold": hid, "next": "End your turn now with one short line; no more tool calls."}
 
+    @reads_kept
     async def tool_settings(self, room: str, model: str, effort: str, account: str = "", by_owner: bool = False) -> dict[str, Any]:
         """The `settings` tool: an owner room's model, thinking level and account (tried first, the room's order behind it), the daemon's override
         over rooms.toml (which is never written). The running turn ends as it began; then the room's process closes and the next message resumes the
@@ -3995,6 +4025,7 @@ class Yerkd:
             model=words.model_name(now["model"][0]), effort=now["effort"][0] or "default", on=words.ON.format(account=on) if on else "")
         return {"ok": True, "line": line + (self.carried(room, on) if on != pin else "") + (f"\n{words.FAST_OFF}" if dropped else "")}
 
+    @reads_kept
     async def fast_command(self, room: str, choice: str) -> dict[str, Any]:
         """/fast: on, off, or nothing for the room's state. On is kept only in a room on Fable 5.2 and only when Claude Code
         itself, asked on the account the room is on now (engine.fast_probe), turns it on; the next reply's process then launches

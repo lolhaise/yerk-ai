@@ -1487,11 +1487,7 @@ class Room:
     def _wake(self) -> None:
         """An asleep room's process started for a side question, the room held (busy) for that start only, as _idle_start holds
         it for a copy: a message that came in meanwhile runs right after on it, and no turn starts without one."""
-        with self.lock:
-            old, self.rp = self.rp, None
         try:
-            if old:                               # ended by itself: its session's lock is freed first, as a turn frees it
-                old.close(grace=0)
             self._start(self._account())
         except Exception as e:
             log.warning("room %s: its process did not start for a side question: %s", self.name, e)
@@ -1581,6 +1577,12 @@ class Room:
         return text
 
     def _start(self, account: Account, fresh: bool = False) -> None:
+        """The room's next process, for a turn, a compaction or a side question. The one it had is closed first, here and nowhere else: also
+        one that ended by itself, which holds its session's lock until then (SessionBusy)."""
+        with self.lock:
+            old, self.rp = self.rp, None
+        if old:
+            old.close()
         self.exited.wait(30)                      # a message that came in while the idle close still waited for the old process
         spec = self.spec()
         if self.stale and self.ran:              # a hop or retry inside the turn that changed the settings
@@ -1878,12 +1880,9 @@ class Room:
             if (fresh or compacted) and (still := [m for m in resend if not asks(m)]):
                 resend, self.handed = still, None     # that session is small again: nothing to hand over
             with self.lock:
-                old = self.rp
-                if (restart := old is None or not old.alive() or old.account != account or old.spec.model != on or fresh):
-                    self.rp = None
+                rp = self.rp
+                restart = rp is None or not rp.alive() or rp.account != account or rp.spec.model != on or fresh
             if restart:
-                if old:
-                    old.close()
                 self._start(account, fresh=fresh)
                 fresh = False
                 model = on = self.rp.spec.model if self.rp and not self.out_of else model   # the process's model is the truth: an override off the list was ignored

@@ -1773,6 +1773,7 @@ class Workers:
         self.watch: Watch | None = None
         self.live: dict[str, dict[str, Any]] = {}      # id -> its ledger row, while its unit runs
         self.starting: dict[str, str] = {}   # room -> the id of its own walled worker starting, its row not yet written (start)
+        self.shorts: dict[str, str] = {}     # a worker with no card whose start is under way -> its room (start)
         self.tasks: set[asyncio.Future[Any]] = set()
         # completion hooks (jobs.py): each gets (row, end) after the card settles; True means it
         # delivered the result itself, so the default relay does not run
@@ -2126,12 +2127,31 @@ class Workers:
                     more: dict[str, Any] | None = None, effort: str = "", addons: list[str] | None = None,
                     now: bool = False, people: bool = False, made: Callable[[str], Any] | None = None,
                     stay: bool = False, card: bool = True) -> dict[str, Any]:
-        """A worker started for `room`. `more`: keys the daemon's own callers add to worker.json. `made`: told its id once its row is in
+        """A worker started for `room`, or why not; what each word asks, _start says. `card` False: a short worker of which nothing is posted,
+        SHORT_MOST of a room's at once."""
+        wid = uuid.uuid4().hex[:6]
+        while self.ledger.worker_get(wid) or wid in self.shorts:
+            wid = uuid.uuid4().hex[:6]
+        if not card:                                            # counted and claimed in one step, before any wait: several started at
+            run = {i for i, r in self.live.items() if r["room"] == room and uncarded(r)}      # once never pass the four together
+            if len(run | {i for i, r in self.shorts.items() if r == room}) >= SHORT_MOST:     # by its id, so one is counted once
+                return {"ok": False, "line": words.WORKER_NO_CARD_NOT_NOW}
+            self.shorts[wid] = room
+        try:
+            return await self._start(wid, room, brief, brief_file, account, model, cap_minutes, tasks, job, more, effort, addons, now, people,
+                                     made, stay, card)
+        finally:                                                # every end of the start lets the claim go
+            self.shorts.pop(wid, None)
+
+    async def _start(self, wid: str, room: str, brief: str, brief_file: str, account: str, model: str, cap_minutes: float, tasks: list[str] | None,
+                     job: str, more: dict[str, Any] | None, effort: str, addons: list[str] | None, now: bool, people: bool,
+                     made: Callable[[str], Any] | None, stay: bool, card: bool) -> dict[str, Any]:
+        """`start`'s steps for worker `wid`. `more`: keys the daemon's own callers add to worker.json. `made`: told its id once its row is in
         the ledger. `now`: it never waits, past the hold and past its account's line (room_for). `stay`: never moved to another account.
-        `card` False: a short worker of which nothing is posted, SHORT_CAP minutes at most, never in line, its result read with `wait`.
-        `addons`: the room's own add-on tools it gets (room_addons), beside the room's worker_addons. `people`: a room with people
-        started it (handle), on its own model and tools, its unit hidden. With [workers] scratch it stands on that disk, its ground,
-        beside its record `d`; on the root when that disk is barred. One whose launch a hook held answers `held`, never an error."""
+        `card` False: SHORT_CAP minutes at most, never in line, its result read with `wait`. `addons`: the room's own add-on tools it gets
+        (room_addons), beside the room's worker_addons. `people`: a room with people started it (handle), on its own model and tools, its
+        unit hidden. With [workers] scratch it stands on that disk, its ground, beside its record `d`; on the root when that disk is barred.
+        One whose launch a hook held answers `held`, never an error."""
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
         if brief_file and self.key_file(Path(brief_file)):      # read here, by the daemon, and copied where the room reads
@@ -2143,7 +2163,7 @@ class Workers:
                 return {"ok": False, "error": f"cannot read the brief file: {e}"}
         if not brief.strip():
             return {"ok": False, "error": "a worker needs a brief: give `brief` (text) or `brief_file` (a path)"}
-        if not card and (sum(uncarded(r) for r in self.live.values() if r["room"] == room) >= SHORT_MOST or people and await self.held()):
+        if not card and people and await self.held():
             return {"ok": False, "line": words.WORKER_NO_CARD_NOT_NOW}
         live = room_settings(self.room_confs.get(room, {}), self.state, room, self.models)  # the room's live model and level
         model = live["model"][0] if people else model or self.conf.model or live["model"][0]
@@ -2169,9 +2189,6 @@ class Workers:
             more = {**(more or {}), "people": True, "layer": str(layer), "token_file": own_token(acct), "gate": gate}
         disk = self.conf.scratch                            # [workers] scratch, and why this one may not stand there: it is then as on
         off = barred(disk) if disk else ""                  # an install without it, and that is said
-        wid = uuid.uuid4().hex[:6]
-        while self.ledger.worker_get(wid):
-            wid = uuid.uuid4().hex[:6]
         d = self.conf.root / wid
         stand = disk / wid if disk and not off else d       # its ground: where it stands and writes; `d` is its record
         aside, work = stand / "work" if people else stand, self.state / "rooms" / room / "work"   # its add-ons' own folder (named its room); its room's work folder

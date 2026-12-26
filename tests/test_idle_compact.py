@@ -345,8 +345,8 @@ def test_with_no_process_alive_and_nothing_waiting_the_room_is_free_after_the_st
 
 
 def test_a_start_that_fails_frees_the_room_is_said_once_and_is_not_tried_again_before_the_next_turn(y, tmp_path, monkeypatch, caplog):
-    """A process that died without being closed keeps its session's lock, so the start of a new one can fail: the room
-    must come back free, never stay held, and the reaper must not try again every minute."""
+    """Whatever the start of a new process fails on, the room must come back free, never stay held, and the reaper must not try
+    again every minute."""
     room = y.add_room(ROOM, chan := Chan())
     say(y, room, "1", "CONTEXT:200000 hello")
     wait_idle(room)
@@ -367,6 +367,43 @@ def test_a_start_that_fails_frees_the_room_is_said_once_and_is_not_tried_again_b
     say(y, room, "2", "and now?")
     wait_idle(room)
     assert chan.replies[-1] == "echo: and now?"
+    room.rp.close()
+
+
+@pytest.mark.parametrize("road", ["asked", "idle", "in a turn"])
+@pytest.mark.parametrize("how", ["ended", "closed"])
+def test_a_room_whose_process_is_over_with_nobody_having_closed_it_compacts_by_every_road(y, tmp_path, monkeypatch, caplog, how, road):
+    """Its RoomProcess held the session's lock still, so the start failed on it: `yerk room compact` ended in an error, an idle room near its
+    window waited for its next message, and a turn's own compaction ended the turn. `how`: the process gone by itself, or its output closed
+    and the process not gone yet."""
+    if how == "closed":
+        monkeypatch.setenv("FAKE_CLAUDE_CONTEXT", "closed")      # asked its size it closes its output and stays up until its stdin closes
+    room = y.add_room(ROOM, chan := Chan())
+    say(y, room, "1", "CONTEXT:200000 hello")
+    wait_idle(room)
+    old, sid = room.rp, room.rp.session_id
+    if how == "closed":
+        old.size()
+        monkeypatch.delenv("FAKE_CLAUDE_CONTEXT")
+    else:
+        old.proc.kill()
+        old.proc.wait(10)
+    until(lambda: not old.alive())
+    assert old.over() is (how == "ended") and room.rp is old
+    with caplog.at_level(logging.INFO, logger="yerk.room"):
+        if road == "asked":
+            assert room.compact_now() == "ok"
+        elif road == "in a turn":
+            room._compact(room._account())
+        else:
+            reap(y, room, IDLE)
+            until(lambda: any("compacted on a copy" in m for m in caplog.messages))
+        wait_idle(room)
+    assert compactions(tmp_path) == 1 and y.ledger.rows(1)[0]["outcome"] == "compacted" and old.over()
+    assert (room.rp.session_id == sid) is (road != "idle")       # a copy's is the room's from there on
+    say(y, room, "2", "and now?")
+    wait_idle(room)
+    assert echoed(chan, 1).endswith("and now?") and len(chan.replies) == 2
     room.rp.close()
 
 
