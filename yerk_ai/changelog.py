@@ -19,10 +19,9 @@ DAY = re.compile(r"^(?=## \d{4}-\d\d-\d\d$)", re.M)         # where each day of 
 
 
 def taken(repo: Path) -> dict[str, str]:
-    """Each file under changes/ that main holds, with the day main took it, the newest first: the date of the commit on main's own
-    line (its first parents) that added it. Main is read up to the last commit of it this tree holds, so a checkout behind the main
-    it fetched reads its own, and a name written again after its gathering is a new change. LookupError, saying why, where git has
-    no such history: no checkout, no main, or a clone cut short, whose oldest commit seems to add every file."""
+    """Each file under changes/ that main holds, with the day main took it, the newest first: the date of the commit on main's own line (its first
+    parents) that added it. Main is read up to the last commit of it this tree holds, so a checkout behind the main it fetched reads its own.
+    LookupError, saying why, where git has no such history: no checkout, no main, or a clone cut short, whose oldest commit seems to add every file."""
     if not (repo / ".git").exists():                        # a release unpacked, or a folder inside another repository
         raise LookupError(words.CHANGELOG_NO_GIT)
     at = next((m for m in MAIN if git(repo, "rev-parse", "-q", "--verify", m).returncode == 0), "")

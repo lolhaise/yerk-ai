@@ -40,19 +40,14 @@ def root(state: Path) -> Path:
 
 
 def own(state: Path, repo: Path = REPO, private: Path | None = None) -> dict[str, list[str]]:
-    """Yerk AI's own docs for every room: each page OWN names in the checkout that runs, byte for byte at <state>/docs/yerk/<its
-    path there>, so a cite's line is the checkout's line, beside a sidecar `<page>.class` reading shared (memory.file_class's way
-    for a file nobody edits), so recall and read_memory reach it from a room of any privacy, below the owner's notes and never in
-    what a message is handed, as the Claude docs are. Only a page git keeps there (`tracked`) is one, so a scratch file the checkout
-    holds is none, and never one inside the state or the private folder, which a checkout holds when a clone runs on its example
-    layer, git keeping a page there or not. A page reached through a link or a dot folder (a tool's cache) is none, and a tree
-    with no pyproject.toml or one git does not keep is no checkout (a package installed into site-packages, whose neighbours are
-    other projects; a release unpacked). A page whose bytes moved is written again, one the checkout no longer has goes with its
-    sidecar. yerkd runs it at its start, which a deploy's restart is, so the copy is the docs of the code that runs. The pages
-    written, the same and removed."""
+    """Yerk AI's own docs for every room: each page OWN names in the checkout that runs, byte for byte at <state>/docs/yerk/<its path there>, so a
+    cite's line is the checkout's, beside a sidecar `<page>.class` reading shared, so recall reaches it from a room of any privacy. yerkd runs it at
+    its start, which a deploy's restart is, so the copy is the docs of the code that runs. The pages written, the same and removed."""
     folder, base, walls = root(state) / YERK, repo.resolve(), [p.resolve() for p in (state, private) if p]
-    git = tracked(base) if (base / "pyproject.toml").is_file() else set()
+    git = tracked(base) if (base / "pyproject.toml").is_file() else set()  # neither a package in site-packages nor a release unpacked is a checkout
     found = [p for g in OWN for p in sorted(base.glob(g))] if git else []
+    # only a page git keeps: no scratch file, none reached through a link or a dot folder, none inside the state or the private folder, which
+    # a checkout holds when a clone runs on its example layer
     want = {r: p for p in found if p.is_file() and p.resolve() == base / (r := p.relative_to(base).as_posix()) and r in git
             and not any(x.startswith(".") for x in Path(r).parts) and not any((base / r).is_relative_to(w) for w in walls)}
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)

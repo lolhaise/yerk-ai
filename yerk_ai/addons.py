@@ -86,11 +86,9 @@ def size(folder: Path) -> int:
 
 
 def check(name: str, ab: dict[str, Any], folder: Path, known: dict[str, Any] | None) -> str:
-    """Why `yerk add` refuses this entry, "" for nothing: a name that is not one plain word, a field missing, an install key no
-    step reads or a table that is not one, a settings table that is not a table, whose name or a key is not one plain word
-    (each is written as it stands, so the tables written are the tables named) or that is the core's own (owndocs.yerkd, the
-    settings page's, whether yerkd.toml holds it or not), a tool that is not its own server's, a budget line on a total, outside the parts or
-    not a whole number, a version other than the registry's, a path outside it, a words file or tests not there, its code over its own ceiling."""
+    """Why `yerk add` refuses this entry, "" for nothing: a name that is not one plain word, a field missing, an install key no step reads, a settings
+    table that is none, is the core's own (owndocs.yerkd) or has a name or key that is not one plain word (each is written as it stands), a tool not its
+    own server's, a bad budget line, a version other than the registry's, a path outside it, words or tests not there, its code over its ceiling."""
     ins = ab.get("install")
     if not NAME.fullmatch(name):
         return f"its name {name} is not one plain word: letters, digits, - and _ only"
@@ -294,10 +292,9 @@ def add(source: str, private: Path, state: Path, dry: bool = False, run: Run = s
 
 
 def failed(t: "subprocess.CompletedProcess[str]", walled: bool) -> str:
-    """Why an add-on's fast tests failed, in the deploy card's order (deploy.step): systemd's time limit (workers.Ran's limit),
-    the memory ceiling (Ran's word oom-kill, never read from the output), a signal (subprocess's own negative code; behind the
-    wall also the init's 128 plus its number, deploy.signalled's rule: a plain 139 is the tests' own code), else stdout's last
-    line, or with none stderr's last (it could not import), paths cut."""
+    """Why an add-on's fast tests failed, in the deploy card's order (deploy.step): systemd's time limit (workers.Ran's limit), the
+    memory ceiling (Ran's word oom-kill, never read from the output), a signal (subprocess's own negative code; behind the wall also the
+    init's 128 plus its number), else stdout's last line, or with none stderr's last (it could not import), paths cut."""
     from . import deploy, workers                                    # deploy imports this module
     W, code = words, t.returncode
     if n := getattr(t, "limit", 0):
@@ -311,11 +308,9 @@ def failed(t: "subprocess.CompletedProcess[str]", walled: bool) -> str:
 
 
 def tested(paths: list[str], folder: Path, private: Path, state: Path, walled: bool, run: Run) -> "subprocess.CompletedProcess[str]":
-    """An add-on's fast tests in its folder, as a deploy runs them (deploy.step): behind the wall (workers.checked, the tree
-    this checkout, the layer and the state folder `yerk add` was given; `run` its stand-in) unless [deploy] wall = false, then
-    plain as a child of whoever adds, its result subprocess's (a signal's end a negative code). A folder or test path the
-    wall would hide (workers.unseen) and no wall to run behind are each an error that says so, never a run outside it; the
-    walled result is workers.Ran, whose limit and word `failed` reads."""
+    """An add-on's fast tests in its folder, as a deploy runs them (deploy.step): behind the wall (workers.checked; `run` its stand-in) unless
+    [deploy] wall = false, then plain as a child of whoever adds, a signal's end a negative code. A folder or test path the wall would hide
+    (workers.unseen) and no wall to run behind are each an error that says so, never a run outside it; the walled result is workers.Ran."""
     from . import workers
     argv = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "--tb=line", *paths]
     if not walled:

@@ -1,28 +1,12 @@
-"""Reads each account's usage meters live, for `yerk status` and the room's /status: Claude Code's own `/usage`, run as
-`claude -p /usage` on the account's config folder, prints the session (5-hour) meter, the week's and the week's for a
-model, each with its reset, and makes no model call. Claude Code reads its own login, the config folder's: a one-year
-token cannot read the meters (Claude Code then prints the session's cost instead), so the token is left out of this
-call. Yerk AI reads only what Claude Code prints.
+"""Reads each account's usage meters live, for `yerk status` and the room's /status: Claude Code's own `/usage`, run as `claude -p /usage` on the account's
+config folder, prints the 5-hour meter, the week's and the week's for a model, each with its reset, and makes no model call. A one-year token cannot read
+the meters, so the token is left out of this call.
 
-A reading is kept FRESH seconds in <state>/usage.json, so a card asked twice in a minute starts no second Claude Code,
-and at most AT_ONCE run at a time (each holds about 350 MB for about 5 s, inside yerkd's unit). Anything that fails is
-{"error": why}, kept as long (in memory where the file holds a good reading, which it keeps), and the card shows the
-newest reading it holds instead: the kept one or the stream's (meters.py), with its age. Between cards
-the daemon reads again, one account at a time and through nice, each account whose kept reading is EVERY old (keep),
-so a card that asks nothing shows that reading where it is newer than the stream's, else the stream's with the model's
-own week, which no stream reads, from the last reading whatever its age (status.reading).
-
-A rate limit's rest ends when its usage comes back early (back): a live reading taken after it began, the card's or
-the keeper's, with no meter binding its model full ends it, so the next pick takes the account again.
-
-A reading runs with the account's transcripts hidden from it, where bwrap is found (hiding): Claude Code started for a
-reading reads transcripts in its config folder's projects folder, and the meters never need them, they come from the
-service. Measured 2026-11-20 on one box, one reading took 6.42 s and asked read() for 3,031,635,682 bytes, 644,719,616
-of them from the disk, with 847 files open, 836 of them transcripts in that folder (2,949 MB, the biggest 210 MB); the
-keeper reads each account every EVERY with nobody talking, and accounts sharing one projects folder each read it again.
-With that folder hidden, the same reading gave the same meters from 1,123,331 and 932,074 bytes, 222,208 and 1,024 of
-them from the disk, with 11 files open, in 4.05 and 3.77 s. Only that folder is hidden, from that one process: the
-config folder holds the login, and Claude Code writes its own files there."""
+- A reading is kept FRESH seconds in <state>/usage.json, and at most AT_ONCE run at a time. Anything that fails is {"error": why}, and the card shows the
+  newest reading it holds instead, with its age. Between cards the daemon reads one account at a time, each once its reading is EVERY old (keep).
+- A rate limit's rest that a live reading shows over ends early (back), so the next pick takes the account again.
+- A reading runs with the account's transcripts hidden from it, where bwrap is found (hiding): Claude Code reads them all at its start, gigabytes on a
+  busy account, and the meters never need them."""
 from __future__ import annotations
 
 import contextlib
@@ -123,11 +107,9 @@ def hiding(account: Account) -> list[str]:
 
 
 def read(account: Account, cwd: Path, timeout: float = TIMEOUT, nice: bool = False) -> dict[str, Any]:
-    """One account's meters from `claude -p /usage` on its config folder's own login, or {"error": why}; with `nice`
-    (the background read, keep) through `nice -n 19`, so it never competes with a room's turn; inside bwrap with the
-    account's transcripts hidden (hiding). A run there with no meters where bwrap itself failed (its stderr's first line
-    `bwrap: ...`) runs once more without it in the same call, said once, and this process hides nothing from then on;
-    any other failure is the error it is, with no second run."""
+    """One account's meters from `claude -p /usage` on its config folder's own login, or {"error": why}; with `nice` (the background
+    read, keep) through `nice -n 19`, so it never competes with a room's turn; inside bwrap with the account's transcripts hidden
+    (hiding). Where bwrap itself failed it runs once more without it, said once, and this process hides nothing from then on."""
     if not account.config_dir.is_dir():
         return {"error": "no config folder"}                 # Claude Code would make one; it has no login to read
     env = {k: v for k, v in account_env(account).items() if k != TOKEN_ENV}
@@ -182,12 +164,9 @@ def readings(accounts: list[Account], state: Path, refresh: bool = True, now: fl
 
 def keep(accounts: list[Account], state: Path, tried: dict[str, float], clock: Callable[[], float] = time.time,
          read_one: Callable[[Account], dict[str, Any]] | None = None, cooldowns: Cooldowns | None = None) -> None:
-    """One step of the daemon's keeper (Yerkd.keep_meters): of the accounts whose kept reading is EVERY old (none kept:
-    the oldest) and not tried here within EVERY (`tried`, the keeper's own, in memory), the oldest is read once through
-    nice and filed as `readings` files one, unless a newer one came meanwhile (a card's live ask) that is good or this
-    read failed too: a good reading replaces an error whatever its time. A failed read never replaces a good reading: it
-    only counts as the try. One account a step, so never two background reads at once.
-    A rate limit's rest that a filed reading shows over ends (back), the reading taken when the read began."""
+    """One step of the daemon's keeper (Yerkd.keep_meters): of the accounts whose kept reading is EVERY old and not tried here within EVERY
+    (`tried`), the oldest is read once through nice and filed, unless a newer one came meanwhile. A failed read never replaces a good reading.
+    One account a step, so never two background reads at once. A rate limit's rest that a filed reading shows over ends (back)."""
     now = clock()
     kept = last(state)
     due = [a for a in accounts if not 0 <= now - float(kept.get(a.name, {}).get("at") or 0) < EVERY
@@ -240,12 +219,9 @@ def last(state: Path) -> dict[str, dict[str, Any]]:
 
 def room_use(rows: list[dict[str, Any]], room: str, days: float, since: float, until: float, first: float | None,
              weeks: dict[str, dict[str, Any]], now: float | None = None) -> dict[str, Any]:
-    """The `usage` tool's answer from Ledger.use's rows: one room's turns, workers and tokens over the window, every room's
-    turns and workers then, and for each account the room's turns and workers there, its `share` of the use Yerk recorded
-    on that account then (weighed by Claude Code's estimates, kept in the ledger and never in the answer; by tokens in and
-    out where no row on it has one), the account's weekly meter as last read (`weeks`, a reading per account, never a new
-    one) and the room's `part` of that week (the share of the meter's percent); `counted_from` when the window began before
-    the first row with its use recorded."""
+    """The `usage` tool's answer from Ledger.use's rows: one room's turns, workers and tokens over the window, every room's then, and
+    for each account the room's `share` of the use recorded there, the account's weekly meter as last read (`weeks`, never a new one)
+    and the room's `part` of that week; `counted_from` when the window began before the first row with its use recorded."""
     now = time.time() if now is None else now
     mine = [r for r in rows if r["room"] == room]
 
@@ -262,6 +238,7 @@ def room_use(rows: list[dict[str, Any]], room: str, days: float, since: float, u
     out["accounts"] = []
     for a in sorted({str(r["account"] or "") for r in rows} | set(weeks)):
         theirs, here = [r for r in rows if str(r["account"] or "") == a], [r for r in mine if str(r["account"] or "") == a]
+        # weighed by Claude Code's estimates, kept in the ledger and never in the answer; by tokens where no row has one
         estimated = any(int(r["priced"] or 0) for r in theirs)
         whole = weight(theirs, estimated)
         share = round(100 * weight(here, estimated) / whole, 1) if whole > 0 else None

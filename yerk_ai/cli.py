@@ -168,10 +168,9 @@ def cmd_worker(a: argparse.Namespace) -> int:
 
 
 def cmd_pictures(a: argparse.Namespace) -> int:
-    """backfill: an owner room's pictures with no sidecar get one through Yerk workers the running yerkd starts, a batch at a
-    time; --dry-run lists them (each sidecar it would write) and starts nothing. --root: the pictures under a folder the room
-    lists in rooms.toml (`read` or `also`) in place of its inbox; any other folder is refused. --account, --model, --effort:
-    what its workers run on, each sent only when named (the room's own account and model otherwise); yerkd checks each."""
+    """backfill: an owner room's pictures with no sidecar get one through Yerk workers the running yerkd starts, a batch at a time; --dry-run
+    lists them and starts nothing. --root: the pictures under a folder the room lists in rooms.toml (`read` or `also`) in place of its inbox;
+    any other is refused. --account, --model, --effort: what its workers run on, each sent only when named; yerkd checks each."""
     from . import pictures, words
     priv, state = private_dir(a.private), state_dir(a.state)
     if (conf := rooms(priv).get(a.room)) is None or str(conf.get("privacy", "owner")) != "owner":
@@ -605,10 +604,9 @@ def cmd_doctor(a: argparse.Namespace) -> int:
 
 
 def cmd_docs(a: argparse.Namespace) -> int:
-    """The Claude docs Yerk keeps (docs.py): refresh them now, list them, show one; or `shape`, the rule-shape report the
-    doctor writes for each room (shape.py), printed here without a doctor run. Exit 1 on a page not fetched or a count past
-    budgets.toml [shape], 2 on a page that is not on the list. `own`: Yerk AI's own pages, written from the code alone
-    (owndocs.py); --dry-run names each stale one and writes nothing, exit 1 when one is."""
+    """The Claude docs Yerk keeps (docs.py): refresh them now, list them, show one; or `shape`, the rule-shape report the doctor writes for each
+    room (shape.py), printed here. Exit 1 on a page not fetched or a count past budgets.toml [shape], 2 on a page that is not on the list. `own`:
+    Yerk AI's own pages, written from the code alone (owndocs.py); --dry-run names each stale one and writes nothing, exit 1 when one is."""
     if a.action == "own":
         from . import owndocs
         return owndocs.main(a.dry_run)
@@ -669,11 +667,9 @@ def cmd_curate(a: argparse.Namespace) -> int:
 
 
 def cmd_deploy(a: argparse.Namespace) -> int:
-    """`yerk deploy [REF]` (deploy.py): fast-forward, fast tests, the restart at once, the proof,
-    else the rollback; the card to the machine room. --unit: onto units/yerkd.service as well. --timers: only each timer
-    in units/ the box has not installed, installed and on (the doctor's fix for one), nothing restarted. --check: only the
-    fast tests, each add-on's and the recall controls on the checkout as it stands, as a deploy runs them (deploy.check_step).
-    --ledger-back: the ledger a deploy that changed its layout kept, put back with the commit before it (deploy.ledger_back)."""
+    """`yerk deploy [REF]` (deploy.py): fast-forward, fast tests, the restart at once, the proof, else the rollback; the card to the machine room.
+    --unit: onto units/yerkd.service as well. --timers: only each timer in units/ the box has not installed, nothing restarted. --check: only a
+    deploy's tests on the checkout as it stands (deploy.check_step). --ledger-back: the ledger a deploy that changed its layout kept, put back."""
     from . import deploy, words
     from .config import REPO, state_dir
     if a.timers:
@@ -703,11 +699,9 @@ def cmd_rehearse(a: argparse.Namespace) -> int:
 
 
 def cmd_recall_bench(a: argparse.Namespace) -> int:
-    """The fixed question set against the memory index (L63). Prints ids, ranks and rates, never a
-    question's text or a snippet (the questions are about the owner's life); one JSON line per run
-    goes to <state>/memory/recall-bench.jsonl, the weekly series, and the run is held to it (memory.ratchet). Its `runs`
-    says what the run rested on (memory.rests_on), so that a deploy of the same asks none of it again. A run with
-    questions left on keywords alone (`away`) is blind: it says so, goes to no series and is held to none."""
+    """The fixed question set against the memory index. Prints ids, ranks and rates, never a question's text or a snippet (the questions are
+    about the owner's life); one JSON line per run goes to <state>/memory/recall-bench.jsonl, the weekly series, and the run is held to it
+    (memory.ratchet). A run with questions left on keywords alone (`away`) is blind: it says so, goes to no series and is held to none."""
     from pathlib import Path
 
     from . import memory

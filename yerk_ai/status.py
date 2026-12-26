@@ -81,12 +81,9 @@ def collect(private: Path, state: Path, accounts: list[Account], cooldowns: Cool
             rooms: dict[str, Any] | None = None, now: float | None = None, proc: Path = PROC,
             units: Callable[[], set[str]] | None = None, timers: Any = None, live: bool = False,
             read_one: Callable[[Account], dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The /status answer. `rooms`: the daemon's live rooms (None: collected by `yerk status` with no
-    daemon answering, so nothing about rooms or units). `live`: the card asks each account's meters now
-    (usage.py; a reading under a minute old is used again), else only a reading still that young is used;
-    an account with neither, or whose live ask failed, shows its last live reading where newer than the stream's, else
-    the stream's with the model's own week from that last one (reading).
-    A rate limit's rest that a reading asked here shows over ends first (usage.back), so the card never says it."""
+    """The /status answer. `rooms`: the daemon's live rooms (None: collected by `yerk status` with no daemon answering, so nothing about rooms or
+    units). `live`: the card asks each account's meters now (usage.py), else only a reading still under a minute old is used; an account with
+    neither shows its last one (reading). A rate limit's rest that a reading asked here shows over ends first, so the card never says it."""
     now = time.time() if now is None else now
     out: dict[str, Any] = {"at": now, "running": rooms is not None, "rooms": [], "units": []}
     conf = config.load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
@@ -143,13 +140,9 @@ def collect(private: Path, state: Path, accounts: list[Account], cooldowns: Cool
 
 def head(state: Path, name: str, room: Any, rp: Any, held: tuple[int, int, int, bool], accounts: list[Account],
          cooldowns: Cooldowns, listed: dict[str, str], now: float) -> dict[str, Any]:
-    """The room card's head (room_card) for room `name`, its session's numbers as collect read them under the room's lock
-    (`held`: its tokens, its compaction window, its compactions today, and no new session waiting): the model its next reply
-    launches with (its /model choice over rooms.toml, as config.room_settings reads them for spec_for, an alias through
-    the install's list; "" when neither names one, since Claude Code's own default has no id Yerk knows), its thinking
-    level ("" alike), the account its session is on (the live process's, else the one its next turn would try, as Room._account
-    picks: the one it is put on unless that one rests), its tokens (None: no session yet, or a /new waiting), its window (0: left
-    to the model) and its compactions today (Ledger.compactions, read once a card for every room)."""
+    """The room card's head (room_card) for room `name`, its session's numbers as collect read them under the room's lock (`held`): the model
+    its next reply launches with ("" when none is named: Claude Code's own default has no id Yerk knows), its thinking level, the account its
+    session is on, its tokens (None: no session yet, or a /new waiting), its window (0: left to the model) and its compactions today."""
     tokens, window, compactions, same = held
     settings = config.room_settings(dict(room.conf), state, name, listed)
     model = settings["model"][0]
@@ -174,12 +167,9 @@ def spend_line(sp: dict[str, Any], day: str) -> str:
 
 
 def reading(stream: dict[str, Any], live: dict[str, Any] | None, last: dict[str, Any] | None, now: float) -> dict[str, Any]:
-    """The live reading when there is one; else (none asked, or the ask failed) `last` (the account's last live reading,
-    any age; the daemon's keeper reads it every usage.EVERY) where it has no error and is newer than the stream's, or the
-    stream has none: whole but for a window whose reset has passed, as source "kept" with its own `at`, never read as
-    live, its age said (tank); else the stream's, where the stream has a reading with the model's own week from `last`
-    while that week runs, the time of the reading it came from beside it (`at`: never in a live reading's). Either says
-    why the live one failed (`live_error`, `--json`)."""
+    """The live reading when there is one; else `last` (the account's last live reading, any age) where it is newer than the
+    stream's, as source "kept" with its own `at`, never read as live; else the stream's, with the model's own week from `last`
+    while that week runs. Either says why the live one failed (`live_error`). A window whose reset has passed is left out."""
     if live and "error" not in live:
         return live
     failed = {"live_error": live["error"]} if live else {}
@@ -206,10 +196,9 @@ def next_bill(day: int | None, now: float) -> float | None:
 
 
 def document(private: Path, state: Path, s: dict[str, Any], ledger: Ledger, now: float | None = None) -> dict[str, Any]:
-    """`yerk status --json`: one document a monitoring tool reads. The /status answer (rooms, accounts, workers, jobs,
-    units, stalls, commit, connected, rebuilding) plus the version, each room's last answered turn, the turns that failed
-    and the person's messages left unanswered in the last day, the index's state (yerk-index's own status file and its
-    age), the newest backup's age (backup.py's folder), null when there is none, and its last run (backup.json), null before one."""
+    """`yerk status --json`: one document a monitoring tool reads. The /status answer plus the version, each room's last answered
+    turn, the turns that failed and the person's messages left unanswered in the last day, the index's state and its age, the
+    newest backup's age, null when there is none, and its last run (backup.json), null before one."""
     from . import memory
     now = time.time() if now is None else now
     conf = config.load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
@@ -259,11 +248,9 @@ def stall_line(stalls: list[dict[str, Any]], day: str, since: str = "") -> str:
 
 
 def tank(accounts: list[dict[str, Any]], now: float, live: bool = False) -> tuple[list[dict[str, Any]], list[str]]:
-    """The numbers both cards print (account_lines, room_card): per account its tag, `green` when its week resets soonest
-    (two accounts or more), its state mark, its meters in words (None: no reading yet), the resets its second line says
-    (the model's own only when it is not the week's, within a minute), its bill, until when it rests, its weekly reset,
-    and the age of the oldest reading not live on its line (the stream's or the kept one's, and a model's week kept from an
-    earlier live one, each by its `at`) where that is said (None: not said); then each window's `next` line, in words."""
+    """The numbers both cards print (account_lines, room_card): per account its tag, `green` when its week resets soonest, its state
+    mark, its meters in words (None: no reading yet), the resets its second line says, its bill, until when it rests, its weekly reset,
+    and the age of the oldest reading not live on its line where that is said; then each window's `next` line, in words."""
     W = words
 
     def ahead(w: str) -> dict[str, float]:
@@ -303,12 +290,9 @@ def resets(parts: list[str], bill: list[str], lead: int = 0) -> str:
 
 
 def account_lines(accounts: list[dict[str, Any]], now: float, live: bool = False) -> list[str]:
-    """Each account in two lines, the box card's shape: `- ① 5h 7% · wk 1% · Fable 2%`, then `- ↻ 5h 6:10p ·
-    wk Sun 3a · 💳 Oct 25`. Red first when it rests (its second line says until when) or a 5-hour or weekly window
-    is full, orange when the model's week is full or any window is at 90% or more; a warning sign on each number at
-    words.HOT or more. A reading that is not live says how old it is when the live one was asked for, or once it is
-    an hour old. With two accounts or more, the soonest weekly reset wears the green mark on its tag, and two lines
-    say the next two resets of each window, and one the account the next turn tries first."""
+    """Each account in two lines, the box card's shape: its meters, then its resets and its bill. Red first when it rests or a 5-hour or weekly window
+    is full, orange when the model's week is full or any window is at 90% or more; a warning sign on each number at words.HOT or more. A reading that is
+    not live says how old it is. With two accounts or more, the soonest weekly reset wears the green mark, and the next resets are said."""
     W, out = words, []
     rows, nexts = tank(accounts, now, live)
     for r in rows:
@@ -394,12 +378,9 @@ def card(s: dict[str, Any], now: float | None = None) -> list[str]:
 
 
 def room_card(s: dict[str, Any], room: str, now: float | None = None) -> list[str]:
-    """/status typed in `room`: the box card's shape, every line at most words.PHONE columns opening with its own icon,
-    never a dash (STYLE.md). The room in three lines (the model its next reply launches with and its account; its session's
-    tokens over its window and its compactions today; its thinking level, and fast mode while on), the tank (tank's numbers, two
-    lines an account in number order, the room's own marked, a rest other than the account's weekly reset said), what runs
-    (this room's turn first, at most four lines), today's speed and spend, then a red line only for trouble: a stall today,
-    no backup or a stale one, a timer list not read."""
+    """/status typed in `room`: every line at most words.PHONE columns opening with its own icon, never a dash (STYLE.md). The room in
+    three lines, the tank (tank's numbers, the room's own account marked), what runs (this room's turn first, at most four lines),
+    today's speed and spend, then a red line only for trouble: a stall today, no backup or a stale one, a timer list not read."""
     now = float(s["at"]) if now is None else now
     W = words
     mine: dict[str, Any] = next((r for r in s["rooms"] if r["room"] == room), {})

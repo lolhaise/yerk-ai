@@ -76,10 +76,9 @@ MINT_COLUMNS = 400   # wider than any token line: the setup screen wraps at the 
 
 
 def spawn_wide(argv: list[str], read: Callable[[int], bytes], cols: int = MINT_COLUMNS) -> int:
-    """pty.spawn with the child's terminal declared `cols` wide before it starts, so a line it prints
-    is never wrapped mid-string. Claude Code's setup screen wraps the token at the terminal width,
-    80 by default, and the wrapped tail escaped the swap below (account one, 2026-10-17: 79 of the
-    token's characters stored, the rest shown). Returns the child's wait status, as pty.spawn does."""
+    """pty.spawn with the child's terminal declared `cols` wide before it starts, so a line it prints is never wrapped mid-string:
+    Claude Code's setup screen wraps the token at the terminal width, 80 by default, and a wrapped tail escapes the swap below.
+    Returns the child's wait status, as pty.spawn does."""
     import fcntl
     import pty
     import struct
@@ -105,10 +104,9 @@ def spawn_wide(argv: list[str], read: Callable[[int], bytes], cols: int = MINT_C
 
 
 def mint(account: Account, claude: str = "claude") -> tuple[int, bool]:
-    """`claude setup-token` for this account in a pseudo-terminal: the browser flow's text is
-    shown as it comes, the token itself is swapped for "[token stored]" and written to the
-    account's token file, so it never reaches a screen, a log or a transcript. Returns (exit
-    status, stored)."""
+    """`claude setup-token` for this account in a pseudo-terminal: the browser flow's text is shown as it comes, the token itself
+    swapped for "[token stored]" and written to the account's token file, so it never reaches a screen, a log or a transcript.
+    Returns (exit status, stored)."""
     found: list[bytes] = []
     held, eof = [b""], [False]
 
@@ -160,25 +158,20 @@ def token_info(account: Account, now: float | None = None) -> dict[str, Any]:
 
 
 def account_env(account: Account, base: Mapping[str, str] | None = None) -> dict[str, str]:
-    """The environment for a Claude Code process on this account. Inherited CLAUDE* and
-    ANTHROPIC* variables are dropped, CLAUDE_CONFIG_DIR is set explicitly, and the account's
-    one-year token, when its file exists, goes in CLAUDE_CODE_OAUTH_TOKEN (it outranks the config
-    folder's own login); else the folder's login is used. Auto memory stays off: memory is
-    Yerk AI's job. Its requests go out under Yerk AI's own name, `yerk`, not the `claude -p`
-    default `sdk-cli`, which a plan's meters count heavier for the same work. Artifacts stay off:
-    any name but `sdk-*` would turn them on, adding a Scratchpad line to every request. The account dialog stays off:
-    from 2.1.341 a -p resume of a session another account began stops without it, and a hop resumes the room's session
-    on the next account; never the --allow-account-switch flag, which a Claude Code before 2.1.341 does not know. A damaged
-    settings file of Claude Code's own in the config folder is put back from its newest good backup: from 2.1.348 a -p
-    start without the variable exits 1 on one, and every room and worker on the account shares that file; the variable
-    works only from the process environment, never a settings file's env block, and a Claude Code before 2.1.348 ignores
-    it. The restore's own stderr line is said once (engine.RoomProcess.record)."""
+    """The environment for a Claude Code process on this account: inherited CLAUDE* and ANTHROPIC* variables dropped,
+    CLAUDE_CONFIG_DIR set explicitly, and the account's one-year token, when its file exists, in CLAUDE_CODE_OAUTH_TOKEN (it
+    outranks the config folder's own login); else the folder's login is used."""
     env = {k: v for k, v in (os.environ if base is None else base).items() if not k.startswith(DROP_PREFIXES)}
     env["CLAUDE_CONFIG_DIR"] = str(account.config_dir)
-    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
-    env["CLAUDE_CODE_ENTRYPOINT"] = "yerk"
-    env["CLAUDE_CODE_DISABLE_ARTIFACT"] = "1"
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"  # memory is Yerk AI's job
+    env["CLAUDE_CODE_ENTRYPOINT"] = "yerk"  # not `claude -p`'s own `sdk-cli`, which a plan's meters count heavier for the same work
+    env["CLAUDE_CODE_DISABLE_ARTIFACT"] = "1"  # any name but `sdk-*` turns them on, a Scratchpad line in every request
+    # from 2.1.341 a -p resume of a session another account began stops without it, and a hop resumes the room's session on the next account;
+    # never the --allow-account-switch flag, which an older Claude Code does not know
     env["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"] = "1"
+    # from 2.1.348 a -p start exits 1 on a damaged settings file of Claude Code's own, which every room and worker on the account shares; it
+    # works only from the process environment, never a settings file's env block, and its own stderr line is said once
+    # (engine.RoomProcess.record)
     env["CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP"] = "1"
     tok, _ = read_token(account)
     if tok:

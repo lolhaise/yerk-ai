@@ -1,26 +1,13 @@
-"""The transcripts tool: every video on a profile (a TikTok account, a YouTube channel, any page yt-dlp lists as a playlist)
-as text in one run from the profile's link, one file a video and one file of them all, under transcripts/<site>-<name>/ in
-the room's work folder, so a room asked for a creator's every word never calls watch once a video. The daemon lists the
-profile in the room's turn (one `yt-dlp --flat-playlist -J`, nothing downloaded), says the count and the most it can cost,
-and holds a run past transcribe's US$1 gate for the owner's yes; the rest runs in the background and the room is asked a
-turn at its end. A video is read the cheapest way it can be: its own captions, free, when its page has them; else its
-sound alone, streamed by yt-dlp into ffmpeg and out as a 16 kHz mono mp3 held in memory, never a video or a sound file on
-the disk. Short clips are glued into CHUNK-second files with GAP seconds of silence between them, so a provider's least
-seconds billed a request (Groq's 10) is paid once a chunk, not once a clip, and each glued chunk is heard in ONE pass, by
-the cheapest engine whose key is there (engine): DeepInfra's whisper-large-v3-turbo (US$0.012 an hour), else
-Groq's whisper-large-v3-turbo when its key is there (US$0.04 an hour), else OpenAI's whisper-1; no frames, no second pass,
-no speakers, no tone. The sound is played to the engine faster when a check shows its words hold: the first chunk of a run
-with more than one is heard at 1x, its files written from that reading, then again at each of SPEEDS in turn, fastest
-first; the first whose words share HOLD with the 1x reading is kept for the rest, and when none does the run stays at 1x
-with nothing lost. Each line goes back to its video by the middle of its time. The pulls run PULLS at once across every
-room's run (PULLING) under nice and ionice's idle class, ffmpeg on one thread, so the run waits on the network and never on
-the owner's machine; a site that meets a burst with its bot check (YouTube) is paced across every room's run too (PACED):
-fewer at once and a pause between two starting. The first video a site answers with its bot check or its rate limit (WALL)
-stops the run: no pull starts after it, and the rest are left for a later run. A video whose file is there already is never
-pulled or paid again, so a second run on the same profile takes only what is new. A site with an account the owner saved is
-read signed in with its cookies, paced by the account's turn in every room's run in PACED's place, and an Instagram profile
-listed by the account (signin); read signed in, the account's sign-in check is a wall too (signin.WALL).
-"""
+"""The transcripts tool: every video on a profile (a TikTok account, a YouTube channel, any page yt-dlp lists as a playlist) as text in one run from
+the profile's link, one file a video and one file of them all, under transcripts/<site>-<name>/ in the room's work folder.
+
+- The daemon lists the profile in the room's turn, says the count and the most it can cost, and holds a run past transcribe's US$1 gate for the
+  owner's yes; the rest runs in the background. A video whose file is there already is never pulled or paid again.
+- A video is read by its own captions, free, else by its sound alone, held in memory, never a file on the disk. Short clips are glued into
+  CHUNK-second files, so a provider's least seconds billed a request is paid once a chunk, and heard in ONE pass by the cheapest engine whose
+  key is there (engine), faster where a check shows its words hold (SPEEDS, HOLD).
+- The pulls run under nice, PULLS at once across every room's run, so the run waits on the network and never on the owner's machine; a site that
+  meets a burst with its bot check is paced (PACED), and the first such answer stops the run (WALL). A saved account reads signed in (signin)."""
 from __future__ import annotations
 
 import contextlib
@@ -137,10 +124,9 @@ def entries(page: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def listing(url: str, most: int = MOST, accounts: dict[str, Path] | None = None) -> dict[str, Any]:
-    """The profile's videos by one `yt-dlp --flat-playlist -J`, nothing downloaded, signed in where `accounts` has the
-    site's: {"ok", "name", "videos"} or {"ok": False, "error"} in words. An Instagram profile, which yt-dlp cannot list, is
-    listed by its saved account (signin.instagram), else said so, marked `shut` for the daemon to name the ways past it (a
-    room's browser add-on lists it signed in, from_file then); a link to one video is no profile, and says watch is its way."""
+    """The profile's videos by one `yt-dlp --flat-playlist -J`, nothing downloaded, signed in where `accounts` has the site's: {"ok",
+    "name", "videos"} or {"ok": False, "error"} in words. An Instagram profile, which yt-dlp cannot list, is listed by its saved account
+    (signin.instagram), else said so, marked `shut` for the daemon to name the ways past it; a link to one video is no profile."""
     if not (exe := shutil.which("yt-dlp")):
         return {"ok": False, "error": words.WATCH_NO_YTDLP}
     account = (accounts or {}).get(signin.site(url))
@@ -173,11 +159,9 @@ def listing(url: str, most: int = MOST, accounts: dict[str, Path] | None = None)
 
 
 def from_file(p: Path, most: int = MOST, at: nolink.Folder | None = None) -> dict[str, Any]:
-    """A file of video links in the profile's order, one a line (the hands plug-in's reels action saves an Instagram profile's
-    as hands-reels/instagram-<name>.txt), as listing's answer: each line that is a link, once, the first `most`; its run named
-    for the file's stem, so the list of a profile its browser saved runs in the folder a listing of it would, and a second
-    list of it takes only what is new. Its first FILE_BYTES alone are read: through `at`, its folder held, when given (the
-    daemon's, a room's file: O_NOFOLLOW at its name, so one swapped for a link after the checks is read as none)."""
+    """A file of video links in the profile's order, one a line, as listing's answer: each line that is a link, once, the first
+    `most`; its run named for the file's stem, so a second list of the same profile takes only what is new. Its first FILE_BYTES
+    alone are read, through `at`, its folder held, when given: one swapped for a link after the checks is read as none."""
     with (at.open(p.name) if at is not None else p.open("rb")) as f:
         text = f.read(FILE_BYTES).decode(errors="replace")
     given = [x.strip() for x in text.splitlines() if watch.is_link(x)]
@@ -197,10 +181,9 @@ def engine(groq_key: Path, openai_key: Path, deepinfra_key: Path | None = None) 
 
 
 def estimate(videos: list[dict[str, Any]], name: str) -> float:
-    """What the run is told to cost on `name` for the lengths given: every video's sound heard at 1x (no captions, no speed-up),
-    its mp3's OVER and the silence glued after it (pause's own bytes), GUESS seconds for one with no length, the engine's least
-    seconds billed once, plus the speed check's one chunk heard at each of SPEEDS (at most a full chunk, the clip that filled
-    it, every gap). Under what run pays only where a clip under that least is heard alone, since run pays the least on each request."""
+    """What the run is told to cost on `name` for the lengths given: every video's sound heard at 1x, its mp3's OVER and the
+    silence glued after it, GUESS seconds for one with no length, the engine's least seconds billed once, plus the speed check's
+    one chunk heard at each of SPEEDS. Under what run pays only where a clip under that least is heard alone."""
     lengths = [v["seconds"] or GUESS for v in videos]
     glued = (OVER + len(pause())) / BYTES * len(lengths)    # each clip's mp3 past its length and the silence after it, in seconds
     seconds = sum(lengths) + glued
@@ -366,15 +349,12 @@ def write_video(folder: Path, v: dict[str, Any], source: str, lines: list[tuple[
 def run(url: str, videos: list[dict[str, Any]], folder: Path, groq_key: Path, openai_key: Path, book: Book,
         stop: threading.Event | None = None, line: float = float("inf"), accounts: dict[str, Path] | None = None,
         deepinfra_key: Path | None = None) -> dict[str, Any]:
-    """The background run, blocking: each video not done before read PULLS at once (captions, else its sound), a paced
-    site's in its turn (PACED), a site in `accounts` read signed in, in the account's turn instead (signin.take), the sound
-    glued as it comes and each full chunk heard beside the pulls, the first of several at 1x, then faster (the check), each
-    video's file written as its words are in, then the one file of them all. Once `stop` is set (the daemon stopping) no
-    video is pulled and no chunk heard, each counted failed, so the run ends with the pulls under way; once a site answers
-    with its bot check (WALL; signed in, signin.WALL), no pull starts, each video not read left for a later run, and what
-    was pulled is still heard. Each request's dollars are held against `line` (the gate it was let through) before it is
-    sent: once one would pass it, no more is heard. Returns the counts, the speed heard at, the check's words, the
-    dollars, each video that failed with why, and the videos left at the bot check with its words."""
+    """The background run, blocking: each video not done before read PULLS at once (captions, else its sound), a paced site's in
+    its turn (PACED; signin.take where read signed in), the sound glued as it comes and each full chunk heard beside the pulls,
+    the first of several at 1x, then faster (the check), each video's file written as its words are in, then the one file of them
+    all. Once `stop` is set no video is pulled and no chunk heard; once a site answers with its bot check (WALL) no pull starts,
+    and what was pulled is still heard. Each request's dollars are held against `line` before it is sent. Returns the counts, the
+    speed heard at, the check's words, the dollars, each video that failed with why, and the videos left at the bot check."""
     exe, (name, secret) = shutil.which("yt-dlp"), engine(groq_key, openai_key, deepinfra_key)
     if not exe:
         return {"ok": False, "error": words.WATCH_NO_YTDLP}

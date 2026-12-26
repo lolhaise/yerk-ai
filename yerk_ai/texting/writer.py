@@ -126,9 +126,8 @@ def kind(a: dict[str, Any]) -> str:
 def line(r: dict[str, Any], late: set[str] | None = None, auto: set[str] | None = None,
          shown: dict[tuple[str, int], int] | None = None) -> str:
     """One thread row: its guid (what a statement cites), its time, whose side (`auto` for texting's own claimed sends, else
-    `owner` or `them`), the text (never the mark a file leaves in it), its tapbacks, whose and which (`auto` for texting's
-    own, by row id: `taps`), and each file named by its kind: unseen, or the number the call shows it by (`shown`, by the
-    row's guid and the file's place in it)."""
+    `owner` or `them`), the text, its tapbacks, whose and which (`auto` by row id: `taps`), and each file named by its kind:
+    unseen, or the number the call shows it by (`shown`, by the row's guid and the file's place in it)."""
     when, g, seen, own = when_of(r), str(r.get("guid")), shown or {}, auto or set()
     said = ", ".join(" ".join(str(x) for x in ("auto" if str(e.get("id")) in own else "owner" if e.get("is_from_me") is True else "them",
                                                 e.get("type"), e.get("emoji")) if x) for e in r.get("reactions") or [])
@@ -338,10 +337,9 @@ class Writer:
 
     def hop(self, argv: list[str], stdin: str, cwd: Path, cap: float, model: str, read: Callable[[str], dict[str, Any]],
             hold: Callable[[str], dict[str, Any]], config: Path | None = None) -> dict[str, Any]:
-        """One call (the writer's or the check's) on the first free account for `model`; a quota or rate-limit failure rests
-        that account and hops, each account once; past `cap` seconds, no clean answer; no account free, the same tries on `fallback`
-        when it names another model, its account then `<account> (<model>)`, and still none, a hold that says until when. With
-        `config` (J28), the check's own empty folder, the call runs from it on the account's token, passing over one with none."""
+        """One call (the writer's or the check's) on the first free account for `model`; a quota or rate-limit failure rests that account and hops, each
+        account once; past `cap` seconds, no clean answer; no account free, the same tries on `fallback`, its account then `<account> (<model>)`, and
+        still none, a hold that says until when. With `config`, the check's own empty folder, it runs from there on the account's token."""
         pool = [a for a in self.accounts if read_token(a)[0]] if config else self.accounts
         if config and not pool:
             return hold(words.TEXTING_NO_TOKEN)

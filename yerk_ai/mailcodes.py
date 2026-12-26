@@ -1,24 +1,14 @@
-"""The `codes` tool (need 175): the codes and links a site mails a room's person, read without that person's inbox.
+"""The `codes` tool: the codes and links a site mails a room's person, read without that person's inbox.
 
-Before it, a person's room filling a job application met a site that mailed its person a security code before it would take
-the form, and it had no way to read any mail of theirs: the room asked the person to read each code back, or the
-application stopped there. Now the person sets one filter, once, in their own mail: it forwards only the sites' mail to an
-address of the room's own, `<mailbox>+<tag>@<domain>`, where the mailbox is one kept for this alone, [codes] user and
-password_file in yerkd.toml (a Gmail address of its own with an app password; never [gmail], the owner's own, so no read
-for a person's room ever opens the owner's mail and no person learns the owner's address). The room's tag is twelve
-characters of an HMAC over the room's name, its channel and the one person it answers, keyed by secrets/codes.key, which
-is made once from the system's randomness: no one guesses another room's address, a room moved to a new channel or made
-again under an old name gets a new one, and one whose person changed gets a new one too, so the forwards of the person it
-answered before reach no room. A room that answers more than one person gets none, since each would read the other's.
-
-Each look is one connection, read only as the mail watch's is (mailwatch.py): the login, LIST, INBOX and the spam box
-opened with EXAMINE, a SINCE search, then for each mail its arrival and its Delivered-To alone (BODY.PEEK); only a mail
-whose first Delivered-To, the one the mailbox's own server writes on top, is the room's address is read further: its
-sender, subject and type, and its body's first BODY bytes (BODY.PEEK[TEXT]), its text as the mail import reads one
-(sources.text_of: its plain part with words in it, else its HTML part stripped) and the links its HTML part shows. Nothing
-is marked, moved, copied or deleted, and the mailbox's other mail, every other room's included, is never read past that
-one header. A look that finds none waits
-`EVERY` seconds and looks again, until the call's `wait` is spent."""
+- The person sets one filter, once, in their own mail: it forwards only the sites' mail to an address of the room's own, `<mailbox>+<tag>@<domain>`.
+  The mailbox is one kept for this alone ([codes] user and password_file in yerkd.toml), never [gmail], the owner's own: no read for a person's room
+  ever opens the owner's mail, and no person learns the owner's address.
+- The tag is twelve characters of an HMAC over the room's name, its channel and the one person it answers, keyed by secrets/codes.key, so no one
+  guesses another room's, and a room that moved, was made again or changed its person gets a new one. A room that answers more than one person gets
+  none: each would read the other's.
+- Each look is one connection, read only (EXAMINE, BODY.PEEK) as the mail watch's is: only a mail whose first Delivered-To, the one the mailbox's own
+  server writes on top, is the room's address is read past that one header: its sender, subject, type, first BODY bytes and links. Nothing is
+  marked, moved, copied or deleted. A look that finds none waits `EVERY` seconds and looks again, until the call's `wait` is spent."""
 from __future__ import annotations
 
 import asyncio

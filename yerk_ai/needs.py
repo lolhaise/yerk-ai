@@ -1,33 +1,13 @@
-"""Missing abilities: a room that cannot do what it was asked files what it needed, and one worker builds that ability once
-for every room, so every room shares the same one best way of doing each thing.
+"""Missing abilities: a room that cannot do what it was asked files what it needed, and one worker builds that ability once for every room, so every
+room shares the same one best way of doing each thing.
 
-- The filing: a room that cannot do what it was asked (no tool, a refused tool, a wall) files ONE line with the `need` tool:
-  what was asked, what it tried, what it needed; what it did anyway (`shadow`) rides on the line behind a `[shadow]` mark, so
-  the builder sees what the room improvised. A room never builds a way of its own (mechanics.md).
-- Where it lives: <state>/needs.json is the record; each need is a proposal of kind `need` in <memory>/rules-proposals/<day>.md,
-  `## N. need: ABILITY`, numbered past every number on its day's page and every number a need has held, so a new need never
-  takes an earlier one's (until 2026-11-11 the count restarted each day; curate.rules gives its own proposals the numbers the
-  day's needs leave and keeps their blocks when it rewrites the page), and one line in the machine room.
-- Folded: a filing naming the ability of an open need (`same`) is a line under it, its count + 1, never a second builder.
-  A need is of one side of the wall (`side`: the owner's rooms, or one room with people): a filing folds into its own side's
-  need alone and rides one across the wall as a need of its own (`riding`, live with it, never built), and each room hears
-  its own words (`own`, `told`), never another side's.
-- `yerk needs build DAY N`: the need as a worker brief (`brief`: the asks, the tries, the repo, the shape of done) on [needs]
-  account (default: [curate] account), its card in the machine room. A worker never pushes or opens a PR (gates.EXTERNAL), so
-  it commits a branch; the push and the PR come from outside it and the owner's cold read merges, so one deploy gives every
-  room the same way. Its end sets the state from its report's first line (`ended`).
-- `yerk needs list`: each need and its state (`said`); `yerk needs done DAY N PR`: merged by a person.
-- The pipeline (pipeline.py, [needs] auto): one need at a time from filed to live, the rest queued, or up to [needs] at_once
-  built, checked and read cold side by side, each landed one at a time; its states are below (FLIGHT, ROAD, CLOSED) and each
-  one's words are `said`'s.
-- A new need a test sender's message filed is held in its filing's own write (HELD): only `yerk needs build` starts its builder.
-- Plug-ins (need 36 of 2026-11-02): an add-on whose code is a git repository of its own (`plugins`, from the rooms' mcp
-  tables) is named in the brief, and a fix living there is built there on a branch of the need's name; the build's end
-  records it (`ahead`), the cold read and a fix worker are handed it, the merge fast-forwards the checkout the rooms run (`land`).
-- Turned down (DOWN, need 201: an owner's stop of a builder was read as a failed build, so it started again): on
-  the owner's word a need is declined, its worker stopped by the daemon; `update` changes such a need only where its `when`
-  says so, so no step of the pipeline builds it again, and a filing of the same ability is counted on it, never built.
-"""
+- The `need` tool files ONE line: what was asked, what it tried, what it needed, and what it did anyway (`shadow`). <state>/needs.json is the record;
+  each need is a proposal on its day's page in <memory>/rules-proposals/, numbered past every number a need has held.
+- A filing naming the ability of an open need folds into it (`same`), never a second builder; one across the wall (`side`) rides it as a need of its
+  own, and each room hears its own words, never another side's (`own`, `told`).
+- `yerk needs build DAY N` hands it to a worker as a brief. A worker never pushes or opens a PR (gates.EXTERNAL), so it commits a branch, and its end
+  sets the state (`ended`). The pipeline (pipeline.py) takes one from filed to live: FLIGHT, ROAD and CLOSED are its states. One a test sender's
+  message filed is HELD, and one turned down (DOWN) changes only where a `when` says so."""
 from __future__ import annotations
 
 import contextlib
@@ -150,9 +130,8 @@ def own(r: dict[str, Any], room: str, mine: Callable[[str], bool]) -> str:
 
 def told(r: dict[str, Any], mine: bool, rides: dict[str, Any] | None = None) -> str:
     """Its state as a filing room hears it: a need riding another "live" or "filed", nothing of the need it rides, or
-    NEED_DOWN_TOLD while that one (`rides`, as `find` reads it now) is turned down; a need turned down NEED_DOWN_TOLD, its
-    why to an owner's room alone (`mine`); one in its rehearsal or held after it NEED_TOLD_HELD but to an owner's room; any
-    other `said`."""
+    NEED_DOWN_TOLD while that one (`rides`) is turned down; one in its rehearsal or held after it NEED_TOLD_HELD; a need turned
+    down NEED_DOWN_TOLD; its why and any other `said` to an owner's room (`mine`)."""
     if r.get("state") == DOWN:
         return said(r) if mine else words.NEED_DOWN_TOLD
     if r.get("rides"):
@@ -165,11 +144,9 @@ def told(r: dict[str, Any], mine: bool, rides: dict[str, Any] | None = None) -> 
 
 
 def said(r: dict[str, Any]) -> str:
-    """Its state in words: filed, queued (and what it waits behind), building WORKER, built on branch B (no PR seen yet), PR N
-    and its checks (and a fix owed), fixing PR N (k of the cap its fix started with), cold read of PR N, rehearsing PR N (its
-    command, whether by main's own code now, and the unit it runs in), read cold and waiting its turn to land or landing (ready),
-    main folded in at its turn (folding), held: why, stuck: why, merged, deploying, live,
-    riding need N of DAY (`file`: the same ability filed across the wall, live with it)."""
+    """Its state in words: filed, queued (and what it waits behind), building WORKER, built on branch B, PR N and its checks,
+    fixing, cold read, rehearsing PR N (its command and its unit), waiting its turn to land or landing (ready), main folded in at
+    its turn (folding), held: why, stuck: why, merged, deploying, live, riding need N of DAY."""
     st, last, pr = str(r.get("state", "filed")), f", last build {r['last']}" if r.get("last") else "", r.get("pr")
     ran, plug, rides = [v[0] for v in dict(r.get("checks") or {}).values()], with_plugins(r), dict(r.get("rides") or {})
     run = dict(r.get("rehearsal") or {})
@@ -232,13 +209,9 @@ def page(s: Settings, rows: list[dict[str, Any]], day: str) -> Path:
 
 def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, needed: str, shadow: str = "",
          now: float | None = None, *, mine: Callable[[str], bool], sender: str = "") -> dict[str, Any]:
-    """One filing, stamped with its side (`mine`: whether `room` is the owner's): folded into the open need of the same
-    ability whose every filing is of its side (its count + 1), else a new need riding the first open one across the wall
-    that rides none (`riding`: built once, live with it), else a new need; a new one numbered past every proposal of the
-    day and every need of any day, the page's block written. A retried call files once. The answer names the room's own
-    words alone (`own`, `told`); `rides` and `test_held` are for the daemon, never the room (ANSWER). `sender` is the turn's
-    role (room.turn_role), stamped on the filing: a new need a test sender's turn files is held in this one write (HELD), told
-    as any new need is, and any other turn's filing leaves such a need out, a need of its own built as if it were not there."""
+    """One filing, stamped with its side (`mine`: whether `room` is the owner's): folded into the open need of the same ability of its side, else a
+    new need, riding the first open one across the wall (`riding`) where there is one. A retried call files once. The answer names the room's own
+    words alone; `rides` and `test_held` are for the daemon. A new need a test sender's turn files (`sender`) is held in this one write (HELD)."""
     a: dict[str, Any] = {k: one_line(v).strip() for k, v in (("asked", asked), ("tried", tried), ("needed", needed), ("shadow", shadow))}
     if not (a["asked"] and a["tried"] and a["needed"]):
         return {"ok": False, "error": "a need is three things, each as text: what was asked, what you tried, what you needed"}
@@ -273,12 +246,9 @@ def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, 
 
 def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any] | Callable[[dict[str, Any], list[dict[str, Any]]], dict[str, Any]],
            when: Callable[[dict[str, Any]], bool] | None = None) -> dict[str, Any] | None:
-    """The need's record changed and its block written again, under the lock, so a check (`when`) and its change are one
-    step; None when there is no such need or `when` does not hold; {"ok": False, "error"} when the store cannot be read.
-    A need turned down (DOWN) changes only where a `when` holds for it, so a step that raced the turn-down builds nothing.
-    `changes` read off the need and the store (a function of both) is read under the same lock (Yerkd.need_back's rider).
-    A change of state that sets no `held_by` of its own ends a test sender's mark (`file`'s HELD) in the same write, so the
-    mark lives as long as the hold its filing gave it and a later hold is never read as a test sender's."""
+    """The need's record changed and its block written again, under the lock, so a check (`when`) and its change are one step; None when there is no
+    such need or `when` does not hold; {"ok": False, "error"} when the store cannot be read. A need turned down (DOWN) changes only where a `when` holds
+    for it, so a step that raced the turn-down builds nothing. `changes`: a dict, or a function of the need and the store read under the same lock."""
     with daily_lock(s.daily):
         try:
             rows = load(state)
@@ -298,10 +268,9 @@ def update(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any] |
 
 def ended(s: Settings, state: Path, day: str, n: int, wid: str, how: str, first: str, clean: bool,
           plugs: dict[str, dict[str, str]] | None = None) -> dict[str, Any] | None:
-    """A builder's end: PR N when its report's first line names one, else the branch it names, else filed again with how it
-    ended, so it can be built again; a need marked merged meanwhile, or built by another worker, stays as it is. A line that
-    starts "no branch" names neither, whatever PR or branch its why mentions. `plugs` are the plug-in branches it left
-    (`ahead`), kept with a PR or a branch."""
+    """A builder's end: PR N when its report's first line names one, else the branch it names, else filed again with how it ended;
+    a need marked merged meanwhile, or built by another worker, stays as it is. A line that starts "no branch" names neither,
+    whatever its why mentions. `plugs` are the plug-in branches it left (`ahead`), kept with a PR or a branch."""
     pr, branch = (None, None) if NO_BRANCH.match(first) else (PR.search(first), BRANCH.search(first))
     on = {"branch": branch[1] if branch else f"need-{day}-{n}", "since": round(time.time(), 3), "plugins": dict(plugs or {})}   # since: the watcher's clock
     changes: dict[str, Any] = ({"state": "pr", "pr": int(pr[1]), **on} if pr else {"state": "built", **on} if branch and clean
@@ -371,12 +340,9 @@ def git(repo: str | Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def tidy(folder: Path) -> list[str]:
-    """A need's worker ended: each git worktree it left under its folder (a linked one's .git is a file) removed when clean,
-    by `git worktree remove`, never forced, its branch kept (2026-11-10: 207 left, none ever removed); one line for each
-    that stays, for the worker's note. One its repository has no record of is not git's to remove, and git is never run on it
-    (workers.linked). In a hidden worker's folder git is never run at all (workers.hid): each worktree's .git is renamed
-    (workers.UNIT_GIT) and its files go with the worker's folder, its commits being in the repository. `folder` is its record,
-    which alone says whether it was hidden; its worktrees are in its ground (workers.ground), or in the record it writes too."""
+    """A need's worker ended: each git worktree it left under its folder or its ground removed when clean, by `git worktree remove`, never
+    forced, its branch kept; one line for each that stays, for the worker's note. `folder` is its record, which alone says whether it was
+    hidden: git is never run in a hidden worker's folder, whose worktrees are renamed (workers.UNIT_GIT) and go with the folder."""
     from . import workers                              # late: workers' own import of needs is
     tops = dict.fromkeys((folder, workers.ground(folder)))
     if workers.hid(folder):         # its unit's list of worktrees began empty, so a .git in here names a record that is another
@@ -396,15 +362,15 @@ def tidy(folder: Path) -> list[str]:
 
 
 def plugins(confs: dict[str, dict[str, Any]], own: Path) -> dict[str, dict[str, str]]:
-    """The add-ons whose code is a local git repository of their own, where a need's fix may live: each room's mcp server
-    whose command or an argument is a file in a checkout that is not Yerk's own, the home folder or the root, as {server:
-    {"repo": its top, "base": the branch that checkout is on, the code the rooms run}}; a repository once, under the first
-    server naming it, and a checkout on no branch never, since nothing could land there."""
+    """The add-ons whose code is a local git repository of their own, where a need's fix may live: each room's mcp server whose
+    command or an argument is a file in a checkout that is not Yerk's own, the home folder or the root, as {server: {"repo": its
+    top, "base": the branch that checkout is on}}; a repository once."""
     out: dict[str, dict[str, str]] = {}
     for name, srv in ((k, v) for c in confs.values() for k, v in dict(c.get("mcp") or {}).items() if isinstance(v, dict) and k not in out):
         for f in (Path(x).expanduser() for x in [srv.get("command"), *list(srv.get("args") or [])] if isinstance(x, str) and x.startswith(("/", "~"))):
             top = git(f.parent, "rev-parse", "--show-toplevel").stdout.strip() if f.is_file() else ""
             base = git(f.parent, "symbolic-ref", "--short", "-q", "HEAD").stdout.strip() if top else ""
+            # a checkout on no branch never: nothing could land there
             if base and (t := str(Path(top).resolve())) not in {str(own.resolve()), str(Path.home().resolve()), "/", *(v["repo"] for v in out.values())}:
                 out[str(name)] = {"repo": t, "base": base}
                 break
@@ -458,10 +424,9 @@ def carried(r: dict[str, Any]) -> str:
 
 def brief(r: dict[str, Any], repo: Path, check: str = "", offered: dict[str, dict[str, str]] | None = None,
           there: dict[str, dict[str, str]] | None = None, wait: str = "", rehearse: bool = False) -> str:
-    """The builder's brief from a need: every ask as filed, the repo and where to read, the plug-in repositories a fix may
-    live in (`offered`, `plugins`; `there`, a branch an earlier build left in one), and the shape of done (a branch with
-    tests, never a merge, a push or a deploy; a report, with the command it would rehearse where the pipeline rehearses
-    (`rehearse`); the last message the deliverable)."""
+    """The builder's brief from a need: every ask as filed, the repo and where to read, the plug-in repositories a fix may live in
+    (`offered`; `there`, a branch an earlier build left in one), and the shape of done (a branch with tests, never a merge, a push
+    or a deploy; a report, with the command it would rehearse where the pipeline rehearses)."""
     branch, k, check = f"need-{r['day']}-{r['n']}", len(r["asks"]), checked(check)
     return (
         f"# Yerk: build \"{r['ability']}\" for every room (need {r['n']} of {r['day']})\n\n"
@@ -506,13 +471,9 @@ RULES = ("\n## Every commit\n- {check}\n{wait}- Never amend, squash or rebase a 
 
 
 def waiter(conf: dict[str, Any], repo: Path, slots: str = "", kept: bool = False) -> str:
-    """The command a need worker runs each test command through while [needs] hold is set (hold.py, run by the daemon's own
-    interpreter and checkout, as the deploy's askpass is), with the file and its two minutes, each part quoted for a shell;
-    the caller's own PYTHONPATH rides along (hold.CALLER) and is handed back to the command. "" when no hold is set or its
-    path is not one a shell may be handed (hold.usable; Pipeline.hold refuses the rest before it comes here) or its folder
-    holds more than the hold file (hold.alone: the unit is not shown it then, so a waiter would wait on nothing), and no
-    test slots are set. With [needs] test_slots K set and `slots` its folder (Pipeline.slots), the waiter takes one of the
-    K slots first (hold.main --slots, --of), slot 0 only for `kept`, the workers of the need landing now."""
+    """The command a need worker runs each test command through while [needs] hold is set (hold.py, run by the daemon's own interpreter and checkout),
+    each part quoted for a shell; the caller's own PYTHONPATH rides along (hold.CALLER). "" when no hold is set or its unit is not shown it, and no test
+    slots are set: with `slots` the waiter takes one of [needs] test_slots first, slot 0 only for `kept`, the workers of the need landing now."""
     f = str(conf.get("hold") or "")
     use = bool(f.strip()) and not hold.usable(f) and not hold.alone(f)
     k = hold.slots(conf.get("test_slots")) if slots else 0

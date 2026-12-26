@@ -587,12 +587,9 @@ KEYED = re.compile(r"(?i)(?<![A-Za-z0-9])(?:token|api[ _-]?key|secret|pass(?:wor
 
 
 def withheld(data: bytes) -> tuple[bytes, list[tuple[int, str]]]:
-    """A text with each private key in it first written as the key kind's marker on each line it runs over, its body with its
-    header whether on one line or on lines of its own (the text whole, PRIVATE_KEY: until 2026-12-17 a line at a time took its
-    header alone), then each line holding a shape of yerk doctor's scan (a key, a one-time code, a password or token line), or a
-    key naming a secret whatever its value (KEYED, a token line; a password line too runs to the line's end), written with the
-    shape's kind in its place until it holds none (a kind is no shape: a line written twice is never one again);
-    (line, kind) of each line changed, by its first shape, as the doctor says one: a private key by its header's line."""
+    """A text with each private key in it written as the key kind's marker on each line it runs over, header and body, then each line holding a
+    shape of yerk doctor's scan (a key, a one-time code, a password or token line; KEYED: a key naming a secret whatever its value) written with the
+    shape's kind in its place until it holds none; (line, kind) of each line changed, by its first shape: a private key by its header's line."""
     from .doctor import SECRETS, WHOLE_KEY
     shapes = {**SECRETS, "password line": re.compile(SECRETS["password line"].pattern + ".*"), "token line": KEYED}
     text = data.decode("utf-8", "surrogateescape")
@@ -603,7 +600,7 @@ def withheld(data: bytes) -> tuple[bytes, list[tuple[int, str]]]:
     def key(mo: re.Match[str]) -> str:
         first[text.count("\n", 0, mo.start()) + 1] = "key"
         return on_lines(mo[0], "[key withheld]")
-    lines = WHOLE_KEY.sub(key, text).split("\n")
+    lines = WHOLE_KEY.sub(key, text).split("\n")  # the text whole: a line at a time takes a key's header alone and leaves its body
     for n, line in enumerate(lines):
         while k := next((k for k, rx in shapes.items() if rx.search(line)), ""):
             first.setdefault(n + 1, k)
@@ -664,10 +661,9 @@ def listed(line: str, at: int) -> tuple[list[str], str] | None:
 
 
 def swaps(priv: Path) -> list[str]:
-    """The yerkd.toml and rooms.toml lines that read the copies, to make by hand: in an `also` line each box path with a copy
-    becomes its copy in its place, so every root keeps its cite name; a `read` naming one stays while the box runs (yerkd
-    refuses a `read` inside the private folder) and loses it when its room retires; a denyRead keeping a shell off a box
-    keeps it off the copies too. Every box whose record is in <private>/openclaw counts, so the last run's lines are whole."""
+    """The yerkd.toml and rooms.toml lines that read the copies, to make by hand: in an `also` line each box path with a copy becomes its copy in
+    its place, so every root keeps its cite name; a `read` naming one stays while the box runs (yerkd refuses a `read` inside the private folder)
+    and goes when its room retires; a denyRead keeping a shell off a box keeps it off the copies too. Every box with a record there counts."""
     base = priv.resolve() / "openclaw"
     boxes = {Path(h[len(SUMS):]): f.with_suffix("") for f in sorted(base.glob("*.sums"))
              if (h := f.read_text().partition("\n")[0]).startswith(SUMS)}

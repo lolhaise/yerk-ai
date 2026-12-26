@@ -1,24 +1,14 @@
-"""A memory group (cgroup v2) for each room's processes, apart from yerkd's own, so a room whose shell takes more memory than a
-room is given loses one of its own commands, and nobody else anything.
+"""A memory group (cgroup v2) for each room's processes, apart from yerkd's own, so a room whose shell takes more memory than a room is given loses
+one of its own commands, and nobody else anything.
 
-Two rules of the kernel make the shape. memory.high slows a process by its own group's line and by the line of every group above
-it, so the lines sit on the rooms' groups, with none on the unit. And a group holds processes or hands its controllers to the
-groups under it, never both, so yerkd cannot sit in the unit's own: units/yerkd.service hands that group over (Delegate=memory)
-and starts yerkd in one under it, DAEMON (DelegateSubgroup=, systemd 254). Beside it Groups makes room-<name> as a room's Claude
-Code starts and takes it away once no process of the room is left in it. On 2026-12-22 yerkd and its rooms still shared one group
-under one MemoryHigh: one room's browser tests took it there, the kernel slowed all of it, yerkd's event loop too, and with no
-beat for 30 s systemd stopped yerkd and cut every turn that ran.
-
-Whom a kill takes is the kernel's choice: the process with the most memory, its oom_score_adj counted in as so many thousandths of
-all that the full group may hold, swap too. systemd gives every process of a unit the same one, so the largest went, and that could
-be a room's Claude Code, its turn with it, or yerkd, every room with it. So there are three steps, 100 apart: yerkd at 100
-(OOMScoreAdjust= in its unit), a room's Claude Code and its add-ons at 200 (JOIN), each shell command of the room at 300 (COMMAND). A
-step weighs a tenth of what the group may hold, half a GB in a room of 4 GB and 1 GB of swap: a Claude Code larger than every command
-by more than that goes first all the same (one holds 0.2 to 0.33 GB, 2026-12-22). A process may always raise its own; one that stands
-higher already is left where it is.
-
-A yerkd with no such group over it (started by hand, an older systemd, a container) starts its rooms as it did, in its own group,
-and `yerk doctor` says so (handed)."""
+- memory.high slows a process by its own group's line and by the line of every group above it, so the lines sit on the rooms' groups, none on the
+  unit: with one for all, one room's commands reached it, the kernel slowed yerkd too, and systemd stopped a yerkd that missed its beat.
+- A group holds processes or hands its controllers to the groups under it, never both, so units/yerkd.service hands its own over (Delegate=memory)
+  and starts yerkd in one under it, DAEMON (DelegateSubgroup=, systemd 254). Groups makes room-<name> beside it and takes it away once empty.
+- Whom a kill takes is the kernel's choice: the most memory, oom_score_adj counted in as thousandths of what the full group may hold. So three
+  steps, 100 apart: yerkd at 100 (OOMScoreAdjust= in its unit), a room's Claude Code and its add-ons at 200 (JOIN), each shell command at 300
+  (COMMAND). A Claude Code larger than every command by more than a step goes first all the same.
+A yerkd with no such group over it (by hand, an older systemd, a container) starts its rooms in its own, and `yerk doctor` says so (handed)."""
 from __future__ import annotations
 
 import contextlib
@@ -122,10 +112,9 @@ class Groups:
                 self.unit = None
 
     def enter(self, room: str, who: object) -> Path | None:
-        """The room's group, its lines written as it is made, for `who`, a process of the room's about to start; None where
-        there is none to make it in or the kernel refuses it: that process starts as it did, in yerkd's own group. One that stands is
-        taken as it is: writing a line below what a group holds makes the writer take that memory back first, here with every other
-        room waiting on the lock."""
+        """The room's group, its lines written as it is made, for `who`, a process of the room's about to start; None where there is none to
+        make it in or the kernel refuses it: that process starts in yerkd's own group. One that stands is taken as it is: writing a line below
+        what a group holds makes the writer take that memory back first, with every other room waiting on the lock."""
         if self.unit is None:
             return None
         at = self.unit / f"{ROOM}{room}"

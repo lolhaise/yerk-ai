@@ -1,4 +1,5 @@
 """The budget test: every example room's context fits budgets.toml, and a planted file fails."""
+import ast
 import asyncio
 import json
 import os
@@ -111,6 +112,49 @@ def test_the_code_stays_at_or_under_its_ceiling():
     lines = sum(f.read_bytes().count(b"\n") for f in Path(context.__file__).parent.rglob("*.py"))
     assert lines <= ceiling, (f"yerk_ai/ is {lines:,} lines, over the ceiling of {ceiling:,} in budgets.toml [code]: cut, or raise the "
                               "ceiling in this change, with one dated line of why")
+
+
+# Left out of the docstring rule, since something prints or reads each whole: the settings page (config.inherit), the hooks page
+# (hooks.settings_for), `yerk docs shape --rules` (shape.py's head) and the test that the relay's head names the tests that hold it.
+READ_WHOLE = {("config.py", "inherit"), ("hooks.py", "settings_for"), ("shape.py", "its head"), ("relay/__init__.py", "its head")}
+
+
+def long_docstrings(root):
+    """The docstrings of the .py files under `root` past the rule, a line each: its place, its lines and the most it may have. Out of
+    the count: lifted/, kept as it was taken, and mcp_server.py, whose docstrings are the tools' texts as a room is sent them."""
+    out = []
+    for f in sorted(root.rglob("*.py")):
+        rel, todo = f.relative_to(root).as_posix(), [ast.parse(f.read_text())]
+        while todo and not rel.startswith("lifted/") and rel != "mcp_server.py":
+            n = todo.pop()
+            todo += [x for x in ast.iter_child_nodes(n) if isinstance(x, (ast.stmt, ast.ExceptHandler, ast.match_case))]
+            if not isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) or ast.get_docstring(n, clean=False) is None:
+                continue
+            d, name = n.body[0], getattr(n, "name", "its head")
+            lines, code = d.end_lineno - d.lineno + 1, 0 if isinstance(n, ast.Module) else n.end_lineno - d.end_lineno + d.lineno - n.lineno
+            most = 12 if isinstance(n, ast.Module) else 3 if code <= 60 else 6
+            if lines > most and (rel, name) not in READ_WHOLE:
+                out.append((rel, d.lineno, f"{rel}:{d.lineno} {name}: {lines} lines, {most} at most"))
+    return [x[2] for x in sorted(out)]
+
+
+def test_a_docstring_says_what_is_promised_and_no_more(tmp_path):
+    """A file opens with 12 lines at most, a class or a function with 3, or 6 when its code passes 60 lines. On 2026-12-26 630 of the
+    package's ran past that, 2,213 lines of how each function came to be, which a reader had to get through to find what it does."""
+    def doc(n: int) -> str:
+        return '"""' + "\n".join(["x"] * n) + '"""\n'
+
+    def fn(name: str, n: int, code: int) -> str:           # `code` lines with its def, its docstring of `n` out of the count
+        return f"def {name}():\n    {doc(n)}" + "    a = 1\n" * (code - 1)
+    (tmp_path / "at.py").write_text(doc(12) + fn("short", 3, 60) + fn("long", 6, 61))
+    (tmp_path / "over.py").write_text(doc(13) + fn("short", 4, 60) + fn("long", 7, 61) + "class C:\n    " + doc(4) + "    if 1:\n        async "
+                                      + fn("inner", 4, 2).replace("\n    ", "\n            "))
+    assert long_docstrings(tmp_path) == ["over.py:1 its head: 13 lines, 12 at most", "over.py:15 short: 4 lines, 3 at most",
+                                         "over.py:79 long: 7 lines, 6 at most", "over.py:147 C: 4 lines, 3 at most",
+                                         "over.py:153 inner: 4 lines, 3 at most"]
+    bad = long_docstrings(Path(context.__file__).parent)
+    assert not bad, ("say what it promises and no more: how it came to be goes in the commit message, a warning in a comment at the line "
+                     "it guards. In yerk_ai/:\n" + "\n".join(bad))
 
 
 def test_yerk_ais_own_tools_as_a_room_is_sent_them_fit_their_line(tmp_path):

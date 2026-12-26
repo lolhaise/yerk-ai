@@ -83,10 +83,9 @@ UNIT_MIN = 20                          # characters a line needs, past its bulle
 
 
 def units_of(body: str) -> list[tuple[str, str]]:
-    """(sha, text) per line of a chunk that gets a vector of its own (a day-log line, a bullet of a
-    fact or topic file): every line whose text past its bullet or heading marks is UNIT_MIN
-    characters or more, once per distinct text. A chunk of one line yields that line, whose sha is
-    the chunk's own, so the two share one vector."""
+    """(sha, text) per line of a chunk that gets a vector of its own (a day-log line, a bullet of a fact or topic file): every
+    line whose text past its marks is UNIT_MIN characters or more, once per distinct text. A chunk of one line yields that line,
+    whose sha is the chunk's own, so the two share one vector."""
     texts = (line.strip() for line in body.splitlines())
     return list({hashlib.sha1(t.encode()).hexdigest(): t for t in texts if len(t.lstrip("-*#> ").strip()) >= UNIT_MIN}.items())
 
@@ -241,13 +240,9 @@ def text_of(path: str) -> str:
 
 
 def chunks_of(text: str, path: str = "") -> list[tuple[int, int, str]]:
-    """(first line, last line, text) per chunk. A heading starts a chunk, a blank line past half the
-    size ends one, lines gather up to CHUNK_MAX and a longer line is cut in pieces. A chunk depends
-    only on the lines up to the one after it, so appending to a file changes its last chunk only.
-    A day log is chunked by room id, class and audience too (`lane`): a line of another lane than the chunk's starts a new one, and an
-    attachment line stays with its line (after a line cut in pieces it is a chunk of its own), so a room that may read a chunk reads all of it.
-    A lesson file (lessons.py, under a rules/ folder) is one chunk from its summary, its front matter out, since the job and scope
-    words every lesson carries there would match a search for a room's name."""
+    """(first line, last line, text) per chunk. A heading starts a chunk, a blank line past half the size ends one, lines gather up to CHUNK_MAX;
+    appending to a file changes its last chunk only. A day log is chunked by room id, class and audience too (`lane`), so a room that may read a
+    chunk reads all of it. A lesson file is one chunk from its summary, its front matter out: that would match a search for a room's name."""
     if Path(path).parent.name == "rules" and (m := LESSON.match(text)):
         lo, body = text.count("\n", 0, m.end()) + 1, text[m.end():].strip()
         return [(lo, lo + body.count("\n"), body)] if body else []
@@ -284,10 +279,9 @@ def chunks_of(text: str, path: str = "") -> list[tuple[int, int, str]]:
 
 
 def live(db: Path) -> Path:
-    """The file the index lives in now: `db` itself, or the generation its link points at (a
-    rebuild builds a new generation and swaps the link, so the path a reader opens is always
-    a whole index, old or new). SQLite names the -wal and -shm after the path it opens, so
-    every connection opens the generation's own path, never the link."""
+    """The file the index lives in now: `db` itself, or the generation its link points at (a rebuild builds a new generation and
+    swaps the link, so the path a reader opens is always a whole index). SQLite names the -wal and -shm after the path it opens,
+    so every connection opens the generation's own path, never the link."""
     return Path(os.path.realpath(db))
 
 
@@ -423,10 +417,9 @@ SWEEP_GRACE = 60.0       # seconds an old generation stays after a swap (a reade
 
 
 def rebuild(db: Path, scope: Scope) -> Path:
-    """The full reindex, on request only (L49). It builds a new generation beside the live one,
-    folds its WAL in, then swaps the link in one rename: a recall during the build reads the old
-    index, one after the swap the new, and none finds no file (run 1 deleted first: ~10 s of
-    failures). The old generation is swept after SWEEP_GRACE."""
+    """The full reindex, on request only. It builds a new generation beside the live one, folds its WAL in, then swaps the link in
+    one rename: a recall during the build reads the old index, one after the swap the new, and none finds no file. The old
+    generation is swept after SWEEP_GRACE."""
     gen = db.with_name(f"{db.stem}-{time.time_ns()}{db.suffix}")
     old = live(db)
     idx = Index(gen, scope)
@@ -502,12 +495,9 @@ def rarity(total: int, df: int) -> float:
 def search(conn: sqlite3.Connection, query: str, k: int = 6, pool: int = 80, weights: dict[str, float] | None = None,
            skip: Path | None = None, keep: Callable[[str, str], bool] | None = None, most: int = 0,
            only: Callable[[str], bool] | None = None) -> list[dict[str, Any]]:
-    """Ranked chunks for a query: any of its words (FTS5, stemmed), ordered by how much of the
-    query's weight a chunk covers (each distinct word weighted by its rarity), then by bm25.
-    `weights`, when given, gets each word's weight (recall's snippet cut reads them). No chunk under the
-    folder `skip` is a candidate, so none of them takes a place in the pool (a filter after it could leave none); with `keep`, a reader's
-    filter (path, text), the pool is the first `pool` rows it keeps in bm25 order, at most `most` past it, inside the connection's deadline.
-    `only` (path) says which files' chunks are candidates at all: asked once a file, and in the SQL, as `skip` is, by the files it kept."""
+    """Ranked chunks for a query: any of its words (FTS5, stemmed), ordered by how much of the query's weight a chunk covers (each distinct
+    word weighted by its rarity, `weights` when given), then by bm25. `keep`, a reader's filter (path, text): the pool is the first `pool`
+    rows it keeps, at most `most` past it. `skip` (a folder) and `only` (path) say which files' chunks are candidates at all."""
     if not (ts := terms(query)):
         return []
     out, args = "", [" OR ".join(f'"{t}"' for t in ts)]
@@ -623,25 +613,18 @@ MADV_POPULATE_READ = 22                # Linux 5.14: fault a range in and map it
 
 
 class Pin:
-    """The keyword tables' pages, held in RAM from inside this process. A box may drop its page cache on a clock
-    (`echo 1 > /proc/sys/vm/drop_caches`; the trimmer on the author's box does, every 2 minutes), and a keyword rank read
-    off the disk after that took 3.8 to 4.5 s against 0.15 to 0.8 s from RAM (measured 2026-10-22, PR recall-warm). A drop
-    evicts no page a process has mapped. So a pass maps the index file read-only and faults the pages of PIN_TABLES
-    (dbstat) into the mapping, and every reader of the file finds them in RAM from then on, the daemon's recall among
-    them. The writer's commits land in those same page-cache pages, so nothing held goes
-    stale. Mapped, never locked: under real memory pressure the kernel may still take a page, and the next pass maps it
-    again, where a locked page stays charged, unevictable, to whichever unit read it first (a room's, often). A
-    connection's own page cache (PRAGMA cache_size) cannot do this job: SQLite drops it whole whenever another connection
-    has committed, and the writer commits every pass. A pass runs at start, within 5 s of a writer pass that changed
-    chunks (`due`), every PIN_EVERY seconds and after a rebuild; it maps afresh and lets the last mapping go after, so a
-    page that left the tables is let go and none is unmapped in between. The descriptor stays open while this process
-    may hold a connection to the file: closing any descriptor of a file drops every POSIX lock the process holds on it,
-    SQLite's among them (sqlite.org/howtocorrupt.html 2.2). A kernel before 5.14, or a SQLite without dbstat, pins
-    nothing; one log line says which."""
+    """The keyword tables' pages, held in RAM from inside this process. A box may drop its page cache on a clock, and a keyword
+    rank read off the disk after that takes seconds; a drop evicts no page a process has mapped. So a pass maps the index file
+    read-only and faults the pages of PIN_TABLES into the mapping, and every reader of the file finds them in RAM. Mapped, never
+    locked: a locked page stays charged, unevictable, to whichever unit read it first. A pass runs at start, within 5 s of a
+    writer pass that changed chunks (`due`), every PIN_EVERY seconds and after a rebuild. A kernel before 5.14, or a SQLite
+    without dbstat, pins nothing; one log line says which."""
 
     def __init__(self, db: Path, tables: tuple[str, ...] = PIN_TABLES):
         self.db, self.tables = db, tables
         self.real: Path | None = None
+        # never closed while this process may hold a connection to the file: closing any descriptor drops every POSIX lock it holds on it,
+        # SQLite's too
         self.fd = -1                                          # the live generation's, open until close()
         self.retired: list[int] = []                          # one a rebuild moved off: closed at the next pass
         self.addr = self.size = 0                             # the last pass's mapping
@@ -794,12 +777,9 @@ def uses(code: ast.AST, own: str = "") -> set[tuple[str, str]]:
 
 
 def runs_on(tree: Path, private: Path, state: Path) -> str:
-    """What yerk-index runs on, in twelve characters: the code it loads from the package in `tree`, by its syntax, so a comment or a
-    moved line changes nothing (WHOLE; of PARTS the names those use, the names those rest on, and each statement that binds none, since it may
-    change any, a bare text aside), the lock file, and its settings as they resolve now, each inbox's class too. It says this of itself
-    in index.json (`runs`), and a deploy leaves it running while the same comes out here (deploy.stays): a start reads every vector
-    again, 22 to 25 s at 1.35 million, with keywords alone in every room meanwhile. "" when any of it does not read, so nothing is
-    ever taken for the same."""
+    """What yerk-index runs on, in twelve characters: the code it loads from the package in `tree`, by its syntax, so a comment or a moved line
+    changes nothing (WHOLE, PARTS), the lock file, and its settings as they resolve now. It says this of itself in index.json (`runs`), and a deploy
+    leaves it running while the same comes out here (deploy.stays). "" when any of it does not read, so nothing is ever taken for the same."""
     from . import memory
     try:
         src = {n: ast.parse((tree / "yerk_ai" / f"{n}.py").read_bytes()) for n in (*WHOLE, *PARTS)}

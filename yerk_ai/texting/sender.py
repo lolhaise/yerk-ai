@@ -280,12 +280,9 @@ class Sender:
             self.card(r, words.TEXTING_SENT["dry"].format(at=f"{datetime.fromtimestamp(now):%H:%M}"))
 
     def claim(self, p: Person, msg: dict[str, Any], at: float | None) -> bool:
-        """A from-me row new on the link (the intake asks): True when it is texting's own send, claiming the oldest handed,
-        unclaimed job of the thread whose window [handed - 10 s, handed + claim_seconds] holds the row's own time, a
-        tapback row only a tapback job and a text row only a text job; with none, an `unseen` one the same way, seen late
-        (J62: the bridge was away while the Mac sent it). The last part claimed, or one seen late: `sent` (a part never
-        handed stays dropped); else the next part is due a `burst_gap` draw from now (J40). A tapback is kept by its row id,
-        the one name a history gives it (`taps`)."""
+        """A from-me row new on the link (the intake asks): True when it is texting's own send, claiming the oldest handed, unclaimed job of
+        the thread whose window [handed - 10 s, handed + claim_seconds] holds the row's own time, a tapback row only a tapback job; with none,
+        an `unseen` one the same way, seen late. The last part claimed: `sent`; else the next part is due a `burst_gap` draw from now."""
         t = self.clock() if at is None else at
         jobs = [r for state in ("queued", "unseen") for r in self.ledger.texting_rows(p.key, state) if self.mode == "live"
                 and r["handed"] is not None and (r["decision"] == "react") == is_tapback(msg)
@@ -293,6 +290,7 @@ class Sender:
         if not jobs:
             return False
         r = min(jobs, key=lambda r: (r["state"] != "queued", float(r["handed"])))
+        # a tapback by its row id, the one name a history gives it (`taps`)
         rid, got = int(r["id"]), ",".join([*gs_of(r, "claimed"), str((msg.get("id") if is_tapback(msg) else msg.get("guid")) or "")])
         if (n := len(got.split(","))) >= parts(r) or r["state"] == "unseen":
             self.ledger.texting_set(rid, claimed=got, state="sent",

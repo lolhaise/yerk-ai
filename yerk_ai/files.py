@@ -129,11 +129,9 @@ def fit(lines: Iterable[str], cap: int, secs: float = 0) -> list[str]:
 
 
 def write(room: str, path: Path, tz: tzinfo, cap: int = 0, whole: bool = False, root: Path | None = None) -> Path:
-    """The text beside a workbook or a PDF: its header (pictures.header from FILE_HEAD, then what it holds), then its lines
-    cut at `cap` and `secs` (budgets.toml [files]), or `whole` (an uncapped install) all of them, however long the read; a PDF
-    with no text on any page, or a file that does not open, its header alone. `root`, a room's own folder the file is
-    below: read and written through its folder pinned from there (nolink), the file opened O_NOFOLLOW, so a folder swapped
-    for a link after the listing reads nothing outside (Linked, raised as a write through one is)."""
+    """The text beside a workbook or a PDF: its header (pictures.header from FILE_HEAD, then what it holds), then its lines cut at `cap` and `secs`
+    (budgets.toml [files]), or `whole` (an uncapped install) all of them; one with no text, or that does not open, its header alone. `root`, a room's
+    own folder the file is below: read and written through its folder pinned from there (nolink), so one swapped for a link reads nothing outside."""
     sort, conf = kind(path), budgets()["files"]
     try:
         with contextlib.ExitStack() as held:

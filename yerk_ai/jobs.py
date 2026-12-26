@@ -1,40 +1,13 @@
-"""Scheduled jobs: what jobs.toml in the private folder lists, run at its times through systemd timers, from one file and one scheduler.
+"""Scheduled jobs: what jobs.toml in the private folder lists, run at its times through systemd timers, from one file and one scheduler. `yerk jobs
+sync` turns the file into one systemd user timer and service per job and reads each next fire back; KEYS describes every key.
 
-Every job is a table in the private folder's jobs.toml (an example with placeholder values is
-examples/private/jobs.toml; KEYS below describes every key in plain words, and `yerk explain jobs`
-prints them). `yerk jobs sync` turns the file into one systemd user timer and service per job,
-idempotently: an unchanged job is left alone, a changed one is rewritten and restarted, a removed
-one is disabled and its files go. It prints the diff, then reads every next fire time back from
-systemd and prints that; a job that cannot be scheduled is named with why. `yerk jobs list` is the
-read-back alone. The units outlive the daemon, and a timer's Persistent=true fires a run missed
-while the box was down, once, on return (DESIGN 7; decisions 15 and 16).
-
-Two schedule kinds: `schedule` (a systemd calendar line, such as `Mon 10:00`) with `tz` (an IANA name);
-`at` (one time with tz, removed from the file after it fires). A cron line is refused with the calendar line for it.
-
-Three timed job kinds. A script job runs its `command` inside the unit under an account-free environment
-(no account token, no Claude Code variables) with the job's cap, then hands the result to the
-running daemon, which delivers by the cron-wrap rule: exit 0 with output posts the output to the
-room, exit 0 with nothing posts nothing, a failure or a timeout posts one alert line to the machine
-room (rooms.toml role = "machine"), else the ops room (yerkd.toml [jobs] ops_room), else the job's
-room. An agent job is a worker (workers.py): the
-`message` is its brief, the job's account, cap, model and thinking level apply, its card is in the job's room, and when
-it ends its last message is told by the room's own session; a last message of exactly NO_REPLY is
-silence. Its worker has a shell, files and the web, and of the room's own tools only the add-ons the room gives every worker (rooms.toml
-worker_addons), the ones its `addons` names, checked against the room when it is booked and at each sync that can read the rooms file, and recall
-and read_memory where [workers] yerk_tools gives workers those; never send, text or email. A note runs nothing: when it is due, its room's own
-session is told `[reminder NAME due]` and its `message` in a harness turn, its own or one with others that waited, and says it in its voice (no
-worker, shell, account or cap).
-`deliver = "silent"` keeps a job's output and relay out of the room (the ledger has them);
-a failure still alerts. Every run is a row in the ledger's job_runs table: the job, when it was
-planned and when it fired, how it ended, what was delivered or why nothing was. What a run printed is in its folder,
-<state>/jobs/NAME/<when>/; a script's run that ended well and said nothing leaves its row and no folder (quiet, cleared).
-
-The `schedule` tool (in every room) and `yerk schedule` add a one-shot or a recurring job, remove
-one, or list them: they write the jobs file and sync, and answer with the next fire time read back
-from systemd. A missing tz is the room's configured one, never UTC by accident. A room that is not the
-owner's keeps its own notes and nothing else (Jobs.notes), since every other kind runs as the owner.
-"""
+- A script job runs its `command` inside the unit under an account-free environment, then hands the result to the daemon: exit 0 with output is
+  posted, exit 0 with nothing posts nothing, a failure is one alert line in the machine room, else [jobs] ops_room, else the job's room.
+- An agent job is a worker (workers.py), its `message` the brief. A note runs nothing: its room's own session is told its text when it is due.
+- Every run is a row in the ledger's job_runs table; what it printed is in <state>/jobs/NAME/<when>/. `deliver = "silent"` keeps its output out of
+  the room; a failure still alerts.
+- A missing tz is the room's configured one, never UTC by accident. A room that is not the owner's keeps its own notes and nothing else (Jobs.notes),
+  since every other kind runs as the owner."""
 from __future__ import annotations
 
 import os
@@ -481,10 +454,9 @@ def table_of(path: Path, name: str, text: str | None = None) -> str:
 
 def remove(path: Path, name: str, mine: Callable[[], bool] | None = None, after: Callable[[], Any] | None = None,
            table: str | None = None) -> bool:
-    """Drop [jobs.NAME] from the file; False when it is not there, or when `mine` (read under the file's lock, before the
-    rewrite) says the job there is not the caller's (a run's one-shot end: its own taking alone), or when `table` (that
-    run's table as it fired, table_of) is not the file's now: edited by hand since, by its content, it stays. `after`, run
-    under the same lock once it is out (its taking ended): no add of the name comes between the removal and the end."""
+    """Drop [jobs.NAME] from the file; False when it is not there, when `mine` (read under the file's lock) says the job there is
+    not the caller's, or when `table` (a run's table as it fired) is not the file's now: edited by hand since, it stays. `after`,
+    run under the same lock once it is out: no add of the name comes between the removal and the end."""
     with locked(path):
         text = path.read_text() if path.is_file() else ""
         if (span := _span(text, name)) is None or (mine is not None and not mine()) or (table is not None and table_of(path, name, text) != table):
@@ -824,11 +796,9 @@ def phone(text: str) -> str:
 
 
 def status_lines(path: Path, units: Systemd, now: float | None = None) -> list[str]:
-    """`yerk status`: one line per job, state first and phone width: a green dot and how long until
-    its next fire (from systemd, never from memory), an orange one for a one-shot whose run is going,
-    a white dot for a job with no timer, a red dot for one that cannot be scheduled or a timer with
-    no job. The detail (times, zones, why) is `yerk jobs list`. An unreadable timer list is said,
-    never shown as empty."""
+    """`yerk status`: one line per job, state first and phone width: a green dot and how long until its next fire (from systemd,
+    never from memory), an orange one for a one-shot whose run is going, a white dot for a job with no timer, a red dot for one
+    that cannot be scheduled or a timer with no job. An unreadable timer list is said, never shown as empty."""
     now = time.time() if now is None else now
     jobs, errors = load(path, now)
     try:
@@ -873,15 +843,14 @@ def told_id(run: dict[str, Any]) -> str:
 
 
 def stamp(state: Path, name: str, room: str, made: str | None, gen: str = "") -> None:
-    """Who job `name` was set for in `room` (config.audience), kept by the code when it is added (schedule_add) or, set
-    before this was kept, once at a start (Jobs.stamp_all): in the job's own folder of the state folder (0600), never in the
-    jobs file (the owner's) and never from a request. Its tell and its fire compare it with who the room answers then. It
-    holds the taking it was written for (`gen`, take), and is read for no other (stamped). `made` None: the name's stamp
-    removed, for every room (its taking ended: end)."""
+    """Who job `name` was set for in `room` (config.audience), kept by the code when it is added or, set before this was kept,
+    once at a start; its tell and its fire compare it with who the room answers then. It holds the taking it was written for
+    (`gen`, take), and is read for no other. `made` None: the name's stamp removed, for every room."""
     if made is None:
         (state / "jobs" / name / MADE).unlink(missing_ok=True)
         return
     (d := state / "jobs" / name).mkdir(parents=True, exist_ok=True)
+    # in the job's own folder of the state folder, never in the jobs file (the owner's) and never from a request
     write_private(d / MADE, json.dumps({"room": room, "audience": made, "generation": gen}))
 
 
@@ -898,13 +867,9 @@ def stamped(state: Path, name: str, room: str, gen: str | None = None) -> str:
 
 
 def take(state: Path, name: str, job: Job, gen: str = "") -> str:
-    """A new taking of job `name`: a generation no earlier taking of the name had (64 random bits), kept in the job's own folder
-    of the state folder (0600), never in the jobs file (the owner's), with the fingerprint of the job it is taken for (`job`, as
-    the file holds it: held). Written by every road that puts a job in the file: schedule_add before the job is in it, apply as
-    a job set by hand gets its timer or one's content changed, at a start for a job with none or with other content (Jobs.stamp_all),
-    and by a run's making for a name with none kept or whose taking holds other content (an edit in place no sync or start met).
-    A run keeps the one it was made of (generation_of). `gen`: that taking kept, its fingerprint given (the first start's pass
-    over a taking from before takings held one)."""
+    """A new taking of job `name`: a generation no earlier taking of the name had, with the fingerprint of the job it is taken
+    for, kept in the job's own folder of the state folder. Written by every road that puts a job in the file or finds other
+    content there. A run keeps the one it was made of (generation_of). `gen`: that taking kept, its fingerprint given."""
     (d := state / "jobs" / name).mkdir(parents=True, exist_ok=True)
     write_private(d / TAKEN, json.dumps({"generation": (made := gen or secrets.token_hex(8)), "job": fingerprint(job)}))
     return made
@@ -912,10 +877,8 @@ def take(state: Path, name: str, job: Job, gen: str = "") -> str:
 
 def fingerprint(job: Job) -> str:
     """What a taking holds of the job it was taken for: the first 16 hex of SHA-256 over the job's CONTENT in one fixed form, its
-    kind, room and what it runs or says (the brief, message or command, where its words go, its cap, account, model, thinking
-    level, add-ons, a watch's wakes, a line on its account's week, a card it keeps and a start at once), never its name or its time (schedule, one time,
-    zone): a job only re-timed is the same. A key of LATER counts only when it is not its default (Job's own), so a job without it
-    holds what it held before the key."""
+    kind, room and what it runs or says, never its name or its time: a job only re-timed is the same. A key of LATER counts only
+    when it is not its default, so a job without it holds what it held before the key."""
     counted = [k for k in CONTENT if k not in LATER or getattr(job, k) != getattr(Job, k)]
     return hashlib.sha256(json.dumps([[k, getattr(job, k)] for k in counted]).encode()).hexdigest()[:16]
 
@@ -931,10 +894,9 @@ def taken(state: Path, name: str) -> str:
 
 
 def end(state: Path, name: str) -> bool:
-    """The taking of job `name` ended, its job out of the jobs file (schedule_remove, apply's removed units, a one-shot's own
-    end in run, the owner's stop of a one-shot, an add taken out again): its note (jobrun.leave), its generation, then its stamps for
-    every room, removed, so taken and stamped answer "" until a new taking writes its own, and a run of it finds no job of its taking.
-    False (logged) when they could not be removed: a stamp left is read for no later taking (stamped)."""
+    """The taking of job `name` ended, its job out of the jobs file: its note (jobrun.leave), its generation, then its stamps for
+    every room, removed, so taken and stamped answer "" until a new taking writes its own, and a run of it finds no job of its
+    taking. False (logged) when they could not be removed: a stamp left is read for no later taking."""
     try:
         for x in (jobrun.NOTE, TAKEN):
             (state / "jobs" / name / x).unlink(missing_ok=True)
@@ -979,10 +941,9 @@ def card_of(run: dict[str, Any]) -> bool:
 
 def post_control(state: Path, payload: dict[str, Any], timeout: float = 120, worker: bool = False, path: str = "control",
                  token_file: str = "") -> dict[str, Any]:
-    """One POST to the running daemon's /control (or /status) under the install's secret (a worker's own
-    server: the worker secret, reads only; a people room's worker's, the token in `token_file`, its room's
-    reads only); OSError when no daemon runs on this state folder. yerkd.json names the secret files by
-    path, never by value."""
+    """One POST to the running daemon's /control (or /status) under the install's secret (a worker's own server: the worker
+    secret, reads only; a people room's worker's, the token in `token_file`, its room's reads only); OSError when no daemon runs
+    on this state folder. yerkd.json names the secret files by path, never by value."""
     from .config import SECRET_HEADER, read_secret
     st = json.loads((state / "yerkd.json").read_text())
     if not worker:                   # a hidden worker's own list of processes holds no other: the connection says whether one runs
@@ -1148,11 +1109,9 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
                  model: str = "", effort: str = "", models: dict[str, str] | None = None, addons: Collection[str] = (),
                  room_conf: dict[str, Any] | None = None, wakes: int = 0, made: str = "", week_under: int | None = None,
                  card: bool = False, now: bool = False) -> dict[str, Any]:
-    """Write the job to the file, sync, and answer with the next fire time read back from systemd;
-    a job systemd will not schedule is taken out of the file again. A note longer than `note_chars` is refused, and so is
-    a `model` off the install's list (`models`, alias = full id), an alias kept as its lowercase name so the job follows the list,
-    and an agent job's `addons` its room (`room_conf`) cannot give its worker, before anything is written. `made`: who the
-    caller's code says the job is set for (stamp), kept once the job is in the file and before its timer is."""
+    """Write the job to the file, sync, and answer with the next fire time read back from systemd; a job systemd will not schedule is
+    taken out of the file again. A note longer than `note_chars`, a `model` off the install's list and an agent job's `addons` its room
+    cannot give its worker are refused before anything is written. `made`: who the caller's code says the job is set for (stamp)."""
     name, low, effort = name.strip().lower(), model.strip().lower(), effort.strip().lower()
     model = low if low in (models or {}) else model.strip()
     if kind == "note" and len(what) > note_chars:
@@ -1398,14 +1357,9 @@ class Jobs:
         return self.read[1]
 
     def stamp_all(self) -> None:
-        """At a start: each job of the file with none kept for its room (set before stamps were kept, or written in by hand) is
-        stamped once with who its room answers now, never read from the conf again: a later change holds it as any. A stamp
-        from before stamps kept their taking is given the name's taking once while the file holds the name as a job for its
-        room (its audience as it was). A taking is judged by what it holds: one from before takings held a fingerprint is given
-        its job's once, unless its stamp is of another room (then a new taking); one that holds another job's (its name set again
-        with other content while no taking was kept: a rollback) is a new taking. The taking of a name the file does not hold
-        (in error is held) ends. Each recurring script's note is left as its own run leaves it (noted): a deploy changes the code
-        every note stands on, and without this the minute after it is a whole run of each at once."""
+        """At a start: each job of the file with no taking or no stamp is given one, stamped with who its room answers now; a taking that holds another
+        job's content ends and a new one begins; the taking of a name the file does not hold ends. Each recurring script's note is left as its own run
+        leaves it (noted): a deploy changes the code every note stands on, and the minute after it would be a whole run of each at once."""
         at, tables = jobrun.mark(self.path), dict[str, str]()
         jobs, errors = load(self.path, now=0)
         with suppress(OSError, ValueError, LookupError, AttributeError):
@@ -1451,10 +1405,9 @@ class Jobs:
             self.ledger.job_run_taken(int(r["id"]), taken(self.state, name) if job else "", job.cap if job else 0.0, job.tz if job else "")
 
     def job_of(self, run: dict[str, Any]) -> Job | None:
-        """The jobs file's job by the run's name while it is still a job of the run's kind for the run's room: its schedule, cap,
-        wakes and clock (how often and how long). Where and how the run's words go is read from the run alone (its room,
-        made_of, deliver_of); None when the name left the file or is another kind's or room's now, or when its taking holds other
-        content than the file's job (edited in place since it was taken: no run is handed new content under an earlier taking)."""
+        """The jobs file's job by the run's name while it is still a job of the run's kind for the run's room: its schedule, cap, wakes
+        and clock. Where and how the run's words go is read from the run alone. None when the name left the file or is another kind's or
+        room's now, or when its taking holds other content: no run is handed new content under an earlier taking."""
         name, table = str(run["job"]), self.scripts() if run["kind"] == "script" else self.jobs()    # the file first, then its taking: a new taking
         job = table.get(name)                                                                       # is kept before
         if job is None or (job.kind, job.room) != (run["kind"], run["room"]) or held(self.state, name) not in ("", fingerprint(job)):
@@ -1491,14 +1444,9 @@ class Jobs:
         return {"ok": False, "error": f"no action {action!r}; actions: add, remove, list, sync, stop"}
 
     async def notes(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
-        """The schedule tool in a room that is not the owner's. A note runs nothing as the owner (its room is told
-        its text when due), so the room adds, lists and removes its own notes; any other kind runs as the owner, so
-        it, and a job for another room, get the line that says what the room can do instead. No answer names
-        another job (decision 44): the list is the room's notes alone and the sync's diff is left out. A missing kind
-        is a note; the room keeps [jobs] room_notes at most and adds room_note_burst per room_note_minutes (CONF). Its own
-        notes are those set for the audience its calling session and the room answer now (shown): no other is listed,
-        named, counted or removed here, and an add by another job's name is told the name is taken, never whose it is;
-        the add-rate window counts the adds of sessions made for the calling session's audience alone."""
+        """The schedule tool in a room that is not the owner's: it adds, lists and removes its own notes, since a note runs nothing as the owner;
+        any other kind, and a job for another room, get the line that says what the room can do instead. Its own notes are those set for who its
+        calling session and the room answer now (shown); it keeps [jobs] room_notes at most and adds room_note_burst per room_note_minutes."""
         action, name = str(req.get("action", "")), str(req.get("name", "")).strip().lower()
         session = self.workers.calling(room)          # read once at the call: the list, the remove, the cap, the window
         kind, mine = str(req.get("kind") or "note"), self.shown(room, session)
@@ -1510,7 +1458,7 @@ class Jobs:
         if (add := action == "add" and kind == "note" and str(req.get("room") or room) == room):
             most, every = int(self.conf.get("room_notes", ROOM_NOTES)), float(self.conf.get("room_note_minutes", ROOM_NOTE_MINUTES))
             if name not in mine and name in self.jobs():    # another's job by that name: said taken, never as a job
-                return {"ok": False, "line": words.NOTE_NAME_TAKEN}
+                return {"ok": False, "line": words.NOTE_NAME_TAKEN}  # told the name is taken, never whose it is: no answer here names another job
             if len(mine) >= most:
                 return {"ok": False, "line": words.NOTES_FULL.format(most=most)}
             burst, now = max(1, int(self.conf.get("room_note_burst", ROOM_NOTE_BURST))), time.time()
@@ -1528,11 +1476,9 @@ class Jobs:
         return {"ok": False, "line": words.JOBS_OWNER_ONLY}
 
     def shown(self, room: str, session: str) -> set[str]:
-        """The notes `room`'s tool lists, names, counts and removes: each one's stamp (stamped) answering BOTH the session that
-        calls it (`session`: Workers.calling, read once by `notes`) AND who the room answers now (Workers.answering), the stricter, as
-        Workers.withheld reads a report for that tool. One with no stamp counts as the owner's (engine.answers), so no room
-        that answers others is shown one, nor one whose taking holds other content than the note (its message edited in place,
-        with no sync and no start since). The rest stay in the jobs file with their stamps, the owner's to see."""
+        """The notes `room`'s tool lists, names, counts and removes: each one's stamp answering BOTH the session that calls it (`session`) AND
+        who the room answers now, the stricter. One with no stamp counts as the owner's (engine.answers), so no room that answers others is
+        shown one, nor one whose taking holds other content than the note. The rest stay in the jobs file, the owner's to see."""
         now = self.workers.answering(room)
         return {n for n, j in self.jobs().items() if (j.kind, j.room) == ("note", room) and held(self.state, n) in ("", fingerprint(j))
                 and answers(had := stamped(self.state, n, room), session) and answers(had, now)}
@@ -1589,15 +1535,9 @@ class Jobs:
 
     # the runner's hand-offs
     async def fire(self, name: str, run_id: int, job: Job | None = None) -> dict[str, Any]:
-        """A run the runner made, fired: a note's told from the run's own record (tell); an agent job's worker started in the run's
-        room only while the room answers the stamp the run was made with (made_of), its definition the job's while the name still
-        holds a job of the run's kind for that room (job_of; retry gives the one kept in the run's folder). In a room whose privacy
-        is not the owner's, the worker is that room's own people worker (Workers.start's walls), one at a time, and none where the
-        daemon's test (people) says the room has no walls of its own. A job with a line on its account's week (week_under) starts
-        only on an account whose week reads under it (under_line), else its run is held; its run names its worker before any
-        launch of it, where the line is read again (launch_line), and a launch held there is the same hold, never a failure.
-        A job marked `now` hands its worker's start that word (Workers.start's `now`): past the hold and its account's line, on
-        the account its week's line picked when it has one (`stay`), with nothing more posted than its card."""
+        """A run the runner made, fired: a note's told from the run's own record (tell); an agent job's worker started in the run's room only while the
+        room answers the stamp the run was made with (made_of), its definition the job's while the name still holds one of the run's kind for that room
+        (job_of). In a room with people the worker is that room's own people worker. A job marked `now` hands its worker's start that word."""
         if (run := self.ledger.job_run_get(run_id)) is None:
             return {"ok": False, "error": f"no run {run_id}"}
         if run["kind"] == "note":
@@ -1652,9 +1592,8 @@ class Jobs:
 
     async def under_line(self, job: Job, run_id: int, room: str, model: str, people: bool) -> str | None:
         """The account a run of a job with a line (week_under) starts on: the job's own, else the first in the start's own order
-        (Workers.accounts_for) whose week reads under the line (week); the job's own where no such account is known (the start
-        refuses it in its own words).
-        None where none does: the run is held (hold), its next fire tries again, a one-shot is spent."""
+        (Workers.accounts_for) whose week reads under the line; the job's own where no such account is known (the start refuses it
+        in its own words). None where none does: the run is held, its next fire tries again, a one-shot is spent."""
         now, named = time.time(), [a for a in self.workers.accounts if a.name == job.account]
         if not (order := named if job.account else self.workers.accounts_for(room, model, people)):
             return job.account
@@ -1665,16 +1604,10 @@ class Jobs:
         return None
 
     async def launch_line(self, row: dict[str, Any]) -> str:
-        """Workers' launch hook (Workers.launches), on every road to a worker's unit: a job's worker starts only while the account
-        on its row reads under every line (week_under) that applies, the lowest, read again now by the fire's own reading (week):
-        its run's own, kept on its row when jobs.run made it (the line it fired under), and that of the jobs file's job of its
-        name, kind and room now, if any, whatever its taking (edited in place or set again). All of it is read from what a restart
-        keeps (its row's job, the run naming it, the run's row, the jobs file), never from memory nor from its own folder, so a
-        run whose job left the file (a one-shot jobs.run took out once its start answered, a job removed) or changed while it
-        waited, or whose jobs file does not parse (its own line alone then), is read as any. "": it starts. Else its run is held
-        as at the fire (hold, one streak with the fire's) and the hold's words come back: no unit. A run with no line of its own
-        while the jobs file does not parse is held too, in words of its own (JOB_FILE_UNREAD): a line the owner just wrote there
-        cannot be read. A worker of no job, or with no line on its run nor on such a job, starts as before."""
+        """Workers' launch hook, on every road to a worker's unit: a job's worker starts only while the account on its row reads under every line
+        (week_under) that applies, read again now: its run's own, and that of the jobs file's job of its name, kind and room. "": it starts. Else its
+        run is held as at the fire (hold), whose words come back: no unit. So is one with no line of its own while the jobs file does not parse."""
+        # all of it from what a restart keeps, never from memory nor from the worker's own folder
         if not row.get("job") or (run := self.ledger.job_run_for_worker(str(row["id"]))) is None:
             return ""
         found, errors = load(self.path, now=0)
@@ -1693,14 +1626,9 @@ class Jobs:
 
     async def hold(self, job: Job | None, run_id: int, acct: Account, week: dict[str, Any] | None, now: float, line: float,
                    unread: bool = False) -> str:
-        """A run its line holds, at the fire (under_line) or at its worker's launch (launch_line): its row ends "not run", "did
-        not start", the hold's words its delivery; one line to the machine room (alert, the owner's alone) unless the job's run
-        before it, of its taking, was held for the same reason, at either (once a streak, one streak). Its name and room are the
-        run's own; `line` is the line that held it (the lowest that applies); `job` the jobs file's job of its name, kind and room
-        now, whose next fire is its next try, None for none (a spent one-shot, a job removed or set again for another room or
-        kind, a file that does not parse): then it is said that it is not tried again, as of a one-shot that is the run's own (the
-        file holds the one it fired, or none); a one-shot set again or edited since is told by its own next fire. `unread`: held as
-        the jobs file does not parse (launch_line), so no line of it is known; its next try is its next fire. Its words, returned."""
+        """A run its line holds, at the fire (under_line) or at its worker's launch (launch_line): its row ends "not run", the hold's words its
+        delivery, returned; one line to the machine room once a streak. `line`: the one that held it; `job`: the jobs file's job of its name, kind and
+        room now, whose next fire is its next try, None for none: then it is said that it is not tried again. `unread`: the jobs file does not parse."""
         run = self.ledger.job_run_get(run_id) or {}
         name, room = str(run.get("job") or ""), str(run.get("room") or "")
         held, gen = words.JOB_FILE_UNREAD if unread else words.JOB_WEEK_NONE if week is None else words.JOB_WEEK_PAST, generation_of(run)
@@ -1732,22 +1660,16 @@ class Jobs:
         return wk
 
     def tell(self, run: dict[str, Any]) -> dict[str, Any]:
-        """A note is due, or a watch found something (a script job with deliver = "tell" whose run had output): its room's
-        own session is told the text the runner kept in the run's folder (the note's message, the script's stdout), in a
-        harness turn once the room is idle (as a job worker's result is), with the others that waited by then (Workers.together),
-        and says it in its voice. The run reads undelivered until that turn ends, so a restart before then has it told at the next start (reattach). Its job
-        set for others than the room answers now (its stamp; none kept, in a room not the owner's alone): the room is told the
-        note's or the watch's own held line alone and the run reads held, its text left in the run's folder for the owner.
-        Told, the turn carries that stamp (`made`), so the room's write holds it from a session made for others, the same line.
-        One whose telling a restart cut (its row's cut_turn) ends with what was cut, for the session that was cut alone (cuts.of).
-        The stamp, the room, the delivery and the card (`card`: the turn, ended silent, keeps it) are the run's own (made_of,
-        deliver_of, card_of), never read by its job's name; a held line is owed to the room, so its turn keeps its card."""
+        """A note is due, or a watch found something: its room's own session is told the text kept in the run's folder, in a harness turn once the
+        room is idle, with the others that waited (Workers.together). The run reads undelivered until that turn ends, so a restart before then has
+        it told again. Its job set for others than the room answers now: the room is told the held line alone, the text left for the owner."""
         rid, room, note, mid, deliver = int(run["id"]), str(run["room"]), run["kind"] == "note", told_id(run), deliver_of(run)
         done = {"ended": time.time(), "exit": "done", "result": "note"} if note else {}     # a script's own end stays
         if deliver == "silent" or room not in self.rooms:
             why = "silent (deliver = silent)" if deliver == "silent" else f"skipped: no room {room!r} in this daemon"
             self.ledger.job_run_set(rid, **done, delivery=why)
             return {"ok": True, "run": rid}
+        # the run's own stamp, room and delivery, never read by its job's name
         line, had = words.NOTE_HELD if note else words.FOUND_HELD, made_of(run)
         if held := not answers(had, self.workers.answering(room)):
             text = line
@@ -1778,11 +1700,9 @@ class Jobs:
         return {"ok": True, "run": rid, "inbound": mid, **({"held": True} if held else {})}
 
     def found(self, job: Job | None, run: dict[str, Any]) -> dict[str, Any]:
-        """A watch's run had output: told now when its room was told fewer than the job's `wakes` times in the last hour
-        (the told runs of job_runs, never a file its script could write) and none of its findings waits; else held, its
-        output in its run's folder, until the hour allows (release). The wakes and the findings waiting are those of the run's
-        own taking of the name (generation_of), never another's; a run whose taking left the file: its own, the default wakes;
-        a run of no taking is told alone (no wakes or findings are its own)."""
+        """A watch's run had output: told now when its room was told fewer than the job's `wakes` times in the last hour (the told runs of job_runs,
+        never a file its script could write) and none of its findings waits; else held, its output in its run's folder, until the hour allows
+        (release). The wakes and the findings are those of the run's own taking of the name, never another's; a run of no taking is told alone."""
         if (gen := generation_of(run)) == "" or gen is None and job is None:   # of no taking, or from before with its job gone
             return self.tell(run)
         name, wakes = str(run["job"]), job.wakes if job else WAKES
@@ -1881,11 +1801,9 @@ class Jobs:
         return {"ok": True, "run": run_id, "result": result, "delivery": delivery, "message_ids": ids}
 
     async def post(self, run: dict[str, Any], text: str, key: str, what: str = "output") -> list[str] | None:
-        """A run's output into its own room through the gate (`_channel`) with the stamp the run was made with: None when it is
-        held from there, nothing posted; else the post's ids, none when the room has no channel or the post failed. The gate's
-        comparison goes with the post (post_check, under its key): made on the channel's loop right before each send, and kept
-        on its rows as the run's stamp, so a redelivery after a restart compares that stamp (Room.fits_kept); a difference
-        there posts none of it and reads as held."""
+        """A run's output into its own room through the gate (`_channel`) with the stamp the run was made with: None when it is held
+        from there, nothing posted; else the post's ids, none when the room has no channel or the post failed. The gate's comparison
+        goes with the post (post_check), and is kept on its rows, so a redelivery after a restart compares that stamp."""
         room, made = str(run["room"]), made_of(run)
         if (got := self._channel(made, room, what, str(run["job"])))[0]:
             return None
@@ -1914,17 +1832,15 @@ class Jobs:
 
     def reaches(self, made: str, room: str) -> bool:
         """The runner's one gate: whether a run's words or its job's name may reach `room` now, given the stamp the run was made
-        with (made_of: "" for none, and for the daemon's own lines). The room answers the owner alone, or that stamp answers
-        who it answers now, read here at each post, never kept; none passes only where the room answers the owner alone, as
-        `tell` reads it. It takes the run's stamp, never a name: a name can change hands after the run was made."""
+        with (made_of, "" for none): the room answers the owner alone, or that stamp answers who it answers now, read here at each
+        post, never kept. It takes the run's stamp, never a name: a name can change hands after the run was made."""
         now = self.workers.answering(room)
         return now == OWNER_AUDIENCE or answers(made, now)
 
     def _channel(self, made: str, room: str, what: str, name: str = "") -> tuple[bool, Any]:
         """(held, channel): `room`'s channel for a run's `what` (its output, an alert, an edit of one) by the stamp it was made
         with, handed back only once `reaches` lets it there; held, none and the log says so (`name`, its job's, for the log
-        alone). post, alert and edit reach a channel through this alone, and alert_room reads which rooms have one by name
-        (tests/test_audience.py reads jobs.py for it)."""
+        alone). post, alert and edit reach a channel through this alone (tests/test_audience.py reads jobs.py for it)."""
         if not self.reaches(made, room):
             log.warning("job %s: its %s not said in %s, a room that answers others than it was set for", name or "-", what, room)
             return True, None
@@ -1936,10 +1852,9 @@ class Jobs:
         return (machine or [self.ops_room if self.ops_room in self.channels else room])[0]
 
     def streak(self, name: str, gen: str | None, run_id: int, result: str = "") -> list[dict[str, Any]]:
-        """The job's failed runs just before run `run_id` with `result` ("": the newest one's own), alerted by one post, newest first (J2): the
-        ended runs of its own taking of the name (`gen`; none for a run of no taking), a stopped one passed over, until one differs. Read only as
-        far as that (paged), so a good run after a good one looks at the last few and never at all its job ran; rows are the only state, so it
-        holds across a restart."""
+        """The job's failed runs just before run `run_id` with `result` ("": the newest one's own), alerted by one post, newest
+        first: the ended runs of its own taking of the name (`gen`), a stopped one passed over, until one differs. Read only as
+        far as that (paged), never at all its job ran; rows are the only state, so it holds across a restart."""
         out: list[dict[str, Any]] = []
         for r in ended(paged(self.ledger.job_runs, job=name, before=run_id, **by_taking(gen))) if gen != "" else ():
             if not (failure(r) and r["delivery"] == "alert" and r["message_ids"] and r["result"] == (result or r["result"])) or \
@@ -1950,10 +1865,9 @@ class Jobs:
         return out
 
     async def edit(self, run_id: int, rows: list[dict[str, Any]], text: str, what: str = "streak edit", room: str = "") -> bool:
-        """The alert post of `rows` edited where run `run_id`'s alert goes (its own room's, from its record; `room`'s for a line
-        of no run, as alert takes it), only where the gate lets both the run whose post it edits (rows[0], which carries its ids)
-        and run `run_id` there, each by the stamp it was made with; False when it cannot be (held, no edit_post, deleted,
-        refused): the post is left as it is."""
+        """The alert post of `rows` edited where run `run_id`'s alert goes (`room`'s for a line of no run), only where the gate
+        lets both the run whose post it edits (rows[0]) and run `run_id` there, each by the stamp it was made with; False when it
+        cannot be (held, no edit_post, deleted, refused): the post is left as it is."""
         run, name = self.ledger.job_run_get(run_id) or {}, str(rows[0]["job"])
         target = self.alert_room(str(run.get("room") or room))
         if self._channel(made_of(rows[0]), target, what, name)[0]:
@@ -2009,14 +1923,10 @@ class Jobs:
         return False
 
     async def alert(self, job: Job | None, line: str, run_id: int, room: str = "", owners: bool = False, key: str = "", most: int = ALERT_MAX) -> list[str]:
-        """One line to the machine room (rooms.toml role = "machine"), else [jobs] ops_room, else run `run_id`'s own room (`room`
-        for a line of no run), only where the gate lets the run there by the stamp it was made with (`_channel`, made_of; a
-        line of no run has none); `owners`: the owner's alone, said only where it lands in an owner room, never in a room with
-        people (the log has it then). Where a run's alert goes is read from the run, never from `job` or its name. `key`: the one
-        a line asked for again goes out under each time (a worker's problem's, Yerkd.worker_problem), so it is one post; what the
-        room refuses of it is raised, for its caller to try again, and [] says there is no room to say it in. `most`: the characters of it
-        that are posted, more where its caller measured a second line of its own (Pipeline.live)."""
-        run = self.ledger.job_run_get(run_id) if run_id else None
+        """One line to the machine room, else [jobs] ops_room, else run `run_id`'s own room (`room` for a line of no run), only where the gate lets the
+        run there by its stamp (`_channel`); `owners`: only where it lands in an owner room. `key`: a line asked for again goes out under it each time,
+        so it is one post; what the room refuses of it is raised. [] says there is no room to say it in. `most`: the characters posted."""
+        run = self.ledger.job_run_get(run_id) if run_id else None  # where a run's alert goes is read from the run, never from `job` or its name
         target = self.alert_room(str(run["room"]) if run else room)
         if owners and str(self.room_confs.get(target, {}).get("privacy", "owner")) != "owner":
             log.warning("jobs: not said in %s, a room that is not the owner's: %s", target, line)
@@ -2113,11 +2023,9 @@ class Jobs:
         await self.fire(name, rid, job)
 
     async def reattach(self) -> None:
-        """After a daemon start: a script run that ended while no daemon was up is delivered late (a watch's: its result
-        now, as it would have been then); a note that fired then, or a note or a watch's finding whose turn the restart
-        cut, is told now, unless its reply was in the room already. A script run with no end past its unit's limit was
-        cut mid-run (the limit, or any stop): it is closed and alerts as a failed run does. No room's line goes on before all of it is
-        back, so a turn the restart cut is the first and the rest goes together (Workers.cut_first, together)."""
+        """After a daemon start: a script run that ended while no daemon was up is delivered late; a note or a finding that fired
+        then, or whose turn the restart cut, is told now, unless its reply was in the room already; a script run with no end past
+        its unit's limit is closed and alerts as a failed run does. No room's line goes on before all of it is back."""
         self.workers.filling = True
         try:
             await self.put_back()

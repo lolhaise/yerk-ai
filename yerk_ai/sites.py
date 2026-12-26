@@ -1,21 +1,14 @@
-"""The keeper for outside sites: one keeper per outside site family on this connection (`yerk sites`).
+"""The keeper for outside sites: one keeper per outside site family on this connection (`yerk sites`). A family is every host one wall stands in front of.
 
-The rule: a family is every host one wall stands in front of. Every batch asks the keeper once before it starts (`ask`);
-a 429 or a challenge page met from this connection by any caller pauses that family for every caller until a time the
-keeper names (`tell`); a person's application never asks, never reads a pause and never waits: the room's browser only
-tells, on a side road nothing waits on (`inflight`, `tell`); the largest asks go to the room that owns the families, as the
-lines `pending` prints. Every caller's own rule stays under the keeper and is never removed (the web add-on's 24-hour host
-rest and its minute caps among them): the keeper only adds a pause, a budget and a wait.
-
-FAMILIES, the one table the tree holds, names each family by its host suffixes, as data: no number, room or caller of an
-install. The budgets, paces and the owning room are the install's [sites] settings; with no [sites] table the keeper is
-off, as with <state>/sites/keeper.off, read first by every call: every ask goes, every tell is kept and pauses nothing.
-The state is one SQLite file, <state>/sites/keeper.sqlite (made 0600 in a 0700 folder; WAL, every write one BEGIN IMMEDIATE
-transaction with a 5 s busy wait), and now.json beside it, rewritten inside every write (a temp file and a rename, 0600): what every other reader
-reads, never the database, so a restart loses nothing; it names families, suffixes and times, never a room, a caller, an
-ask's words or a notice. A night's budget is spent by what is granted, never given back by a batch's report (`done`).
-Standard library only; its folder, settings and clock passed in.
-"""
+- Every batch asks the keeper once before it starts (`ask`); a 429 or a challenge page met by any caller pauses that family for every caller until a
+  time the keeper names (`tell`). A person's application never asks, never reads a pause and never waits: the room's browser only tells, on a side
+  road nothing waits on (`inflight`, `tell`). The largest asks go to the room that owns the families (`pending`). Each caller's own rule stays as well.
+- FAMILIES, the one table the tree holds, names each family by its host suffixes: no number, room or caller of an install. The budgets, paces and the
+  owning room are its [sites] settings; with none the keeper is off, as with <state>/sites/keeper.off: every ask goes, a tell is kept, nothing pauses.
+- The state is one SQLite file, <state>/sites/keeper.sqlite (0600 in a 0700 folder; WAL, every write one BEGIN IMMEDIATE), and now.json beside it,
+  rewritten inside every write: what every other reader reads, never the database. It names families, suffixes and times, never a room, a caller or
+  an ask's words. A night's budget is spent by what is granted, never given back by a batch's report (`done`).
+Standard library only; its folder, settings and clock passed in."""
 from __future__ import annotations
 
 import argparse
@@ -389,10 +382,9 @@ def run(o: argparse.Namespace, k: Keeper) -> tuple[int, Any]:
 
 def main(argv: list[str], where: Callable[[str | None, str | None], tuple[Path, Any] | None], now: Callable[[], datetime],
          families: dict[str, tuple[str, ...]] | None = None) -> int:
-    """`yerk sites ...`: `where(state, private)` names the keeper's folder and the install's [sites], or None for a call with
-    no private folder of the install's: then every action refuses before anything is read or written, the NO_PRIVATE line
-    and exit 69 (tell and inflight 0). One JSON line out (pending: its plain lines). tell and inflight never fail a caller:
-    any error is one line on stderr and exit 0."""
+    """`yerk sites ...`: `where(state, private)` names the keeper's folder and the install's [sites], or None for a call with no private
+    folder of the install's: then every action refuses before anything is read or written, the NO_PRIVATE line and exit 69 (tell and inflight
+    0). One JSON line out (pending: its plain lines). tell and inflight never fail a caller: any error is one line on stderr and exit 0."""
     soft = bool(argv) and argv[0] in ("tell", "inflight")
     try:
         o = parser().parse_args(argv)

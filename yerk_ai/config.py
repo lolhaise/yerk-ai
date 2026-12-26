@@ -695,11 +695,9 @@ def trusted(conf: dict[str, Any]) -> bool:
 
 
 def room_tools(name: str, conf: dict[str, Any]) -> list[str]:
-    """The built-in tools a room's Claude Code gets (--tools): rooms.toml's, and Write and Edit after them for a room with
-    people that reads files (Read), where its list leaves them out (a person's room is made with Read, Grep and Glob alone
-    unless the room it is made like has a trusted shell, whose tools it takes), so it keeps files of its own: they land in its work folder alone, the one
-    folder the daemon's Edit rule covers when its own list writes nothing (writes_own), and a write anywhere else is asked with
-    nobody at the keyboard to say yes. An owner room and a room with no Read get their list as written."""
+    """The built-in tools a room's Claude Code gets (--tools): rooms.toml's, and Write and Edit after them for a room with people that reads
+    files (Read) where its list leaves them out, so it keeps files of its own: they land in its work folder alone, the one folder the daemon's
+    Edit rule covers when its own list writes nothing (writes_own). An owner room and a room with no Read get their list as written."""
     tools = [str(t) for t in conf.get("tools") or []]
     if "Read" not in tools or not people(name, conf):
         return tools
@@ -731,11 +729,9 @@ def unwalled(conf: dict[str, Any]) -> str:
 
 
 def people(name: str, conf: dict[str, Any]) -> frozenset[int]:
-    """The Discord user ids a room answers besides the owner (`people` in rooms.toml); unset or empty, the owner only.
-    Anything but a list of ids, or a list on a room whose privacy is owner (it reads the owner's whole memory and recalls the
-    owner's people and things) or that has a `read` folder or Bash without shell = "trusted" (each reads past the classes),
-    stops the start with one line; so does a `shell` other than "trusted", and a trusted room whose rooms.toml would undo
-    the daemon's wall (unwalled)."""
+    """The Discord user ids a room answers besides the owner (`people` in rooms.toml); unset or empty, the owner only. What is no list of ids, or a
+    list on a room whose privacy is owner or that has a `read` folder or Bash without shell = "trusted" (each reads past the classes), stops the
+    start with one line; so does a `shell` other than "trusted", and a trusted room whose rooms.toml would undo the daemon's wall (unwalled)."""
     raw = conf.get("people") or []
     ids = [discord_id(x) for x in raw] if isinstance(raw, list) else []
     if not isinstance(raw, list) or None in ids:
@@ -753,10 +749,9 @@ def people(name: str, conf: dict[str, Any]) -> frozenset[int]:
 
 
 def audience(name: str, conf: dict[str, Any]) -> str:
-    """Who a room answers, as one value its session is bound with (engine.SessionTable.bind): the first 16 hex of the SHA-256
-    of its privacy as the start reads it (owner when unset) and the sorted ids `people` gives, in one fixed form. A session
-    made for one audience is never resumed, copied or carried into the room once it answers another (engine.RoomProcess.start,
-    room.Room); a `people` the start would refuse gives a value of its own, which no session was made for."""
+    """Who a room answers, as one value its session is bound with (engine.SessionTable.bind): the first 16 hex of the SHA-256 of its privacy
+    (owner when unset) and the sorted ids `people` gives. A session made for one audience is never resumed, copied or carried into the room
+    once it answers another (engine.RoomProcess.start, room.Room); a `people` the start would refuse gives a value of its own."""
     try:
         ids = ",".join(map(str, sorted(people(name, conf))))
     except SystemExit:

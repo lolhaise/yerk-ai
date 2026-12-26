@@ -1,26 +1,12 @@
-"""The render tool: a document in a room's own folders (a .docx, .doc, .odt, .rtf, .xlsx, .pptx or anything LibreOffice
-opens) becomes a PDF saved beside it as NAME.pdf, an older one there replaced, and its pages are counted by pypdf, so a
-room can say whether it fits a page count and send the PDF; a .pdf has its pages counted alone, nothing run. It is a
-tool on Yerk's own MCP server because LibreOffice keeps its pipe in /tmp, else /var/tmp, by a check no setting moves, and a
-room's sandbox has neither writable; the daemon runs unsandboxed. Each call gets a fresh profile under <state>/render/,
-removed after, so two calls never share one and none leaves a stale lock; one conversion runs at a time across rooms,
-since LibreOffice is heavy, and one past RENDER_TIMEOUT is killed with its process group. Its environment is clean, HOME
-the profile, with the owner's own data folder kept for fontconfig: without it a document set in Arial renders in DejaVu,
-wider, and a page that fits spills (2026-10-28: one page with the owner's Liberation fonts, two without).
+"""The render tool: a document in a room's own folders (a .docx, .xlsx, .pptx or anything LibreOffice opens) becomes a PDF saved beside it as NAME.pdf, and
+its pages are counted; a .pdf has its pages counted alone. The daemon runs it because LibreOffice keeps its pipe in /tmp, which no room's sandbox writes.
 
-A .tex is LaTeX's, never LibreOffice's (which typesets its source as text): latexmk (TeX Live) compiles it, reruns and
-bibliography included, with the program the file asks for (`engine`). Since TeX opens any file a name points at and the
-daemon reads the owner's secrets, the run goes in bubblewrap (`box`, as channels/page.py's tests do): no network, no
-home, state or private folder, the document's folder read-only and a fresh build folder under <state>/render/ the one
-thing writable, shell escape off; only a clean run's PDF is copied out beside the .tex, and no bwrap that starts, no run.
-
-An .html or .htm is a page, drawn as a picture (`picture`): a headless Chromium ([render] chromium, else one on PATH, else
-Playwright's) in the same kind of box (`walls`, shared with TeX's), its own sandbox off inside it and nowhere else, driven
-over --remote-debugging-pipe (the DevTools protocol, a JSON message each way ended by a NUL byte, the standard library
-only). The page is laid out `width` CSS pixels wide, given SETTLE seconds to load and settle, measured, and drawn whole at
-`scale` device pixels to each, top to bottom, no taller than TALLEST and no more than AREA in all; the PNG comes back over the pipe (HEAVY at most) and only a clean
-run's is written beside the page as NAME.png, a new file over whatever had that name.
-"""
+- Each call gets a fresh profile under <state>/render/, removed after, so two calls never share one; one conversion runs at a time across rooms. Its
+  environment is clean but for the owner's own data folder, kept for fontconfig: without it another font is used, wider, and a page that fits spills.
+- A .tex is LaTeX's (latexmk), in bubblewrap (`box`): TeX opens any file a name points at, so no network, no home, state or private folder, shell
+  escape off, and no bwrap that starts, no run.
+- An .html is a page, drawn as a picture (`picture`) by a headless Chromium in the same kind of box (`walls`), its own sandbox off inside it and
+  nowhere else, `width` CSS pixels wide at `scale`. Only a clean run's output is written beside the document."""
 from __future__ import annotations
 
 import base64
@@ -99,9 +85,8 @@ def beside(d: nolink.Folder, name: str, data: bytes | Path) -> Path:
 
 def convert(exe: str, doc: Path, state: Path) -> float:
     """One LibreOffice run on a copy of `doc` under a fresh profile, its PDF written in a folder of its own beside the profile,
-    both removed after whatever happens, then made NAME.pdf beside the document: the seconds it took, else Failed. The
-    document's folder held for the whole run (held): the copy read and the PDF written through it, never by a path. Popen
-    and not subprocess.run, since run kills only the launcher at its timeout and keeps its pid to itself."""
+    both removed after whatever happens, then made NAME.pdf beside the document: the seconds it took, else Failed. The document's
+    folder is held for the whole run: the copy read and the PDF written through it, never by a path."""
     with held(doc) as d:
         return converted(exe, doc, state, d)
 
@@ -147,13 +132,9 @@ def engine(doc: Path, d: nolink.Folder) -> str:
 
 
 def walls(build: Path, doc: Path, path: str, fd: int, there: tuple[str, ...] = (), own: Path | None = None) -> list[str] | None:
-    """The bubblewrap command a TeX run and a page run go in (channels/page.py's sandbox, for them): every namespace its own
-    (no network; its own PID namespace, so whatever it starts dies with it), /usr, `there` and fontconfig's and the owner's
-    font folders read-only, the program's own folder `own` read-only when it lies outside /usr, the document's folder
-    read-only, the build folder the one thing writable and its HOME, no home, state or private folder, and no environment
-    but PATH (`path`), HOME, LANG and the fonts' XDG_DATA_HOME. The document's folder is bound from its held fd `fd`,
-    passed (--ro-bind-fd: bubblewrap opens a bind's source path when it starts and follows a link on it), at its own path,
-    the run's working folder. None: no bwrap on the box, so nothing runs."""
+    """The bubblewrap command a TeX run and a page run go in: every namespace its own, /usr, `there`, the fonts and the program's
+    own folder `own` read-only, the document's folder read-only and bound from its held `fd`, never by its path, the build folder
+    the one thing writable and its HOME, no home, state or private folder. None: no bwrap on the box, so nothing runs."""
     if (bwrap := shutil.which("bwrap")) is None:
         return None
     fonts = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "fonts"
@@ -173,10 +154,9 @@ def walls(build: Path, doc: Path, path: str, fd: int, there: tuple[str, ...] = (
 
 
 def box(tex: Path, doc: Path, build: Path, fd: int) -> list[str] | None:
-    """The walls a TeX run goes in, with TeX's tree, TeX's own /etc and /var folders and libpaper's paper size and table
-    (libpaper 2's /etc/paperspecs: xdvipdfmx, XeLaTeX's last step, knows no paper without it) read-only: `tex` is the folder
-    of the TeX program's binary, and a TeX Live outside /usr (TinyTeX's ~/.TinyTeX, <its root>/bin/<arch>) has its root
-    bound read-only. None: no bwrap on the box, so nothing runs (a .tex can name any file: never bare)."""
+    """The walls a TeX run goes in, with TeX's tree, TeX's own /etc and /var folders and libpaper's paper size and table read-only
+    (xdvipdfmx knows no paper without it): `tex` is the folder of the TeX program's binary, and a TeX Live outside /usr has its
+    root bound read-only. None: no bwrap on the box, so nothing runs (a .tex can name any file: never bare)."""
     root = tex.parents[1] if len(tex.parents) > 2 and (tex.parents[1] / "texmf-dist").is_dir() else tex
     return walls(build, doc, f"{tex}{os.pathsep}{os.defpath}", fd, ("/etc/texmf", "/etc/papersize", "/etc/paperspecs", "/var/lib/texmf"), root)
 
@@ -206,9 +186,8 @@ def last_said(said: str) -> str:
 
 def compile_tex(prog: str, tex: Path, doc: Path, state: Path, d: nolink.Folder) -> float:
     """One latexmk run on `doc` in the sandbox (box), its folder the one held (d) and bound by its fd, its build folder fresh
-    under <state>/render/ and removed after whatever happens; only a clean run's PDF is copied out, a new file over any older
-    NAME.pdf beside the .tex through the fd (a link left there is replaced, never written through): the seconds it took,
-    else Failed with TeX's first error and its line (its own log, of this compile of the held folder), or last_said's."""
+    under <state>/render/ and removed after whatever happens; only a clean run's PDF is copied out, over any older NAME.pdf beside
+    the .tex: the seconds it took, else Failed with TeX's first error and its line, or last_said's."""
     (root := state / "render").mkdir(mode=0o700, parents=True, exist_ok=True)
     build = Path(tempfile.mkdtemp(dir=root))              # 0700, a random name
     try:
@@ -228,6 +207,7 @@ def compile_tex(prog: str, tex: Path, doc: Path, state: Path, d: nolink.Folder) 
         if p.returncode or pdf.is_symlink() or not pdf.is_file():
             why = first_error(build / f"{doc.stem}.log") or last_said(said)
             raise Failed(words.RENDER_TEX_FAILED.format(engine=prog, name=doc.name, why=words.no_paths(why)[:200] or words.RENDER_NO_WHY))
+        # a link left at its name is replaced, never written through
         beside(d, f"{doc.stem}.pdf", pdf)                  # through the document's folder held
         return time.monotonic() - t0
     finally:

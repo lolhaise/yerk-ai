@@ -1785,7 +1785,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-18, needs-limit-2026-12-18: a need worker that dies on its account's limit rests that account and spends no try of its need, and at [needs] at_once 1 a need's worker starts only on an account with room, else it waits (the owner's ask: the needs pipeline moves off an account at its limit, as a room's chat does), not folded to fit: pipeline.py 45 (pool, pick at 1, opens, rested, hit), workers.py 21 (limit), words.py 4, config.py 2 ([needs] key texts), daemon.py 1. Under the ceiling: no figure.
 
-- `lines = 65000`
+2026-12-26, package-cut-2026-12-26 (main d0987330, at 64,639): lowered from 65,000 to what the package is after that cut, 61,972, plus 1,500. Out went code nothing called, twins made one, and the docstring lines past what a function promises (tests/test_budget.py holds them to 12 lines a file, 3 a function, 6 a long one), so what went stays gone.
+
+- `lines = 63472`
 
 ## Uncapped
 

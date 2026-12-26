@@ -1,17 +1,12 @@
-"""What moves in a video, as part of the watch tool: its stills show a moment each, so a look, a gesture or an ending that
-falls between two of them is never seen, and a room answers off the wrong half of a joke. With the owner's switch on
-(yerkd.toml's [video] motion, which `yerk setup on motion` writes; the daemon gives it to an owner's room alone) and a
-Gemini key (transcribe.GEMINI_KEY), the video itself goes to Gemini, picture and sound in one request, sampled at FPS
-frames a second, with its saved transcript attached, since a read without the lines swaps who is speaking. What goes is
-a small copy ffmpeg makes in the call's own folder (small): one container and one size whatever was pulled, under the
-request's cap, at most MOST seconds long. Its answer is JSON in SCHEMA's shape, the whole in a sentence or two and the
-moments in order with their times; a moment whose time does not read or lies past the video's end is left out, counted
-(told). The read is saved beside the video as NAME.motion.txt under a head line that says it is a read to check against
-the frames, so a video read before is never sent or paid again (one read while it had no transcript is made once more
-when it has one). One spend row a read, the tokens its answer says it
-used at transcribe's prices for the model, else its estimate. A step that fails never stops the watch call: the frames
-and the transcript come as before, and the result's note says why there is no read.
-"""
+"""What moves in a video, as part of the watch tool: its stills show a moment each, so a look, a gesture or an ending that falls between two of them
+is never seen, and a room answers off the wrong half of a joke.
+
+- With the owner's switch on (yerkd.toml's [video] motion, an owner's room alone) and a Gemini key, the video itself goes to Gemini, picture and
+  sound in one request, at FPS frames a second, with its saved transcript attached, since a read without the lines swaps who is speaking. What goes
+  is a small copy ffmpeg makes in the call's own folder (small), at most MOST seconds long.
+- Its answer is JSON in SCHEMA's shape, the whole and the moments in order with their times (told), saved beside the video as NAME.motion.txt under
+  a head line that says it is a read to check against the frames, so a video read before is never sent or paid again.
+- One spend row a read. A step that fails never stops the watch call: the frames and the transcript come, and the note says why there is no read."""
 from __future__ import annotations
 
 import base64
@@ -49,10 +44,9 @@ See = Callable[[Path, float, str, nolink.Folder, nolink.Folder], tuple[dict[str,
 
 
 def small(video: Path, seconds: float, tmp: nolink.Folder) -> bytes:
-    """The video as the copy Gemini is sent: an mp4 at most WIDE wide at SHOWN frames a second with mono sound, its picture
-    at RATE bits a second or the fewer that keep `seconds` of it under BYTES, cut by ffmpeg into the run's own folder `tmp`
-    from the video's open file, never its name. Failed, in words, when ffmpeg is missing, fails or runs long, and when the
-    copy is still over BYTES."""
+    """The video as the copy Gemini is sent: an mp4 at most WIDE wide at SHOWN frames a second with mono sound, its picture at RATE bits
+    a second or the fewer that keep `seconds` of it under BYTES, cut by ffmpeg into the run's own folder `tmp` from the video's open
+    file, never its name. Failed, in words, when ffmpeg is missing, fails or runs long, or the copy is still over BYTES."""
     if not (exe := shutil.which("ffmpeg")):
         raise transcribe.Failed(words.WATCH_NO_FFMPEG)
     rate, out = int(min(RATE, BYTES * 8 * 0.9 / max(seconds, 1) - SOUND)), tmp.real / "motion.mp4"
@@ -97,10 +91,9 @@ def spent(data: dict[str, Any], seconds: float) -> float:
 
 
 def told(data: dict[str, Any], seconds: float) -> tuple[str, list[str], int]:
-    """A Gemini answer as the whole, the moments as `[MM:SS] what` lines in time order, and how many were left out: one
-    that says nothing, or whose time does not read as MM:SS or lies more than a second past the video's end, since a time
-    the video does not have is a moment it does not have. An answer that does not read as SCHEMA's JSON fails, naming why
-    (a block, a finish reason or the shape it has), never read as a video in which nothing happens."""
+    """A Gemini answer as the whole, the moments as `[MM:SS] what` lines in time order, and how many were left out: one that says
+    nothing, or whose time does not read as MM:SS or lies more than a second past the video's end. An answer that does not read as
+    SCHEMA's JSON fails, naming why (a block, a finish reason or the shape it has), never read as a video in which nothing happens."""
     try:
         got = json.loads("".join(str(x.get("text") or "") for x in data["candidates"][0]["content"]["parts"] if not x.get("thought")))
         whole, moments = " ".join(str(got.get("whole") or "").split())[:CHARS], list(got["moments"])
@@ -120,20 +113,15 @@ def told(data: dict[str, Any], seconds: float) -> tuple[str, list[str], int]:
 
 def read(video: Path, seconds: float, lines: str, at: nolink.Folder, tmp: nolink.Folder, *, key: Path,
          book: transcribe.Book) -> tuple[dict[str, str], str]:
-    """The watch call's read of what moves in `video`, `seconds` long, with its transcript `lines` ("" for none), blocking
-    (the call is off the loop): the result's two keys, `motion` (the read under its head line, at most
-    transcribe.RESULT_CHARS, cut at a line) and `motion_file`, and the note when there is no read. The file beside the video
-    in its held folder `at` is read when it is there, O_NOFOLLOW through the folder's fd, so nothing is sent or paid twice,
-    but a read made with no transcript once `lines` has one, since without them it guesses who speaks: that one is made
-    again, once; else the copy (small, in `tmp`) goes to Gemini on the key at `key`, its first line read here and never logged or
-    returned, one spend row through `book`, and the read is written new in `at`. A video past MOST seconds, no key, a copy
-    that cannot be made and an answer that fails or does not read each leave no file and say why."""
+    """The watch call's read of what moves in `video`, `seconds` long, with its transcript `lines` ("" for none), blocking: the result's two keys,
+    `motion` (at most transcribe.RESULT_CHARS) and `motion_file`, and the note when there is no read. The file beside the video in its held folder
+    `at` is read when it is there, so nothing is sent or paid twice; else the copy goes to Gemini, one spend row through `book`."""
     name, none = f"{video.stem}.motion.txt", {"motion": "", "motion_file": ""}
     try:
         if not at.is_file(name) or (lines and words.MOTION_WITHOUT in at.read(name).partition("\n")[0]):   # or read with no lines
             if seconds > MOST:
                 return none, words.MOTION_NONE.format(why=words.MOTION_LONG.format(minutes=MOST // 60))
-            if not (secret := transcribe.key(key)):
+            if not (secret := transcribe.key(key)):  # the key's first line, never logged or returned
                 return none, words.MOTION_NONE.format(why=words.NO_GEMINI_KEY)
             data = gemini(secret, small(video, seconds, tmp), lines)
             book(f"google/{transcribe.TONE[1]}", spent(data, seconds), f"motion, {seconds:.0f} s")

@@ -70,10 +70,9 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
 
 def render_recall(names: list[dict[str, Any]], topics: list[dict[str, Any]], budget: int,
                   past: list[dict[str, Any]] | None = None, absent: list[str] | None = None) -> str:
-    """The recall part under `budget` characters, each line whole or not at all: the absence lines first, code's word (claim 3);
-    then the names, the budget bending per hit (decision 42): one name the whole part, several an even share each (a share a
-    name leaves passed on), each its card then its best lines, and beside a past-tense search each its card's first line alone;
-    the past-tense hits take what the names leave, and the room's own lines on the topic what is left after them."""
+    """The recall part under `budget` characters, each line whole or not at all: the absence lines first, code's word; then the names, the budget
+    bending per hit: one name the whole part, several an even share each (a share a name leaves passed on), each its card then its best lines,
+    beside a past-tense search its card's first line alone; the past-tense hits take what the names leave, the topic's lines the rest."""
     said = [words.ABSENT.format(what=a) for a in absent or []]
     out = [x for x, n in zip(said, accumulate(context.chars(x) + 1 for x in said)) if n <= budget + 1]   # whole, while they fit
     left = budget + 1 - sum(context.chars(x) + 1 for x in out)          # n lines joined by n - 1 newlines

@@ -75,10 +75,9 @@ def primary(lang: str) -> str:
 
 
 def track(info: dict[str, Any]) -> tuple[str | None, str | None]:
-    """The one track to read, (kind, key) with kind "manual" or "auto", else (None, None). The language is the page's,
-    else the one whose auto track ends -orig when there is exactly one, else en; then its primary subtag (en-US gives en).
-    An uploaded track under one of those, else one whose primary subtag is the language's (never live chat), then the
-    untranslated auto track, then the plain one. Only a key that offers json3 and is a key, never a pattern or a list."""
+    """The one track to read, (kind, key) with kind "manual" or "auto", else (None, None). The language is the page's, else the one whose auto track
+    ends -orig when there is exactly one, else en; then its primary subtag. An uploaded track under one of those, else one whose primary subtag is the
+    language's (never live chat), then the untranslated auto track, then the plain one. Only a key that offers json3, never a pattern or a list."""
     ok = {kind: {k for k, exts in info.get(name, {}).items() if KEY.fullmatch(k) and "json3" in exts and k != "live_chat"}
           for kind, name in (("manual", "subtitles"), ("auto", "automatic_captions"))}
     origs = [k[:-5] for k in info.get("automatic_captions", {}) if k.endswith("-orig")]
@@ -102,10 +101,9 @@ def pull(exe: str, info_path: Path, key: str, folder: Path) -> Path:
 
 
 def lines(path: Path) -> list[str]:
-    """The json3 file's cues as transcript lines, `[HH:MM:SS -> HH:MM:SS] text`, the file deleted once read. A cue's
-    pieces are joined and split at its line breaks; a line among the last two said is dropped, a cue that only grew keeps
-    its new words and one said again is dropped (YouTube's rolling captions repeat the line before). Cues then gather into
-    lines of at most LINE_SPAN seconds and LINE_CHARS characters, each from its first cue's start to its last cue's end."""
+    """The json3 file's cues as transcript lines, `[HH:MM:SS -> HH:MM:SS] text`, the file deleted once read. A line among the last two
+    said is dropped and a cue that only grew keeps its new words (YouTube's rolling captions repeat the line before). Cues then gather
+    into lines of at most LINE_SPAN seconds and LINE_CHARS characters, each from its first cue's start to its last cue's end."""
     try:
         data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
     finally:

@@ -94,11 +94,9 @@ def proper(src: list[tuple[date, Path, list[tuple[int, str]]]]) -> set[str]:
 
 
 def names(card: Path, text: str, said_as: set[str] = set(), moved: dict[Path, Path] | None = None) -> re.Pattern[str]:
-    """What a card answers to, any case: its title, its first key (and a name's first word), each key of two or more words and each
-    one-word key the night says as a name, its aka names (memory.card_names) and the names of each card moved to it (memory.moves, of
-    its tree on the local day unless given), none of them stop words alone, and the relation its first
-    line gives (`<someone>'s mom`): one said as a name (mom, dad, grandma) bare and in its long form, any other
-    (`sister`, `second-oldest brother`) after my, his, her, our or a name's `'s`."""
+    """What a card answers to, any case: its title, its first key (and a name's first word), each key of two or more words and each one-word key the
+    night says as a name, its aka names (memory.card_names) and the names of each card moved to it (memory.moves), none of them stop words alone,
+    and the relation its first line gives (`<someone>'s mom`), bare only when said as a name, else after my, his, her, our or a name's `'s`."""
     keys = [m for x in text.splitlines() if (m := re.match(r"- ([^:\n]{2,60}): (.*)", x))]
     said = [title(card, text), *(k[1].strip() for k in keys[:1]), *(k[1].strip() for k in keys if mentions.key_of(k[1]) and (
         len(k[1].split()) > 1 or k[1].strip().lower() in said_as)), *memory.card_names(card, text)[1:], *(n for m, to in (
@@ -189,10 +187,9 @@ def sweep(s: memory.Settings, private: Path, logs: list[Path], backup: Path, dry
 
 
 def sources(s: memory.Settings, private: Path, logs: list[Path], day: date) -> list[tuple[Path, list[tuple[int, str]]]]:
-    """A day's kept lines with their numbers: each date-named file in the memory scope whole, the install's day log
-    first and the `also` roots in their order, but a copy (a snapshot of a root: its path under its root also sits under
-    an earlier root of the same folder name, read from the roots since each root's cite name is its own), then the lines
-    of each [curate] log that start with the day."""
+    """A day's kept lines with their numbers: each date-named file in the memory scope whole, the install's day log first and the
+    `also` roots in their order, less a copy (a snapshot of a root: its path there also sits under an earlier root of the same
+    folder name), then the lines of each [curate] log that start with the day."""
     name, out, rs = f"{day.isoformat()}.md", [], s.scope.roots
     at = {p: next((i for i, r in enumerate(rs) if p.is_relative_to(r)), len(rs)) for f in s.scope.files()
           if (p := Path(f).resolve()).name == name}
@@ -271,10 +268,9 @@ def busy(state: Path) -> set[str]:
 
 
 def ask(private: Path, state: Path, conf: dict[str, Any], prompt: str, tools: str) -> str:
-    """One headless Claude Code turn with `tools` (none: the prompt is all it reads) on `[curate] account` alone when it
-    names one (the owner knows what else runs there; the ledger sees only Yerk's workers), else the first account in
-    order that no worker holds; its last message (answered). With none free it looks again each minute, `[curate] wait_minutes` in all: `conf`
-    is the run's own, so what one turn waited the next has not, and the unit's time limit holds one wait, not one a turn."""
+    """One headless Claude Code turn with `tools` (none: the prompt is all it reads) on `[curate] account` alone when it names one, else the first
+    account in order that no worker holds; its last message (answered). With none free it looks again each minute, `[curate] wait_minutes` in all:
+    `conf` is the run's own, so what one turn waited the next has not, and the unit's time limit holds one wait, not one a turn."""
     rows, held, waiting = load_accounts(private / "accounts.toml"), busy(state), False
     if (pin := conf.get("account")) and pin not in {r.name for r in rows}:
         raise RuntimeError(f"[curate] account {pin} is not in accounts.toml")
@@ -456,10 +452,9 @@ def covered(state: Path) -> list[date]:
 
 def run(private: Path, state: Path, since: str = "", dry: bool = False, now: float | None = None,
         model: Callable[[str, str], str] | None = None) -> dict[str, Any]:
-    """The sweep, then the promotion of each day from `since` to yesterday; with none, from the day after the last one on file
-    (`covered`), so a night that never ran or died is made up, the newest MADE_UP days at most; a day that leaves unread is named, one
-    before `since` too. Kept unless `dry`. Yesterday alone where no day is on file, and again in a second run that day. A run whose
-    bench was away files nothing, so it leaves the days on file where they were and the next run takes its days too."""
+    """The sweep, then the promotion of each day from `since` to yesterday; with none, from the day after the last one on file (`covered`),
+    MADE_UP days at most, so a night that never ran or died is made up; a day that leaves unread is named. Kept unless `dry`. Yesterday alone
+    where no day is on file, and again in a second run that day. A run whose bench was away files nothing: the next run takes its days too."""
     now = time.time() if now is None else now
     conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
     s, c = memory.settings(private, state, dict(conf.get("memory", {}))), dict(conf.get("curate", {}))
@@ -735,12 +730,9 @@ def same_rows(private: Path, s: memory.Settings, confs: dict[str, dict[str, Any]
 
 def same(private: Path, s: memory.Settings, confs: dict[str, dict[str, Any]], job: str, text: str,
          topics: dict[str, str] | None = None, built: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """The live lines on the same thing as a rule about to be filed (`job`: `text`) in the files the owner rooms load (held), its
-    own job's lines out (the filing marks those), each {cite, text, kind, path, line, shares}, in file order. What links one: a topic
-    of the twice count both say (`topics`, shape.TOPICS by default), near-duplicate words (near), a mark, code, a quoted phrase, a
-    channel or a file both name, a word one says no to that the other names but does not say no to as well (two lines that say no to
-    one word agree on it), or either's job named by the other; then a line naming the job of a rules line so linked. Examples are no
-    one's words here, and a word or token more than SAME_MOST lines say links none. `built`: same_rows, made once for many calls."""
+    """The live lines on the same thing as a rule about to be filed (`job`: `text`) in the files the owner rooms load (held), less its own job's,
+    each {cite, text, kind, path, line, shares}. What links one: a topic of the twice count, near-duplicate words (near), a mark, code, phrase,
+    channel or file both name, a word only one says no to, or either's job named by the other; a word more than SAME_MOST lines say links none."""
     job, mine = memory.one_line(job).strip(" :").lower(), " ".join(memory.EXAMPLE.sub("", memory.one_line(text)).split())
     rows = [r for r in (same_rows(private, s, confs) if built is None else built)
             if not (r["lead"].startswith(f"- {job}: ") if r["lead"] else r["kind"] == "rules" and r["job"] == job)]
@@ -1126,10 +1118,9 @@ def say(private: Path, state: Path, day: str, lines: list[str], post: Callable[[
 
 def rules(private: Path, state: Path, s: memory.Settings, dry: bool, now: float,
           post: Callable[[dict[str, Any]], dict[str, Any]] | None = None, reuse: bool = False) -> dict[str, Any]:
-    """The rules phase: the proposals, kept in <memory>/rules-proposals/<day>.md (0600) and <state>/curate-rules.json unless
-    `dry` (the applies on file kept for undo), and the card said in the machine room at most once a day, never with none.
-    `reuse` (curate's own phase): the day's proposals on file (an earlier `yerk curate --rules` of that day) stand as they
-    are, so the numbers its card showed are the numbers `--apply` takes; they are built only when none of the day are on file."""
+    """The rules phase: the proposals, kept in <memory>/rules-proposals/<day>.md (0600) and <state>/curate-rules.json unless `dry` (the
+    applies on file kept for undo), and the card said in the machine room at most once a day, never with none. `reuse` (curate's own
+    phase): the day's proposals on file stand as they are, so the numbers its card showed are the numbers `--apply` takes."""
     day = datetime.fromtimestamp(now, s.tz).date().isoformat()
     built = kept_json(state / PROPOSED) if reuse else {}
     if built.get("date") == day:

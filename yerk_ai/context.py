@@ -176,12 +176,9 @@ def packs(private: Path, state: Path, room: str, *, conf: dict[str, Any] | None 
           scoped: memory.Settings | None = None, owed: Callable[[], list[dict[str, str]]] | None = None,
           retired: tuple[str, ...] | None = None, budgets: dict[str, Any] | None = None,
           exclude: Callable[[], set[str]] | None = None, known: bool = False) -> tuple[Pack, Due]:
-    """The recall pack's two parts for `room` as the daemon builds them (first_pack's `pack` and `due`): its filed items
-    (memory.room_pack, as its own id and class and who it answers now: a sealed or a person's room's holds no line of another
-    room's, nor one said to another audience, memory.hearing) and what is due
-    (due.part, as its reader in its scope, its `also`). Each input the daemon's own when given (`known`: all of them), else read
-    from the private and state folders as the daemon reads them at its start, so `yerk map` and the morning diff build what a
-    session start sends. The ids of the turn in flight (`exclude`) only a running daemon has: a command passes none."""
+    """The recall pack's two parts for `room` as the daemon builds them (first_pack's `pack` and `due`): its filed items (memory.room_pack, as
+    who it answers now) and what is due (due.part, as its reader in its scope). Each input the daemon's own when given (`known`: all of them),
+    else read from the folders as the daemon reads them at its start. The ids of the turn in flight (`exclude`) only a running daemon has."""
     from . import addons, due, gates
     from .config import budgets as read_budgets, load_toml, room_id, rooms
     if not known:
@@ -209,11 +206,9 @@ def packs(private: Path, state: Path, room: str, *, conf: dict[str, Any] | None 
 
 def rules_text(room: dict[str, Any], rules: Path | None, topical: str | None = None, name: str | None = None,
                road: str = "") -> tuple[str, str]:
-    """The install's rules file's live lines (memory.rule), a part of its own: no front matter or superseded line; with
-    `topical`, an uncapped install's room name, after them under TOPICAL every live topic rule that room may have, whole.
-    A converted store (lessons.py): a line for each lesson room `name` may have, its summary and its file, built from the lesson
-    files (rules.md on disk is one line a job), under `road` when given (LESSONS_ROAD), or with `topical` each of those lessons whole,
-    summary then body, so an uncapped room starts knowing every rule it knew before."""
+    """The install's rules file's live lines (memory.rule), a part of its own; with `topical`, an uncapped install's room name,
+    after them every live topic rule that room may have, whole. A converted store (lessons.py): a line for each lesson room `name`
+    may have, its summary and its file, under `road` when given, or with `topical` each of those lessons whole."""
     if rules and lessons.converted(rules.parent) and not flag(room.get("sealed")):
         have = lessons.shown(lessons.store(rules.parent), topical if topical is not None else name)
         rows = [x.whole if topical is not None else x.index_line for x in have]
@@ -290,11 +285,9 @@ def kept_pack(state: Path, room: str, sid: str) -> str:
 
 
 def unpacked(prompt: str, pack: str) -> str:
-    """`prompt` with the first-message pack `pack` taken off, exactly or not at all: the pack whole, then SEP, at the prompt's
-    start or after SEP (Room's order: tail, recap, pack, the message's own text). A pack with nothing after it (a first message
-    whose own text is empty, its trailing blank lines dropped on the way to the hook) goes too when it is the whole prompt or
-    its end after SEP. By the text alone: a later message of the session that quotes the pack whole between blank lines, or
-    ends with it, loses that quote too. A recap and a tail stay; a prompt that only resembles the pack is returned whole."""
+    """`prompt` with the first-message pack `pack` taken off, exactly or not at all: the pack whole, then SEP, at the prompt's start or
+    after SEP (Room's order: tail, recap, pack, the message's own text), or a pack with nothing after it. By the text alone: a later
+    message that quotes the pack whole loses that quote too. A prompt that only resembles the pack is returned whole."""
     if not pack:
         return prompt
     if prompt.startswith(pack + SEP):
@@ -327,9 +320,8 @@ def _texts(content: Any) -> str:
 
 def moved(state: Path, room: str, now: float | None = None) -> dict[str, Any]:
     """Room `room`'s way-back record (<room>/moved.json, Room._today) as read, with `stands` (no `back` in it, and younger than
-    MOVE_KEPT_DAYS from `since`, its first process on the new start; none yet: it stands) and `until`, the time its days end. {}
-    with none, one that is no JSON object, or one of a move that died before it bound the copy (no process of it yet, the room
-    still on `from`; one whose way back died halfway stands, to be asked again). Reads only."""
+    MOVE_KEPT_DAYS from `since`, its first process on the new start) and `until`, the time its days end. {} with none, one that is
+    no JSON object, or one of a move that died before it bound the copy. Reads only."""
     bound = None
     try:
         rec = json.loads((state / "rooms" / room / "moved.json").read_text())
@@ -412,11 +404,9 @@ def lines_of(text: str) -> list[str]:
 
 
 def began_with(start: Path, name: str, text: str, path: Path) -> str:
-    """Part `name`'s text (persona, room_voice) as a session's kept start file `start` holds it, for a look from before news
-    kept that part (2026-11-09): its lines from its `[from <path>]` line to the next part (a line after a blank one that starts
-    with `[`, or TOPICAL), less its own trim marker, so a line gone since is told; then each line of `text`, the file now,
-    that the start holds whole anywhere. `text`, so nothing is told, when there is no start or it holds none of the file's
-    lines: a message never carries a whole file."""
+    """Part `name`'s text (persona, room_voice) as a session's kept start file `start` holds it, for a look from before news kept
+    that part: its lines from its `[from <path>]` line to the next part, less its own trim marker, then each line of `text`, the
+    file now, that the start holds whole anywhere."""
     try:
         lines = start.read_text(errors="replace").split("\n")
     except OSError:
@@ -428,14 +418,13 @@ def began_with(start: Path, name: str, text: str, path: Path) -> str:
             break
         part += [] if lines[i].startswith(cut) else [lines[i]]
     return "\n".join([*part, *(x for x in text.split("\n") if x in whole and x not in part)]) \
-        if any(x in whole for x in lines_of(text)) else text
+        if any(x in whole for x in lines_of(text)) else text  # nothing told then: a message never carries a whole file
 
 
 def missed(state: Path | None, name: str | None, root: Path) -> str:
-    """The nightly read's misses of the lessons room `name` owns (lessons.MISSES), at most words.RULES_MISSES_AT_MOST lines, oldest
-    lesson first, under one heading, on the room's first message after the nightly read wrote them and on none after it that night:
-    the file records the room told (lessons.tell), and the next night's read, written whole, tells what still misses. A lesson
-    retired since is none, and a missing or broken file is no misses."""
+    """The nightly read's misses of the lessons room `name` owns (lessons.MISSES), at most words.RULES_MISSES_AT_MOST lines,
+    oldest lesson first, on the room's first message after the nightly read wrote them and on none after it that night
+    (lessons.tell). A lesson retired since is none, and a missing or broken file is no misses."""
     from .words import RULES_MISSES, RULES_MISSES_AT_MOST
     rows = [f"- {c}: {x}" for c, x in (lessons.misses(state).get(name, []) if state is not None and name else [])
             if (m := lessons.CITE.search(c)) and (root / lessons.DIR / f"{m[1]}.md").is_file()]
@@ -446,24 +435,9 @@ def missed(state: Path | None, name: str | None, root: Path) -> str:
 
 def news(path: Path, sid: str, private: Path, room: dict[str, Any], rules: Path, budget: int, kept: Path, name: str | None = None,
          state: Path | None = None, pages: bool = False) -> str:
-    """What changed in the mechanics, the room's persona, rulebook or voice file or the rules file since session `sid` last
-    looked (decision 15), once per version: each new or changed line and each gone since, or past `budget` their count and
-    `kept`, a file in the room's work folder that holds them whole, since every room's Read reaches that folder and only an
-    owner room's reaches the mechanics' own file (2026-10-28: a note named that file, and a room's Read of it was refused).
-    `pages`, an uncapped install's: past it the lines that fit, whole, are told and the rest wait for the next message, and the
-    next, so none is ever cut and marked as told (hooks.py leaves room beside it for the misses below and the topic's rules).
-    `path` keeps the room's looks; `sid` "" records a process start, a new session's first look (its start file's). A session
-    this file last saw under another id (a compaction's copy, adopted) reads from the texts its kept start was built from
-    (engine.kept_start), since a resumed session keeps the start it began with and hears every change since here; a look
-    with no persona or voice text, kept before news told them, reads it from that start (began_with). A converted store's text
-    is each lesson room `name` may have, whole (lessons.news_text); a look from before the conversion reads the lessons as converted
-    (lessons.snapshot), so a session that began before it hears only a lesson changed since, since its rules mean what they meant
-    when it started (prompting-fable-5-2: "Make these changes in new conversations only"). A sealed room's leaves the rules file
-    out, as its start does (rules_text): the mechanics and its own files alone, no shared rule read, kept in `path` or told; a
-    sealed session with no look of its own and no texts beside its kept start (kept while a sealed room was told nothing) reads
-    its persona, rulebook and voice off that start (began_with), so an edit made before its first look is told too. After it, on
-    the room's first message after the nightly read, the lessons `name` owns that it found missing a part (missed, `state` the state
-    folder), once a night."""
+    """What changed in the mechanics, the room's persona, rulebook or voice file or the rules since session `sid` last looked, once per
+    version: each new or changed line and each gone since, or past `budget` their count and `kept`, a file that holds them whole. `path` keeps
+    the room's looks; `sid` "" records a process start. `pages`, an uncapped install's: whole lines, the rest with the next message."""
     sealed = flag(room.get("sealed"))
     told = missed(state, name, rules.parent) if sid and not sealed and lessons.converted(rules.parent) else ""
     said = changed(path, sid, private, room, rules, budget, kept, name, sealed, pages)
@@ -518,9 +492,8 @@ def began_texts(start: Path) -> dict[str, str]:
 
 def owed(room_dir: Path, sid: str, private: Path, room: dict[str, Any], rules: Path, name: str) -> tuple[int, int]:
     """What room `name`'s session `sid` is owed since the start it began with: how many lessons (new to it, changed or retired),
-    and the characters of the note a message would tell it all in, the hand-kept files' lines with them. By the texts its start
-    was built from; a part it kept none of (a session from before them, or from before the store's conversion) by today's lines
-    the start's own text lacks. (0, 0) with no kept start: its next process takes today's. Reads only: `carries` is the line."""
+    and the characters of the note a message would tell it all in, the hand-kept files' lines with them. A part its start kept no
+    text of is read by today's lines that start lacks. (0, 0) with no kept start: its next process takes today's."""
     start = room_dir / STARTS / f"{sid}.md"
     try:
         have = set(start.read_text(errors="replace").splitlines())
@@ -591,10 +564,9 @@ def books(private: Path, rooms: dict[str, dict[str, Any]]) -> dict[str, str]:
 
 
 def topics(path: Path, sid: str, room: str, rules: Path, text: str | None, budget: int, start: str | None = None) -> tuple[str, list[str]]:
-    """The topic rules beside `rules` (memory.TOPIC_RULES) that this message names (memory.on_topic) and `room` may have (no
-    [rooms: ...], or one naming it), each once per session `sid` until its next compaction (`path` keeps what it was handed),
-    best first, each whole under `budget` after TOPICAL: (the block, the jobs in it). `start`, an uncapped install's session
-    start file: a rule it carries never rides again, and `text` None takes every other one (a compaction's re-add)."""
+    """The topic rules beside `rules` that this message names (memory.on_topic) and `room` may have, each once per session `sid` until its next
+    compaction (`path` keeps what it was handed), best first, each whole under `budget`: (the block, the jobs in it). `start`, an uncapped install's
+    session start file: a rule it carries never rides again, and `text` None takes every other one (a compaction's re-add)."""
     look = json.loads(path.read_text()) if path.is_file() else {}
     had = set(look.get("told", [])) if look.get("session") == sid else set()
     if lessons.converted(rules.parent):            # each lesson with a body, matched on its rule line's words, sent whole
@@ -762,11 +734,9 @@ def in_text(text: str) -> dict[str, int]:
 
 
 def wire(transcript: Path) -> dict[str, Any]:
-    """Sizes as sent, from a room's Claude Code transcript (rows of 2.1.301): `api-request-shape`
-    holds the system blocks and tool definitions as sent, the newest of them read (measured: one row a session file, written
-    at that session's first own request, however many process starts follow; newest_shape says its age); `api-request-blob` rows hold each
-    request's new content blocks. A request carrying a new message is that message plus what
-    Claude Code and the hook put around it, by part (envelope)."""
+    """Sizes as sent, from a room's Claude Code transcript: `api-request-shape` holds the system blocks and tool definitions as sent,
+    the newest of them read (one row a session file: newest_shape); `api-request-blob` rows hold each request's new content blocks. A
+    request carrying a new message is that message plus what Claude Code and the hook put around it, by part (envelope)."""
     rows: list[dict[str, Any]] = []
     lines = list(transcript.open(errors="replace"))     # split on newlines only: a raw U+2028 inside a valid line stays
     for line in lines:                     # a line a hard power-off zeroed (NUL bytes) or cut short: skipped, and counted
@@ -830,9 +800,8 @@ def measured(shape: dict[str, Any]) -> dict[str, Any]:
 
 def newest_shape(path: Path) -> dict[str, Any]:
     """A transcript's request shape read once: {"shape", "timestamp", "version"} of its newest shape row, and "now", the version
-    its newest row carrying one names (the Claude Code this session runs now); {} with neither. Claude Code writes one shape row
-    a session file, at that session's first own request, however many process starts follow (measured on live transcripts), so
-    the shape is that first request's. Only the shape rows and the last rows naming a version are parsed."""
+    its newest row carrying one names; {} with neither. Claude Code writes one shape row a session file, at that session's first
+    own request, so the shape is that first request's."""
     got: dict[str, Any] = {}
     tail: collections.deque[str] = collections.deque(maxlen=64)      # the newest rows naming a version, a nested one among them
     for line in path.open(errors="replace"):
@@ -961,10 +930,9 @@ def at_lines(private: Path, room: str, lines: dict[str, Any]) -> dict[str, int]:
 
 
 def sent(private: Path, state: Path, room: str, budgets: dict[str, Any]) -> tuple[dict[str, int], str, Age]:
-    """Claude Code's parts as `room` sent them at its session's first request (its transcript's one shape row), that transcript,
-    and the row's Age. A session that has sent none yet (a copy for a compaction, adopted) is read at the newest row of the
-    room's other transcripts (`earlier`); a room with none anywhere at its lines (`at_lines`) and "". The one read of them:
-    `yerk map`, the budget test (the deploy's fast gate) and the morning diff."""
+    """Claude Code's parts as `room` sent them at its session's first request, that transcript, and the row's Age. A session that
+    has sent none yet is read at the newest row of the room's other transcripts (`earlier`); a room with none anywhere at its
+    lines (`at_lines`) and "". The one read of them: `yerk map`, the budget test and the morning diff."""
     lines = budgets["session_start"]["claude_code"]
     t = transcript(private, state, room)
     got = newest_shape(t) if t else {}
@@ -977,10 +945,9 @@ def sent(private: Path, state: Path, room: str, budgets: dict[str, Any]) -> tupl
 
 
 def kept(state: Path, room: str) -> dict[str, Any]:
-    """The room's bound session's kept start (engine.kept_start): its text, when it was built (BUILT; for a session begun before
-    the .json kept it, None and `upto`, the oldest kept file holding this text's time: built on or before it) and SIZES, each
-    appended part's characters in it (None when not kept), and `packless` (whether it holds no pack, context.packless); {} for a
-    room with no bound session or no kept start."""
+    """The room's bound session's kept start (engine.kept_start): its text, when it was built (BUILT; None and `upto` for a
+    session begun before the .json kept it) and SIZES, each appended part's characters in it, and `packless` (whether it holds no
+    pack); {} for a room with no bound session or no kept start."""
     try:
         sid = str((json.loads((state / "sessions.json").read_text()).get(room) or {}).get("session_id") or "")
         folder = state / "rooms" / room / STARTS
@@ -998,10 +965,9 @@ def kept(state: Path, room: str) -> dict[str, Any]:
 
 
 def built_line(k: dict[str, Any], tz: Any, move: dict[str, Any] | None = None, room: str = "") -> str:
-    """`yerk map`'s one line on the room's start text (`kept`): the day it was built in the install's zone, and that a resumed
-    or copied session keeps it, so its recall pack holds nothing filed since (a start without one: none in it); "" with no kept start.
-    `move`: the room's standing move (moved), one sentence more: the day it went on, on that day's start, its way back and that way's
-    last day, or, while no process has run on it (no `since`), that its days run from the first."""
+    """`yerk map`'s one line on the room's start text (`kept`): the day it was built, and that a resumed or copied session keeps
+    it, so its recall pack holds nothing filed since; "" with no kept start. `move`: the room's standing move (moved), one
+    sentence more: the day it went on, its way back and that way's last day."""
     if not k or (t := k["built"] if k["built"] is not None else k["upto"]) is None:
         return ""
     when = ("" if k["built"] is not None else "on or before ") + datetime.fromtimestamp(t, tz).strftime("%a %Y-%m-%d")
@@ -1016,13 +982,9 @@ PACK_OPENS = ("[due]", "[recall pack]")       # how a recall pack's own blocks o
 
 
 def sent_parts(k: dict[str, Any], parts: list[Part]) -> dict[str, int | None]:
-    """Each appended part's characters in the session's kept start (`kept`): its SIZES; for a start kept before them, measured
-    in its text from the block that opens with the part's first line now (the recall pack: with the first there of PACK_OPENS
-    and the files it cites now, since its first line now is its dated block's, which holds a clock time and is newer than its
-    filed items') to the next part found. Not known (None), since another part's characters may be in it: a part with no text
-    now or not found; the part found before one with text now that is not found; a part before the pack whose stretch holds a
-    file's head (cited's) that none of its own blocks opens with (the pack is the last part: a file in it is its own, and the
-    daemon, which builds every kept start, gives it no file but the room's open commitments)."""
+    """Each appended part's characters in the session's kept start (`kept`): its SIZES; for a start kept before them, measured in its text from the
+    block that opens with the part's first line now to the next part found. None where it is not known, since another part's characters may be in
+    it: a part not found, the part before one, and one before the pack whose stretch holds a file's head none of its own blocks opens with."""
     if k.get("sizes") is not None:
         return {p.name: int(n) if isinstance(n := k["sizes"].get(p.name), int) else None for p in parts}
     text, at, got = str(k.get("text") or ""), dict[str, int](), dict[str, int | None]()

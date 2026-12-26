@@ -1,23 +1,11 @@
-"""The watch tool: a video in a post (an Instagram reel or post, a TikTok, an X post, a YouTube link, any page yt-dlp knows)
-pulled from its link into the calling room's work folder under videos/<slug>/, with still frames spread evenly through it
-and its sound transcribed, so a room answers off the video and not off the caption, the cover picture and the comments a
-page gives. It is a tool on Yerk's own MCP server because the daemon has the network and a room's shell has none. yt-dlp is
-the program on the daemon's PATH, never imported (Yerk's venv does not carry it), run in a clean environment in a process
-group of its own, one download at a time across rooms, and killed with its group past WATCH_TIMEOUT. ffprobe reads the
-length and the streams, ffmpeg takes the frames, and the transcript is the page's own captions when it has them, read
-free before the download (captions.py), else transcribe.run's, on its keys, its US$1 gate and its spend rows. A post
-already pulled is never pulled or transcribed again: its folder keeps the video, the transcript beside it and the link it
-came from, so another post whose slug is the same gets a folder of its own. A video file sent to a room (`path`), which a
-room's Read cannot open, is watched where it is (run_file): nothing pulled, the same frames under videos/, the transcript
-beside it as transcribe writes one. A Discord message's link (`message`) is watched from the video attached to it, which
-the daemon's bot saves to the room's inbox as a file sent to it (the adapter's pull), then run_file. An Instagram post
-shut to a logged-out reader, as yt-dlp is (an account that limits who sees it, an age check, a login-only post: "Instagram
-sent an empty media response"), comes back marked `shut`, and the daemon names the way: a room's own browser add-on reads
-it signed in and saves its video in the room's work folder (the hands plug-in's video action), then run_file on that path.
-With `see` (motion.read as the daemon binds it, where the owner's switch is on), a video with a picture is also read for
-what moves in it, picture and sound together, its transcript attached: the result's `motion` and `motion_file`, beside
-the video, and its note when there is no read; without it the result is as it was, with neither key.
-"""
+"""The watch tool: a video in a post (any page yt-dlp knows) pulled from its link into the calling room's work folder under videos/<slug>/, with still frames
+spread evenly through it and its sound transcribed, so a room answers off the video and not off the caption, the cover picture and the comments.
+
+- The daemon runs it because it has the network and a room's shell has none. yt-dlp is the program on the daemon's PATH, never imported, one download at
+  a time across rooms. The transcript is the page's own captions where it has them (captions.py), else transcribe.run's, on its keys and its US$1 gate.
+- A post already pulled is never pulled or transcribed again. A video file sent to a room is watched where it is (run_file), and a Discord message's
+  link from the video attached to it. An Instagram post shut to a logged-out reader comes back marked `shut`, and the daemon names the way.
+- With `see` (motion.read, where the owner's switch is on) the video is also read for what moves in it."""
 from __future__ import annotations
 
 import contextlib
@@ -135,16 +123,15 @@ def held(root: Path, name: str, home: Path | None = None) -> nolink.Folder:
 
 
 def folder_for(root: Path, url: str, home: Path | None = None) -> nolink.Folder:
-    """The post's folder, made 0700, holding its link and held open from the room's own folder (held): slug(url), or that
-    with 10 hex of the link's sha1 after it when another post's link is there already. A room's shell writes in its work
-    folder and the daemon reads and writes as the owner, so a link in it is never followed: a linked folder stops the call,
-    a link inside the folder is removed, and the folder swapped for a link after this leaves every write in the one held."""
+    """The post's folder, made 0700, holding its link and held open from the room's own folder (held): slug(url), or that with 10
+    hex of the link's sha1 after it when another post's link is there already."""
     d = held(root, slug(url), home)
     try:
         if d.is_file(SOURCE) and post(d.read(SOURCE)) != post(url):
             d.close()
             d = held(root, f"{d.real.name}-{hashlib.sha1(url.encode()).hexdigest()[:10]}", home)
         for x in os.listdir(d.fd):
+            # a room's shell writes here and the daemon writes as the owner, so a link inside is never followed
             if stat.S_ISLNK(os.stat(x, dir_fd=d.fd, follow_symlinks=False).st_mode):
                 os.unlink(x, dir_fd=d.fd)
         if not d.is_file(SOURCE):
@@ -253,13 +240,12 @@ def heard(video: Path, hear: Hear, at: nolink.Folder) -> tuple[str, str, str]:
 
 
 def captioned(exe: str, url: str, video: Path, tmp: Path) -> tuple[dict[str, Any], str]:
-    """The captions step, before the download and outside ONE: the page's facts by captions.probe, and its one caption
-    track written as the transcript beside `video`, so heard() reads it and nothing is paid; and the words for the note,
-    what came or why none did. The -J answer and the track yt-dlp saves are in the run's own folder `tmp`, never the
-    post's. A missing track or a step that fails never stops the call."""
+    """The captions step, before the download and outside ONE: the page's facts by captions.probe, and its one caption track
+    written as the transcript beside `video`, so heard() reads it and nothing is paid; and the words for the note, what came or
+    why none did. A missing track or a step that fails never stops the call."""
     info: dict[str, Any] = {}
     try:
-        info = captions.probe(exe, url, tmp)
+        info = captions.probe(exe, url, tmp)  # into the run's own folder, never the post's
         kind, key = captions.track(info)
         if not kind or not key or not (said := captions.lines(captions.pull(exe, tmp / captions.INFO, key, tmp))):
             return info, words.WATCH_NO_CAPTIONS
@@ -275,14 +261,9 @@ def captioned(exe: str, url: str, video: Path, tmp: Path) -> tuple[dict[str, Any
 
 def run(url: str, frames: int, root: Path, hear: Hear, home: Path | None = None,
         see: motion.See | None = None) -> tuple[dict[str, Any], float]:
-    """The tool's whole call, blocking (the daemon runs it off the loop): {"ok": False, "error"} on any stop, else the
-    video, its length, its frames, its transcript, where that came from and whether it was pulled before; and the seconds
-    its download took. With no transcript beside the video, the page's captions are tried first, and a download that
-    fails with a transcript there returns the transcript alone, its note saying why there is no video. An Instagram post
-    shut to a logged-out reader is {"ok": False, "error": yt-dlp's first sentence, "shut": True}, for the daemon's words.
-    The post's folder held from `home`, the room's own folder (folder_for), for the whole call: yt-dlp and ffmpeg write in a
-    folder of the call's own made in `home` (SCRATCH, which no shell of the room writes), each output then made new in the
-    post's folder through the two fds; ffprobe and the transcript are given its /proc path, and the answer names the real one."""
+    """The tool's whole call, blocking: {"ok": False, "error"} on any stop ("shut" for a post a logged-out reader cannot see), else the video, its
+    length, its frames, its transcript, where that came from and whether it was pulled before; and the seconds its download took. One that fails
+    with a transcript there returns the transcript alone. The post's folder is held from `home`, the room's own folder, for the whole call."""
     holds: list[nolink.Folder] = []
     try:
         r, took = pulled(url, frames, root, hear, home, holds, see)
@@ -337,14 +318,9 @@ def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, hol
 
 def run_file(video: Path, frames: int, root: Path, hear: Hear, home: Path | None = None,
              at: nolink.Folder | None = None, see: motion.See | None = None) -> tuple[dict[str, Any], float]:
-    """The tool's call on a video file in the room's own folders (`path`, checked by the daemon), blocking, in run's shape:
-    nothing pulled, so no captions and no seconds of download; its frames in a folder of their own under `root`, file-<its
-    name>-<10 hex of its path's sha1>, so two files of one name never share one, held from `home` as in folder_for (a link
-    there stops the call; ffmpeg cuts in a folder of the call's own in `home` and each frame is made new in the folder held,
-    through the fds); its transcript beside it, where transcribe
-    writes one, read from that file when it is there, so a video transcribed or watched before is never paid for twice.
-    The file is read, and its transcript written and read, through its folder `at`, which the daemon holds from the room's
-    own folder for the whole call (else its folder opened by its path): never by its name by path."""
+    """The tool's call on a video file in the room's own folders (`path`, checked by the daemon), in run's shape: nothing pulled,
+    its frames in a folder of their own under `root`, file-<its name>-<10 hex of its path's sha1>, its transcript beside it, read
+    from there when it is there, so none is paid for twice. `at`: its folder, held by the daemon for the whole call."""
     n = max(1, min(MOST, int(frames)))
     folder = root / f"file-{re.sub(r'[^A-Za-z0-9_-]', '', video.stem)[:SLUG] or 'video'}-{hashlib.sha1(str(video).encode()).hexdigest()[:10]}"
     try:
@@ -352,6 +328,7 @@ def run_file(video: Path, frames: int, root: Path, hear: Hear, home: Path | None
             d = held(root, folder.name, home)
             mine = POSTS.setdefault(folder, threading.Lock())
         with d, mine, nolink.scratch(home or root.parent, SCRATCH) as t, contextlib.nullcontext(at) if at else nolink.Folder(video.parent, make=False) as v:
+            # through the hold, never by its name by path
             src = v.path / video.name                   # through the hold: its /proc path, the name opened O_NOFOLLOW in it
             seconds, sound, picture = probe(src)
             shots, lost = d.named(stills(src, seconds, n, d, t)) if picture else ([], words.WATCH_NO_PICTURE)

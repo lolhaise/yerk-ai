@@ -1,19 +1,14 @@
-"""`yerk replay`: would the version about to ship answer last week's real tool calls as the one that runs does? Both are asked
-about every call the rooms and their workers made, and each one they answer differently is listed. No model is used, nothing is
-run, sent or asked of a live daemon, and nothing is written but this module's own files under <state>/replay/.
-
-Three parts. The record (record): every tool call since a time, whole, as the gate is handed it, read off Claude Code's own
-transcripts, a worker's stream file where it left none. The asker (Asker): this same file run as a program over one version's
-tree, behind the wall a deploy's checks run behind. That tree's own Yerkd.pre_tool and gates.worker_check answer each call, on a
-bare daemon whose constructor never ran: a field a rule reads is filled when it is read, by the constructor's own line for it, so
-no list of fields, rules or keys is kept here. The comparison (compare, trusted): the calls answered differently, in kinds, the
-mark of those kinds, and every reason the replay is not to be believed. The running version runs it and the new one's own file
-asks both, so what passes between the two (ask's four arguments, the facts, the lines) may gain keys and never lose one.
-
-A replay that could not see says so and never says "the same": a field nothing sets (Blind), a call that raised, a file looked
-for and not there, too few of a room's calls on record, answers that are not the ones the live gate wrote (known). What it never
-sees is its last line (NOT_SEEN). A call's text is printed nowhere: a line names a room, a tool, two answers and a count. The
-list of the calls that differ is a file of the owner's own, 0600, and a call of a room with people stands there without its input."""
+"""`yerk replay`: would the version about to ship answer last week's real tool calls as the one that runs does? Both are asked about every call the
+rooms and their workers made, and each one they answer differently is listed. No model is used, nothing is run, sent or asked of a live daemon, and
+nothing is written but this module's own files under <state>/replay/.
+- The record (record): every tool call since a time, whole, as the gate is handed it, read off Claude Code's own transcripts.
+- The asker (Asker): this same file run as a program over one version's tree, behind a deploy's wall. That tree's own Yerkd.pre_tool and
+  gates.worker_check answer each call, on a bare daemon: a field a rule reads is filled by the constructor's own line for it, so no list is kept here.
+- The comparison (compare, trusted): the calls answered differently, in kinds, and every reason the replay is not to be believed. The running
+  version runs it and the new one's own file asks both, so what passes between the two (ask's four arguments, the facts, the lines) may gain keys
+  and never lose one.
+A replay that could not see says so and never says "the same" (Blind, known); what it never sees is its last line (NOT_SEEN). A call's text is
+printed nowhere; the list of the calls that differ is the owner's own file, 0600, and a call of a room with people stands there without its input."""
 from __future__ import annotations
 
 import sys
@@ -167,16 +162,14 @@ def calls_in(path: Path, since: str, began: str) -> Generator[tuple[dict[str, An
 
 
 def record(private: Path, state: Path, since: float, out: Path, left: Callable[[], float] = lambda: CAP) -> dict[str, Any]:
-    """Every tool call of every room's and worker's session since `since` into `out` (made 0600), one JSON line a call: `room`,
-    `who` ("room" or "worker"), `worker`, `t`, `start_only` where its folder is only the one its session began in, and `payload`
-    as the hook gets it, the input whole: no list of fields, so a rule that reads a new one finds it. A block's id counts once, since
-    a session compacted aside is a copy under another id. Returns the counts: `rooms`, each room's calls on record, its workers'
-    and those its gate was asked about. `left`: asked before each file, it raises when the time is up."""
+    """Every tool call of every room's and worker's session since `since` into `out` (made 0600), a JSON line each: `room`, `who`, `worker`,
+    `t`, `start_only` (its folder is only the one its session began in) and `payload` as the hook gets it. A block's id counts once: a session
+    compacted aside is a copy under another id. Returns each room's calls, its workers' and those its gate was asked about."""
     want, asked = sessions(state, since)
     seen, mine, theirs, found, size, t0 = set[str](), Counter[str](), Counter[str](), set[str](), 0, time.monotonic()
     with os.fdopen(os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8", errors="surrogatepass") as f:
         for sid, path in files(private, want):
-            left()
+            left()  # raises when the time is up
             s = want[sid]
             with contextlib.suppress(FileNotFoundError), contextlib.closing(calls_in(path, iso(since), s.began)) as got:    # swept meanwhile
                 size += path.stat().st_size
@@ -684,10 +677,9 @@ def marked(kinds: list[dict[str, Any]], why: Iterable[str] = ()) -> str:
 
 
 def compare(record: Path, old: Asked, new: Asked, mid: Asked | None = None, by: str = "the code", apart: Iterable[str] = ()) -> dict[str, Any]:
-    """The calls whose (gate, decision, rule) the two versions answer differently, in kinds: what the change means, who called, the
-    tool, the two answers and whether the code or the settings did it (`mid`: the new code on the settings as they are, asked when
-    both moved; `by`, the one that moved when only one did). Beside them how many were answered alike, how many of those in other words,
-    and how many one version had no answer to, which are never alike. A call of a room `apart` (not in both settings) is in none."""
+    """The calls whose (gate, decision, rule) the two versions answer differently, in kinds: what the change means, who called, the tool, the two
+    answers and whether the code or the settings did it (`mid`: the new code on the settings as they are, asked when both moved; else `by`). Beside
+    them how many were answered alike, how many of those in other words, and how many one version had no answer to. A room `apart` is in none."""
     kinds: dict[tuple[str, ...], Counter[str]] = defaultdict(Counter)
     rows, alike, words, unanswered, out = list[dict[str, Any]](), 0, 0, 0, set(apart)
 
@@ -719,10 +711,9 @@ def compare(record: Path, old: Asked, new: Asked, mid: Asked | None = None, by: 
 
 # -- whether it is to be believed
 def known(state: Path, record: Path, old: Asked, since: float, until: float, apart: Iterable[str] = ()) -> dict[str, Any]:
-    """The answers already known: each call a room made from `since` (the running version and its settings in place) to `until`, what
-    the replay says the running version answers against the row the live gate wrote. A row is its call's by the call's id where it has
-    one, else by room, tool and time: the nearest call before it, or of those made within half a minute of that one (a message's own calls,
-    run one after another) the one it fits. A word that was on file counts as the hold it released; a call with no row went."""
+    """The answers already known: for each call a room made from `since` (the running version and its settings in place) to `until`,
+    what the replay says that version answers against the row the live gate wrote. A row is its call's by the call's id, else by room,
+    tool and time: the nearest call before it, or of those within half a minute of that one the one it fits. A call with no row went."""
     Call = dict[str, Any]
     out, by, ids = set(apart), dict[tuple[str, str], list[Call]](), dict[str, Call]()
     with open(record, encoding="utf-8", errors="surrogatepass") as f:
@@ -757,10 +748,9 @@ def known(state: Path, record: Path, old: Asked, since: float, until: float, apa
 
 def trusted(asked: dict[str, Asked], rec: dict[str, Any], was: dict[str, Any] | None, apart: Iterable[str] = (),
             there: Callable[[str], bool] = os.path.lexists, name: Callable[[str], str] = str) -> list[str]:
-    """Why the replay is not to be believed, a line a reason; empty when it is. `asked`: each version by what it is called, the running
-    one first. A field, or a call, a version had no answer to; a file its code looked for and did not find, when this box has it
-    (the wall hid it) or only a newer version looks (the running one's own misses are what the live gate sees too); a room with too
-    few of its calls on record; and answers already known (`was`: known's) that came out otherwise."""
+    """Why the replay is not to be believed, a line a reason; empty when it is. `asked`: each version by what it is called, the running one first. A
+    field or a call a version had no answer to; a file its code looked for and did not find, when this box has it (the wall hid it) or only a newer
+    version looks; a room with too few of its calls on record; answers already known (`was`: known's) that came out otherwise."""
     why, last, first = list[str](), list[str](), next(iter(asked.values())).says["missing"]
     for i, (who, v) in enumerate(asked.items()):
         said = [f"{did} {what}: " + (f"{n:,} calls" if n else "made-up calls alone")

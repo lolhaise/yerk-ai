@@ -110,11 +110,9 @@ def parts(private: Path, name: str) -> dict[str, str] | None:
 
 
 def preview(private: Path, tool: str, ti: dict[str, Any]) -> str:
-    """A held purchase as the owner reads it before the word, the total first, beside a text's, an email's and a delete's
-    (texts.preview, emails.preview, deletes.preview): before it they were shown the call's key, a line of JSON whose last
-    key was the total. Only an add-on's call whose action is pay and that holds nothing but the keys pay takes, with its
-    total, site, card and label plain lines; "" for any other, shown as it was, so no part of a call is ever hidden behind
-    words that do not say it. The word still releases the whole call (gates.call_key), and the ledger keeps it."""
+    """A held purchase as the owner reads it before the word, the total first. Only an add-on's call whose action is pay and that holds
+    nothing but the keys pay takes, with its total, site, card and label plain lines; "" for any other, shown as it was, so no part of a call
+    is ever hidden behind words that do not say it. The word still releases the whole call (gates.call_key), and the ledger keeps it."""
     if not ADDON.match(tool) or ti.get("action") != "pay" or not set(ti) <= PAY_KEYS:
         return ""
     if not all(plain(ti.get(k)) for k in ("total", "site", "card", "label")):

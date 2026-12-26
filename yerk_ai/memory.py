@@ -295,9 +295,8 @@ def filed_under(room: str, conf: dict[str, Any] | None) -> str:
 
 def hearing(state: Path, room: str, conf: dict[str, Any] | None, audience: str = "") -> Heard | None:
     """The Heard a read for `room` answers: `audience` when given (a worker's, its spec's), else who the room answers now
-    (config.audience of `conf`, which the people tool changes in place), with who held its lines when, from its record by its
-    id (heard_record): the first change's `left` from the start, each change's `now` from its time, NOBODY where a change's
-    `now` is not the next one's `left`; with no record, who it answers now. None for a name that is no room."""
+    (config.audience of `conf`, which the people tool changes in place), with who held its lines when, from its record
+    (heard_record); with no record, who it answers now. None for a name that is no room."""
     if conf is None:
         return None
     now, rec = answering(room, conf), heard_record(state, room_id(room, conf))
@@ -317,10 +316,9 @@ def held_of(rec: dict[str, Any]) -> tuple[tuple[str, str], ...]:
 
 
 def heard_then(state: Path, rid: str, at: float) -> str:
-    """Who room `rid` answered at `at` (a time.time(): an inbound row's `received`), from its record as heard reads a line filed
-    with no mark (held_of): each period from the second after its change. "" (none) with no record, before its first sighting,
-    at a change's own second, in a span NOBODY holds, or for a time or record that does not read: no audience's, so the one
-    asking (discord.py _reopen, for a row from before its `audience` column) runs nothing for it."""
+    """Who room `rid` answered at `at` (an inbound row's `received`), from its record as heard reads a line filed with no mark
+    (held_of). "" with no record, before its first sighting, at a change's own second, or in a span NOBODY holds: no audience's,
+    so the one asking (discord.py _reopen) runs nothing for it."""
     if not (rec := heard_record(state, rid)):
         return ""
 
@@ -360,13 +358,9 @@ def heard_record(state: Path, rid: str) -> dict[str, Any]:
 
 
 def heard_now(state: Path, rid: str, now: str, at: datetime | None = None, alone: str = "") -> str:
-    """Who room `rid` answers, `now` (config.audience), compared with its record (D4) at the daemon's start, the people tool's
-    change and every run's top: none yet, its first sighting on record ("first"); its last audience `now`, nothing written
-    ("same"); else the change, the audience it left, `now` and its time ("changed"). `alone`, the start's: the room's audience
-    with no people listed; a change seen there from a last audience that is not it (its people changed while no daemon of
-    this release ran) is two, the span since the record's last entry held by NOBODY, since the lines filed in it carry no
-    mark and no one can say whom they were said to. Written whole (write_private, 0600) under HEARD_LOCK; an OSError is the
-    caller's, to log and go on from."""
+    """Who room `rid` answers, `now` (config.audience), put on its record: its first sighting ("first"), nothing written when it is its last
+    audience ("same"), else the change and its time ("changed"). `alone`, the start's: the room's audience with no people listed; a change seen
+    there from any other is two, the span since the record's last entry held by NOBODY, since no one can say whom its lines were said to."""
     when = (at or datetime.now(timezone.utc)).isoformat(timespec="seconds")
     with HEARD_LOCK:
         if not (rec := heard_record(state, rid)):
@@ -490,12 +484,9 @@ def may_read(reader: Reader | None, cls: str, room: str) -> bool:
 
 def allowed_text(reader: Reader | None, path: Path, text: str, blank: str = "", whole: bool = False,
                  daily: Path | None = None) -> str | None:
-    """`text` of a memory file as `reader` may see it: a day log keeps only the lines it may read (of its own room, those its
-    `heard` admits); the others, and every line that is not a day-log line (a free-form note, a hand edit, an import),
-    become `blank`, so line numbers hold; the day header, a blank line and an attachment line under a
-    kept line stay. None when nothing is left unless `whole`, an exact read that must keep its line
-    count. A day log is a date-named file, under `daily` when given: a date-named file anywhere else
-    is a plain file, whole or None by its class, like the rest."""
+    """`text` of a memory file as `reader` may see it: a day log keeps only the lines it may read (of its own room, those its `heard`
+    admits), every other line `blank`, so line numbers hold; any other file whole or None by its class. None when nothing is left unless
+    `whole`, an exact read that must keep its line count. A day log is a date-named file, under `daily` when given."""
     if reader is None or reader.owner and not (reader.sealed and (daily is None or Path(path).resolve().is_relative_to(daily.resolve().parent))):
         return text
     if is_daylog(str(path)) and (daily is None or Path(path).resolve().parent == daily.resolve()):
@@ -557,11 +548,9 @@ def format_line(at: datetime, label: str, rid: str, role: str, who: str, body: s
 
 @contextmanager
 def daily_lock(daily: Path, wait: float | None = None) -> Iterator[None]:
-    """The one lock every writer of the day logs holds, a flock on `.daily.lock` beside the folder
-    (the daemon's capture and the migration's rewrite, in their own processes): an append that arrives
-    while a file is being rewritten waits for the rename and lands in the new file, never in the file
-    the rename drops. The lock file sits outside `daily/`, so a listing of the day files stays clean.
-    With `wait`, at most that many seconds for it, then TimeoutError (`yerk cards merge` refuses)."""
+    """The one lock every writer of the day logs holds, a flock on `.daily.lock` beside the folder: an append that arrives while a
+    file is being rewritten waits for the rename and lands in the new file, never in the file the rename drops. With `wait`, at
+    most that many seconds for it, then TimeoutError."""
     daily.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, end = os.open(daily.parent / f".{daily.name}.lock", os.O_RDWR | os.O_CREAT, 0o600), time.monotonic() + (wait or 0.0)
     try:
@@ -580,10 +569,9 @@ def daily_lock(daily: Path, wait: float | None = None) -> Iterator[None]:
 
 
 class DailyLog:
-    """The day's log: one line per message, written as it lands, short and attachment-only ones
-    included, each attachment on a line of its own under it. The line ends with the message id, so
-    a message captured twice (a replay, a restart, a rerun) is written once. The day and the time
-    are the message's own, in the install's time zone."""
+    """The day's log: one line per message, written as it lands, each attachment on a line of its own under it. The line ends with
+    the message id, so a message captured twice (a replay, a restart, a rerun) is written once. The day and the time are the
+    message's own, in the install's time zone."""
 
     def __init__(self, daily: Path, tz: tzinfo, rooms: dict[str, tuple[str, str]] | None = None,
                  heard: Callable[[str], str] | None = None):
@@ -604,10 +592,9 @@ class DailyLog:
 
     def capture(self, room: str, mid: str, role: str, text: str, files: list[tuple[str, str, int]] | None = None,
                 when: datetime | None = None, edited: bool = False, who: str = "", dry: bool = False) -> bool:
-        """One message into the log (with `dry`, nothing is written); False when its line is already there. The time
-        carries its own UTC offset (the zone resolved for that instant), the room its stable id with the name as the
-        label, the author a role and, when known, who (a handle), and the line its room's class and who the room answers
-        as it is filed (`heard`, read at each capture: the people tool changes a room's conf in place)."""
+        """One message into the log (with `dry`, nothing is written); False when its line is already there. Its line has the time with
+        its own UTC offset, the room's stable id with the name as the label, the author's role and handle, the room's class, and who the
+        room answers as it is filed (`heard`, read at each capture: the people tool changes a room's conf in place)."""
         text, who, files = hidden.out(text), hidden.out(who), hidden.deep(files or [])   # first: a key one split is caught (keys_out)
         at = (when or datetime.now(timezone.utc)).astimezone(self.tz)
         day = at.strftime("%Y-%m-%d")
@@ -757,9 +744,8 @@ def rarities(corpus: list[str]) -> tuple[dict[str, float], float]:
 def on_topic(text: str, rules: list[str], corpus: list[str],
              weights: tuple[dict[str, float], float] | None = None) -> list[tuple[float, str]]:
     """The rules among `rules` that `text` (a message, its attachments' names) names, (weight, line), best first: the weight of the
-    rule's triggers the text holds, each by its rarity among `corpus` (every live rule; `weights` its rarities, given once for
-    many texts), at least RIDE of a word only one rule says; a picked one, held when the text says each of its words, weighs as a
-    word only one rule says, so the words a rule was filed to load on always load it."""
+    rule's triggers the text holds, each by its rarity among `corpus`, at least RIDE of a word only one rule says; a picked one, held
+    when the text says each of its words, weighs as such a word, so the words a rule was filed to load on always load it."""
     weight, one = weights or rarities(corpus)
     said = memindex.stems(text, True)
     hits = [(round(sum(one if t in on else weight.get(t, one) for t in triggers(x) if set(t.split()) <= said), 2), x)
@@ -969,22 +955,12 @@ def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: 
              old: tuple[str, ...] = (), reader: Reader | None = None, who: str = "", source: str = "",
              due: str = "", owes: str = "", until: str = "", event: bool = False, now: datetime | None = None,
              tally: dict[str, int] | None = None) -> dict[str, Any]:
-    """A fact, decision or correction into the install's own tree, with its room, message and time. An owner
-    room's fact goes to facts/<about>.md, named by a key mention recall keys (private); anything else, or a fact
-    with no such key or no folder inside the tree, to the room's day log as a `note` line of its class. Each line in
-    `old` (`file:line | its words`: the one line holding them, from there through the next 12) it replaces: the
-    room's own line in this tree (any, for an owner room) is marked superseded, by the new cite where all its readers
-    may read it, else in LATER as a line it may only read is; a heading or a blank is refused. With `who` (the tool's `said`)
-    and `source` (where their words are), `text` is their words: a `said` line in the day log, word for word, never a fact file's note.
-    With `due` (and `owes` or `event`) the line carries its date as a mark (due_mark); the same words with another mark are another line.
-    A `due` whose day `text` does not name, or whose time it does not give (due_unsaid), is refused before anything is written.
-    With `until`, the last day it holds, its words end with UNTIL's mark (until_mark), before any supersedes clause and due mark:
-    from the day after, the readers of a line per message leave it out (ended), and the sweep blanks a card's. With neither, words
-    that name a day still to come (days_named, today in the install's zone, or `now`'s day) gain `day` in the answer, after `cite`
-    (words.DAY_NAMED): the room is told, the line is filed as it would be without it, and nothing is dated but by the room.
-    A call of the same turn (`mid`) with the same words, until, due mark, `about`, `who` and `source` as a line it filed is that
-    filing again, whatever `old` names: nothing new is written, its cite is the first's and `old` is marked by it (`tally` gains
-    `again`, the lines this call marked). After the filing, the summary lines on the same thing (older) come back as `older`."""
+    """A fact, decision or correction into the install's own tree, with its room, message and time: an owner room's fact into
+    facts/<about>.md, anything else into the room's day log as a `note` line of its class. Each line in `old` (`file:line | its
+    words`) it replaces: the room's own is marked superseded, one it may only read is named in LATER. With `who` and `source`,
+    `text` is their words: a `said` line in the day log, word for word. `due` (with `owes` or `event`) and `until`, the last day
+    it holds, go on the line as marks; words that name a day still to come and carry neither gain `day` in the answer. The same
+    call again in one turn is that filing again (`again`). The summary lines on the same thing come back as `older`."""
     body, about, who, source = one_line(text), about.strip(), one_line(who), one_line(source)
     if not body:
         return {"ok": False, "error": "nothing to remember: give the fact, decision or correction as text"}
@@ -1099,10 +1075,9 @@ def remember(s: Settings, log: DailyLog, room: str, mid: str, text: str, about: 
 
 
 def retire(s: Settings, log: DailyLog, room: str, mid: str, at: str, why: str) -> dict[str, Any]:
-    """A rule that turned out wrong, deleted, as the Claude docs say ("delete notes that turn out to be wrong", shape.PINS): its
-    live line in RULES or TOPIC_RULES (`at`, its cite) is emptied, so no other line's cite moves, after its words and `why` go
-    to the room's day log as a note, where its history stays by cite. A rule with a replacement is filed with `job` instead,
-    which marks the old line superseded."""
+    """A rule that turned out wrong, deleted: its live line in RULES or TOPIC_RULES (`at`, its cite) is emptied, so no other
+    line's cite moves, after its words and `why` go to the room's day log as a note, where its history stays by cite. A rule with
+    a replacement is filed with `job` instead, which marks the old line superseded."""
     if lessons.converted(s.root):
         return retire_lesson(s, log, room, mid, at, one_line(why))
     why, files = one_line(why), {cite(s, s.root / f): s.root / f for f in (RULES, TOPIC_RULES)}
@@ -1136,17 +1111,9 @@ def mark(line: str, by: str = "") -> str:
 def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Settings | None = None,
              read: Any = None, seen: dict[Path, str] | None = None, *, hits: Any = None, slug: str = "", on: Any = (),
              confs: dict[str, dict[str, Any]] | None = None, dropped: Any = ()) -> dict[str, Any] | None:
-    """The refusal of a rule whose line as filed misses the prompting guide's shape (shape.filing: the doctor's per-line counts,
-    its examples out) or the Claude docs' lesson shape (shape.lesson, 2026-11-09: one lesson, a one-line summary first, its reason,
-    a brief body, a day-log cite in place of a quote the day log holds, plain sentences), each a line of `fix` with the words that
-    tripped it, the fix and, for a lesson check, the docs sentence it enforces read off the fetched page; None when it has the shape.
-    `read` (shape.pages): the pages of every model a room runs, since every room loads the rule; a check on a page none reads
-    is not asked. Never refused here (shape.NOT_AT_GATE): a long sentence. A style limit is refused only with no reason.
-    On a converted store, the six parts a rule is saved only with too (shape.parts, every model), one line a part: `hits`, the
-    caller's curate.same lines for the clash; `slug`, the lesson a replace names (else its job's live lesson), whose rooms and
-    triggers it keeps; and the try (tried), each still-resolving example cite of the old words carried or `dropped` by name. The
-    owner's words filed again (shape.owned, as at night): a lesson his lists keep is refused for no reason, scope, example or absolute.
-    With GATE_OFF in the state folder the parts' misses are not refused, read on each call (gate_off)."""
+    """The refusal of a rule whose line misses the prompting guide's shape (shape.filing) or the Claude docs' lesson shape (shape.lesson), or, on a
+    converted store, one of the six parts a rule is saved only with (shape.parts, tried): each a line of `fix` with the words that tripped it and
+    the fix; None when it has the shape. `read` (shape.pages): the pages of every model a room runs; a check on a page none reads is not asked."""
     from . import shape                # shape reads this module's names as it loads
     from .config import budgets
     bad = shape.filing(shape.as_filed(job, text), *([acronyms] if acronyms else []))
@@ -1155,6 +1122,7 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
     limits = dict(budgets().get("shape") or {})
     found = shape.lesson(job, text, s.daily if s else None, limits, seen, read=read)      # seen: each day log read once, many rules
     for k, v in found.items():
+        # a long sentence is never refused here, and a style limit only with no reason
         if k in shape.NOT_AT_GATE or (k in shape.COUNT_ONLY and "no reason" not in found):
             continue
         _, key, default = shape.LESSON[k]
@@ -1168,6 +1136,7 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
             with suppress(OSError, ValueError):
                 confs = table(s.private)
         mine, both = was.slug if was else "", shape.lists(s.root)       # the owner's words filed again: owned, as at night
+        # the owner's words filed again: a lesson his lists keep is refused for no reason, scope, example or absolute
         parts = shape.owned(s.root, mine, text, shape.parts(
             name, text, root=s.root, daily=s.daily, rooms=was.rooms if was else (), on=tuple(on) or (was.on if was else ()), slug=slug,
             hits=hits or (), limits=limits, seen=seen, confs=confs), both) | tried(was, text, s.daily, dropped)
@@ -1207,19 +1176,12 @@ def tried(was: lessons.Lesson | None, text: str, daily: Path, dropped: Any = ())
 def rule(s: Settings, room: str, mid: str, job: str, text: str, cap: int = 0, log: DailyLog | None = None,
          books: dict[str, str] | None = None, on: tuple[str, ...] = (), also: tuple[tuple[Path, int, str], ...] = (),
          acronyms: frozenset[str] | None = None, read: Any = None, dropped: Any = (), saw: str | None = None) -> dict[str, Any]:
-    """How a job is done from now on, from an owner's room, into RULES: the one file every room starts with and hears
-    from on its next message when it changes (context.news), shared so read_memory reads it anywhere. One line with its
-    room, message and time; the job's live line before it, in RULES or TOPIC_RULES, is marked superseded by the new one, never
-    deleted. A filing that would take the rules part past `cap` takes the examples out of its lines, newest first and its own
-    first, until the part is HEADROOM under it (`stripped`); with no room even then, the line goes to TOPIC_RULES (`topic`), loaded on a
-    message naming its topic (context.topics) in the rooms `scoped` keeps it to (`books`: room -> its rulebook's text), and RULES changes
-    only by its job's older line marked, so a new rule never pushes a proven one out of a session start. A rule's own words are never cut.
-    Each strip and the topic filing is a line in the room's day log (`log`). `on` (`remember`'s `triggers`): the words or phrases a topic
-    filing loads on beside its job's words, in place of what its own words name (an [on: ...] mark before its trailer); a topic filing
-    naming none keeps its job's live topic rule's. `replaced` names every line of its job it marked, in either file, and each of
-    `also` (path, line, its text when listed: another job's line in either file on the same thing, curate.same) it marked by the new
-    line, the one still holding those words. A line out of the prompting guide's shape or the Claude docs' lesson shape is never filed (unshaped).
-    `saw` (looked): the store as the caller's checks read it (tool_rule's, before same()), else as this call's own read it."""
+    """How a job is done from now on, from an owner's room, into RULES, the one file every room starts with and hears from when it
+    changes (context.news): one line with its room, message and time; the job's live line before it is marked superseded, never
+    deleted. Past `cap` the examples come out of its lines, newest first (`stripped`); with no room even then the line goes to
+    TOPIC_RULES (`topic`), loaded on a message naming its topic in the rooms `scoped` keeps it to (`books`), on `on`'s words when
+    given. `replaced`: each line of its job, and each of `also` (another job's on the same thing), it marked. A line out of shape
+    is never filed (unshaped). `saw` (looked): the store as the caller's checks read it."""
     job, body = one_line(job).strip(" :").lower(), one_line(text)
     saw = looked(s.root) if saw is None else saw              # before any check reads the store
     on = tuple(dict.fromkeys(t for x in on if (t := " ".join(re.sub(r"[,()\[\]]", " ", x).split()))))    # no comma or bracket: the mark's
@@ -1252,10 +1214,10 @@ def rule(s: Settings, room: str, mid: str, job: str, text: str, cap: int = 0, lo
                 if size() <= cap - HEADROOM:
                     break
                 if mentions.OLD not in lines[i] and EXAMPLE.search(lines[i]):
-                    stripped.append(topic(lines[i]))
+                    stripped.append(topic(lines[i]))  # the examples alone: a rule's own words are never cut
                     lines[i] = EXAMPLE.sub("", lines[i])
             if over and size() > cap - HEADROOM:      # no room even so: the rule loads on demand, RULES keeps all but its job's line
-                stripped.clear()
+                stripped.clear()  # RULES changes only by its job's older line marked: a new rule never pushes a proven one out of a session start
                 on = on or tuple(t for i in was[-1:] for t in picked(have[i]))         # a re-filing naming none keeps its words
                 mine = f"{head}{body}" + (f" [on: {', '.join(on)}]" if on else "")
                 k = next((i + 1 for i in was if have[i].startswith((f"{mine} (", f"{mine} [rooms: "))), 0)      # a retried call
@@ -1371,15 +1333,9 @@ def retire_lesson(s: Settings, log: DailyLog, room: str, mid: str, at: str, why:
 
 
 def live_first(s: Settings, r: dict[str, Any], reader: Reader | None = None) -> dict[str, Any]:
-    """Recall's answer with no superseded line above its replacement: a hit that a later hit names as replaced
-    gets that hit right above it, and a hit showing a marked line, or whose window (its line and the next 12)
-    holds a line in LATER, gets the live end of that line's replacements (lessons.HOPS at most, a cite met twice ends it) read
-    in right above it, as the reader may see it, unless a hit above already shows it. On a converted store a cite into the store
-    (a lesson's, an old rules.md:N or rules-topics.md:N, one a mark or LATER names) ends at the live lesson it leads to, through
-    the tombstones (lessons.live_slug), so a history line in the day log reaches the lesson its rule is now.
-    The first RECALL_HITS stay exactly as a call of six gives them, so a hit past them rises among its own alone; there its mark
-    and its `supersedes` are read off its whole line (its text is one line cut to EXTRA), what is read in is one such line, and
-    a hit already shown word for word above is not shown again."""
+    """Recall's answer with no superseded line above its replacement: a hit a later hit names as replaced, or that shows a marked
+    line or one in LATER, gets the live end of its replacements right above it, as the reader may see it, unless a hit above shows
+    it already. The first RECALL_HITS stay exactly as a call of six gives them: a hit past them rises among its own alone."""
     hits, kept, whole = list(r.get("hits") or []), later(s), lessons.converted(s.root)
     lone = {j: read(s, hits[j]["cite"], lines=1, reader=reader) for j in range(RECALL_HITS, len(hits))}    # a hit past the six: its line
     said = [h["text"] + (f'\n{got["text"]}' if (got := lone.get(j)) and got["ok"] else "") for j, h in enumerate(hits)]
@@ -1422,12 +1378,9 @@ def live_first(s: Settings, r: dict[str, Any], reader: Reader | None = None) -> 
 
 
 def read(s: Settings, path: str, start: int = 1, lines: int = READ_LINES, reader: Reader | None = None) -> dict[str, Any]:
-    """An exact excerpt of a file in the memory tree. A relative path is taken from the tree's root, else
-    as a cite names it (a root's name, then its cite name, then the path under it); a recall `cite` (file:line) starts at its
-    line unless `start` is past 1, a line past its until (ended) as filed. Anything that resolves outside the scope (a `..`, an absolute path
-    elsewhere, a link out) is refused.
-    `reader` (the asking room) sees only what its class allows: a private file is refused outright, a
-    day log keeps its own room's lines and blanks the others, so the line numbers still cite."""
+    """An exact excerpt of a file in the memory tree: a relative path from the tree's root, else as a cite names it; a recall `cite` (file:line) starts
+    at its line unless `start` is past 1. Anything that resolves outside the scope (a `..`, an absolute path elsewhere, a link out) is refused. `reader`
+    sees only what its class allows: a day log keeps its own room's lines and blanks the others, so the line numbers still cite."""
     m = re.fullmatch(r"(.+?):(\d{1,9})", path)     # nine digits at most: int() refuses a line of 4,300 or more
     if m and m[1].rpartition("/")[2] in (RULES, TOPIC_RULES) and lessons.converted(s.root) and (to := lessons.live_slug(s.root, path)):
         got = read(s, f"{lessons.DIR}/{to}.md", 1, max(lines, 40), reader)       # a cite from before the conversion: its lesson
@@ -1595,15 +1548,9 @@ def uncopied(order: list[dict[str, Any]], held: list[int], k: int) -> set[int]:
 
 def fuse(keywords: list[dict[str, Any]], vectors: list[dict[str, Any]], k: int, keep: int = KEEP,
          weight: Callable[[dict[str, Any]], float] | None = None, share: float = SHARE) -> list[dict[str, Any]]:
-    """Reciprocal rank fusion of the two ranked lists: each chunk scores the sum over the lists it is in
-    of 1 / (RRF_K + its rank there), the keyword list's at twice `share`, the meaning list's at twice the rest, times its `weight`
-    (`record`: a stored message counts RECORD); a tie breaks
-    on the cosine. No calibration between a bm25 cover and a cosine is needed, and a chunk both searches put first outranks either search's lone top hit.
-    Vector hits under half the best cosine are noise and leave the fusion first. `keep` holds each
-    search's own first `keep` hits in the top k (in fused order), so a lone keyword hit at rank two is
-    not pushed out by chunks both searches place low. With no vectors (the meaning half off, down or late) the
-    keywords go by their cover times `weight`, so a note still comes before a record on the same words. In an ask of RECALL_HITS or
-    fewer a copy gives up its place (`uncopied`); by the keywords alone none does, since the rule was measured on the fused order."""
+    """Reciprocal rank fusion of the two ranked lists: each chunk scores the sum over its lists of 1 / (RRF_K + its rank there), the
+    keyword list's at twice `share`, the meaning list's at twice the rest, times its `weight` (`record`); a tie breaks on the cosine.
+    `keep` holds each search's own first `keep` hits in the top k, so a lone keyword hit is not pushed out by chunks both place low."""
     top = float(vectors[0]["score"]) if vectors else 0.0
     vectors = [h for h in vectors if float(h["score"]) >= top / 2] if top > 0 else []
     if not vectors:
@@ -1640,11 +1587,10 @@ def tail(keywords: list[dict[str, Any]], vectors: list[dict[str, Any]], shown: l
 
 
 def record(s: Settings, now: datetime | None = None) -> Callable[[dict[str, Any]], float]:
-    """A hit's weight in the fusion: RECORD for a stored message, a line under <private>/imports or a day of the install's
-    own log older than the room window (an import puts every day of the old chats there); FACT for a fact card's line, a card being
-    a file the curation sweeps, `*.md` in this tree's own facts/ and never in another folder of that name; else 1, a note: on the same
-    ranks the card comes before the note, the note before the message, and each is still found."""
-    oldest, cards = window(s, now)[-1], s.root / "facts"
+    """A hit's weight in the fusion: RECORD for a stored message, a line under <private>/imports or a day of the install's own log
+    older than the room window; FACT for a fact card's line; else 1, a note: on the same ranks the card comes before the note, the
+    note before the message, and each is still found."""
+    oldest, cards = window(s, now)[-1], s.root / "facts"  # the cards the curation sweeps: this tree's own facts/, never another folder of that name
 
     def weight(h: dict[str, Any]) -> float:
         p = Path(h["path"])
@@ -1664,16 +1610,9 @@ def recalled(s: Settings, reader: Reader | None, path: Path, text: str) -> bool:
 def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader: Reader | None = None,
            weights: dict[str, float] | None = None, wide: bool = True, wait: float = MEANING_WAIT, docs: bool = True, weigh: bool = True,
            since: str = "", until: str = "") -> dict[str, Any]:
-    """Ranked chunks, whole, with path and line, the keyword rank fused with the meaning rank when
-    yerk-index serves one and `wide`, waiting `wait` for it at most (the bench's rank reads these; the recall tool cuts them). A timeout and a
-    failure of the index read differently (L54); a provider timeout or error reads differently from
-    both: keywords only for this query, logged, as a yerk-index that went away is, once until it answers again and not for each query.
-    The answer's `meaning` says the meaning half's state (`meaning`'s, "off" where it was not asked). `weights` gets the query words'
-    weights. The docs root's hits come after every other hit, and with `docs` False there are none: what a room is handed per message, it reads the docs only when it asks.
-    `weigh` False: no record weight, so the exact half alone comes as the index ranks it (deep recall's order, as before #114).
-    With `k` past RECALL_HITS the first six are the call of six's own, in its order, and the rest is `tail`'s, the docs last in each.
-    With `since` or `until` only a file whose own name holds a day in the range is a candidate, in both halves, never a doc, the reader's
-    rule still over it: in SQL before the keyword pool is cut, and from MEANING_MOST of yerk-index's rows, which it cannot filter."""
+    """Ranked chunks, whole, with path and line: the keyword rank fused with the meaning rank when yerk-index serves one and `wide`,
+    waiting `wait` for it at most. A timeout, a failure of the index and a provider's error each read differently (`meaning`). The docs
+    root's hits come last, none with `docs` False. With `since` or `until` only a file named for a day in the range is a candidate."""
     if no := no_range(since, until):
         return {"ok": False, "status": "refused", "error": no}
     docs = docs and not (since or until)          # no doc is a day's: a change's page (docs/yerk/changes/) has its branch's day in its name
@@ -1715,6 +1654,7 @@ def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
     def is_doc(h: dict[str, Any]) -> bool:          # the owner's notes above the docs: they say how this install's things are,
         return s.docs is not None and Path(h["path"]).is_relative_to(s.docs)     # the docs how Claude runs anywhere, in the same words
     hits = sorted(fuse(keywords, vectors, min(k, RECALL_HITS), weight=weight), key=is_doc)
+    # past RECALL_HITS the first six are the call of six's own, in its order
     hits += sorted(tail(keywords, vectors, hits, k - len(hits), weight), key=is_doc) if k > RECALL_HITS else []
     for h in hits:
         h.pop("id", None)
@@ -1724,12 +1664,9 @@ def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
 
 def recall(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader: Reader | None = None, chars: int = 0,
            wait: float = MEANING_WAIT, docs: bool = True, since: str = "", until: str = "") -> dict[str, Any]:
-    """The recall tool: the hits `ranked` gives, in its order, each cut to the lines that carry the match
-    with a cite (file:line of its first line) that read_memory reads on from; the first six snippets
-    together hold at most `recall_chars` characters (`chars`, the prompt hook's part), each at most SNIPPET, and each hit past the sixth
-    adds its best line, at most EXTRA. `since` and `until` keep it to files named for a day in that range (`ranked`); a range with no
-    hit is searched once more without it, for the same reader, and the answer says so: `widened`, and a `line` for the room. A line
-    past its until (ended) comes back as filed, its mark on it, in its place: a date never takes a line out of a search."""
+    """The recall tool: the hits `ranked` gives, in its order, each cut to the lines that carry the match with a cite that read_memory reads
+    on from; the first six hold at most `recall_chars` characters together, each past them its best line. A range (`since`, `until`) with no
+    hit is searched once more without it, and the answer says so (`widened`). A line past its until comes back in its place."""
     weights: dict[str, float] = {}
     r = ranked(s, query, k, deadline_s, reader, weights, wait=wait, docs=docs, since=since, until=until)
     if r["ok"] and not r["hits"] and (since or until):
@@ -1743,11 +1680,9 @@ def recall(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
 
 def lines_on(s: Settings, what: str, reader: Reader | None = None, k: int = 8, exclude: set[str] | None = None,
              best: int = 6, now: datetime | None = None) -> list[dict[str, Any]]:
-    """Deep recall (decision 42): the `best` lines on `what`, a name or a topic, in the reader's scope less the docs root, in the order
-    of the k chunks the keyword rank gives, unweighed (a name is its words: no meaning search), each holding every word of it; then a standing file's
-    lines first, the day logs' newest first. Never a line of the message being answered (`exclude`, its ids), a corrected line, one
-    that asks about it (words.ASKED): an ask is not on file, or a fact file's bullet or a day log's note past its until on `now`'s day
-    (ended), or a fact file's pointer line (MOVED). A keyword read that did not finish raises LookupError: it proves no absence."""
+    """Deep recall: the `best` lines on `what`, a name or a topic, in the reader's scope less the docs root, each holding every word of
+    it: a standing file's first, then the day logs' newest first. Not a line of the message being answered (`exclude`), a corrected one,
+    one past its until, or a card's pointer. A keyword read that did not finish raises LookupError: it proves no absence."""
     want, today = {t for t in mentions.tokens(what, True) if len(t) > 1 and t not in memindex.STOP}, local_day(s, now)
     out: list[dict[str, Any]] = []
     r: dict[str, Any] = ranked(s, what, k, 2.0, reader, wide=False, docs=False, weigh=False) if want else {"ok": True}
@@ -1767,6 +1702,7 @@ def lines_on(s: Settings, what: str, reader: Reader | None = None, k: int = 8, e
         day, fact = Path(h["path"]).stem if is_daylog(h["path"]) else "", Path(h["path"]).parent.name == "facts"
         for i, raw in enumerate(str(h["text"]).splitlines()):
             ln = parse_line(raw)
+            # nor one that asks about it (words.ASKED): an ask is not on file
             if not want <= set(mentions.tokens(raw, True)) or mentions.OLD in raw or words.ASKED.search(raw) or (
                     ln and ln.mid.split(".e")[0] in (exclude or set())) or (fact or day) and ended(raw, today, day) or not day and h["line"] + i in head(h["path"], fact) or (
                     fact and MOVED.fullmatch(raw.strip())):     # a moved card's pointer says where its lines went: never a line on its target
@@ -1800,14 +1736,9 @@ def line_words(raw: str) -> str:
 
 def older(s: Settings, reader: Reader | None, about: str, texts: list[str], skip: set[str] | frozenset[str] = frozenset(),
           now: datetime | None = None) -> list[dict[str, str]]:
-    """The summary lines on the same thing as a filing, the best first, each {cite, text}, the text cut as lines_on cuts one. It reads
-    and never writes. A summary line: a bullet of a file directly under the tree's facts/ that no room filed (FILED), live (no
-    superseded mark, not past its until, no cite LATER names), in a file the room ranks (recalled); a moved card's pointer is a
-    heading, no bullet. It is on the same thing when its words (line_words) hold every word of the subject, `about`'s folded words
-    less STOP (none: nothing is searched), and share OLDER_WORDS rarer words with one of `texts` (the new line's words, then each
-    replaced line's), the subject's own not counted: a word over two characters, not STOP nor all digits, that at most
-    max(OLDER_FLOOR, OLDER_SHARE of them) of the live bullets of those files say, filed ones too. Ranked by the shared words'
-    rarity, a line two texts find at its better, a tie by cite (its file, then its line); OLDER_MOST at most; no cite in `skip`."""
+    """The summary lines on the same thing as a filing, the best first, each {cite, text}; it reads and never writes. A summary line: a
+    live bullet directly under the tree's facts/ that no room filed (FILED). On the same thing: it holds every word of the subject
+    (`about`) and shares OLDER_WORDS rarer words with one of `texts`. OLDER_MOST at most, by those words' rarity; no cite in `skip`."""
     subject, folder = {t for t in mentions.tokens(about, True) if t not in memindex.STOP}, s.root.resolve() / "facts"
     if not subject or not folder.is_dir() or folder.resolve() != folder:
         return []
@@ -1839,10 +1770,9 @@ def older(s: Settings, reader: Reader | None, about: str, texts: list[str], skip
 
 
 def snippets(hits: list[dict[str, Any]], weights: dict[str, float], budget: int) -> list[dict[str, Any]]:
-    """Each ranked hit as {cite, text}. The first RECALL_HITS share `budget`, each a share of what is left
-    (at most SNIPPET), so a short snippet leaves more for the hits after it; each hit past them gets its
-    best line on top, cut around the match to at most EXTRA, so a call of twenty hits shows its first six
-    exactly as a call of six does."""
+    """Each ranked hit as {cite, text}. The first RECALL_HITS share `budget`, each a share of what is left (at most SNIPPET), so a
+    short snippet leaves more for the hits after it; each hit past them gets its best line on top, at most EXTRA, so a call of
+    twenty shows its first six exactly as a call of six does."""
     out = []
     shared = min(len(hits), RECALL_HITS)
     for n, h in enumerate(hits):
@@ -1866,12 +1796,9 @@ def _root(word: str) -> str:
 
 def snippet(text: str, lo: int, weights: dict[str, float], near: str | None = None, cap: int = SNIPPET,
             one: bool = False) -> tuple[int, str]:
-    """(first line, text): the lines of a hit that carry the match, at most about `cap` characters, kept in
-    file order. Taken in this order while they fit: the best line (the most query weight; `near`, the line
-    the meaning search matched, counts as a match), every other line holding a query word, heaviest first,
-    then the lines nearest the best one. A line too long for what is left is cut around its matches (the
-    best line always, another matching line when 80 or more are left); a gap between kept lines reads ….
-    `one`: the best line alone (a blank one gives way to the next in that order), at most `cap` with its marks."""
+    """(first line, text): the lines of a hit that carry the match, at most about `cap` characters, in file order. Taken while they fit: the best
+    line (the most query weight; `near`, the line the meaning search matched, counts), every other line holding a query word, heaviest first, then
+    the lines nearest the best one. A line too long is cut around its matches; a gap between kept lines reads …. `one`: the best line alone."""
     lines = text.splitlines() or [""]
     want = {_root(t): w for t, w in weights.items()}
     top = max(want.values(), default=1.0)
@@ -1979,14 +1906,9 @@ def _day_lines(f: Path, room: str, rid: str, today: bool) -> tuple[list[str], li
 def room_lines(s: Settings, room: str, now: datetime | None = None,
                rid: str | None = None, owner: bool = True, first: int = 0,
                audience: Heard | None = None) -> Iterator[tuple[str, int, Line, list[str]]]:
-    """(day, line number, the parsed line, the lines of its file) for this room's lines of the last
-    14 days from `first` days back (1: yesterday on), newest day first: by the room's stable id (`rid`, default its name), and, for an owner
-    room (`owner`, the view every caller but the daemon's non-owner rooms has), by name on a line
-    written before ids. A room that is not an owner room gets only its id's lines of class room or
-    shared, as read_memory shows them: a former room's name is not its history (R2); and of those only the ones `audience`,
-    who the caller answers, admits (heard): nothing said to an earlier audience reaches a later one. The day files are
-    read from disk, fresher than the index (which trails by a pass); a past day's parsed lines are kept
-    while the file is unchanged (_day_lines), so a message reads today's file only."""
+    """(day, line number, the parsed line, the lines of its file) for this room's lines of the last 14 days from `first` days back, newest day first: by
+    the room's stable id (`rid`), and, for an owner room (`owner`), by name on a line written before ids. A room that is not an owner room gets only its
+    id's lines of class room or shared, and of those only the ones its `audience` admits: nothing said to an earlier audience reaches a later one."""
     rid = rid or room
     days = window(s, now)
     with _PAST_LOCK:                               # a day the window has left is never read again: its lines go
@@ -2185,10 +2107,9 @@ def question_files(qfile: Path) -> list[tuple[str, Path]]:
 
 
 def rests_on(tree: Path, s: Settings, questions: Path | None = None, k: int = 6) -> str:
-    """What a bench's answer rests on beside the files it searches, in twelve characters: the code in `tree` that searches, the lock file and
-    the memory's settings (memindex.runs_on), its question files, its `k`, and budgets.toml's [recall], which its series is held with (ratchet).
-    Each run writes it in its row (`runs`), so a deploy of a tree that says the same goes by that run and asks nothing again
-    (tests/test_budget.py). "" when any of it does not read, which is never taken for the same, not even as another "": the bench is asked."""
+    """What a bench's answer rests on beside the files it searches, in twelve characters: the code in `tree` that searches, the lock file, the
+    memory's settings (memindex.runs_on), its question files, its `k` and budgets.toml's [recall]. Each run writes it in its row (`runs`), so a
+    deploy of a tree that says the same asks nothing again. "" when any of it does not read, never taken for the same, not even as another ""."""
     try:
         runs = memindex.runs_on(tree, s.private, s.state) if s.private and s.state else ""
         said = [runs, str(k), repr(load_toml(tree / "budgets.toml")["recall"])]
@@ -2222,16 +2143,9 @@ def dated(asked: list[tuple[dict[str, Any], int | None, re.Pattern[str]]], k: in
 
 
 def bench(s: Settings, questions: Path | None = None, k: int = 6, days: bool = False) -> dict[str, Any]:
-    """Each question's search; a hit is a result in the top k whose whole chunk holds every answer token
-    and whose path is not a stale copy. Controls must hit, or the instrument is blind. `kept`: the hits
-    whose snippet, as recall hands it to the room, still holds every answer token. The file is the recall kind; each other
-    kind is <kind>-questions.json beside it, read when it is there; the numbers are the kinds together, `kinds` each apart. With
-    `days` (the weekly run) the dated questions are then run with their day too (`dated`) and the twelve beside the six (`k12`: the
-    scored questions' hits in the first RECALL_K and those kept in the snippet), neither of which any number here is made from. The
-    weekly run is of six, so its one search is of twelve, whose first six are the call of six's own; any other k asks twice.
-    Every number is a whole search's, or the run says it is not: a search whose meaning half is AWAY is asked again (`ask`), and `away`
-    names each question still left on keywords alone, which makes the run blind as a missed control does. An install with no yerk-index
-    (no status file) has no such half: keywords are its whole search."""
+    """Each question's search; a hit is a result in the top k whose whole chunk holds every answer token and whose path is not a stale copy;
+    `kept`, the hits whose snippet still holds them. Controls must hit, or the instrument is blind. `days` (the weekly run) runs the dated
+    questions with their day too and reads twelve hits beside the six (`k12`). `away` names each question left on keywords alone."""
     qfile, rows = questions or s.bench, []
     asked: list[tuple[dict[str, Any], int | None, re.Pattern[str]]] = []
     both, k12 = days and k == RECALL_HITS, {"top_k": 0, "kept": 0} if days else {}
@@ -2303,10 +2217,9 @@ def controls(s: Settings, questions: Path | None = None, k: int = 6, find: Calla
 
 
 def ratchet(rows: list[dict[str, Any]], drops: list[str], slack: int = 1, kind: str = "recall") -> str | None:
-    """The bench as a ratchet (budgets.toml [recall]), one kind at a time (a row from before the kinds is the recall kind whole): the
-    newest row's top k more than `slack` under the best of the four rows before it, on the same questions and k, is a drop, unless a
-    dated note in `drops` names it, "YYYY-MM-DD: BEST to NEW, why", the kind before BEST for any other kind ("YYYY-MM-DD: self 21 to
-    18, why"); a row at NEW less the slack or more then passes while BEST is in the window. None, or the line saying why not."""
+    """The bench as a ratchet (budgets.toml [recall]), one kind at a time: the newest row's top k more than `slack` under the best
+    of the four rows before it, on the same questions and k, is a drop, unless a dated note in `drops` names it, "YYYY-MM-DD: BEST
+    to NEW, why", the kind before BEST for any kind but recall. None, or the line saying why not."""
     rows = [{**r["kinds"][kind], "k": r.get("k")} if kind in r.get("kinds", {}) else {} if "kinds" in r or kind != "recall" else r
             for r in rows]
     new = rows[-1] if rows else {}

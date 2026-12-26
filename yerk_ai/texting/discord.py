@@ -1,18 +1,14 @@
-"""Discord direct messages, the first piece (BUILD 29): ONE conversation of the owner's read on their word by the plug-in's dm.mjs
-(a CLI the daemon runs, never an MCP tool, refused inside a room), into a DRY card in the [texting] report room. Nothing is
-answered or put out: no draft, no texting row, no cursor, and the conversation list is never read; a naming card alone has a
-row, its own in the ledger's naming_cards, open until the owner's answer to it or CARD_DAYS, so it waits through a restart.
+"""Discord direct messages, the first piece: ONE conversation of the owner's read on their word by the plug-in's dm.mjs (a CLI the daemon runs, never an
+MCP tool, refused inside a room), into a DRY card in the [texting] report room. Nothing is answered or put out: no draft, no texting row, no cursor,
+and the conversation list is never read; a naming card alone has a row, in the ledger's naming_cards, open until the owner's answer or CARD_DAYS.
 
-[texting.discord] `mode` off or dry (live is refused at the start with one log line), `dm` the path of dm.mjs, `list` the Discord
-list's file; absent, off or no dm, nothing of Discord runs, and [texting] mode is its own. A read's card goes where every card's
-text goes (the post's rows in the ledger, the owner's day log in its private class), as texts' cards do; beside it, one journal
-line naming the key, a count and the outcome, never the conversation's id, a name or a word of it.
+[texting.discord] `mode` off or dry (live is refused at the start with one log line), `dm` the path of dm.mjs, `list` the Discord list's file; absent,
+off or no dm, nothing of Discord runs. A read's card goes where every card's text goes; beside it, one journal line naming the key, a count and the
+outcome, never the conversation's id, a name or a word of it.
 
-The Discord list (the fix round, F1): `<private>/<[texting.discord] list>`, default texting/discord.toml, owner-only, a file of its
-own that no older code reads and the reply list (texting/people.toml) never is: `[conversations.<key>]` a conversation's owner,
-`first` (a name) and `ids` (17 to 20 digit strings). Absent is empty. A key not [a-z0-9_-]{1,40}, a bad id or an id under two
-keys fails the load naming the key, and Discord is then off at the start with one log line; texting runs on untouched. It
-changes only by `add`, on the owner's yes to a naming card."""
+The Discord list (`<private>/<list>`, default texting/discord.toml, owner-only) is a file no other code reads: `[conversations.<key>]` a conversation's
+owner, `first` (a name) and `ids`. Absent is empty. A key not [a-z0-9_-]{1,40}, a bad id or an id under two keys fails the load naming the key, and
+Discord is then off at the start with one log line; texting runs on untouched. It changes only by `add`, on the owner's yes to a naming card."""
 from __future__ import annotations
 
 import asyncio
@@ -116,10 +112,9 @@ def added(text: str, key: str, first: str, conv: str, there: bool) -> str | None
 
 
 def add(file: Path, key: str, first: str, conv: str, source: str) -> tuple[bool, str]:
-    """One conversation put on the Discord list as `key`'s, on the owner's yes to its card (`source`: where they said it). Its
-    new words are built and proven to load as wanted before a byte is written (the key holds its ids and this one, every other
-    key as it was); then written whole in the file's own mode (0600 for a new file), read back, and every byte put back on a
-    mismatch; one line of discord.log that holds no id and no name. (False, the one line why) writes nothing."""
+    """One conversation put on the Discord list as `key`'s, on the owner's yes to its card (`source`: where they said it). Its new words are
+    built and proven to load as wanted before a byte is written, then written whole in the file's own mode (0600 for a new file), read back,
+    and every byte put back on a mismatch; one line of discord.log that holds no id and no name. (False, the one line why) writes nothing."""
     first, conv = " ".join(str(first).split()), str(conv)
     if not KEY.fullmatch(key) or not DIGITS.fullmatch(conv) or not 0 < len(first) <= 40:
         return False, words.DISCORD_BAD_ADD
