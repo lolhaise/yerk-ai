@@ -324,17 +324,7 @@ class Room:
         self.turn_began = time.time()             # ... and when that key was made: what the turn did is read from then (shutdown)
         self.fast_state, self.fast_told = "", False   # fast_mode_state Claude Code last reported; a refusal said already
         self.to_open: dict[str, str] = {}         # path -> name: images, voice notes and videos sent in since the last result
-        self.bounced = False                      # the unopened-file check bounced this result already
-        self.silent_bounced = False               # the silent-ending check bounced this result already
-        self.stub_bounced = False                 # the stub check bounced this result already
-        self.note_bounced = False                 # the note check bounced this result already
-        self.filing_bounced = False               # the filing check bounced this result already
-        self.board_bounced = False                # the board check bounced this result already
-        self.retired_bounced = False              # the retired-marks check bounced this result already
-        self.paste_bounced = False                # the paste check turned back a send or a final of this result already
-        self.sheet_bounced = False                # the sheet check turned back a send or a final of this result already
-        self.said_bounced = False                 # the person and quote check turned back a send or a final of this result already
-        self.fold_bounced = False                 # the fold check bounced this result already
+        self.bounced: set[str] = set()            # the rules that had their one say on this result: a final or a send of it sent back
         self.evidence = Evidence(on_call=self._ledger_call)   # every tool call of the turn and what it read
         self.answering: set[str] = set()                      # ids of the batch the turn answers
         self.stale = False                        # the settings changed mid-turn: the process closes at its end
@@ -1017,9 +1007,9 @@ class Room:
         watched bounces once, naming it, so a room never answers a note it did not hear or a video it did not see; so does a
         picture read and not filed."""
         unread, unfiled = self.unopened(), self.unfiled()
-        if not (unread or unfiled) or active or self.bounced:
+        if not (unread or unfiled) or active or "unopened" in self.bounced:
             return None
-        self.bounced = True
+        self.bounced.add("unopened")
         heard, watched = [x for x in unread if transcribe.is_audio(x[0])], [x for x in unread if watch.is_video(x[0])]
         seen = [x for x in unread if x not in heard and x not in watched]
         return " ".join(([f"You were sent {', '.join(n for n, _ in seen)} and have not opened it. Read {' '.join(p for _, p in seen)} "
@@ -1035,7 +1025,7 @@ class Room:
         """The Stop hook's second rule, no judge: a turn that ran tools for a person and ends with
         nothing visible (no final text, nothing landed under the turn's key) bounces once, naming the
         message it owes. `text` None means the payload did not say, and that never bounces."""
-        if active or text is None or text.strip() or landed or self.silent_bounced:
+        if active or text is None or text.strip() or landed or "silent" in self.bounced:
             return None
         with self.lock:
             asked = [m for m in self.inflight if m.sender != HARNESS]
@@ -1043,7 +1033,7 @@ class Room:
             worked = bool(self.evidence.calls)
         if not asked or not worked:
             return None
-        self.silent_bounced = True
+        self.bounced.add("silent")
         head = " ".join(asked[0].text.split())[:160]
         return (f"Your turn is ending with nothing visible in the room, and the room is still waiting on: \"{head}\". "
                 "Reply now with the answer, or one plain line on where it stands.")
@@ -1055,14 +1045,16 @@ class Room:
         with self.evidence.lock:
             trail = list(self.evidence.trail)
         calls = [i for i, (kind, _) in enumerate(trail) if kind == "tool"]
-        if active or not text or text.strip() == words.NO_REPLY or self.stub_bounced or not calls or (   # NO_REPLY: filed, nothing to say
+        if active or not text or text.strip() == words.NO_REPLY or "stub" in self.bounced or not calls or (   # NO_REPLY: filed, nothing to say
                 tool := trail[calls[-1]][1].rsplit("__", 1)[-1]) not in FILING:
             return None
         n, above = len(text.strip()), max((len(t.strip()) for kind, t in trail[:calls[-1]] if kind == "text"), default=0)
         found = (f"{above} characters above the {tool} call, {n} after it" if above > STUB_CHARS and above >= 2 * n else
                  f"{n} characters after the {tool} call, opening as a filing" if n < STUB_CHARS and words.FILED.match(text) else "")
-        self.stub_bounced = bool(found)
-        return (words.STUB.format(head=" ".join(text.split())[:80]), found) if found else None
+        if not found:
+            return None
+        self.bounced.add("stub")
+        return words.STUB.format(head=" ".join(text.split())[:80]), found
 
     def filing_check(self, active: bool, text: str | None, docs: Path | None = None) -> tuple[str, str] | None:
         """The Stop hook's rule after the stub rule, no judge: in a result that called one of FILING, a final holding a filing
@@ -1071,12 +1063,12 @@ class Room:
         from . import shape
         with self.evidence.lock:
             trail = list(self.evidence.trail)
-        if active or not text or text.strip() == words.NO_REPLY or self.filing_bounced or self.stub_bounced or not any(
+        if active or not text or text.strip() == words.NO_REPLY or self.bounced & {"filing", "stub"} or not any(
                 kind == "tool" and t.rsplit("__", 1)[-1] in FILING for kind, t in trail):
             return None
         if not (hit := words.FILING_REPORT.search(text)):
             return None
-        self.filing_bounced = True
+        self.bounced.add("filing")
         line = text[text.rfind("\n", 0, hit.end() - 1) + 1:].split("\n", 1)[0].strip()      # the line the report ends on
         return (words.FILING_TOLD.format(head=" ".join(line.split())[:80], sentence=shape.sentence("reader", docs).rsplit(" (", 1)[0]),
                 f"a filing report: {' '.join(line.split())[:80]}")
@@ -1085,50 +1077,52 @@ class Room:
         """The Stop hook's rule after the stub rule, no judge: the final's first paragraph, at most NOTE_CHARS, is a note to itself when it holds a
         rulebook tag (RULEQUOTE), or, with a paragraph after it, a directive (DIRECTIVE) and a reply-shape word (SHAPE) and no second-person word
         (YOU: advice to the owner says you). It bounces once, quoting the note's start: (the bounce, what was found), or None."""
-        if active or not text or text.strip() == words.NO_REPLY or self.note_bounced:
+        if active or not text or text.strip() == words.NO_REPLY or "note" in self.bounced:
             return None
         p1, *rest = re.split(r"\n\s*\n", text.strip())
         told = bool(rest) and bool(DIRECTIVE.search(p1) and SHAPE.search(p1)) and not YOU.search(p1)
         hits = [w for w, hit in (("a directive and a shape word", told), ("a rulebook tag", RULEQUOTE.search(p1))) if hit]
         if len(p1) > NOTE_CHARS or not hits:
             return None
-        self.note_bounced = True
+        self.bounced.add("note")
         return words.NOTE.format(head=" ".join(p1.split())[:80]), f"a {len(p1)}-character note before the answer: {', and '.join(hits)}"
 
     def board_check(self, active: bool, text: str | None) -> tuple[str, str] | None:
         """The Stop hook's fourth rule, no judge, in a room with people only (2026-10-21: the owner rooms' status board,
         its ⛔ 🟨 items, "Unblocks: allow workers here" and ☐ lines, went out in a person's room): a final holding the
         board's marks (words.BOARD_LINE) bounces once, saying how many lines hold them: (the bounce, what was found), or None."""
-        if active or not text or self.board_bounced or not self.conf.get("people"):
+        if active or not text or "board" in self.bounced or not self.conf.get("people"):
             return None
-        n = sum(1 for x in text.splitlines() if words.BOARD_LINE.search(x))
-        self.board_bounced = bool(n)
+        if not (n := sum(1 for x in text.splitlines() if words.BOARD_LINE.search(x))):
+            return None
+        self.bounced.add("board")
         found = f"{n} line{'s' * (n != 1)} with a checklist mark, the colour key or what unblocks it"
-        return (words.BOARD.format(found=found), found) if n else None
+        return words.BOARD.format(found=found), found
 
     def retired_check(self, active: bool, text: str | None, marks: tuple[str, ...]) -> tuple[str, str] | None:
         """The rule after the board rule, no judge, in every room without people: a final holding one of the install's retired
         `marks` (yerkd.toml [gates] retired_marks, none by default) in a line outside a fenced block (an unclosed one runs to the
         end) bounces once, saying how many lines and which marks: (the bounce, what was found), or None."""
-        if active or not text or not marks or self.retired_bounced or self.conf.get("people"):
+        if active or not text or not marks or "retired" in self.bounced or self.conf.get("people"):
             return None
         plain = re.sub(f"{memory.FENCE}.*?(?:{memory.FENCE}|\\Z)", lambda m: "\n" * m[0].count("\n"), text.replace("\ufe0f", ""), flags=re.S)
-        hit = [x for x in plain.splitlines() if any(m in x for m in marks)]
-        self.retired_bounced = bool(hit)
+        if not (hit := [x for x in plain.splitlines() if any(m in x for m in marks)]):
+            return None
+        self.bounced.add("retired")
         found = f"{len(hit)} line{'s' * (len(hit) != 1)} with {' '.join(m for m in marks if any(m in x for x in hit))}"
-        return (words.RETIRED.format(found=found), found) if hit else None
+        return words.RETIRED.format(found=found), found
 
     def paste_check(self, active: bool, text: str | None,
                     earlier: Callable[[], dict[str, tuple[str, str]]]) -> tuple[str, str] | None:
         """The paste rule, no judge, in the `send` tool before it posts and at Stop, one flag for both: a fenced block that
         memory.fenced() makes equal to one the room posted on an `earlier` day (asked for only when the text holds three
         backticks) is turned back once, naming when it first went out: (the bounce, what was found), or None."""
-        if active or not text or self.paste_bounced or memory.FENCE not in text:
+        if active or not text or "paste" in self.bounced or memory.FENCE not in text:
             return None
         view = earlier()
         if (hit := next((b for b in memory.fenced(text) if b in view), None)) is None:
             return None
-        self.paste_bounced = True
+        self.bounced.add("paste")
         day, at = view[hit]
         when, n = f"{calendar.month_abbr[int(day[5:7])]} {int(day[8:10])} at {at[:5]}", hit.count(" / ") + 1
         return words.PASTE.format(when=when), words.PASTE_FOUND.format(n=n, s="s" * (n != 1), when=when)
@@ -1142,12 +1136,12 @@ class Room:
         (`stop`), one flag for both: a document (evidence.DOCUMENT) or a pasted block with no claims sheet written this turn
         (evidence.sheet_written) is turned back once, saying what the sheet is and where it goes: (the refusal, what was found), or None."""
         doc, paste = [Path(file).name] if file.lower().endswith(DOCUMENT) else [], bool(text) and pasted(str(text))
-        if active or self.sheet_bounced or not self.in_owner_name() or not (doc or paste):
+        if active or "sheet" in self.bounced or not self.in_owner_name() or not (doc or paste):
             return None
         folder = Path(file).expanduser().resolve().parent if file else (self.state / "rooms" / self.name / "work").resolve()
         if sheet_written(self.evidence, folder):
             return None
-        self.sheet_bounced = True
+        self.bounced.add("sheet")
         done, again, nxt = words.SHEET_STOP if stop else words.SHEET_SEND
         what = " and ".join([*doc, *([f"the fenced block in {'your final message' if stop else 'this message'}"] if paste else [])])
         where = f"{folder / (Path(file).stem + '-claims.md')}, beside it" if doc else str(folder / "claims.md")
@@ -1160,7 +1154,7 @@ class Room:
         (evidence.people) or a quote nothing holds (evidence.quotes) from a turn with no reading call is turned back once, naming whose: (the
         refusal, its shadow rule, what was found), or None. `said`: the session's earlier replies; `owner`: the names the owner's words go by."""
         mine, person = self.in_owner_name(), str(self.conf.get("privacy", "owner")) != "owner"
-        if active or self.said_bounced or not text or not (mine or person) or read_any(self.evidence):
+        if active or "said" in self.bounced or not text or not (mine or person) or read_any(self.evidence):
             return None
         with self.lock:
             asked = "\n".join(str(getattr(m, "text", "")) for m in self.inflight if getattr(m, "sender", "") != HARNESS)
@@ -1171,7 +1165,7 @@ class Room:
         found += [(who, "quote-refused", d) for who, d in quotes(text, self.evidence, said() if QUOTED.search(text) else "", owner)]
         if not found:
             return None
-        self.said_bounced = True
+        self.bounced.add("said")
         who, rule, detail = found[0]
         # a person's room is pointed at its own sources, never a file outside its layer
         return (words.SAID if mine else words.SAID_HERE).format(name=who[:1].upper() + who[1:]), rule, detail
@@ -1180,7 +1174,7 @@ class Room:
         """The Stop hook's last rule, no judge: a person's message that folded into this result and was taken in, whose content tokens (fold_tokens)
         neither the final nor a `send` posted after it was taken in (`took`) carries, bounces once, quoting it: (the bounce, what was found), or
         None. A fold Claude Code runs as its next result is that result's own message, never checked; nor is a final of NO_REPLY."""
-        if active or not text or text.strip() == words.NO_REPLY or self.fold_bounced:
+        if active or not text or text.strip() == words.NO_REPLY or "fold" in self.bounced:
             return None
         with self.lock:
             taken = [f"\n{r}\n" for r in self.replays]
@@ -1189,7 +1183,7 @@ class Room:
         for m in folds:
             if (tokens := fold_tokens(m.text)) and not any(carries(text, t) for t in tokens) and not (
                     m.id in took and any(carries(s, t) for s in self.ledger.sends(turn_key, took[m.id]) for t in tokens)):
-                self.fold_bounced = True
+                self.bounced.add("fold")
                 return (words.FOLD.format(text=" ".join(own_words(m.text).split())[:60]),
                         f"message {m.id} folded in with {', '.join(sorted(tokens)[:5])}, and the final names none of it")
         return None
@@ -1203,11 +1197,7 @@ class Room:
 
     def _new_card(self, note: str = "", edit: bool = False) -> None:
         self._blank_card(note)                    # a harness line from the first post, until the model's first words
-        self.turn_key, self.bounced, self.silent_bounced, self.stub_bounced = uuid.uuid4().hex[:12], False, False, False
-        self.turn_began = time.time()
-        self.note_bounced = self.board_bounced = self.retired_bounced = self.paste_bounced = self.sheet_bounced = self.said_bounced = False
-        self.filing_bounced = False
-        self.fold_bounced = False
+        self.turn_key, self.turn_began, self.bounced = uuid.uuid4().hex[:12], time.time(), set()
         if edit:                                  # the card its message got while it waited on a compaction (submit): a new
             self.channel.progress(self.name, self.card.render())   # card's harness line, no session's words, so no comparison
         else:

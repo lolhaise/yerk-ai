@@ -47,7 +47,7 @@ def written(room, first, *folds):
     """A new result on `first` (the owner's) with each of `folds` ((id, sender, text)) written into it a second apart, as the
     room writes them (Room._write), the state reset as a turn's start resets it; no replay seen yet."""
     room.pending.clear()
-    room.busy, room.turn_key, room.inflight, room.folds, room.took, room.fold_bounced = True, "tk-1", [], [], {}, False
+    room.busy, room.turn_key, room.inflight, room.folds, room.took, room.bounced = True, "tk-1", [], [], {}, set()
     room.rp = SimpleNamespace(send=lambda text: 0.0)
     one = Inbound("m1", first[0], first[1])
     room._write(one)
@@ -157,7 +157,7 @@ def test_a_fold_a_send_answered_after_it_was_taken_in_passes_and_one_answered_on
     replay(room, turn, fold.sent, at=1000.0)
     sent(1, "EX-41 was the one: the ops team, on the 3rd.", 999.0)     # before the take-in
     assert room.fold_check(False, WRONG)[0] == words.FOLD.format(text="41")
-    room.fold_bounced = False
+    room.bounced = set()
     sent(2, "On it: EX-41, not 40.", 1000.5)                            # after it
     sent(3, "unrelated", 1001.0)
     assert room.fold_check(False, WRONG) is None

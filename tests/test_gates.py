@@ -712,7 +712,7 @@ def test_a_silent_working_turn_bounces_once_and_only_once_and_a_landed_reply_is_
     y.ledger.delivery_set("tk-2:0", state="sent", message_id="900")
     assert call(y, stop) == {}                                                # something landed: not silent
     assert y.ledger.delivery_plan("tk-2:0", "example-room", "reply", "it finished at noon")["state"] == "sent"
-    room.turn_key, room.silent_bounced = "tk-3", False
+    room.turn_key, room.bounced = "tk-3", set()
     assert call(y, {"hook_event_name": "Stop", "stop_hook_active": False}) == {}   # key absent: unknown, allow
     assert call(y, {**stop, "last_assistant_message": "Done, it finished."}) == {}
     room.inflight = [Inbound("r1", "yerk", "relay: worker 1 finished")]

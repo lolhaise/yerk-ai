@@ -809,12 +809,12 @@ def test_a_voice_note_arrives_with_the_line_that_it_is_heard_only_through_the_to
 
 def test_a_voice_note_never_transcribed_bounces_once_at_stop():
     room = Room.__new__(Room)
-    room.lock, room.rp, room.bounced = threading.Lock(), NS(read_paths=set()), False
+    room.lock, room.rp, room.bounced = threading.Lock(), NS(read_paths=set()), set()
     room.to_open = {"/in/9/voice-message.ogg": "voice-message.ogg"}
     reason = room.stop_check(active=False)
     assert reason == ("You were sent voice-message.ogg, a recording, and have not transcribed it. Call transcribe on "
                       "/in/9/voice-message.ogg, then open your answer with what it says.")
-    room.bounced = False
+    room.bounced = set()
     room.rp.read_paths.add("/in/9/voice-message.ogg")                 # the engine adds a transcribe call's path
     assert room.stop_check(active=False) is None
 

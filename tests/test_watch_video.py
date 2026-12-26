@@ -766,7 +766,7 @@ def test_a_video_sent_in_arrives_with_the_line_that_it_is_seen_only_through_watc
 
 def test_a_video_sent_in_and_never_watched_bounces_once_at_stop_and_only_a_watch_call_on_it_sees_it(monkeypatch):
     room = Room.__new__(Room)
-    room.lock, room.pending, room.inflight, room.to_open, room.seen, room.bounced, written = threading.Lock(), [], [], {}, {}, False, []
+    room.lock, room.pending, room.inflight, room.to_open, room.seen, room.bounced, written = threading.Lock(), [], [], {}, {}, set(), []
     room.rp = NS(read_paths=set(), send=written.append)
     files = [{"name": "clip.mov", "type": "video/quicktime", "size": 10, "path": f"/in/{INBOX}/clip.mov", "ok": True},
              {"name": "gone.mov", "type": "video/quicktime", "size": 10, "ok": False, "error": "not staged"}]
@@ -783,7 +783,7 @@ def test_a_video_sent_in_and_never_watched_bounces_once_at_stop_and_only_a_watch
     monkeypatch.setattr(rp, "_note", lambda obj: None)
     rp._read()               # a Read of a video opens nothing and transcribe hears only its sound, so both still bounce
     assert rp.read_paths == {f"/in/{INBOX}/third.mov", f"/in/{INBOX}/memo.m4a", f"/in/{INBOX}/photo.png"}
-    room.bounced, room.rp.read_paths = False, {f"/in/{INBOX}/clip.mov"}         # the engine adds a watch call's path
+    room.bounced, room.rp.read_paths = set(), {f"/in/{INBOX}/clip.mov"}         # the engine adds a watch call's path
     assert room.stop_check(active=False) is None
 
 

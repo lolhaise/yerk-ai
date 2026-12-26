@@ -4342,6 +4342,21 @@ class Yerkd:
                                      whom="owner" if room.in_owner_name() else name, **row)
         return new
 
+    def stop_rules(self, name: str, room: Room, sid: str, active: bool, text: str | None) -> tuple[tuple[str, Callable[[], Any], str], ...]:
+        """What sends a final back once, in this order, each asked only when none before it did: the rule its row is written under, its check and
+        its line in the log. A check gives what the model is told and what was found, or nothing; the said check names its own rule in between."""
+        return (
+            ("stub", lambda: room.stub_check(active, text), "the final text only reports a filing (%s)"),
+            ("filing", lambda: room.filing_check(active, text, self.memory.docs), "the final reports a filing (%s)"),
+            ("note", lambda: room.note_check(active, text), "a note to yourself before the answer (%s)"),
+            ("board", lambda: room.board_check(active, text), "a status board in a room with people (%s)"),
+            ("retired", lambda: room.retired_check(active, text, self.gates.retired), "a retired mark in a room without people (%s)"),
+            # these three are the send tool's too (turned_back): one say a result in either place
+            ("paste", lambda: self.paste(room, text or "", active, name), "a fenced block posted on an earlier day (%s)"),
+            ("sheet", lambda: room.sheet_check(active, text, stop=True), "%s"),
+            ("", lambda: room.said_check(active, text, lambda: self.ledger.said(name, sid, room.evidence.started), self.owner_names), "%s"),
+            ("fold", lambda: room.fold_check(active, text), "a folded message the reply never names (%s)"))
+
     # the hooks
     def room_of(self, payload: dict[str, Any], auth: dict[str, str] | None = None) -> str | None:
         """The room a hook call belongs to: the binding that holds the call's token; for the install's
@@ -4526,52 +4541,16 @@ class Yerkd:
                     self.ledger.gate(room=name, session_id=sid, turn=room.turn_key, gate="silent", decision="bounce",
                                      tool="", rule="silent-ending", detail=reason[:300])
                     log.info("room %s: Stop bounced once: the turn ended with nothing visible", name)
-                elif (stub := room.stub_check(active, None if said is None else str(said))):
-                    reason, found = stub              # a shadow row so the morning diff counts every bounce
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="stub",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: the final text only reports a filing (%s)", name, found)
-                elif (told := room.filing_check(active, None if said is None else str(said), self.memory.docs)):
-                    reason, found = told              # counted the same way as a stub
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="filing",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: the final reports a filing (%s)", name, found)
-                elif (note := room.note_check(active, None if said is None else str(said))):
-                    reason, found = note              # counted the same way as a stub
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="note",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: a note to yourself before the answer (%s)", name, found)
-                elif (board := room.board_check(active, None if said is None else str(said))):
-                    reason, found = board             # counted the same way as a stub
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="board",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: a status board in a room with people (%s)", name, found)
-                elif (retired := room.retired_check(active, None if said is None else str(said), self.gates.retired)):
-                    reason, found = retired           # counted the same way as the board
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="retired",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: a retired mark in a room without people (%s)", name, found)
-                elif said and (paste := await self.paste(room, str(said), active, name)):
-                    reason, found = paste             # the send tool's words and flag: one bounce per result in either place
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="paste",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: a fenced block posted on an earlier day (%s)", name, found)
-                elif said and (sheet := room.sheet_check(active, str(said), stop=True)):
-                    reason, found = sheet             # the send tool's words and flag: one ask per result in either place
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="sheet",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: %s", name, found)
-                elif said and (hit := room.said_check(active, str(said), lambda: self.ledger.said(name, sid, room.evidence.started), self.owner_names)):
-                    reason, rule, found = hit         # the send tool's words and flag: one refusal per result in either place
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule=rule,
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: %s", name, found)
-                    refused = True
-                elif (fold := room.fold_check(active, None if said is None else str(said))):
-                    reason, found = fold              # counted the same way as a stub
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="fold",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: a folded message the reply never names (%s)", name, found)
+                else:
+                    for rule, check, line in self.stop_rules(name, room, sid, active, None if said is None else str(said)):
+                        if not (hit := await got if asyncio.iscoroutine(got := check()) else got):
+                            continue
+                        reason, *named, found = hit
+                        rule, refused = (*named, True) if named else (rule, False)
+                        self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule=rule, detail=found,
+                                           reply_chars=len(str(said)))      # so the morning diff counts every bounce
+                        log.info(f"room %s: Stop bounced once: {line}", name, found)
+                        break
             if room and name:
                 try:
                     await asyncio.to_thread(self.shadow_stop, name, room, str(payload.get("last_assistant_message") or ""), sid, refused, not reason)

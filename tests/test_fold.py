@@ -19,7 +19,7 @@ def turn(room, *folded: str, first: str = FIRST, taken: bool = True, sender: str
     """A new result on `first` with each of `folded` written into it a second apart, as the room writes them (its state
     reset as a turn's start resets it); `taken`: their replays were seen, Claude Code took them into this result."""
     room.pending.clear()
-    room.busy, room.turn_key, room.inflight, room.folds, room.fold_bounced = True, "tk-1", [], [], False
+    room.busy, room.turn_key, room.inflight, room.folds, room.bounced = True, "tk-1", [], [], set()
     room.rp = SimpleNamespace(send=lambda text: 0.0)
     one = Inbound("m1", "owner", first)
     room._write(one)
