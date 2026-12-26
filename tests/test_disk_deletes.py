@@ -106,6 +106,18 @@ def test_no_delete_takes_a_workers_folder_there_what_is_in_one_or_a_list_that_na
     assert gate(y, "fam", deletes.TOOL, {"paths": [str(f["top"])]}).why == no and delete(y, "fam", f["top"])["error"] == no and f["top"].exists()
 
 
+def test_the_delete_asks_again_itself_so_a_workers_folder_stays_past_a_gate_that_let_it_through(tmp_path, monkeypatch):
+    y, at = bakery(tmp_path, monkeypatch)
+    f = left(at)
+    took = deletes.on_disk(f["top"])
+    monkeypatch.setattr(y, "delete_refusal", lambda room, paths: "")                  # a first check that named nothing
+    assert delete(y, "own", f["top"], f["worker"]) == {"ok": False, "deleted": [str(f["top"])], "freed": words.size(took), "failed": [
+        {"path": str(f["worker"]), "why": words.DELETE_OWN.format(path=f["worker"])}]}
+    assert (f["worker"] / "copy" / "menu.sqlite").is_file() and not f["top"].exists()
+    row = y.ledger.rows(1, "gates")[0]
+    assert (row["gate"], row["decision"]) == ("delete", "partly") and row["detail"].startswith(f"1 of 2, {words.size(took)} freed: ")
+
+
 def test_a_folder_put_where_a_trials_copy_stood_between_the_ask_and_the_delete_is_checked_again(tmp_path, monkeypatch):
     y, at = bakery(tmp_path, monkeypatch)
     f = left(at)
