@@ -2,7 +2,8 @@
 back when it ends. Each is one systemd transient unit, `yerk-worker-<id>`, so it outlives turns and daemon restarts.
 
 - A start makes a staging folder <root>/<id> (BRIEF.md, PROMPT.md, worker.json, TASKS.md), a ledger row, the card and the unit, capped in time and memory.
-- The unit sees the state folder read-only, its own folder writable and no secret but its account's token (Systemd.sandbox, walled).
+- The unit sees the state folder, the owner's folder and the code that runs read-only, its own folder writable and no secret but its account's token
+  (Systemd.sandbox, closed, walled): a worker writes a change to either as a file of its own, and its room puts it in place.
 - The card shows its TASKS.md as the worker ticks it: an inotify watch on the folder wakes the daemon. Its words come from words.py.
 - At its end exit.json (ExecStopPost) settles the card, then ONE relay turn tells the room, alone and once it is idle; exactly NO_REPLY ends quiet.
 - One heavy worker an account ([workers] per_account): one more takes a free account or waits in line (move, next_in_line), as all do while hold.py holds.
@@ -144,7 +145,7 @@ EARLY = 20.0                                   # seconds: a limit death this soo
 CGROUP, OWN_CGROUP = Path("/sys/fs/cgroup"), Path("/proc/self/cgroup")   # cgroup v2: where a unit's memory.events is
 SIZE, SUFFIXES = re.compile(r"([1-9][0-9]*)([KMGT]?)"), ("", "K", "M", "G", "T")   # a size as systemd reads it, base 1024
 HOMES = ("open", "needs", "hidden")            # [workers] home: the owner's home as a worker's unit sees it (Systemd.sandbox)
-GIT_RW = ("objects", "refs", "logs", "FETCH_HEAD")   # all of .git a commit and a fetch write; the list of worktrees is the unit's own
+GIT_RW = ("objects", "refs", "logs", "FETCH_HEAD")   # all of .git a commit and a fetch write; the list of worktrees apart (Systemd._repo)
 # told before it is met, to a worker whose home is hidden and whose room answers the owner alone (Workers.start): the rest of
 # .git is read-only by decision, so git prints that packed-refs.lock could not be created and succeeds; workers that took it
 # for a failure wrote files of their own under .git to see, and one left under refs/heads broke every later fetch
@@ -155,6 +156,15 @@ GIT_WALL = ("- Git works in here: a worktree add, a commit, a merge and a fetch 
 # told with it: RestrictSUIDSGID (WALLS) refuses openat2, which tar 1.35 opens what it unpacks with; Python's tarfile does not use it
 TAR_WALL = ("- tar cannot unpack in here (\"Function not implemented\"): that is your unit's wall and nothing is broken, and "
             "`python3 -m tarfile -e FILE DIR` does it.\n")
+# told beside the text about its folder to every worker but a room with people's (Workers._start): what nothing in its unit writes (Systemd.closed)
+# and the way instead; {but}: its job's own folder in there (its spec's `writes`). To one whose home is open, what git does there too (GIT_WALL)
+CLOSED = ("- Nothing in here can write to the owner's private folder ({private}{but}) or the code Yerk AI runs from ({code}, and each add-on's own "
+          "checkout): write a change to either as a file in your folder, and name it in your report with where it goes, for the room to put in place.")
+CLOSED_GIT = (" Git still makes worktrees, commits and fetches from there, and a line of theirs that packed-refs.lock could not be created means nothing "
+              "failed; it writes no config and deletes no branch.")
+# git's own setting in an open unit's environment (claude_env). A branch cut from a remote's gets an upstream, which git writes to .git/config: where
+# that is closed, `git worktree add -b NAME DIR origin/main` ended 255 with the branch made and no worktree (a month's builders typed it 137 times)
+NO_UPSTREAM = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "branch.autoSetupMerge", "GIT_CONFIG_VALUE_0": "false"}
 # outside the home, the doors a hidden home shuts with it (2026-11-24, each measured in a throwaway unit): /run empty and
 # read-only but for the unit's own runtime folder (the user bus, rootless Docker, the SSH agent, the system bus, every service's
 # socket, WSL's interop, tailscaled's: what nobody listed is shut too); /mnt empty (Windows' drives, and the whole disk again
@@ -569,8 +579,9 @@ class Systemd:
     as its memory ceiling with no swap past it, and outlives a kill for memory (OOMPolicy=continue)."""
 
     def __init__(self, state: Path | None = None, hidden: Sequence[Path] = (), memory_max: str = MEMORY_MAX, home: str = "open",
-                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None, scratch: Path | None = None):
-        self.state, self.hidden, self.memory_max, self.scratch = state, tuple(hidden), memory_max, scratch
+                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None, scratch: Path | None = None,
+                 private: Path | None = None):
+        self.state, self.hidden, self.memory_max, self.scratch, self.private = state, tuple(hidden), memory_max, scratch, private
         self.home, self.reach, self.hold = home, reach or (lambda: ()), hold or (lambda: "")
 
     def hides(self, spec: dict[str, Any]) -> bool:
@@ -594,16 +605,17 @@ class Systemd:
         return {**env, "CLAUDE_CONFIG_DIR": str(folder / OWN_CONFIG), "XDG_CONFIG_HOME": str(conf), "UV_CACHE_DIR": str(cache)}
 
     def sandbox(self, folder: Path, env: dict[str, str]) -> list[str]:
-        """An open unit's view: the state folder read-only but for the worker's own folder and its account's config folder, its
-        gate files read-only inside it, and the install's secret, the private secrets/ (its own token alone bound back) and every
-        room's folder not there at all. A worker the home is hidden from gets `walled` instead."""
+        """An open unit's view: the state folder read-only but for the worker's own folder and its account's config folder, its gate files
+        read-only inside it; the owner's folder and the code that runs read-only (closed); and the install's secret, the private secrets/ (its
+        own token alone bound back) and every room's folder not there at all. A worker the home is hidden from gets `walled` instead."""
         if self.state is None:
             return []
         if self.hides(spec := self._spec(folder)):
             return [x for p in [*self.walled(spec, folder, env), *self.shown(spec)] for x in ("-p", p)]
-        config = Path(env.get("CLAUDE_CONFIG_DIR") or folder)
-        rw = [folder, *([config] if config != folder and config.is_relative_to(self.state) else [])]
-        props = ["PrivateUsers=yes", f"ReadOnlyPaths={self.state}", *(f"ReadWritePaths={p}" for p in rw)]
+        config, (tops, shut) = Path(env.get("CLAUDE_CONFIG_DIR") or folder), self.closed(spec)
+        inside = config.is_relative_to(self.state) or any(config.resolve().is_relative_to(p) for p in tops)
+        rw = [folder, *([config] if config != folder and inside else [])]
+        props = ["PrivateUsers=yes", f"ReadOnlyPaths={self.state}", *(f"ReadWritePaths={p}" for p in rw), *shut]
         if (at := ground(folder)) != folder:
             props += [f"ReadOnlyPaths={at.parent}", f"ReadWritePaths={at}"]
         # its own gate (the spec the hook reads on every call, the hook, its tools) stays as the daemon wrote it: each file
@@ -627,6 +639,38 @@ class Systemd:
                 props.append(f"BindPaths=-{back}")
         props += [f'InaccessiblePaths="-{t}"' for t in twins()]       # all of the above again, under the disk's other name
         return [x for p in [*props, *self.shown(spec)] for x in ("-p", p)]
+
+    def closed(self, spec: dict[str, Any]) -> tuple[list[Path], list[str]]:
+        """What no program in an open unit writes, one that writes by itself (scp, tar, git) and that no gate reads among them, and the unit's lines
+        for it: the owner's private folder, and the code that runs, Yerk's checkout and each plug-in's own (`reach`). The one exception goes by
+        the spec: `writes`, the folders a worker's job is to write in."""
+        # one mount on each folder and none on a file in it: a mount stands on a file and not on its name, so one on a file would go with it at a swap
+        # outside (yerkd's own write, a rename) and leave the new one open in here
+        private = [self.private.resolve()] if self.private and self.private.is_dir() else []
+        repos = [p for p, how in self.reach() if how == "repo" and not Path.home().is_relative_to(p)]      # never one that holds the home
+        tops = [*private, *repos]
+        # a plug-in's repository inside the private folder: git writes there for a need's worker alone, whose job is to build there
+        git = [p for p in repos if spec.get("need") or not any(p.is_relative_to(x) for x in private)]
+        # each folder above that this user could rename, a mount of its own: a rename would take the mounts along and leave the names free
+        above = dict.fromkeys(d for p in tops for d in p.parents if d != d.parent and os.access(d.parent, os.W_OK)
+                              and not any(d.is_relative_to(x) for x in (*tops, *([self.state] if self.state else []))))
+        return tops, [*(f"BindPaths={d}" for d in above), *(f"ReadOnlyPaths={p}" for p in private if p not in git),
+                      *(x for p in git for x in self._repo(p, real=True)), *(f"ReadWritePaths=-{p}" for p in spec.get("writes") or [])]
+
+    @staticmethod
+    def _repo(p: Path, real: bool = False) -> list[str]:
+        """A checkout that runs, read-only but for what a commit and a fetch write of its .git (GIT_RW), so never its config or its hooks, by which git
+        out here runs; one that is no git repository (an installed package) whole. Its list of worktrees: the repository's own when `real` (an open
+        unit's: builders add theirs to it), else the unit's, empty."""
+        if (at := p / ".git").is_dir():       # git makes these two on first use, and .git is read-only in here
+            with contextlib.suppress(OSError):
+                (at / "worktrees").mkdir(exist_ok=True)
+                if not (at / "FETCH_HEAD").exists():
+                    (at / "FETCH_HEAD").touch()
+        # the unit's own list where the home is hidden: a worktree whose folder the unit hides reads as gone, so a `git worktree prune` in there
+        # (a probe's model ran one by itself, 2026-11-24) would have dropped every other one's record
+        own = [f"TemporaryFileSystem={at / 'worktrees'}:mode=0700"] if not real and (at / "worktrees").is_dir() else []
+        return [f"BindReadOnlyPaths={p}", *(f"BindPaths={at / n}" for n in (*GIT_RW, *(["worktrees"] if real else [])) if (at / n).exists()), *own]
 
     def shown(self, spec: dict[str, Any]) -> list[str]:
         """[needs] hold's folder read-only, so a need worker's waiter (hold.py) reads the hold its writer replaces there, and the
@@ -652,15 +696,7 @@ class Systemd:
             if how != "repo":
                 props.append(f"{'BindReadOnlyPaths' if how.startswith('ro') else 'BindPaths'}={'-' if how.endswith('-') else ''}{p}")
                 continue
-            if (p / ".git").is_dir():         # git makes these two on first use, and .git is read-only in here
-                with contextlib.suppress(OSError):
-                    (p / ".git" / "worktrees").mkdir(exist_ok=True)
-                    if not (p / ".git" / "FETCH_HEAD").exists():
-                        (p / ".git" / "FETCH_HEAD").touch()
-            # its list of worktrees is the unit's own: a worktree whose folder the unit hides reads as gone, so a `git worktree
-            # prune` in here (a probe's model ran one by itself, 2026-11-24) would have dropped every other one's record
-            props += [f"BindReadOnlyPaths={p}", *(f"BindPaths={p / '.git' / n}" for n in GIT_RW if (p / ".git" / n).exists()),
-                      *([f"TemporaryFileSystem={p / '.git' / 'worktrees'}:mode=0700"] if (p / ".git" / "worktrees").is_dir() else [])]
+            props += self._repo(p)
         props += [f"ReadOnlyPaths={folder / n}" for n in (*GATE_FILES, MEMORY_TOKEN, ADDONS) if (folder / n).is_file()]
         props += [f"TemporaryFileSystem={g}:ro" if g.is_dir() else f"InaccessiblePaths={g}" for g in self._gitless(spec)]
         for p in (h for h in self.hidden if not any(h.is_relative_to(r) for r in roots)):
@@ -686,7 +722,8 @@ class Systemd:
         # never ~/.ssh, ~/.netrc, an account's folder, the owner's uv cache or workspaces, the private folder, or the state's ledger, memory,
         # texts, logs, trash, rooms and other workers
         want = people if spec.get("people") else [(folder, "rw"), *own, *([(Path(token), "ro-")] if token else []),
-                *work, (state / "docs", "ro"), *((p, "ro") for k in kin for p in dict.fromkeys((k, ground(k)))),
+                *work, *((Path(w), "rw-") for w in spec.get("writes") or []), (state / "docs", "ro"),
+                *((p, "ro") for k in kin for p in dict.fromkeys((k, ground(k)))),
                 *(self._server() if spec.get("yerk_tools") else ()), *self.reach()]
         out: list[tuple[Path, str]] = []
         for p, how in want:
@@ -1000,10 +1037,10 @@ def run(spec_path: Path) -> int:
 
 def claude_env(spec: dict[str, Any], account: Account) -> dict[str, str]:
     """claude's environment in the unit: the unit's own as ENV_KEEP allows it, on its account, and for a hidden one the config
-    folder Systemd.own made. A people room's worker has no CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: with it Claude Code asks approval for
-    a pipe, a $(...) or a redirect, which a worker cannot give, and the sandbox keeps the token from its shell already."""
+    folder Systemd.own made, for an open one NO_UPSTREAM. A people room's worker has no CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: with it
+    Claude Code asks approval for a pipe, a $(...) or a redirect, which a worker cannot give, and the sandbox keeps the token from its shell already."""
     keep = (*ENV_KEEP, "XDG_CONFIG_HOME") if spec.get("hidden") else ENV_KEEP
-    return account_env(account, {k: v for k, v in os.environ.items() if k in keep})
+    return {**account_env(account, {k: v for k, v in os.environ.items() if k in keep}), **({} if spec.get("hidden") else NO_UPSTREAM)}
 
 
 def serve_addons(folder: Path) -> int:
@@ -1762,11 +1799,12 @@ class Workers:
         self.swept = float("-inf")                      # when the sweep was last started early (sweep_early), on time.monotonic
         self.rooms, self.channels, self.room_confs, self.models = rooms, channels, room_confs, models or {}
         self.window = window       # a room's compaction window by its name (the daemon's Yerkd.window): its workers' unless [workers] says
-        # a unit sees the state folder read-only, its own folder writable and `hidden` not at all
+        # a unit sees the state folder, the private one and the code that runs read-only, its own folder writable and `hidden` not at all
         # (the daemon's: the install's secret, every room's folder, the private layer's secrets/); Systemd.sandbox;
         # and every unit gets [workers] memory_max as its memory ceiling; with [workers] home hidden, the home is not there
         # but what `reach` names (the daemon's: its repositories, the toolchains, the gate)
-        self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold, conf.scratch)
+        self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold, conf.scratch,
+                                                     Path(private) if private else None)
         self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external (room_gate)
         self.key_file: Callable[[Path], bool] = lambda p: False      # is a path a key file (the daemon's, Yerkd.key_file): never a brief
         self.people_paths: dict[str, list[str]] = {}     # each room with people's own files, by its name: the daemon's (room_gate)
@@ -2232,6 +2270,8 @@ class Workers:
         prompt.write_text(
             f"You are a Yerk AI worker: a headless Claude Code run with one brief, started from room {room}.\n"
             f"- Your folder is {stand}. Write your files there unless the brief names another place.\n"
+            + (CLOSED.format(private=private, code=PACKAGE.parent, but="".join(f", but for {w}" for w in (more or {}).get("writes") or []))
+               + CLOSED_GIT * (not hide) + "\n" if self.private and not people else "") +
             f"- Keep {stand / TASKS} as your checklist: one \"- [ ] step\" line per step, ticked \"- [x]\" the moment "
             "it is done." + (" The room's card shows these lines as you tick them.\n" if card else "\n")
             + f"- Write your report to {stand / REPORT}. Its first line is the one-line result"

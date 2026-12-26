@@ -476,6 +476,31 @@ def test_the_folder_check_and_the_rule_check_name_themselves_apart_when_neither_
                     "moved in: not checked"], said
 
 
+def test_a_rooms_own_settings_file_that_does_not_read_is_one_orange_line_with_what_to_do(tree, capsys):
+    """2026-12-26: a start says it in its log alone (config.override_kept), so a person added by asking got no answer and no one was told why."""
+    priv, state, *_ = tree
+    f = state / "rooms" / "example-room" / "override.json"
+    line = ("room example-room: its override.json is there and does not read, so what you set there by asking (people, sites, standing words, its model) "
+            "does not hold; mend rooms/example-room/override.json in the state folder, or move it away to start over, then `systemctl --user restart yerkd`")
+    for broken in ('{"people": [{"id": "12', "[]", ""):
+        f.write_text(broken)
+        assert doctor.main(priv, state) == 1 and capsys.readouterr().out == f"{words.WORKING} {line}\n", broken
+        assert f.read_text() == broken                       # said, never mended by guess
+    (g := state / "rooms" / "second-room" / "override.json").parent.mkdir(parents=True)
+    with (priv / "rooms.toml").open("a") as h:               # each such room is named, never the first alone
+        h.write('\n[rooms.second-room]\nid = "2"\nmodel = "sonnet"\ntimezone = "UTC"\n')
+    g.write_text("[]")
+    assert doctor.main(priv, state) == 1
+    assert [x for x in capsys.readouterr().out.splitlines() if "override.json" in x] == [f"{words.WORKING} {line}", f"{words.WORKING} {line}".replace("example-room", "second-room")]
+    shutil.copy(EXAMPLE_PRIVATE / "rooms.toml", priv / "rooms.toml")
+    shutil.rmtree(g.parent)
+    for fine in ('{"effort": "high"}', "{}"):
+        f.write_text(fine)
+        assert doctor.main(priv, state) == 0 and capsys.readouterr().out == CLEAN
+    f.unlink()
+    assert doctor.main(priv, state) == 0 and capsys.readouterr().out == CLEAN
+
+
 def lesson_lines(priv, state) -> list[str]:
     """The doctor's lesson-shape lines for the store as it is (shape.store_findings), each orange, in the order printed."""
     from yerk_ai.config import load_toml, models, rooms

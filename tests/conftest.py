@@ -6,7 +6,7 @@ gives its own stand-in). Every test's meter reading finds no bwrap: the example 
 which on a box in use holds transcripts, and the box's own bwrap never runs over them (a test of the hiding gives its own stand-in).
 Every test's ability finds each program its `programs` names, a stand-in in a folder made once: no state line reads which programs the
 box has (a test of the lookup gives its own folder). No test starts the box's own sweep, which a worker's start does with the workers'
-disk nearly full (a test of that start gives its own systemd). Every test's hand runs as the test's own child, never a unit of the box's
+disk nearly full (a test of that start gives its own systemd). No test writes or removes a job's timer of whoever runs it (no_timers). Every test's hand runs as the test's own child, never a unit of the box's
 systemd (Hands below): it outlives the daemon object as a unit outlives yerkd, and any still running ends with the test. Every test's
 yerkd was handed no memory group: none is made for a room in the box's own cgroup tree (tests/test_cgroups.py makes up a tree). No test
 ends before the turns and the copies its rooms still run (rooms_over): what one says goes into no other test's output."""
@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import abilities, cgroups, doctor, handoff, science, usage, workers
+from yerk_ai import abilities, cgroups, doctor, handoff, jobs, science, usage, workers
 from yerk_ai.channels import page
 
 
@@ -85,6 +85,21 @@ def timers_enabled(monkeypatch):
 def no_sweep(monkeypatch):
     real = workers.systemctl
     monkeypatch.setattr(workers, "systemctl", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "") if "yerk-retention.service" in a else real(*a, **k))
+
+
+@pytest.fixture(autouse=True)
+def no_timers(monkeypatch):
+    """A test that forgets its stand-in for jobs.Systemd fails and changes nothing: one put the timers of a made-up jobs file in the place of the
+    137 of whoever ran it (2026-12-26)."""
+    own, real, run = jobs.Systemd().folder, jobs.systemctl, subprocess.run
+
+    def kept(name):
+        fn = getattr(jobs.Systemd, name)
+        return lambda self, unit, *a: fn(self, unit, *a) if self.folder != own else pytest.fail(f"a test would {name} {unit}, a timer of this machine")
+    for name in ("write", "remove"):
+        monkeypatch.setattr(jobs.Systemd, name, kept(name))
+    monkeypatch.setattr(jobs, "systemctl", lambda *a, **k: real(*a, **k) if a[0].startswith(("is-", "list-", "show")) or subprocess.run is not run else pytest.fail(
+        f"a test would ask this machine for systemctl --user {' '.join(a)}"))
 
 
 @pytest.fixture(autouse=True)

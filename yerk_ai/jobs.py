@@ -27,6 +27,7 @@ import json
 import logging
 import re
 import secrets
+import shlex
 import sqlite3
 import subprocess
 import time
@@ -665,12 +666,26 @@ def running_one_shots(path: Path, units: Systemd, errors: dict[str, str]) -> dic
     return {n: j for n, j in load(path, 0)[0].items() if n in errors and j.when == "at" and units.running(f"{j.unit}.service")}
 
 
+def anothers(units: Systemd, name: str, private: Path) -> str:
+    """The private folder job `name`'s units on disk were made for (unit_texts), where that is another install's of this user: there, with a jobs file
+    of its own. "" for this install's, and for one whose folder has no such file (moved to here, or gone), which a sync takes over as ever."""
+    made = re.search(r'^Environment="YERK_PRIVATE=(.+)"$', units.read(f"{UNIT}{name}.service") or "", re.M)
+    try:
+        at = Path(shlex.split(made[1])[0].replace("%%", "%").replace("$$", "$")) if made else private
+        return str(at) if at != private and at.resolve() != private.resolve() and (at / FILE).is_file() else ""
+    except (OSError, ValueError, IndexError):          # a unit edited by hand
+        return ""
+
+
 def plan(path: Path, units: Systemd, env: Env, now: float | None = None) -> Plan:
     jobs, errors = load(path, now)
     kept = running_one_shots(path, units, errors)               # kept as they are, never checked for a next fire
     p = Plan(jobs=jobs, errors=errors)
     confs = room_confs(env.private) if any(j.addons or j.deliver == "tell" for j in jobs.values()) else None
     for name, job in jobs.items():
+        if at := anothers(units, name, env.private):
+            p.errors[name] = words.JOB_ANOTHERS.format(private=at)
+            continue
         if confs is not None and job.addons and (why := addons_refusal(confs.get(job.room, {}), job.addons)):
             p.errors[name] = why
             continue
@@ -695,7 +710,7 @@ def plan(path: Path, units: Systemd, env: Env, now: float | None = None) -> Plan
         p.jobs[name] = job
         p.unchanged.append(name)
     wanted = set(jobs) - set(p.errors)
-    p.removed = [n for n in units.ours() if n not in wanted]
+    p.removed = [n for n in units.ours() if n not in wanted and not anothers(units, n, env.private)]
     return p
 
 
@@ -735,8 +750,9 @@ def apply(p: Plan, units: Systemd, env: Env, taken_now: Collection[str] = ()) ->
             p.failed[name] = why
 
 
-def readback(jobs: dict[str, Job], units: Systemd, now: float | None = None) -> dict[str, dict[str, Any]]:
-    """Every job's next and last fire as systemd has them (never from memory)."""
+def readback(jobs: dict[str, Job], units: Systemd, now: float | None = None, private: Path | None = None) -> dict[str, dict[str, Any]]:
+    """Every job's next and last fire as systemd has them (never from memory), and each timer that is in no jobs file; with `private`, this
+    install's folder, not another install's (anothers)."""
     now = time.time() if now is None else now
     timers = units.timers()
     out: dict[str, dict[str, Any]] = {}
@@ -745,9 +761,9 @@ def readback(jobs: dict[str, Job], units: Systemd, now: float | None = None) -> 
         out[name] = {"unit": f"{job.unit}.timer", "scheduled": t is not None, "next": t["next"] if t else None,
                      "last": t["last"] if t else None, "tz": job.tz or "UTC"}
     for unit in sorted(set(timers) - {f"{j.unit}.timer" for j in jobs.values()}):
-        out[unit.removeprefix(UNIT).removesuffix(".timer")] = {"unit": unit, "scheduled": True, "stray": True,
-                                                                   "next": timers[unit]["next"],
-                                                                   "last": timers[unit]["last"], "tz": "UTC"}
+        name = unit.removeprefix(UNIT).removesuffix(".timer")
+        if private is None or not anothers(units, name, private):
+            out[name] = {"unit": unit, "scheduled": True, "stray": True, "next": timers[unit]["next"], "last": timers[unit]["last"], "tz": "UTC"}
     return out
 
 
@@ -755,7 +771,7 @@ def sync(path: Path, units: Systemd, env: Env, now: float | None = None,
          taken_now: Collection[str] = ()) -> tuple[Plan, dict[str, dict[str, Any]]]:
     p = plan(path, units, env, now)
     apply(p, units, env, taken_now)
-    return p, readback(p.jobs, units, now)
+    return p, readback(p.jobs, units, now, env.private)
 
 
 def diff_lines(p: Plan) -> list[str]:
@@ -808,7 +824,7 @@ def status_lines(path: Path, units: Systemd, now: float | None = None) -> list[s
     jobs, errors = load(path, now)
     try:
         kept = running_one_shots(path, units, errors)          # in the file and running, as the sync reads them
-        back = readback({**jobs, **kept}, units, now)
+        back = readback({**jobs, **kept}, units, now, path.parent)
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         log.warning("jobs: the timer list could not be read: %s", e)
         return [f"{NOT_DONE} jobs: the timer list could not be read"]
@@ -1306,7 +1322,7 @@ def schedule_list(path: Path, units: Systemd, only: set[str] | None = None) -> d
     try:
         kept = running_one_shots(path, units, errors)          # in the file and running, as the sync reads them
         jobs, errors = {**jobs, **kept}, {n: w for n, w in errors.items() if n not in kept}
-        back = readback(jobs, units)
+        back = readback(jobs, units, private=path.parent)
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         return {"ok": False, "error": f"the timer list could not be read: {e}"}
     if only is not None:

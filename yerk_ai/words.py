@@ -482,6 +482,9 @@ WORKER_HERE_BROWSER = "a worker from this room cannot start: this room's form br
 # an admin room's worker for a room with people runs behind that room's walls (Yerkd.worker_there), so these name the room
 WORKER_THERE_NO_WALLS = "no worker for {room}: it has people and no walls of its own for a worker"
 WORKER_THERE_ASKS = "a worker for {room} runs on that room's own model and takes no account or brief file: start it again without them"
+# `yerk schedule` add or remove where the jobs file is read-only: a worker's shell, whose unit closes the owner's folder (workers.Systemd.closed)
+JOB_NOT_FROM_HERE = ("nothing changed: the jobs file is read-only in a worker's shell, and its room books and takes out a job with its own schedule tool; "
+                     "put the job in your report (its name, when and what)")
 JOB_THERE_ASKS = "an agent job for {room} runs on that room's own model and takes no account: set it again without them"
 # the owner's standing word that an admin room's jobs booked in another room wait for no approve (schedule's `standing`)
 STANDING_ON = "kept: a job booked from here in {room} needs no {word} from now on"
@@ -642,6 +645,8 @@ WATCH_HELD ="{n} more {findings} held back {since}; the newest is below. "
 WATCH_KIND = "script that tells the room, at most {wakes} turns an hour"     # yerk jobs list, yerk schedule list
 JOB_CARD = "its card stays when the room has nothing to add"     # ... after the kind of a job with card = true
 JOB_NOW = "each run starts at once, past the line"               # ... and of an agent job with now = true
+# a sync leaves another install's timers of the same user alone (jobs.anothers), and its names with them
+JOB_ANOTHERS = "a job of another install of yours ({private}) has this name, and systemd keeps one timer a name; give this one another"
 TELL_NO_ROOM = "room {room!r} is not in rooms.toml, so the watch (deliver = \"tell\") has no room to tell"
 # where the owner is (location.py): an owner room's per-message line, and the day's places as one day-log line. The line
 # comes with every message once the table names a place: a room handed none cannot tell a phone outside every named place
@@ -1777,6 +1782,9 @@ NOT_UNINSTALLED = "not uninstalled: its package {package}; the rest is removed"
 OVERRIDE_UNREAD = ("not changed: {room}'s override.json is there and does not read\n"
                    "it keeps who the room was told to answer, its sites and the owner's standing words, and a change would write over them: "
                    "mend it, or move it away to start over, then ask again")
+# the doctor's line on such a file (doctor.py, `overrides`): a start says it in its log alone, and until someone asks for a change no one hears it
+OVERRIDE_DOCTOR = ("room {room}: its override.json is there and does not read, so what you set there by asking (people, sites, standing words, its model) "
+                   "does not hold; mend rooms/{room}/override.json in the state folder, or move it away to start over, then `systemctl --user restart yerkd`")
 # `yerk setup` (setup.py): check's line a part, ok or missing with the one step that fixes it, then three that never fail it
 SETUP_PARTS = {"private": "the private folder", "claude": "Claude Code", "node": "Node 22.13 or newer", "packages": "the web plug-in's packages",
                "engine": "the browser's engine", "on": "the browser in an owner room", "discord": "Discord", "upgrades": "self-upgrades", "bwrap": "bwrap"}

@@ -50,8 +50,11 @@ def fake_proc(root, procs, uptime=1000.0):
 
 
 class Timers:
-    def __init__(self, timers=None):
-        self.t = timers
+    def __init__(self, timers=None, services=None):
+        self.t, self.services = timers, services or {}
+
+    def read(self, unit):
+        return self.services.get(unit)
 
     def timers(self):
         if self.t is None:
@@ -92,9 +95,12 @@ def test_the_card_is_phone_width_state_first_and_colours_only_what_means_somethi
     cool = Cooldowns(tmp_path / "cooldowns.json")
     cool.set("two", "quota", now + 1800)
     rooms = {"example-room": busy_room(now - 120, waiting=1, pid=10), "example-quiet": busy_room(now - 900)}
+    (theirs := tmp_path / "theirs").mkdir()                            # another install of the same user
+    (theirs / "jobs.toml").touch()
     s = status.collect(EXAMPLE_PRIVATE, tmp_path, load_accounts(EXAMPLE_PRIVATE / "accounts.toml"), cool, led, rooms,
                        now=now, proc=proc, units=lambda: {"yerk-worker-abc123"},
-                       timers=Timers({f"{jobs.UNIT}backup.timer": {"next": now + 600, "last": None}}))
+                       timers=Timers({f"{jobs.UNIT}{n}.timer": {"next": now + 600, "last": None} for n in ("backup", "theirs")}, {
+                           f"{jobs.UNIT}theirs.service": f'Environment="YERK_PRIVATE={theirs}"\n'}))
     lines = status.card(json.loads(json.dumps(s)), now)            # what the socket carries is plain JSON
     assert all(words.width(x) <= words.PHONE and x[:1] in (*DOTS, words.PLAIN) for x in lines), lines
     assert lines[0] == "- yerkd running: 2 rooms"                         # two names would not fit
@@ -103,7 +109,7 @@ def test_the_card_is_phone_width_state_first_and_colours_only_what_means_somethi
     assert "- example-room: busy 2 min, 1 waiting" in lines            # in flight, since when
     assert f"{words.NOT_DONE} example-quiet: busy 15 min" in lines      # past 10 minutes: a blocked room
     assert "- worker abc123: 3 min of 15" in lines and f"{words.NOT_DONE} worker def456: gone, no result" in lines
-    assert "- job backup: in 10 min" in lines
+    assert "- job backup: in 10 min" in lines and not any("theirs" in x for x in lines)      # another install's job is on its own card
     assert "- example-room: 100 MB, 6.0% cpu" in lines and any(x.startswith("- yerkd: 80 MB") for x in lines)
     assert lines[-1] == f"{words.NOT_DONE} stalls today: 1, longest 3.2 s"
     reds = [x for x in lines if x.startswith(words.NOT_DONE)]

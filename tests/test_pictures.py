@@ -284,7 +284,7 @@ def test_backfill_runs_a_batch_at_a_time_on_the_rooms_account_its_card_and_line_
     own = y.rooms["example-room"]._account()
     d = Path(r["staging"])
     spec = json.loads((d / "worker.json").read_text())
-    assert (spec["room"], spec["bind"], spec["account"]) == ("ops-room", "example-room", own.name) and spec["id"] == r["id"]
+    assert (spec["room"], spec["bind"], spec["account"]) == ("ops-room", "example-room", own.name) and spec["id"] == r["id"] and "writes" not in spec
     assert spec["pictures"] == {"room": "example-room", "n": 1, "of": 2, "rest": [[str(p) for p in pics[:20]], [str(p) for p in pics[20:]]]}
     brief = (d / "BRIEF.md").read_text()
     assert all(f"Read {p}\n   Write {p.with_name('photo.seen.txt')}\n   its first line exactly: "
@@ -408,6 +408,7 @@ def test_backfill_over_a_listed_root_runs_the_same_worker_path_with_no_room_fold
     spec = json.loads((d / "worker.json").read_text())
     assert spec["pictures"] == {"room": "example-room", "n": 1, "of": 1, "rest": [[str(p) for p in pics]], "root": str(root)}
     assert "bind" not in spec and spec["account"] == y.rooms["example-room"]._account().name
+    assert spec["writes"] == [str(root)]                       # where its sidecars go: all it may write of a closed folder (test_closed_folders.py)
     props = workers.Systemd(y.state, (y.state / "rooms",)).sandbox(d, {"CLAUDE_CONFIG_DIR": str(d)})
     assert not any(p.startswith("BindPaths=") and "example-room" in p for p in props)        # no room folder of the owner's
     brief = (d / "BRIEF.md").read_text()
