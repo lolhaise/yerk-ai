@@ -2,7 +2,8 @@
 back when it ends. Each is one systemd transient unit, `yerk-worker-<id>`, so it outlives turns and daemon restarts.
 
 - A start makes a staging folder <root>/<id> (BRIEF.md, PROMPT.md, worker.json, TASKS.md), a ledger row, the card and the unit, capped in time and memory.
-- The unit sees the state folder read-only, its own folder writable and no secret but its account's token (Systemd.sandbox, walled).
+- The unit sees the state folder and the owner's folder read-only, its own folder writable and no secret but its account's token (Systemd.sandbox,
+  closed, walled).
 - The card shows its TASKS.md as the worker ticks it: an inotify watch on the folder wakes the daemon. Its words come from words.py.
 - At its end exit.json (ExecStopPost) settles the card, then ONE relay turn tells the room, alone and once it is idle; exactly NO_REPLY ends quiet.
 - One heavy worker an account ([workers] per_account): one more takes a free account or waits in line (move, next_in_line), as all do while hold.py holds.
@@ -569,8 +570,9 @@ class Systemd:
     as its memory ceiling with no swap past it, and outlives a kill for memory (OOMPolicy=continue)."""
 
     def __init__(self, state: Path | None = None, hidden: Sequence[Path] = (), memory_max: str = MEMORY_MAX, home: str = "open",
-                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None, scratch: Path | None = None):
-        self.state, self.hidden, self.memory_max, self.scratch = state, tuple(hidden), memory_max, scratch
+                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None, scratch: Path | None = None,
+                 private: Path | None = None):
+        self.state, self.hidden, self.memory_max, self.scratch, self.private = state, tuple(hidden), memory_max, scratch, private
         self.home, self.reach, self.hold = home, reach or (lambda: ()), hold or (lambda: "")
 
     def hides(self, spec: dict[str, Any]) -> bool:
@@ -594,16 +596,17 @@ class Systemd:
         return {**env, "CLAUDE_CONFIG_DIR": str(folder / OWN_CONFIG), "XDG_CONFIG_HOME": str(conf), "UV_CACHE_DIR": str(cache)}
 
     def sandbox(self, folder: Path, env: dict[str, str]) -> list[str]:
-        """An open unit's view: the state folder read-only but for the worker's own folder and its account's config folder, its
-        gate files read-only inside it, and the install's secret, the private secrets/ (its own token alone bound back) and every
-        room's folder not there at all. A worker the home is hidden from gets `walled` instead."""
+        """An open unit's view: the state folder read-only but for the worker's own folder and its account's config folder, its gate files
+        read-only inside it; the owner's folder read-only (closed); and the install's secret, the private secrets/ (its own token alone bound
+        back) and every room's folder not there at all. A worker the home is hidden from gets `walled` instead."""
         if self.state is None:
             return []
         if self.hides(spec := self._spec(folder)):
             return [x for p in [*self.walled(spec, folder, env), *self.shown(spec)] for x in ("-p", p)]
-        config = Path(env.get("CLAUDE_CONFIG_DIR") or folder)
-        rw = [folder, *([config] if config != folder and config.is_relative_to(self.state) else [])]
-        props = ["PrivateUsers=yes", f"ReadOnlyPaths={self.state}", *(f"ReadWritePaths={p}" for p in rw)]
+        config, (tops, shut) = Path(env.get("CLAUDE_CONFIG_DIR") or folder), self.closed(spec)
+        inside = config.is_relative_to(self.state) or any(config.resolve().is_relative_to(p) for p in tops)
+        rw = [folder, *([config] if config != folder and inside else [])]
+        props = ["PrivateUsers=yes", f"ReadOnlyPaths={self.state}", *(f"ReadWritePaths={p}" for p in rw), *shut]
         if (at := ground(folder)) != folder:
             props += [f"ReadOnlyPaths={at.parent}", f"ReadWritePaths={at}"]
         # its own gate (the spec the hook reads on every call, the hook, its tools) stays as the daemon wrote it: each file
@@ -627,6 +630,17 @@ class Systemd:
                 props.append(f"BindPaths=-{back}")
         props += [f'InaccessiblePaths="-{t}"' for t in twins()]       # all of the above again, under the disk's other name
         return [x for p in [*props, *self.shown(spec)] for x in ("-p", p)]
+
+    def closed(self, spec: dict[str, Any]) -> tuple[list[Path], list[str]]:
+        """What no program in an open unit writes, one that writes by itself (scp, tar, git) and that no gate reads among them, and the unit's lines
+        for it: the owner's private folder. The one exception goes by the spec: `writes`, the folders a worker's job is to write in."""
+        # one mount on the folder and none on a file in it: a mount stands on a file and not on its name, so one on a file would go with it at a swap
+        # outside (yerkd's own write, a rename) and leave the new one open in here
+        tops = [self.private.resolve()] if self.private and self.private.is_dir() else []
+        # each folder above that this user could rename, a mount of its own: a rename would take the mounts along and leave the names free
+        above = dict.fromkeys(d for p in tops for d in p.parents if d != d.parent and os.access(d.parent, os.W_OK)
+                              and not (self.state and d.is_relative_to(self.state)))
+        return tops, [*(f"BindPaths={d}" for d in above), *(f"ReadOnlyPaths={p}" for p in tops), *(f"ReadWritePaths=-{p}" for p in spec.get("writes") or [])]
 
     def shown(self, spec: dict[str, Any]) -> list[str]:
         """[needs] hold's folder read-only, so a need worker's waiter (hold.py) reads the hold its writer replaces there, and the
@@ -686,7 +700,8 @@ class Systemd:
         # never ~/.ssh, ~/.netrc, an account's folder, the owner's uv cache or workspaces, the private folder, or the state's ledger, memory,
         # texts, logs, trash, rooms and other workers
         want = people if spec.get("people") else [(folder, "rw"), *own, *([(Path(token), "ro-")] if token else []),
-                *work, (state / "docs", "ro"), *((p, "ro") for k in kin for p in dict.fromkeys((k, ground(k)))),
+                *work, *((Path(w), "rw-") for w in spec.get("writes") or []), (state / "docs", "ro"),
+                *((p, "ro") for k in kin for p in dict.fromkeys((k, ground(k)))),
                 *(self._server() if spec.get("yerk_tools") else ()), *self.reach()]
         out: list[tuple[Path, str]] = []
         for p, how in want:
@@ -1762,11 +1777,12 @@ class Workers:
         self.swept = float("-inf")                      # when the sweep was last started early (sweep_early), on time.monotonic
         self.rooms, self.channels, self.room_confs, self.models = rooms, channels, room_confs, models or {}
         self.window = window       # a room's compaction window by its name (the daemon's Yerkd.window): its workers' unless [workers] says
-        # a unit sees the state folder read-only, its own folder writable and `hidden` not at all
+        # a unit sees the state folder and the private one read-only, its own folder writable and `hidden` not at all
         # (the daemon's: the install's secret, every room's folder, the private layer's secrets/); Systemd.sandbox;
         # and every unit gets [workers] memory_max as its memory ceiling; with [workers] home hidden, the home is not there
         # but what `reach` names (the daemon's: its repositories, the toolchains, the gate)
-        self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold, conf.scratch)
+        self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold, conf.scratch,
+                                                     Path(private) if private else None)
         self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external (room_gate)
         self.key_file: Callable[[Path], bool] = lambda p: False      # is a path a key file (the daemon's, Yerkd.key_file): never a brief
         self.people_paths: dict[str, list[str]] = {}     # each room with people's own files, by its name: the daemon's (room_gate)

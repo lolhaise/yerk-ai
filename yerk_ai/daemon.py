@@ -3508,7 +3508,7 @@ class Yerkd:
                **{k: v for k, v in (("account", account), ("model", model), ("effort", effort)) if v}}
         return await self.workers.start(card, pictures.brief(room, pics, self.memory.tz, n, of, Path(root) if root else None),
                                         account=acct, model=runs, effort=effort, tasks=[f"{p.parent.name}/{p.name}" for p in pics],
-                                        more={"pictures": job, **({} if root else {"bind": room})})
+                                        more={"pictures": job, **({"writes": [root]} if root else {"bind": room})})   # where its sidecars go
 
     @staticmethod
     def backfill(row: dict[str, Any]) -> dict[str, Any] | None:
