@@ -17,7 +17,7 @@ from yerk_ai import words as W
 from yerk_ai.config import audience
 
 from test_people_workers import go, people
-from test_workers import ROOT, Busy, ended, setup  # noqa: F401  (setup is the workers fixture: fake units, fake claude, a room)
+from test_workers import ROOT, Busy, Record, ended, setup  # noqa: F401  (setup is the workers fixture: fake units, fake claude, a room)
 
 CHECK = 'FAKE sleep=0.3 ticks=1 report="The second label reads best" result="The second, by a clear margin."'
 
@@ -154,6 +154,58 @@ def test_four_with_no_card_run_at_once_in_a_room_and_a_fifth_is_refused_until_on
     assert workers.SHORT_MOST == 4 and all(x["ok"] and "waiting" not in x for x in four)
     assert fifth == {"ok": False, "line": W.WORKER_NO_CARD_NOT_NOW} and made == 1            # nothing made for it: the carded one alone
     assert with_card["ok"] and with_card["waiting"] == W.WAITING_ACCOUNT and other["ok"] and after["ok"]
+
+
+def test_several_started_at_once_while_one_waits_in_the_accounts_line_never_pass_the_four_and_each_end_lets_its_claim_go(setup, monkeypatch):  # noqa: F811
+    """Each start looked at the four and then waited for the line ahead of it to move, so six at once were six that ran."""
+    s = setup
+
+    async def run():
+        w = s.make({"r": Busy(), "q": Busy()}, launcher=Record(s.tmp), per_account=1)        # its units run nothing: each stands until it is ended here
+        await w.start("r", "Count the shelves.", account="one", stay=True)
+        assert (await w.start("r", "Count the shelves.", account="one", stay=True))["waiting"] == W.WAITING_ACCOUNT
+        moved, go_on = asyncio.Event(), asyncio.Event()
+
+        async def line():                                    # the line's own move, held open: a launch in it takes its second
+            moved.set()
+            await go_on.wait()
+
+        def six(rooms="rrrrrr"):
+            return [asyncio.ensure_future(w.start(x, "Count the shelves.", account="one", card=False)) for x in rooms]
+        with monkeypatch.context() as m:
+            m.setattr(w, "next_in_line", line)
+            starts = six("rrrrrrq")
+            await asyncio.wait_for(moved.wait(), 20)
+            await asyncio.sleep(0)
+            claimed = sorted(w.shorts.values())
+            go_on.set()
+            outs = await asyncio.gather(*starts)
+            left = dict(w.shorts)
+            for x in outs:
+                if x["ok"]:
+                    await w.complete(x["id"], lost=True)
+            # a start that ends any other way lets go too: refused, failed on the way, cancelled while it waited
+            for _ in range(workers.SHORT_MOST + 1):
+                assert (await w.start("r", " ", card=False))["error"].startswith("a worker needs a brief")
+            with monkeypatch.context() as fault:
+                fault.setattr(w, "room_gate", lambda room: 1 / 0)
+                for _ in range(workers.SHORT_MOST + 1):
+                    with pytest.raises(ZeroDivisionError):
+                        await w.start("r", "Count the shelves.", card=False)
+            moved.clear()
+            go_on.clear()
+            cut = six()
+            await asyncio.wait_for(moved.wait(), 20)
+            for t in cut:
+                t.cancel()
+            await asyncio.gather(*cut, return_exceptions=True)
+            go_on.set()
+            again = await asyncio.gather(*six())
+        return claimed, outs, left, again, dict(w.shorts)
+    claimed, outs, left, again, last = asyncio.run(run())
+    assert [x["ok"] for x in outs] == [True] * 4 + [False] * 2 + [True]                      # the other room's own is none of the four
+    assert outs[4] == outs[5] == {"ok": False, "line": W.WORKER_NO_CARD_NOT_NOW}
+    assert claimed == ["q", "r", "r", "r", "r"] and left == last == {} and [x["ok"] for x in again] == [True] * 4 + [False] * 2
 
 
 @pytest.mark.parametrize("room,starts", [("work-room", True), ("family-room", False)])
