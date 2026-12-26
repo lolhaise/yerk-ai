@@ -228,6 +228,44 @@ def test_two_calls_from_one_room_at_once_start_one_run(tmp_path, monkeypatch):
     asyncio.run(go())
 
 
+def test_two_calls_with_a_file_of_links_at_once_start_one_run_and_a_file_that_does_not_read_frees_the_room(tmp_path, monkeypatch):
+    """A file of links is read off the loop first: the room is claimed before that read, as a profile's is before its listing."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    y.add_room("example-room", ConsoleChannel())
+    saved = tmp_path / "rooms" / "example-room" / "work" / "hands-reels" / "instagram-example.maker.txt"
+    saved.parent.mkdir(parents=True)
+    saved.write_text("".join(VIDEO.format(n=i) + "\n" for i in range(1, 4)))
+    reading, go_on, read, runs = threading.Event(), threading.Event(), transcripts.from_file, []
+
+    def slow(*a):
+        reading.set()
+        go_on.wait(2)
+        return read(*a)
+    monkeypatch.setattr(transcripts, "from_file", slow)
+    monkeypatch.setattr(transcripts, "engine", lambda *keys: ("groq", "placeholder"))
+    monkeypatch.setattr(transcripts, "run", lambda *a, **k: runs.append(a) or {
+        "ok": True, "folder": "f", "all": "a", "videos": 3, "before": 0, "captions": 3, "heard": 0, "failed": [], "speed": 1.0, "check": "",
+        "usd": 0.0, "engine": "groq", "left": 0, "wall": ""})
+    monkeypatch.setattr(y.workers, "ask", lambda room, msg: None)
+
+    async def go():
+        call = lambda: y.tool_transcripts("example-room", "", [], False, 0, str(saved))  # noqa: E731
+        first = asyncio.ensure_future(call())
+        assert await asyncio.to_thread(reading.wait, 20)
+        second = await call()
+        go_on.set()
+        assert (await first)["ok"] and second == {"ok": False, "error": words.TRANSCRIPTS_LISTING.format(name=saved.name)}
+        while y.later:
+            await asyncio.gather(*list(y.later))
+        assert len(runs) == 1 and "example-room" not in y.transcribing
+
+        def broken(*a):
+            raise OSError("a made-up fault")
+        monkeypatch.setattr(transcripts, "from_file", broken)
+        assert not (await call())["ok"] and "example-room" not in y.transcribing
+    asyncio.run(go())
+
+
 def test_a_stopping_daemon_ends_the_run_with_nothing_more_pulled(tmp_path, monkeypatch):
     bin_ = fake_ytdlp(tmp_path, monkeypatch)
     folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")

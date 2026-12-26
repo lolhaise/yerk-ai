@@ -94,7 +94,7 @@ from . import hidden, memory, nolink, pictures, transcribe, watch, words
 from .accounts import Account, Cooldowns, pick
 from .card import Card
 from .cgroups import Groups
-from .config import OWNER_AUDIENCE, STARTS, audience, fast_on, flag, override, owner_alone, pinned, room_id, write_private
+from .config import OWNER_AUDIENCE, STARTS, audience, change_override, fast_on, flag, override, owner_alone, pinned, room_id, write_private
 from .context import MOVE_KEPT_DAYS, PACK, PACK_KEPT, carried, kept_pack, moved, packless
 from .hooks import record
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Side, Turn, answers, fast_reaches, made_for
@@ -2223,13 +2223,12 @@ class Room:
     def _off_model(self, f: Failure | None) -> str:
         """A turn that failed because its model was not found, on the model of the room's override: the
         override loses the model, so the next start is on rooms.toml's, and the room's line says so."""
-        bad, usual = str((over := override(self.state, self.name)).get("model") or ""), str(self.conf.get("model") or "")
+        bad, usual = str(override(self.state, self.name).get("model") or ""), str(self.conf.get("model") or "")
         if not (f and f.source in ("type:model_not_found", "pattern:model") and bad and bad != usual
                 and self.rp and self.rp.spec.model == bad):
             return ""
-        over.pop("model")
-        fast = over.pop("fast", None) is True     # off its model, fast mode goes with it, as /model's does (Yerkd.tool_settings)
-        write_private(self.state / "rooms" / self.name / "override.json", json.dumps(over))
+        fast = fast_on(self.state, self.name)     # off its model, fast mode goes with it, as /model's does (Yerkd.tool_settings);
+        change_override(self.state, self.name, lambda over: over.get("model") == bad and (over.pop("model"), over.pop("fast", None)))   # one put on since stays
         log.info("room %s: %s was not found, the override's model dropped", self.name, bad)
         return words.BACK_ON.format(model=words.model_name(bad), usual=words.model_name(usual) if usual else words.USUAL) + (
             f"\n{words.FAST_OFF}" if fast else "")
