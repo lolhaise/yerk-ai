@@ -89,6 +89,28 @@ def test_a_worker_stopped_in_line_while_the_one_ahead_is_launched_is_never_start
     asyncio.run(go())
 
 
+def test_a_worker_stopped_while_the_one_ahead_is_moved_to_an_account_that_freed_is_never_started(tmp_path, monkeypatch):
+    """The line's second walk: their own account stays full, and two others have room."""
+    line = Line(tmp_path, monkeypatch)
+    w, own = line.w, line.w.accounts[0]
+    others = [dataclasses.replace(own, name=n, order=i, config_dir=tmp_path / f"cfg-{n}") for i, n in enumerate(("spare-1", "spare-2"), 1)]
+    monkeypatch.setattr(w, "week", lambda a, now: {"pct": 10.0, "resets": None})
+    monkeypatch.setattr(w, "busy", lambda account, need=False: w.conf.per_account if account == own.name else 0)
+
+    async def go():
+        first, second = await line.queue()
+        w.accounts.extend(others)
+        line.on = False
+        look = asyncio.ensure_future(w.look())
+        await line.until(line.begun)
+        assert (await line.tool(action="stop", id=second))["ok"]
+        line.go.set()
+        await look
+        assert line.started == [f"yerk-worker-{first}"] and line.asked == [first] and line.row(first)["account"] == "spare-1"
+        assert line.row(second)["exit"] == "stopped" and second not in w.live
+    asyncio.run(go())
+
+
 def test_two_looks_at_the_line_at_once_start_each_worker_once(tmp_path, monkeypatch):
     line = Line(tmp_path, monkeypatch)
 

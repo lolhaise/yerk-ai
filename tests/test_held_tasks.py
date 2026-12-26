@@ -74,7 +74,7 @@ def test_a_message_the_ledger_could_not_take_is_read_again_to_its_end(dc, monkey
         await d.on_message(m)
         assert room.got == []
         await answer.come()
-        await until(lambda: room.got)
+        await until(lambda: room.got and not d.later)      # and let go once it is done: nothing piles up
     asyncio.run(go())
     assert [x.id for x in room.got] == ["900"]
 
@@ -109,7 +109,7 @@ def test_a_texts_decision_goes_on_to_its_end(tmp_path, monkeypatch):
             done.append(r["id"])
         running = asyncio.ensure_future(w.run(step=step))
         await answer.come()
-        await until(lambda: done)
+        await until(lambda: done and not w.later)
         running.cancel()
     asyncio.run(go())
     assert done[0] == row["id"]
