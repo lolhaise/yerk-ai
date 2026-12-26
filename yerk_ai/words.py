@@ -544,6 +544,7 @@ def died(result: str) -> str:
 # jobs in a room: the exit code and systemd's words stay in the unit's log and in
 # `yerk status --full`, never in the line
 JOB_FAILED, JOB_STOPPED = "job {name} failed: {why}", "job {name} {stopped}"
+JOB_CUT_NOTE = "its runner was gone before it could write how the run ended"     # a script run's note (Jobs.reconcile), in `yerk status --full`
 JOB_RUNNING = "{name}: running"        # yerk status and the jobs list: a one-shot whose own run is going
 JOB_IDLE = "nothing of {name} is running; it last ran {last}, next {next}"     # `yerk jobs stop`, the tool's stop
 JOB_STOP = "stopped {name}'s {what} after {ran}; next fire {next}"
@@ -1771,6 +1772,11 @@ ADDED, REMOVED, NOT_REMOVED = "added {name} {version}: the rooms get it at yerkd
 ADDONS, NO_ADDONS, OF_ADDON = "add-ons: {names}", "none installed", "the fast tests of add-on {name} failed"
 NOT_UNINSTALLED = "not uninstalled: its package {package}; the rest is removed"
 
+# a change refused because the file a room's own settings are kept in does not read (config.OverrideUnread): the people tool's, /model's,
+# /fast's, the page tool's and the standing words' one line
+OVERRIDE_UNREAD = ("not changed: {room}'s override.json is there and does not read\n"
+                   "it keeps who the room was told to answer, its sites and the owner's standing words, and a change would write over them: "
+                   "mend it, or move it away to start over, then ask again")
 # `yerk setup` (setup.py): check's line a part, ok or missing with the one step that fixes it, then three that never fail it
 SETUP_PARTS = {"private": "the private folder", "claude": "Claude Code", "node": "Node 22.13 or newer", "packages": "the web plug-in's packages",
                "engine": "the browser's engine", "on": "the browser in an owner room", "discord": "Discord", "upgrades": "self-upgrades", "bwrap": "bwrap"}

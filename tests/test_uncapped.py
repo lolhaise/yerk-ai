@@ -161,6 +161,25 @@ def test_a_topic_rule_filed_after_the_start_rides_once_and_a_compaction_re_adds_
     assert late not in say("the launch checklist once more")                         # re-added at the compaction: told
 
 
+def test_a_capped_rooms_recall_part_is_held_to_its_line_by_the_hook_that_sends_it(tmp_path):
+    """Every test of the part's own bound hands it one (render_recall), so with none handed by the hook they all stayed green."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    line, (names, topics, past, absent) = int(y.budgets["per_message"]["on_hit"]["recall"]), recall(ROOM, PROMPT)
+    found = names * 2, topics * 2, past, absent
+    whole, held = (hooks.render_recall(*found[:2], n, *found[2:]) for n in (context.NONE, line))
+    assert context.chars(held) <= line < context.chars(whole)                  # there is more to tell than one message may carry
+
+    def sent(b: dict) -> tuple[str, int]:
+        out = hooks.user_prompt_submit({"session_id": "s", "prompt": PROMPT}, tmp_path, y.room_confs, lambda r, p: ("owner", None), b, NOW,
+                                       lambda room, prompt: found, ROOM)
+        row = json.loads((tmp_path / "rooms" / ROOM / "assembled.jsonl").read_text().splitlines()[-1])
+        return out["hookSpecificOutput"]["additionalContext"], row["parts"]["recall"]
+    text, size = sent(y.budgets)
+    assert text.endswith(f"\n{held}") and size == context.chars(held)
+    text, size = sent({**y.budgets, "limits": {"uncapped": True}})             # no cap: the same, whole
+    assert text.endswith(f"\n{whole}") and size == context.chars(whole)
+
+
 def test_a_held_rooms_message_past_the_hook_ceiling_says_it_is_cut_and_where_the_whole_is(tmp_path):
     """Each part is held to its line, all but one that has none (a texting block): past Claude Code's ceiling the text lost its end, unsaid."""
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)

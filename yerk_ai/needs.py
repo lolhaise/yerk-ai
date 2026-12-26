@@ -18,6 +18,7 @@ import re
 import shlex
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone, tzinfo
 from pathlib import Path
@@ -55,17 +56,41 @@ class Unreadable(Exception):
     """<state>/needs.json is there and cannot be read as the store: no need of it is known, so nothing writes it."""
 
 
+READING = threading.Lock()
+LAST: tuple[Path, tuple[int, ...], int, list[dict[str, Any]]] | None = None      # the store as last parsed (`load`): its path, its marks, its open file, its rows
+
+
+def marks(st: os.stat_result) -> tuple[int, ...]:
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
 def load(state: Path) -> list[dict[str, Any]]:
-    """The needs; [] when there is no store yet. One there that cannot be read is Unreadable, never an empty store."""
-    try:
-        rows = json.loads((state / STORE).read_text())
-        if not isinstance(rows, list):
-            raise ValueError("not a list")
-    except FileNotFoundError:
-        return []
-    except (OSError, ValueError) as e:
-        raise Unreadable(words.NEEDS_UNREADABLE.format(path=state / STORE, why=type(e).__name__)) from e
-    return [r for r in rows if isinstance(r, dict)]
+    """The needs; [] when there is no store yet. One there that cannot be read is Unreadable, never an empty store. Parsed again only once the path names
+    another file than the last read, as every write makes it (write_private); that one stays open, so no new file ever has its marks. A row is the
+    caller's own to change by key; what it holds is every reader's: a list that changes is a new list, never the old one added to."""
+    global LAST
+    p = state / STORE
+    with READING:
+        try:
+            if LAST is None or LAST[:2] != (p, marks(os.stat(p))):
+                fd = os.open(p, os.O_RDONLY)
+                try:
+                    at = marks(os.fstat(fd))                     # before the read: a file written meanwhile is read again
+                    with open(fd, closefd=False) as f:
+                        rows = json.loads(f.read())
+                    if not isinstance(rows, list):
+                        raise ValueError("not a list")
+                except BaseException:
+                    os.close(fd)
+                    raise
+                was, LAST = LAST, (p, at, fd, [r for r in rows if isinstance(r, dict)])
+                if was is not None:
+                    os.close(was[2])
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError) as e:
+            raise Unreadable(words.NEEDS_UNREADABLE.format(path=p, why=type(e).__name__)) from e
+        return [dict(r) for r in LAST[3]]
 
 
 def refused(r: dict[str, Any] | None) -> TypeGuard[dict[str, Any]]:
@@ -235,7 +260,7 @@ def file(s: Settings, state: Path, room: str, mid: str, asked: str, tried: str, 
                  "asks": []}                       # a test sender's held in this one write: a tick's pickup never meets it filed
             rows.append(r)
         if not again:
-            r["asks"].append(a)
+            r["asks"] = [*r["asks"], a]
             write_private(state / STORE, json.dumps(rows, indent=1, ensure_ascii=False))
             page(s, rows, str(r["day"]))
         m = find(rows, str(r["rides"]["day"]), int(r["rides"]["n"])) if r.get("rides") else None

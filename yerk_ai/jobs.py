@@ -51,7 +51,7 @@ from .ledger import Ledger
 from .meters import Meters
 from .room import HARNESS, Fits, Inbound, OtherAudience
 from .words import DONE, NOT_DONE, NOTHING, PHONE
-from .workers import Workers, for_memory, last_message, oom_note, retold, room_addons, systemctl, took, unit_line
+from .workers import YOUNG, Workers, for_memory, last_message, oom_note, retold, room_addons, systemctl, took, unit_line
 
 log = logging.getLogger("yerk.jobs")
 FILE = "jobs.toml"
@@ -625,6 +625,11 @@ class Systemd:
 
     def running(self, unit: str) -> bool:                     # a one-shot service is activating while its run goes
         return systemctl("is-active", unit).stdout.strip() in ("active", "activating")
+
+    def going(self) -> set[str]:                              # the job units a run goes in; unreadable is not empty (OSError): no run is cut on it
+        p = systemctl("list-units", f"{UNIT}*.service", "--all", "--plain", "--no-legend", "--no-pager", check="list-units")
+        rows = [x.split() for x in p.stdout.splitlines() if x.strip()]
+        return {r[0].removesuffix(".service") for r in rows if len(r) > 2 and r[2] not in ("inactive", "failed")}
 
     def check(self, spec: str) -> str:
         try:
@@ -1332,6 +1337,7 @@ class Jobs:
         self.ops_room = str(conf.get("ops_room", ""))
         self.started = time.time()                      # a note fired before this is the last process's (reattach)
         self.told: set[int] = set()                     # runs this process asked a told turn for: in hand (reattach)
+        self.stopping: set[str] = set()                 # script jobs a person's stop is under way for: their rows are its to close (reconcile)
         self.read: tuple[str, dict[str, Job]] = "", {}   # the jobs file as it stood when its script jobs were read, and those (scripts)
         self.releases: dict[str, asyncio.TimerHandle] = {}   # a watch whose findings the bound holds: its release
         self.added: dict[str, list[float]] = {}         # a room that is not the owner's: when it added its recent notes
@@ -1511,7 +1517,12 @@ class Jobs:
         if (job := self.jobs().get(name := name.strip().lower())) is None:
             return {"ok": False, "error": no_job(name, self.jobs())}
         if job.kind == "script":
-            if (out := await asyncio.to_thread(stop_script, self.path, self.units, self.env(), self.ledger, job, who)).get("closed"):
+            self.stopping.add(name)
+            try:
+                out = await asyncio.to_thread(stop_script, self.path, self.units, self.env(), self.ledger, job, who)
+            finally:
+                self.stopping.discard(name)
+            if out.get("closed"):
                 await self.alert(job, words.job_line(name, "stopped"), out["closed"][0])     # a run the runner ended says itself
             return out
         rows = [r for r in self.ledger.workers(running=True) if r.get("job") == name] if job.kind == "agent" else []
@@ -1857,7 +1868,7 @@ class Jobs:
         far as that (paged), never at all its job ran; rows are the only state, so it holds across a restart."""
         out: list[dict[str, Any]] = []
         for r in ended(paged(self.ledger.job_runs, job=name, before=run_id, **by_taking(gen))) if gen != "" else ():
-            if not (failure(r) and r["delivery"] == "alert" and r["message_ids"] and r["result"] == (result or r["result"])) or \
+            if not ((failure(r) or r["result"] == "cut") and r["delivery"] == "alert" and r["message_ids"] and r["result"] == (result or r["result"])) or \
                     out and r["message_ids"] != out[0]["message_ids"]:
                 break
             out.append(r)
@@ -2022,6 +2033,25 @@ class Jobs:
         log.info("job %s: run %d, which no daemon took, fired again", name, rid)
         await self.fire(name, rid, job)
 
+    async def reconcile(self) -> None:
+        """The minute's look for a script's run whose runner died and so wrote no end (the kernel's kill for memory takes a unit whole): closed as cut,
+        once, and told as any failed run is. It is one with no end YOUNG s after it fired whose unit two lists in a row lack, or whose unit goes in a
+        later run (one unit runs one at a time). A minute with none that old, as every quiet check's is, asks the ledger alone, never systemd."""
+        rows = [r for r in self.ledger.job_runs(unended=True, limit=10**6)
+                if r["kind"] == "script" and time.time() - float(r["fired"]) >= YOUNG and r["job"] not in self.stopping]
+        for _ in range(2):                               # one list can be stale (Workers._gone): a fresh one has to miss it too
+            if not rows:
+                return
+            try:
+                going = await asyncio.to_thread(self.units.going)
+            except (OSError, subprocess.SubprocessError) as e:
+                return log.warning("jobs: the unit list could not be read (%s); the next look tries again", e)
+            rows = [r for r in rows if f"{UNIT}{r['job']}" not in going or self.ledger.job_run_passed(int(r["id"]))]
+        for r in reversed(rows):                         # the oldest first, so a job's next one is told on its post; an end of its own stands
+            if self.ledger.job_run_cut(int(r["id"]), time.time(), "alert", words.JOB_CUT_NOTE):
+                log.info("job %s: run %d closed as cut, its unit gone and no end written", r["job"], r["id"])
+                await self.failed(self.job_of(r), words.job_line(str(r["job"]), "failed", result="signal"), int(r["id"]), str(r["room"]), "cut")
+
     async def reattach(self) -> None:
         """After a daemon start: a script run that ended while no daemon was up is delivered late; a note or a finding that fired
         then, or whose turn the restart cut, is told now, unless its reply was in the room already; a script run with no end past
@@ -2042,8 +2072,7 @@ class Jobs:
             limit = start_limit(job) if job else int(DEFAULT_CAP["script"] * 60) + 120
             if r["kind"] != "script" or (end := float(r["fired"]) + limit) > time.time():
                 continue
-            self.ledger.job_run_set(int(r["id"]), ended=end, exit="cut", result="cut", delivery="alert" if job else "none")
-            if job is not None:
+            if self.ledger.job_run_cut(int(r["id"]), end, "alert" if job else "none") and job is not None:
                 await self.alert(job, words.job_line(job.name, "failed", result="signal"), int(r["id"]), str(r["room"]))
         for r in reversed(self.ledger.job_runs(undelivered=True, limit=10**6)):
             if r["kind"] == "note" or r["delivery"] == WAITING:          # a note, or a watch's finding told to its room
