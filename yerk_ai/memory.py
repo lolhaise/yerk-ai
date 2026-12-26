@@ -1403,12 +1403,6 @@ def retire_lesson(s: Settings, log: DailyLog, room: str, mid: str, at: str, why:
     return {"ok": True, "retired": x.cite, "cite": f"{cite(s, day)}:{logged}"}
 
 
-def rule_lines(root: Path) -> list[str]:
-    """Every live rule as a rule line (`- job: words`): a converted store's lessons (lessons.Lesson.line), else the bullets of
-    RULES and TOPIC_RULES; the corpus on_topic weighs a message's words against."""
-    return [x.line for x in lessons.store(root)] if lessons.converted(root) else [*live_rules(root / RULES), *live_rules(root / TOPIC_RULES)]
-
-
 def live_first(s: Settings, r: dict[str, Any], reader: Reader | None = None) -> dict[str, Any]:
     """Recall's answer with no superseded line above its replacement: a hit that a later hit names as replaced
     gets that hit right above it, and a hit showing a marked line, or whose window (its line and the next 12)
