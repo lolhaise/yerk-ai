@@ -48,6 +48,7 @@ CITE = re.compile(r"(?<![\w./-])(?:[\w.-]+/)*rules/([a-z0-9]+(?:-[a-z0-9]+)*)\.m
 OLD_CITE = re.compile(r"(?<![\w./-])((?:[\w.-]+/)*rules(?:-topics)?\.md:\d+)")       # a cite into the store from before
 FILE = r"rules/[a-z0-9]+(?:-[a-z0-9]+)*\.md"
 ROW = re.compile(rf"^- (.*) \(({FILE}(?:, {FILE})*)\)$")          # an index line: a job, its lessons' files
+FILED = re.compile(rf"\(({FILE})\)$")          # the file a lesson's own line ends in (whole, index_line)
 LESSON_MARK = "# lessons"          # news's text of a converted store opens with it, a heading the diff never tells
 MISSES = "rules-misses.json"       # <state>/: the nightly read's shape.parts misses, room -> [[cite, line]], oldest lesson first
 TOLD = "told:"                     # MISSES' record of the rooms its lines rode to, room -> the day told (tell); no room's name holds a colon
@@ -368,7 +369,13 @@ def shown(lessons: list[Lesson], room: str | None) -> list[Lesson]:
     return [x for x in lessons if room is None or not x.rooms or room in x.rooms]
 
 
+def file_of(line: str) -> str:
+    """The file a lesson's own line ends in (whole, index_line); "" for any other line."""
+    return m[1] if (m := FILED.search(line)) else ""
+
+
 def news_text(lessons: list[Lesson]) -> str:
-    """A converted store as news compares it: LESSON_MARK, then each lesson whole, one line, so a changed summary or body is told."""
-    return "\n".join([LESSON_MARK, *(x.whole for x in lessons)])
+    """A converted store as news compares it: LESSON_MARK, then each lesson whole, one line, so a changed summary or body is told,
+    the one filed last first (`filed`: "<room>, <time>"), since a long pile is told over several messages."""
+    return "\n".join([LESSON_MARK, *(x.whole for x in sorted(lessons, key=lambda x: x.filed.partition(", ")[2], reverse=True))])
 

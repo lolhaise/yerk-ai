@@ -953,12 +953,12 @@ def in_fast_mode(r, a):
 
 
 def moved_on(r, a, copy=False):
-    """A copy the room moved from (_move, _took): the old process closes in a thread of its own, and so does the copy, its transcript kept."""
-    other = NS(fork_of="a-session", session_id="a-copy", record=lambda *a, **k: None, retire=lambda: None)
+    """A copy that goes on, on today's start (_today, _took): the process it was made from closes in a thread of its own, and the copy's
+    closes at once, since the start is taken by its next."""
+    other = NS(fork_of="a-session", session_id="a-copy", record=lambda *a, **k: None, close=lambda: None)
     r.rp = None
-    if not copy:
-        r.exited.clear()
-    r._took(a if copy else other, compacted(), time.time(), None if copy else a, 0, 0, 0, False, 5)
+    r.exited.clear()
+    r._took(a if copy else other, compacted(), time.time(), None if copy else a, 0, 0, 0, True, 5)
 
 
 def replaced(r, a):
@@ -979,7 +979,7 @@ CLOSERS = {                                           # who ends it: how it is a
     "who it answers changed": (lambda r, a: r._new_audience(), "close"),
     "a copy taken": (replaced, "close"),
     "a copy dropped": (lambda r, a: setattr(r, "rp", None) or r._dropped(a, None, time.time(), "a made-up reason"), "end_now"),
-    "a copy moved from": (lambda r, a: moved_on(r, a, copy=True), "end_now"),
+    "a copy moved": (lambda r, a: moved_on(r, a, copy=True), "close"),
 }
 
 

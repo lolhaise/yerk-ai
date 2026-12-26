@@ -937,6 +937,13 @@ place = 150
 [hook]
 # Claude Code moves a hook output longer than this into a file.
 output_cap = 10000
+# 2026-12-26, todays-lessons-2026-12-25: the most characters of changed rules one message is given beside its own parts on an
+# uncapped install, each line whole; what it has no room for comes with the next message, never cut and marked as told. Past it
+# a session goes on, on today's start, at its next compaction (`[session]`; a room's `freshen = false` keeps it out). Measured
+# on an install's 371 messages of 14 days: the clock, metadata and place lines take 200, the recall part 5,567 at the median and
+# 14,180 at the ninetieth, so of the 9,700 a message holds the median one has 3,900 left beside its recall. 4,000 is three or
+# four changed lessons of about 1,000. A capped install's is the rules part's own line ([per_message.on_hit] rules).
+news = 4000
 
 [per_message.on_hit]
 # Paid only when a message hits: the people and things it names, then the room's own lines

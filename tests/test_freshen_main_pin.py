@@ -1,6 +1,6 @@
 """Pins what a room that never asked for a move writes, to the character, against texts main's own code made before
 `yerk room freshen` existed (fixtures/freshen-main-pin.json, made by this file's own drives on main with
-YERK_PIN_WRITE=1). An unmarked room's take (its row's note, its `copy-tail`, its `pack-owed`, its binding) and a fresh
+YERK_PIN_WRITE=1). The take of a room neither asked nor owed anything (its row's note, its `copy-tail`, its `pack-owed`, its binding) and a fresh
 session's first text (its recap, its pack, its kept `.pack`, its record) must stay what they were."""
 import json
 import os
@@ -52,20 +52,21 @@ class Chan:
 
 
 def unmarked_take(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
-    """A compacted copy taken by a room with no mark: two turns overtook it, its kept start one without a pack."""
+    """A compacted copy taken by a room with no mark, nothing changed since its start: two turns overtook it, its kept start one without a pack."""
     monkeypatch.setenv("TZ", "UTC")
     time.tzset()
     monkeypatch.setattr(time, "time", lambda: T)
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path, only_account=Account("one", tmp_path / "cfg1"))
     room = y.add_room(ROOM, Chan())
     room.cite = None
-    starts = tmp_path / "rooms" / ROOM / "starts"
+    spec, starts = room.spec(), tmp_path / "rooms" / ROOM / "starts"
+    texts = json.loads((starts.parent / "rules-seen.json").read_text())["start"]
     starts.mkdir(parents=True, exist_ok=True)
     for sid, sizes in ((ORIGIN, {"mechanics": 5, "recall_pack": 7}), (COPY, {"mechanics": 5})):
         (starts / f"{sid}.md").write_text("start")
-        (starts / f"{sid}.json").write_text(json.dumps({"built": T - 900, "sizes": sizes}))
+        (starts / f"{sid}.json").write_text(json.dumps({**texts, "built": T - 900, "sizes": sizes}))
     SessionTable(tmp_path / "sessions.json").bind(ROOM, ORIGIN, "one", "tok")
-    rp = RoomProcess(room.spec(), y.accounts[0], tmp_path, ledger=y.ledger)
+    rp = RoomProcess(spec, y.accounts[0], tmp_path, ledger=y.ledger)
     rp.session_id, rp.fork_of = COPY, ORIGIN
     rp.projects.mkdir(parents=True, exist_ok=True)
     (rp.projects / f"{COPY}.jsonl").write_text((Path(__file__).with_name("fixtures") / "copy-rows.jsonl").read_text())   # a summary in it

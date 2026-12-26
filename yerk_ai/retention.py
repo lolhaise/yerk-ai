@@ -254,8 +254,8 @@ def orphans(disk: Path, root: Path, rows: list[dict[str, Any]], now: float) -> l
 
 
 def moving(state: Path, rooms: list[Path], now: float) -> set[str]:
-    """The sessions a room's standing move names (context.moved: no `back`, younger than its days): the one it was moved from
-    and the copy whose transcript its seed's summary names. A [retention] transcripts under those days would sweep them."""
+    """The sessions a room's standing move names (context.moved: no `back`, younger than its days): the one it was moved from, and
+    in a record from before 2026-12-26 the copy whose summary it was seeded with. A [retention] transcripts under those days would sweep them."""
     from .context import moved
     return {str(m[k]) for r in rooms if (m := moved(state, r.name, now)).get("stands") for k in ("from", "copy") if m.get(k)}
 

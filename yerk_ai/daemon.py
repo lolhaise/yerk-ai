@@ -1364,7 +1364,7 @@ class Yerkd:
                              float(s.get("idle_compact_within", 0))), precompact=float(s.get("precompact_within", 0)),
                     copy=(int(s.get("copy_tail", 12000)), int(s.get("copy_room", 30000))), midturn=midturn,
                     focus=self.focus(name), pack=lambda: self.first_pack(name),   # built at its write
-                    copy_first=first, handover=over)
+                    copy_first=first, handover=over, owes=lambda sid: self.owes(name, sid), carries=context.carries(self.budgets))
         room.cite = self.day_cite                                # a long tail names its oldest exchanges by their lines
         room.told = self.alerted                                 # a restore Claude Code said on a turn's stderr, to the machine room
         room.stopping = self.stopping                            # a turn its own stop ends is a cut, never a failure
@@ -4312,8 +4312,8 @@ class Yerkd:
         return {"ok": True, "line": words.NEW_NEXT}
 
     async def room_freshen(self, room: str, back: bool = False, if_unanswered: bool = False) -> dict[str, Any]:
-        """`yerk room freshen ROOM`: the room's next compacted copy moves to a fresh session seeded with its summary
-        (Room.freshen); `back`: a moved room goes back to the session it was moved from (Room.back), with `if_unanswered`
+        """`yerk room freshen ROOM`: the room's next compacted copy goes on, on today's start, and the line says how many changed
+        lessons it was owed (Room.freshen); `back`: a moved room goes back to the session it was moved from (Room.back), with `if_unanswered`
         only while it has answered no turn since the move. One plain line."""
         if room not in self.rooms:
             return {"ok": False, "line": words.FRESHEN_NO_ROOM.format(room=room)}
@@ -4427,15 +4427,17 @@ class Yerkd:
         a room whose start is the lessons' index (`lessons_index`) gets the pack alone, as a capped install's: each lesson rides again
         on a message that names its words, where all of them here would fill the ceiling and mark every one told.
         A copy off to the side of a session on a start without a pack (context.packless) gets no pack: its first message after
-        its adoption carries it whole (Room). The bound session's, and an old session's copy's, as before."""
+        its adoption carries it whole (Room). The bound session's, and an old session's copy's, as before. Only the topic rules
+        that fit go in, whole, so none is marked as told that the ceiling cut."""
         conf, copy = self.room_confs[room], bool(sid) and self.sessions.by_session(sid) != room and \
             context.packless(self.state / "rooms" / room / STARTS / f"{sid}.md")
         text = "" if copy else context.first_pack(self.private, conf, self.budgets, lambda left: self.room_pack(room, left),
                                                     lambda left: self.due_pack(room, left)).text
         if uncapped(self.budgets):
-            rest = "" if flag(conf.get("lessons_index")) else self.rules_topic(room, sid, None, context.NONE)[0]
+            top = int(self.budgets["hook"]["output_cap"])
+            rest = "" if flag(conf.get("lessons_index")) else self.rules_topic(room, sid, None, top - context.chars(text) - 3)[0]
             text = "\n\n".join(x for x in (text, rest) if x)
-            return context.ceiling(text, int(self.budgets["hook"]["output_cap"]), self.state / "rooms" / room / "work" / "compact-whole.md")
+            return context.ceiling(text, top, self.state / "rooms" / room / "work" / "compact-whole.md")
         return text
 
     def recall_for(self, room: str, prompt: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[str]]:
@@ -4483,13 +4485,18 @@ class Yerkd:
                     return f"{memory.cite(self.memory, day)}:{n}"
         return ""
 
-    def rules_news(self, room: str, sid: str = "") -> str:
+    def rules_news(self, room: str, sid: str = "", most: int = 0) -> str:
         """The rules block for session `sid` (context.news), under budgets.toml's `rules`, past it in the work folder; "" records a process start.
+        An uncapped install's is `most` characters at most, what its message has left (hooks.py), the rest told by the next ones.
         A sealed room's tells the mechanics and its own persona, rulebook and voice file alone, and keeps no shared rule's text in its folder."""
-        rdir = self.state / "rooms" / room
+        rdir, pages = self.state / "rooms" / room, uncapped(self.budgets)
         return context.news(rdir / "rules-seen.json", sid, self.private, self.room_confs[room], self.memory.root / memory.RULES,
-                            context.NONE if uncapped(self.budgets) else int(self.budgets["per_message"]["on_hit"]["rules"]), rdir / "work" / context.CHANGED, room,
-                            self.state)
+                            most or context.NONE if pages else int(self.budgets["per_message"]["on_hit"]["rules"]), rdir / "work" / context.CHANGED, room,
+                            self.state, pages)
+
+    def owes(self, room: str, sid: str) -> tuple[int, int]:
+        """What the room's session `sid` is owed since the start it began with (context.owed): how many lessons, how many characters."""
+        return context.owed(self.state / "rooms" / room, sid, self.private, self.room_confs[room], self.memory.root / memory.RULES, room)
 
     def rules_topic(self, room: str, sid: str, prompt: str | None, budget: int) -> tuple[str, list[str]]:
         """The topic rules this message names, the room's own and every room's, each once per session (context.topics); none in a sealed room.
@@ -4813,16 +4820,16 @@ class Yerkd:
             return {"decision": "block", "reason": reason} if reason else {}
         if event == "SessionStart":
             if payload.get("source") == "compact":
-                if name and self.sessions.by_session(sid) == name:    # the bound session's: its topic rules ride again after it,
-                    (self.state / "rooms" / name / context.TOLD).unlink(missing_ok=True)    # each once (context.topics); a copy's leaves the record
+                if name and self.sessions.by_session(sid) == name:    # the bound session's: its topic rules ride again after it, each once
+                    (self.state / "rooms" / name / context.TOLD).unlink(missing_ok=True)    # (context.topics), and what changed since its start
+                    context.forget(self.state / "rooms" / name / "rules-seen.json")         # is told again; a copy's leaves both records
                 return await asyncio.to_thread(hooks.session_start, payload, self.state, lambda r: self.compact_pack(r, sid), name)
             prev = self.was_reset(name, sid) if name and payload.get("source") in ("startup", "clear") else ""
-            if name and prev:                 # told only when the replaced session had answered something; never a room moved on purpose
-                lost, moving = self.ledger.answered_in(prev), (self.state / "rooms" / name / "seed.json").is_file()   # (freshen: its seed waits)
-                self.ledger.gate(room=name, session_id=sid, turn="", gate="session", decision="moved" if moving else "reset" if lost else
-                                 "reset-quiet", tool="", rule=str(payload.get("source")),
-                                 detail=f"a new session {sid[:8]} replaced {prev[:8]} ({lost} answered turn(s) in it)")
-                if lost and not moving:
+            if name and prev:                 # told only when the replaced session had answered something
+                lost = self.ledger.answered_in(prev)
+                self.ledger.gate(room=name, session_id=sid, turn="", gate="session", decision="reset" if lost else "reset-quiet", tool="",
+                                 rule=str(payload.get("source")), detail=f"a new session {sid[:8]} replaced {prev[:8]} ({lost} answered turn(s) in it)")
+                if lost:
                     self.notify_later(name, f"{words.NOTHING} {words.RESET}")
             return {}
         if event == "ConfigChange":

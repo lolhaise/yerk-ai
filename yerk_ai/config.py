@@ -156,6 +156,8 @@ ROOM_WORDS = {
     "waits for it (unset: budgets.toml [session]; 0, the default there: never)",
     "daily_notes": "the room's day-log folder (default memory/daily)",
     "effort": "passed as --effort: low, medium, high, xhigh or max (unset: the model's own default)",
+    "freshen": "false: a compaction never puts the room on today's start by itself, however many changed lessons it is owed; `yerk room "
+    "freshen ROOM` does when you say so (default true: one that is owed more than a message carries goes on, on the start built that day)",
     "gates_off": "the approval rules this owner room does without, by name (gates.py EXTERNAL); an owner room carries [defaults] "
     "gates_off unless it sets its own; a room with people refuses the key and keeps every rule",
     "handover_at": "the share of compact_window past which a turn that Yerk AI's own messages started is asked once, at its next tool step, to "

@@ -1,5 +1,6 @@
 """An old session is untouched by the pack's move, pinned by main's own code. A session whose kept start holds the pack (no
-.json; a .json with no sizes; sizes holding the pack's key) goes through a restart, an adoption of its copy and a compaction,
+.json; a .json with no sizes; sizes holding the pack's key) goes through a restart, an adoption of its copy and a compaction in a
+room kept on its start by its key (`freshen = false`; any other takes the day's start at that copy: tests/test_todays_lessons.py),
 with the stand-in engine (fake_claude.py); every text written to its processes, the start text each was launched with and the
 compaction hook's answers for the bound session, the old one beside it and none are compared byte for byte with what main's
 code gave for the same run (MAIN), the checkout's and the state's paths, clock times and minted session ids made placeholders. MAIN was made at commit 63a351cc
@@ -142,6 +143,7 @@ def wait_idle(room):
 def daemon(tmp_path):
     """The daemon, its pack fixed so the run reads the same on any day: the copy's band on (0.1 of the window)."""
     d = Yerkd(EXAMPLE_PRIVATE, tmp_path, only_account=Account("one", tmp_path / "cfg1"))
+    d.room_confs[ROOM]["freshen"] = False                 # kept on the start it began with, however old: every byte of it main's
     d.budgets["session"]["precompact_within"] = 0.1
     d.room_pack = lambda room, left=6000: (PACK, "example")
     d.due_pack = lambda room, left=6000: ""

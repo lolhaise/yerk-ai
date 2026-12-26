@@ -32,15 +32,16 @@ HEADS = ("[on file, no lookup needed: the people and things this message names; 
 EVENTS = {      # what each event settings_for registers does (the daemon's _hook); a test holds the two to the same events
     "UserPromptSubmit": "adds the per-message parts: the clock line, the metadata line, in an owner room where the owner's phone last "
     "was (location.py, capped at `place`; never on a person's message), in the [texting] report room while texting is dry or live its own block, the rules, persona and voice lines changed since the session last looked "
-    "(context.news) and the topic rules the message names (context.topics), together capped at `rules`, and the recall part (render_recall: "
+    "(context.news) and the topic rules the message names (context.topics), together capped at `rules` (uncapped: the whole lines that fit, the "
+    "rest with the next messages), and the recall part (render_recall: "
     "what is not on file, the owner's people and things the message names with their best lines, the best hits of a question about the owner's "
     "past, then this room's lines of the last 14 days on its topic, capped at `recall`), then in an owner room whose layer keeps "
     "taste.jsonl the owner's rated replies (taste.py, capped at `taste`); every assembly goes to the room's assembled.jsonl, and a "
     "message that is the approval word from an approver approves the room's held action, and in an owner room a new message that is a "
     "plain go-ahead (\"send it\", \"go\", gates.is_go) said next its one held email. An uncapped install ([limits] uncapped) "
     "holds no part to its line: past Claude Code's 10,000 the text is cut at a line and its last line names the file holding it whole",
-    "SessionStart": "re-adds the recall pack after a `compact` (not to a copy of a session whose first message carried it) and lets the topic rules ride again (uncapped: the pack whole and "
-    "the topic rules the session start did not carry, each told once); after a `startup` or `clear` "
+    "SessionStart": "re-adds the recall pack after a `compact` (not to a copy of a session whose first message carried it) and lets the topic rules ride again and what changed since the session's start be told again (uncapped: the pack whole and "
+    "the topic rules the session start did not carry that fit, each told once); after a `startup` or `clear` "
     "that replaced a session which had answered something, it posts the reset line",
     "PreToolUse": "runs the gates in order (gates.py): hardline, trash (a delete rewritten into the trash), restart, people files (a "
     "write into another room's, one with people), approval; a "
@@ -120,7 +121,7 @@ def record(state: Path, room: str, event: str, session_id: str, parts: dict[str,
 
 def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, dict[str, Any]], meta: Meta,
                        budgets: dict[str, Any], now: datetime | None = None,
-                       recall: Recall | None = None, room: str | None = None, news: Callable[[str, str], str] | None = None,
+                       recall: Recall | None = None, room: str | None = None, news: Callable[[str, str, int], str] | None = None,
                        taste: Callable[[str], str] | None = None, place: Callable[[str, datetime], str] | None = None,
                        ride: Callable[[str, str, str, int], tuple[str, list[str]]] | None = None,
                        texting: Callable[[str], str] | None = None, killed: Callable[[str, str], str] | None = None) -> dict[str, Any]:
@@ -131,8 +132,7 @@ def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, di
         return dict(UNBOUND)
     prompt = str(payload.get("prompt", ""))
     sender, prev = meta(room, prompt)                    # the message as written, its pack too: the room's own lookup
-    said_text = context.unpacked(prompt, context.kept_pack(state, room, sid),     # as the person wrote it: no pack searched,
-                                 context.kept_seed(state, room, sid))            # nor a moved room's seed (a tail and a recap are)
+    said_text = context.unpacked(prompt, context.kept_pack(state, room, sid))     # as the person wrote it: no pack searched
     now = now or datetime.now(timezone.utc)
     last = datetime.fromtimestamp(prev, timezone.utc) if prev else None
     parts = context.per_message(room, rooms[room], sender, now, last, budgets,      # (room, now) -> the place line, or ""
@@ -141,11 +141,9 @@ def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, di
         parts.append(context.Part("texting", block, None, context.chars(block)))
     if killed and (line := killed(room, sid)):      # (room, session) -> what of its own the kernel stopped for memory, once, or ""
         parts.append(context.Part("killed", line, None, context.chars(line)))
-    whole = context.uncapped(budgets)      # [limits] uncapped: no part held to its line, the hook ceiling the one cut
-    told, cap = news(room, sid) if news else "", int(budgets["per_message"]["on_hit"]["rules"])     # (room, session) -> the rules block
-    rode, jobs = ride(room, sid, said_text, (context.NONE if whole else cap) - context.chars(told) - 1) if ride else ("", [])   # the topic rules it names
-    if said := "\n".join(x for x in (told, rode) if x):
-        parts.append(context.Part("rules", said, cap, context.chars(said)))
+    whole, top, on_hit = context.uncapped(budgets), int(budgets["hook"]["output_cap"]), budgets["per_message"]["on_hit"]
+    tail, what = (context.APPROVAL, "uncapped") if whole else (0, "cut")       # parts held to their lines pass it only by one that has none
+    path, rtext = state / "rooms" / room / "work" / WHOLE, ""                  # [limits] uncapped: the hook ceiling is the one cut
     names: list[dict[str, Any]] = []
     topics: list[dict[str, Any]] = []
     past: list[dict[str, Any]] = []
@@ -154,15 +152,22 @@ def user_prompt_submit(payload: dict[str, Any], state: Path, rooms: dict[str, di
     if recall:
         t0 = time.monotonic()
         names, topics, past, absent = recall(room, said_text)
-        cap = int(budgets["per_message"]["on_hit"]["recall"])
-        rtext = render_recall(names, topics, context.NONE if whole else cap, past, absent)
-        parts.append(context.Part("recall", rtext, cap, context.chars(rtext)))
+        rtext = render_recall(names, topics, context.NONE if whole else int(on_hit["recall"]), past, absent)
         took = round((time.monotonic() - t0) * 1000)
+    most = page = int(on_hit["rules"])               # the most the rules part takes, and of it the changed rules
+    if whole:                                        # uncapped: what the ceiling leaves, so no rule is marked as told and then cut; a
+        carried, cut = context.carries(budgets), context.CUT.format(what=what, n=top * 100, cap=top, path=path)   # pile is told a page a
+        most = top - tail - sum(p.size + 1 for p in parts) - context.chars(cut) - 2      # message, beside its recall and its topic's rules
+        page = max(min(most, max(carried, most - max(context.chars(rtext), carried // 2) - 1)), 1)
+    told = news(room, sid, page) if news else ""                 # (room, session, the most it may be) -> the rules block
+    rode, jobs = ride(room, sid, said_text, most - context.chars(told) - 1) if ride else ("", [])   # the topic rules it names
+    if said := "\n".join(x for x in (told, rode) if x):
+        parts.append(context.Part("rules", said, int(on_hit["rules"]), context.chars(said)))
+    if recall:
+        parts.append(context.Part("recall", rtext, int(on_hit["recall"]), context.chars(rtext)))
     if taste and (rated := taste(room)):                       # room -> its taste part, or ""
-        parts.append(context.Part("taste", rated, int(budgets["per_message"]["on_hit"]["taste"]), context.chars(rated)))
-    text, top = hidden.out("\n".join(p.text for p in parts if p.text)), int(budgets["hook"]["output_cap"])     # a file kept by hand too
-    tail, what = (context.APPROVAL, "uncapped") if whole else (0, "cut")       # parts held to their lines pass it only by one that has none
-    text = context.ceiling(text, top, state / "rooms" / room / "work" / WHOLE, tail, what)
+        parts.append(context.Part("taste", rated, int(on_hit["taste"]), context.chars(rated)))
+    text = context.ceiling(hidden.out("\n".join(p.text for p in parts if p.text)), top, path, tail, what)     # a file kept by hand too
     record(state, room, "message", sid, {p.name: p.size for p in parts}, text, prompt_chars=context.chars(said_text),
            names=[e["key"] for e in names if e["key"]], deep=[e["cite"] for e in names if not e["key"]], topics=[h["cite"] for h in topics],
            past=[h["cite"] for h in past], absent=absent, recall_ms=took, topic_rules=jobs)

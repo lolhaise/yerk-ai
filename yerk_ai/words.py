@@ -2067,6 +2067,9 @@ SWEPT_NOTE = ("# What the nightly sweep took\n\nThe sweep of {at} moved these ou
               "in the state folder:\n\n{moved}\n\nThe trash keeps them {days} after that day, then a sweep deletes them for good.\n")
 NEVER_SWEPT = "A folder under work/ with a file named KEEP is never swept."   # RETENTION.md's last line, in a swept room's work/
 DOCTOR_OK, DOCTOR, NO_RUN = "doctor: clean", "doctor: {n} found, {first}", "no run in 24h"  # the daily check (doctor.py)
+OWED = ("rooms owed more changed rules than one message carries: {rooms}; each takes today's start at its next compaction, one that waits only "
+        "when you say so")      # one line for all, each OWED_ROOM, one kept out (its `freshen` key, a way back taken) with OWED_WAITS
+OWED_ROOM, OWED_WAITS = "{room} {n} lesson{s}", " (waits for `yerk room freshen {room}`)"
 DOCTOR_NOT_YET = "doctor: not run yet, runs each night"     # no full run ever (a new install's first start): not a fault
 # its secret scan (doctor.leaks): a key, a password or a token in a file is out, so it is changed; a one-time code works once
 SECRET_LINES = "secret-shaped lines: {n} in {files}, first {first} ({kind}); `yerk doctor --scrub`, then rotate the key"
@@ -2585,16 +2588,16 @@ NEW_NEXT = "new session from the next message\nmemory stays"
 STOPPED = "stopped with /stop"                       # the stopped turn's card
 STOP_DONE, NOTHING_TO_STOP = "stopped the running turn", "nothing is running here"
 STOP_REST = "what the last long turn left will not start"      # it waited, or would have (Workers.stop_rest): alone, or after STOP_DONE
-# yerk room freshen ROOM (Room.freshen): one plain line back, a refusal saying why
+# yerk room freshen ROOM (Room.freshen): one plain line back, a refusal saying why, or two, what the room is owed first
 FRESHEN_NONE = "no session is bound to this room: its next message starts a new session already"
-FRESHEN_PACKLESS = "this room's session began on a start without the recall pack: nothing to freshen"
+FRESHEN_TODAY = "nothing changed since this room's session began: it is on today's start already"
 FRESHEN_NEW = "a /new is pending: the next message starts a new session already"
-FRESHEN_SEED = "a move is pending: the next message starts the new session"
-FRESHEN_ASKED = "asked already: the room moves at its next copy"
-FRESHEN_NOW = "a copy compacts now; once it is done, the next message starts a new session seeded with its summary"
-FRESHEN_LATER = ("a copy compacts as a turn ends; then the next message starts a new session seeded with its summary "
-                 "(the ask is kept across a restart)")
-FRESHEN_COPYING = "the copy compacting now is moved once it is done; the next message after that starts a new session"
+FRESHEN_ASKED = "asked already: the room takes today's start at its next compaction"
+FRESHEN_OWED = "this room is owed {n} changed lesson{s}"     # the first line of the three below
+FRESHEN_NOW = "its conversation is compacted now; the next message after that runs on today's start, with all that a compaction keeps"
+FRESHEN_LATER = ("its conversation is compacted as a turn ends; the next message after that runs on today's start (the ask is kept across a "
+                 "restart)")
+FRESHEN_COPYING = "the compaction that runs now takes today's start; the next message after it runs on that"
 FRESHEN_NO_ROOM = "no room named {room}"
 # yerk room erase ROOM (erase.py): every line a count, never a word, a name or a path of the person's. The first says which it is,
 # each in its own words: never erased (NO_SETTING to TWICE), refused for now (BUSY to UNFIT), erased and served (DONE; DOWN with no
@@ -2645,11 +2648,11 @@ BACK_BUSY = "a turn is running: ask again when it ends"
 BACK_NONE = "this room has not moved: there is no session to go back to"
 BACK_ALREADY = "this room went back already"
 BACK_OLD = "the move is {days} days old or more: its way back is gone"
-BACK_DONE = "back on the session it was moved from; the room answered {n} turn(s) since the move, which that session does not hold"
+BACK_DONE = ("back on the session it was moved from; the room answered {n} turn(s) since the move, which that session does not hold. It keeps "
+             "that session's start until you freshen it again")
 BACK_ANSWERED = "not taken back: the room answered {n} turn(s) since the move, which the session it was moved from does not hold"  # --if-unanswered
 BACK_WITHDRAWN = "the ask is withdrawn: the room stays on its session"
 BACK_AUDIENCE = "who this room answers changed since the move: the session it was moved from is not for them, so it stays on its own"
-COMPACT_MOVING = "a move is pending: the next message starts the new session, so nothing was compacted"
 NOT_RUN = "that did not run\nthe daemon's log says why"
 
 

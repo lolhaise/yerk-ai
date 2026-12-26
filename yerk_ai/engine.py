@@ -458,9 +458,10 @@ def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: di
     (context.news, from <id>.json, the texts it tells the start was built from). A fresh session, or one begun before its start
     was kept, takes the current files and keeps them under its id, its .json with BUILT (now) and SIZES (`sizes`, each appended
     part's characters in that text); a resumed or a copied one carries its .json over whole, so both stay those of the text it
-    is given. The oldest past KEEP_STARTS are removed, each with its .json, its .pack and its .seed (Room), never the one a copy
-    is being made from, nor the one a move stands from (context.moved: `yerk room freshen ROOM --back` resumes it). True when
-    the session took the current files (fresh, or its kept text gone), so its first message may owe a pack."""
+    is given. A compacted copy that goes on, on today's start, has its kept text let go before its next process (Room._today): the one
+    moment a start may change. The oldest past KEEP_STARTS are removed, each with its .json, its .pack and its .seed (a moved room's of
+    before 2026-12-26), never the one a copy is being made from, nor the one a move stands from (context.moved: `yerk room freshen ROOM
+    --back` resumes it). True when the session took the current files (fresh, or its kept text gone), so its first message may owe a pack."""
     folder, mine = room_dir / STARTS, room_dir / STARTS / f"{sid}.md"
     src = folder / f"{began}.md" if began else None
     if not (took := src is None or not src.is_file()):
@@ -998,12 +999,6 @@ class RoomProcess:
         if (path := self.copied()) is not None:
             with contextlib.suppress(OSError):
                 path.unlink()
-
-    def retire(self) -> None:
-        """A copy the room moved from (Room._move): ended as discard ends one, its transcript KEPT, since the summary that seeds
-        the room's fresh session names that file; the reaper removes it once the move stops standing (Room.moved_sweep)."""
-        self.end_now()
-        self.close()
 
     def never_launch(self) -> None:
         """Its end is asked: a start that has not launched it yet never does (start). One in the middle of its launch is waited for,

@@ -23,7 +23,8 @@ from . import shape as rule_shape                      # the check named "rule s
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
 from .config import REPO, ROOM_KEYS, budgets, filled, flag, load_toml, room_defaults, room_id, rooms, uncapped, write_private
-from .context import NONE, TOPICAL, attachments_dir, chars, layer_dir, session_start
+from .context import NONE, TOPICAL, attachments_dir, carries, chars, layer_dir, moved as way_back, owed, session_start
+from .engine import SessionTable
 from .ledger import Ledger
 from .mentions import Builder
 from .sources import PRIVATE_KEY, on_lines
@@ -622,6 +623,14 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
         found.extend([f"{words.WORKING} {memory.OVERFLOW}: {len(held)} rule{'s' * (len(held) != 1)} in no room yet; yerkd moves "
                       f"{'them' if len(held) != 1 else 'it'} to {memory.TOPIC_RULES} at its next start"] if held else [])
 
+    def starts() -> None:           # a room owed more than a message tells it: a correction that never reached it (2026-12-25)
+        most, table = carries(budgets(conf)), SessionTable(state / "sessions.json").load()
+        rows = [(n, c, *owed(state / "rooms" / n, str((table.get(n) or {}).get("session_id") or ""), private, c, m.root / memory.RULES, n))
+                for n, c in rooms(private).items()]
+        said = [words.OWED_ROOM.format(room=n, n=k, s="s" * (k != 1)) + (
+            words.OWED_WAITS.format(room=n) if not flag(c.get("freshen", True)) or way_back(state, n).get("back") else "") for n, c, k, size in rows if size > most]
+        found.extend([f"{ORANGE} {words.OWED.format(rooms=', '.join(said))}"] if said else [])
+
     def timers() -> None:           # a timer in units/ the box never installed (yerk-curate.timer, 2026-10-24) or turned off
         if private.resolve().is_relative_to(REPO):
             return                  # the example layer: a public checkout's units are no box's
@@ -654,7 +663,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
     for what, check in (("layout", layout), ("jobs", lambda: found.extend(job_review(private, state, now))),
                         ("workers' problems", lambda: found.extend(worker_problems(state, now))), ("classes", classes), ("tokens", tokens), ("index", index), ("hooks", hooked),
                         ("modes", modes), ("secrets", leaks), ("browser files", browsers), ("disk", growth), ("workers' disk", plates), ("memory cap", high), ("rooms' memory", apart), ("backfill", backfill),
-                        ("cites", cites), ("code", code), ("rule shape", ruleshape), ("lesson shape", lesson_shape), ("fit", fits),
+                        ("cites", cites), ("code", code), ("rule shape", ruleshape), ("lesson shape", lesson_shape), ("fit", fits), ("rooms' starts", starts),
                         ("moved in", moved), ("backup", backed), ("email name", from_line), ("location", feed),
                         ("timers", timers)):
         try:
