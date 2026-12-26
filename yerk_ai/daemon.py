@@ -139,9 +139,8 @@ def taken_back(gone: bool, line: str, what: str) -> tuple[bool | str, str]:
 
 async def written(fn: Callable[..., Any], *args: Any) -> Any:
     """`fn(*args)` on a thread, as asyncio.to_thread, for a write of Yerk's own files: awaited to its end even when the config
-    call is cancelled meanwhile (yerkd's own stop past its cap), so the call goes on with what it wrote and ends with its row
-    under the lock it holds; a write is never cut off from its row. Every step after one is on the event loop's own thread.
-    The thread's future is no task, so even the loop's own end, which cancels every task, waits for it."""
+    call is cancelled meanwhile, so a write is never cut off from its row and the lock it holds. The thread's future is no task,
+    so even the loop's own end, which cancels every task, waits for it."""
     job = asyncio.get_running_loop().run_in_executor(None, functools.partial(contextvars.copy_context().run, fn, *args))
     while True:
         try:
@@ -340,11 +339,9 @@ class Yerkd:
 
     def room_checks(self, name: str, conf: dict[str, Any], confs: dict[str, dict[str, Any]], part: str = "",
                     mem: memory.Settings | None = None) -> None:
-        """Why a start refuses room `name`, each a SystemExit of one line that names it: its block `conf` judged in the whole set
-        `confs`, its own there too, since the people guard and a trusted room's wall read every room of it, and the folders each
-        one reads are built from it, never off read_dirs. Nothing is written. `part`: that one of CHECKS alone, of this room alone,
-        as `checked` asks them of each. None: all of them in their order, and with them what the room does to every other one's people
-        and wall. `mem`: the memory's settings with `confs` in them, else looked up here."""
+        """Why a start refuses room `name`, each a SystemExit of one line that names it: its block `conf` judged in the whole set `confs`, since the
+        people guard and a trusted room's wall read every room of it. Nothing is written. `part`: that one of CHECKS alone, of this room alone;
+        none: all of them, and what the room does to every other one's people and wall. `mem`: the memory's settings with `confs` in them."""
         private, state = self.private, self.state
         if part in ("", "lists"):                # one string would be read as one folder per letter
             for key in (k for k in ("read", "also") if not isinstance(conf.get(k, []), list)):
@@ -369,6 +366,7 @@ class Yerkd:
         if part in ("", "people"):
             people(name, conf)
         for n in (n for n in ([name] if part else confs) if part in ("", "wall") and trusted(confs[n])):
+            # the folders each room reads are built from the set, never off read_dirs
             walls.walled(n, confs, private, state, mem.scope.roots, {m: self.reads(m, c) for m, c in confs.items()}, self.accounts,
                          build=confs is self.room_confs,     # whole at the start, as ever; a set looked at while yerkd runs, unlisted
                          scratch=workers.scratch(dict(self.conf.get("workers", {})), state))     # read here: the workers may not be there yet
@@ -386,9 +384,8 @@ class Yerkd:
 
     def room_take(self, name: str, conf: dict[str, Any], part: str = "") -> None:
         """Every write a start makes for room `name`, in place, in the tables its jobs, its workers, its day's log, the gates and
-        every other room's wall read. A start asks it in two goes (`part`): "who" before the jobs are built, whose stamps read who
-        each room answers, and "rules" once the gates are read. None: a room made while yerkd runs, all of it at once, the set
-        it joins first (room_set). What it raises, room_checks raised before it."""
+        every other room's wall read. A start asks it in two goes: "who" before the jobs are built, whose stamps read who each
+        room answers, and "rules" once the gates are read. No `part`: a room made while yerkd runs, all of it at once."""
         if not part:
             self.room_confs[name] = conf
             self.room_set()
@@ -419,10 +416,9 @@ class Yerkd:
                         self.sites_on(name))
 
     def judged(self, name: str) -> tuple[dict[str, Any], str]:
-        """Room `name`'s block as rooms.toml has it now, and why a start would refuse it there, "" for nothing: every check a start
-        makes, of every room this daemon runs with the new one among them, in a start's order and words (checked, bots), since a new
-        room's layer can be what another room's wall or its people refuse. A room served already is judged by the block it runs on:
-        what rooms.toml says of it now waits for a restart, as ever. Nothing is written."""
+        """Room `name`'s block as rooms.toml has it now, and why a start would refuse it there, "" for nothing: every check a
+        start makes, of every room with the new one among them, since a new room's layer can be what another room's wall or its
+        people refuse. A room served already is judged by the block it runs on. Nothing is written."""
         try:
             if (conf := rooms(self.private).get(name)) is None:
                 return {}, words.NEW_ROOM_NOT_THERE
@@ -437,17 +433,17 @@ class Yerkd:
             return {}, words.NEW_ROOM_UNREAD
 
     async def rewall(self) -> str:
-        """Every room with a wall given one that names each room there is now: its process, where one is up, closed, all of them at
-        once and each on a thread of its own (a close takes 15 s while a shell still runs in it, and the shared threads answer every
-        room's hooks), its session going on at its next message. "" once every process each of them had before is over, by the operating
-        system's word: the one closed here, a copy being compacted, whatever another close had begun on (Room.respec, Room.gone). Else why
-        a new room cannot be served (NEW_ROOM_NOT_YET): a room in the middle of a reply is never cut or waited for."""
+        """Every room with a wall given one that names each room there is now: its process closed, all at once, its session going
+        on at its next message. "" once every process from before is over, by the operating system's word (Room.respec,
+        Room.gone); else why a new room cannot be served yet (NEW_ROOM_NOT_YET)."""
         def anew(r: Room) -> bool | None:
             before: list[RoomProcess] = []
+            # None: a room in the middle of a reply is never cut or waited for
             return None if r.respec("a room was added: its wall names it", before) else r.gone(before)
         walled = [r for n, r in self.rooms.items() if trusted(self.room_confs[n])]
         if not walled:
             return ""
+        # a thread each: a close takes 15 s while a shell still runs in it, and the shared threads answer every room's hooks
         pool, loop = ThreadPoolExecutor(len(walled), "rewall"), asyncio.get_running_loop()
         try:
             got = await asyncio.gather(*(loop.run_in_executor(pool, anew, r) for r in walled), return_exceptions=True)
@@ -458,13 +454,9 @@ class Yerkd:
         return "" if all(x is True for x in got) else "reply" if None in got else "close"
 
     async def serve_new(self, name: str) -> tuple[str, str]:
-        """Room `name`, just written into rooms.toml, served while yerkd runs by the very steps a start takes for it, or not served:
-        what came of it and its line. "refused": a start would refuse it too, in its words; nothing was written. "restart": every
-        table is as it was, and only a restart serves it now, the line saying why ("" with no channel up to serve it on).
-        "served": its walls, its settings and its tools are what a restart would give it, every other room's wall names it and no
-        process from before that wall is left (rewall), all before its channel answers; no reply was cut. What its person typed there
-        since the channel was made is read then, as a start reads it (DiscordChannel.catch_up); a read that fails leaves the room
-        served. Under rooms_lock, which the caller holds, for a room this daemon does not run."""
+        """Room `name`, just written into rooms.toml, served while yerkd runs by the very steps a start takes for it: what came of it and its line.
+        "refused": a start would refuse it too. "restart": every table is as it was, and only a restart serves it. "served": every other room's wall
+        names it (rewall), and what its person typed since its channel was made is read. Under rooms_lock, which the caller holds."""
         dc, why = self.link, words.NEW_ROOM_NOT_YET
         if getattr(dc, "add_room", None) is None:
             return "restart", ""
@@ -528,13 +520,9 @@ class Yerkd:
             return await (self.erase_hold(name) if step == "hold" else self.erase_serve(name, token))
 
     async def erase_hold(self, name: str) -> dict[str, Any]:
-        """A room that may be erased (erase.refusal), with no turn running or waiting, no transcripts being read and no worker running
-        for it, held: it leaves every table on the loop (room_drop: no message reaches it and no process of it starts) with no await
-        after the last look at whether it is turning, and what the daemon keeps of it in memory goes with it (forget). Its process
-        ends on a thread, so no other room waits for that, and the answer comes once it is over: the hold's token and its time. Its
-        block as rooms.toml has it now is judged first as a start judges it, so no room is held that could not be served again. One
-        held already is held anew, under a token of its own: a run that died half way, or whose serve failed, is run again. One this
-        yerkd does not run (made since, or a serve that failed) is held the same."""
+        """A room that may be erased (erase.refusal), with nothing running or waiting in it, held: it leaves every table on the loop (room_drop) with no
+        await after the last look at whether it is turning, and the answer, the hold's token and its time, comes once its process is over. Its block is
+        judged first, so none is held that could not be served again; one held already is held anew, so a run that died half way runs again."""
         from . import erase
         if (no := await asyncio.to_thread(erase.refusal, self.private, name)):
             return {"ok": False, "line": no}
@@ -572,11 +560,9 @@ class Yerkd:
         return {"ok": True, "line": "", "token": held.token, "at": time.time()}
 
     async def erase_serve(self, name: str, token: str) -> dict[str, Any]:
-        """The held room served again, by a start's own steps (room_take, room_serve), or by serve_new's where this yerkd had not run
-        it: `served`, whether the room is in the daemon's table as this answers, never that nothing was held. `anew`: the hold `token`
-        names is not here (yerkd started again since, or another run holds it), so nothing says when the Room there was made. A serve
-        that fails keeps the hold, and the next run tries it again. No other room's wall is made again (rewall): a wall from before
-        the hold names this room, and so does one a process was given meanwhile (walled reads the rooms held)."""
+        """The held room served again, by a start's own steps, or by serve_new's where this yerkd had not run it: `served`, whether the room
+        is in the daemon's table as this answers. `anew`: the hold `token` names is not here (yerkd started again since, or another run holds
+        it), so nothing says when the room there was made. A serve that fails keeps the hold, and the next run tries it again."""
         if (held := self.erasing.get(name)) is None or held.token != token or name in self.rooms:
             return {"ok": False, "anew": True, "served": name in self.rooms, "line": ""}
         try:
@@ -593,6 +579,7 @@ class Yerkd:
                     await self.browsers([name])
                     await asyncio.to_thread(self.relogin, name)
                 dc.rooms, dc.names, dc.people, dc.sites = dict(dc.rooms), dict(dc.names), dict(dc.people), dict(dc.sites)
+                # no other room's wall is made again: one from before the hold names this room, and so does one given meanwhile
                 self.room_serve(name, held.conf, dc)
                 dc.assistants = self.bots(self.room_confs)
             if name not in self.rooms:
@@ -648,10 +635,9 @@ class Yerkd:
         self.page.forget(name)
 
     def room_drop(self, name: str, ends: bool = True) -> Room | None:
-        """room_take and room_serve of room `name` undone, whatever they reached (serve_new, room_erase): no message reaches it, none
-        of its processes starts after, and every table is as it was before it. Its process ends here (serve_new's room has none yet);
-        with `ends` False that is the caller's, on a thread, for the Room given back, and what was typed on its page and not sent is
-        dropped. Who it answers stays on record, where the start that serves it finds the same."""
+        """room_take and room_serve of room `name` undone, whatever they reached (serve_new, room_erase): no message reaches it, none of
+        its processes starts after, and every table is as it was. Its process ends here; with `ends` False that is the caller's, on a
+        thread, for the Room given back. Who it answers stays on record, where the start that serves it finds the same."""
         if (drop := getattr(self.channels.get(name), "drop_room", None)) is not None:
             drop(name)
         if (room := self.rooms.get(name)) is not None:
@@ -672,12 +658,9 @@ class Yerkd:
 
     # a room's Claude Code process, rebuilt at every process start
     def spec_for(self, name: str) -> RoomSpec:
-        """A room's Claude Code process. A room whose privacy is not owner (a room with people, its shell trusted or no shell at
-        all) is handed a temp folder of its own, <state>/rooms/<name>/tmp, made before its wall and its settings (walls.room_tmp;
-        beside work/, which its shell writes), as TMPDIR and CLAUDE_CODE_TMPDIR both, never one alone: its Claude Code keeps its
-        temp root and its shell's network bridge sockets there, never in the /tmp every session of the user shares, and its shell's
-        sandbox, where it has one, re-opens the folder read only (walls.bridge_seen). A folder past walls.TMP_MAX bytes is said at
-        each start, its shell then failing to start; an owner room is handed none."""
+        """A room's Claude Code process. A room with people (its privacy not owner) is handed a temp folder of its own as TMPDIR
+        and CLAUDE_CODE_TMPDIR both (walls.room_tmp), where its Claude Code keeps its temp root and its shell's network bridge
+        sockets, never in the /tmp every session of the user shares; an owner room is handed none."""
         conf = self.room_confs[name]
         rdir = self.state / "rooms" / name
         (work := rdir / "work").mkdir(parents=True, exist_ok=True)
@@ -698,6 +681,8 @@ class Yerkd:
         token = secrets.token_hex(16)                      # this process's credential, bound with its session
         header = write_private(rdir / "hook-header", f"{mcp_server.HEADER}: {token}\n")    # curl reads it: never in an argv
         focus = write_private(rdir / "compact-focus", self.focus(name))      # what a compaction Claude Code makes itself is told to keep (PreCompact)
+        # Read rules, never an --add-dir, which Claude Code's sandbox opens to the room's shell for writing; never_read's denies still beat
+        # them
         code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name), *self.layer_reads(name), *self.memory_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work and own files, its own memory
         ours = [t for t in YERK_TOOLS if (t not in OWNER_TOOLS or self.owner(name)) and (t != NEED_TOOL or self.files_needs(name))
                 and (t != PICTURE_TOOL or self.makes_pictures(name))]      # a picture is paid on the owner's keys: a room says yes
@@ -730,11 +715,9 @@ class Yerkd:
                         env=env)     # its shell's python3 the data-science one (science.py)
 
     def cut_said(self, name: str, parts: list[context.Part]) -> None:
-        """Each part a session start sent with lines of its own dropped to fit its key (whole lines, never a blank, a `[from`
-        line or the pack's own oldest items, which it leaves out by construction): one machine-room notice, the part and how many,
-        then the key and the room, once a day per part and its file, said by the first room to start (cut-said.json in the state
-        folder), so no budget cuts in silence (claim 8); `yerk doctor` names every room, red until the part fits. Never stops
-        the start."""
+        """Each part a session start sent with lines of its own dropped to fit its key: one machine-room notice, the part, how
+        many, the key and the room, once a day per part and its file (cut-said.json in the state folder), so no budget cuts in
+        silence; `yerk doctor` names every room, red until the part fits. Never stops the start."""
         mark, today = self.state / "cut-said.json", time.strftime("%Y-%m-%d")
         said = kept_json(mark)
         if not (new := [p for p in parts if p.cut and said.get(f"{p.name} {p.source}") != today]):
@@ -745,13 +728,9 @@ class Yerkd:
                                                                        cap=p.budget))
 
     async def worker_problem(self, same: list[dict[str, Any]]) -> str:
-        """A problem a worker filed (Workers._problems), told in the machine room as a need's line is: Jobs.alert, the owner's alone
-        (`owners`); with no machine room and no ops room the worker's own room, while that answers the owner alone; else the log
-        and `yerk doctor` have it. `same`: the ledger's rows of its kind and words this day, itself last. The first of them is one
-        post; one after it is no post but the count on that one (Jobs.edit), or a post of its own where that one cannot be
-        edited, as a failing job's is (Jobs.failed). A post goes out under its row's own key (ledger.problem_key): asked again,
-        the post there is, or the one its room refused tried again. Where the post that shows it is, its room and its ids; ""
-        when there is no room to say it in; an error is the room's refusal."""
+        """A problem a worker filed, told in the machine room (Jobs.alert, the owner's alone), else in the worker's own room while that answers the
+        owner alone, else in the log and `yerk doctor`. `same`: the ledger's rows of its kind and words this day, itself last: the first is one post
+        under its row's own key (ledger.problem_key), one after it the count on that post. Where the post is, its room and its ids."""
         new, shown = same[-1], next((str(r["post"]) for r in reversed(same[:-1]) if r["post"]), "")
         key, there = problem_key(new), self.jobs.alert_room(str(new["room"]))
         tried = self.ledger.deliveries_of(there, key)
@@ -861,15 +840,9 @@ class Yerkd:
         return words.PEOPLE_LOGINS_HELD.format(names=", ".join(held)) if held else ""
 
     async def login_save(self, room: str, name: str, site: str, user: str, password: str, person: int | None = None) -> dict[str, Any]:
-        """/login (need 127): the owner's own login saved as NAME.login in the private folder's secrets, which no room
-        reads; the log line names the login and its site, never the user's password. `person` (need 166): the id of the one
-        the room answers who typed it, in its own channel (DiscordChannel.on_interaction), saving one they already have as
-        the room's own (logins.save with the room, stamped with that id), in a person's room only, never an owner's, whose
-        logins are the owner's, nor one that answers more than one person or anyone but them, whose browser would type it
-        for someone else, unsaid: the count here is a first answer, the rule is save's, under the room's lock; its
-        browser.env made first where none is (browsers). Once saved, its browser, which reads that file at its own start alone,
-        starts again on it as a make's does (browser_again, need 196), so the room signs in with it in the same sitting; when
-        it cannot, the room's process closes, now or at its turn's end (Room.respec), and it signs in from the next turn."""
+        """/login: the owner's own login saved as NAME.login in the private folder's secrets, which no room reads. `person`: the id of
+        the one a person's room answers, who typed it in its own channel: saved as the room's own (logins.save), and its browser started
+        again on it (browser_again), so the room signs in with it in the same sitting; where that fails, from the next turn."""
         if person is not None and (room not in self.rooms or self.owner(room) or not logins.apart(room)):
             log.warning("room %s: a person's /login refused: the room keeps no logins of its own", room)
             return {"ok": False, "line": words.LOGIN_OWN_ROOM}
@@ -880,6 +853,7 @@ class Yerkd:
             await self.jobs.alert(None, said, 0)
         r = await asyncio.to_thread(logins.save, self.private, name, site, user, password, room if person is not None else "",
                                     person, functools.partial(self.alone, room))
+        # the login and its site, never the user's password
         log.info("room %s: /login%s %s %s", room, " by a person" if person is not None else "", "saved" if r["ok"] else "refused",
                  f"{r['name']} for {r['site']}" if r["ok"] else "")
         if person is not None and r["ok"]:              # its browser started again on the file, as a make's (need 196)
@@ -918,10 +892,9 @@ class Yerkd:
         return {"ok": code == 0, "lines": lines}
 
     async def tool_setup(self, room: str, op: str = "list", name: str = "") -> dict[str, Any]:
-        """The `setup` tool (D9): the menu's list, or one entry on or off as `yerk setup` does with this room as its --room;
-        the owner's rooms only (spec_for leaves it off every other room's allow too), and never an on that would ask for a
-        key: a key is never typed in a room, /setup's card asks it. op own-browser (need 207): the sites on the web plug-in's
-        own-browser list by name alone (setup.own_browser), since a room reads no file of the private folder."""
+        """The `setup` tool: the menu's list, or one entry on or off as `yerk setup` does with this room as its --room; the
+        owner's rooms only. op own-browser: the sites on the web plug-in's own-browser list by name alone (setup.own_browser),
+        since a room reads no file of the private folder."""
         if not self.owner(room):
             log.warning("setup: room %s is not an owner room; its setup call was refused", room)
             return {"ok": False, "error": words.SETUP_OWNER_ONLY}
@@ -934,16 +907,14 @@ class Yerkd:
             return {"ok": True, "sites": own.names, "lines": [setup.own_line(own)]}
         if op not in ("on", "off") or not name:
             return {"ok": False, "error": words.SETUP_OPS}
-        if op == "on" and self.setup_asks(name):
+        if op == "on" and self.setup_asks(name):  # a key is never typed in a room: /setup's card asks it
             return {"ok": False, "error": words.SETUP_TOOL_ASKS.format(name=name)}
         return await self.setup_switch(room, name, op == "on")
 
     async def tool_usage(self, room: str, of: str = "", days: int | None = 7) -> dict[str, Any]:
-        """The `usage` tool: how much of the Claude accounts room `of` (default the caller) used over the last `days` days (7
-        when not given; 1 to USAGE_DAYS, else refused in one line), its turns' and its workers' own tokens as the ledger
-        recorded them (Ledger.use), and on each account its share of the use recorded there and its part of that account's
-        weekly meter as last read (no new reading, usage.room_use). The owner's rooms only (spec_for leaves it off every
-        other room's allow too), since it shows every room and every account; figures only, no message, brief or reply."""
+        """The `usage` tool: what room `of` (default the caller) used of the Claude accounts over the last `days` days (1 to USAGE_DAYS,
+        else refused): its turns' and its workers' own tokens as the ledger has them, and on each account its share and its part of that
+        account's weekly meter as last read (usage.room_use). The owner's rooms only, since it shows every room and every account."""
         if not self.owner(room):
             log.warning("usage: room %s is not an owner room; its usage call was refused", room)
             return {"ok": False, "error": words.USAGE_OWNER_ONLY}
@@ -963,11 +934,9 @@ class Yerkd:
 
     async def tool_logins(self, room: str, op: str = "", name: str = "", site: str = "", user: str = "", length: int = logins.SIZE,
                           symbols: bool = True) -> dict[str, Any]:
-        """The `logins` tool (need 151): the saved logins by name and site (logins.listed), or op make, a new one whose
-        password the daemon draws and writes (logins.make), so the room signs up for a site account through the browser by
-        the login's name and no one sees the password. An owner's room's are the owner's; a person's room's are its own (need
-        160: logins.own, never the owner's nor another room's), typed by its own browser from its browser.env. The log line
-        names the login and its site."""
+        """The `logins` tool: the saved logins by name and site, or op make, a new one whose password the daemon draws and writes
+        (logins.make), so the room signs up for a site account through the browser by the login's name and no one sees the password. An
+        owner's room's are the owner's; a person's room's are its own (logins.own), typed by its own browser from its browser.env."""
         if room not in self.rooms:
             return {"ok": False, "line": words.LOGINS_NO_ROOM}
         if op not in ("", "list", "make"):
@@ -987,10 +956,9 @@ class Yerkd:
         return r
 
     def browser_again(self, room: str, why: str = "a login was made") -> str:
-        """A person's room's browser started again on the browser.env a make or a person's /login just wrote (need 196): each
-        of its add-ons that reads the file (logins.readers: its table's mark, or the file named) restarted in its live process
-        (Room.reconnect), so the room types the login in the same sitting; "" once each is back, else why not, its process
-        then closing as its turn ends (respec), a fault on the way too (RESTART_FAILED), so the line's next turn is true."""
+        """A person's room's browser started again on the browser.env just written: each of its add-ons that reads the file
+        (logins.readers) restarted in its live process (Room.reconnect), so the room types the login in the same sitting; "" once
+        each is back, else why not, its process then closing as its turn ends (respec)."""
         try:
             if names := logins.readers(room, self.room_confs[room].get("mcp")):
                 return self.rooms[room].reconnect(names, f"{why}, and its browser starts again with it")
@@ -1003,10 +971,9 @@ class Yerkd:
             return words.RESTART_FAILED
 
     async def tool_codes(self, room: str, minutes: int = mailcodes.MINUTES, wait: int = 0) -> dict[str, Any]:
-        """The `codes` tool (need 175): the mail a site sent the room's person, forwarded by their own filter to the room's own
-        address on the [codes] mailbox (mailcodes.answer), never [gmail], the owner's, refused to a room whose privacy is not
-        owner even when [codes] names it. The address is drawn from the room's name, its channel and the one person it answers,
-        so a room that answers more than one has none. The log line counts the mail, never a word of it."""
+        """The `codes` tool: the mail a site sent the room's person, forwarded by their own filter to the room's own address on the
+        [codes] mailbox (mailcodes.answer), never [gmail], the owner's. The address is drawn from the room's name, its channel and the
+        one person it answers, so a room that answers more than one has none. The log line counts the mail, never a word of it."""
         if room not in self.rooms:
             return {"ok": False, "line": words.CODES_NO_ROOM}
         if len(ids := people(room, self.room_confs[room])) > 1:
@@ -1037,10 +1004,9 @@ class Yerkd:
         return r
 
     def saved_parts(self, name: str, part: str) -> tuple[str, str, dict[str, str]] | str:
-        """(kind, name, the parts asked) of the card or login the owner saved as `name` (the `saved` tool and /saved), or the
-        words of why not: only the private folder's secrets/NAME.card and NAME.login, by the plug-in's name rule (trimmed, lower
-        case, a .card or .login suffix off, which picks the kind), each read as paycards.said reads one. `part` empty: every
-        part of the kind in the file's order, an empty one left out. A name saved as both kinds needs its part or its suffix."""
+        """(kind, name, the parts asked) of the card or login the owner saved as `name` (the `saved` tool and /saved), or the words of
+        why not: only the private folder's secrets/NAME.card and NAME.login, by the plug-in's name rule, each read as paycards.on_file
+        reads one. `part` empty: every part the file holds. A name saved as both kinds needs its part or its suffix."""
         n, part = name.strip().lower(), part.strip().lower()
         kind = next((k for k in SAVED_PARTS if n.endswith(f".{k}")), "")
         n = n.removesuffix(f".{kind}") if kind else n
@@ -1060,10 +1026,8 @@ class Yerkd:
 
     def saved_refusal(self, room: str) -> str:
         """Why the `saved` tool offers nothing for `room` now, or "": the daemon's own call, never the tool's arguments or a
-        message's words. The room is one of the daemon's (the install's secret calls as room ""), the owner's alone, on
-        Discord (its adapter has offer), and its running turn holds a message, every one the owner's own typed in Discord:
-        the sender Discord's author id set (owner) on a Discord id, digits only (a page's is page-ROOM-N), read under the
-        room's lock as said_in_turn reads it. A person's, a test webhook's or Yerk's own message anywhere in it refuses it."""
+        message's words. The room is the owner's alone, on Discord, and its running turn holds only messages the owner typed in
+        Discord; a person's, a test webhook's, a page's or Yerk's own message anywhere in it refuses it."""
         if room not in self.rooms:
             return words.SAVED_NOT_ROOM
         if not self.owner(room):
@@ -1076,10 +1040,9 @@ class Yerkd:
         return words.SAVED_TURN.format(why=words.SAVED_WHY.get(bad.sender, words.SAVED_WHY["person"])) if bad else ""
 
     async def tool_saved(self, room: str, name: str = "", part: str = "") -> dict[str, Any]:
-        """The `saved` tool: a card or a login the owner saved, offered to the owner alone by a button in the room (the room's
-        adapter's offer), only once saved_refusal finds nothing and saved_parts has found it; the values read for that check
-        are dropped here, and the owner's tap reads them again (DiscordChannel._tap). The answer names what was offered by
-        kind, name and part, never a value, nor the offer's token."""
+        """The `saved` tool: a card or a login the owner saved, offered to the owner alone by a button in the room (the adapter's
+        offer), only once saved_refusal finds nothing and saved_parts has found it; the owner's tap reads the values again
+        (DiscordChannel._tap). The answer names what was offered by kind, name and part, never a value, nor the offer's token."""
         asked = f"{name.strip()[:60]} ({part.strip()[:20] or 'every part'})"
         if why := self.saved_refusal(room):
             return self.saved_count(room, "refused", asked, why)
@@ -1120,10 +1083,9 @@ class Yerkd:
         return got
 
     def saved_count(self, room: str, decision: str, what: str, why: str = "", tool: str = "mcp__yerk__saved") -> dict[str, Any]:
-        """One call of `saved` or /saved, or a tap on an offer, counted with no model (the first week is counted off it): a
-        gates row, gate saved, its decision offered, shown (a tap), lapsed (an offer no one tapped), sent (/saved), listed,
-        refused or failed, the detail the kind, name and part only, the rule why not; and one journal line. Never a value,
-        never an offer's token. Returns the refusal the room is answered with."""
+        """One call of `saved` or /saved, or a tap on an offer, counted: a gates row, gate saved, its decision offered, shown (a
+        tap), lapsed (an offer no one tapped), sent (/saved), listed, refused or failed, and one journal line; the kind, name and
+        part only, never a value, never an offer's token. Returns the refusal the room is answered with."""
         r = self.rooms.get(room)
         self.ledger.gate(room=room, session_id=r.rp.session_id if r and r.rp else "", turn=r.turn_key if r else "", gate="saved",
                          decision=decision, tool=tool, rule=why, detail=what)
@@ -1146,19 +1108,15 @@ class Yerkd:
                 + [f"Read(/{a.config_dir.expanduser().resolve()}/.*)" for a in self.accounts])
 
     def code_reads(self) -> list[str]:
-        """Read rules opening Yerk's own code, the checkout that runs (REPO), to an owner room's Read, Grep and Glob (2026-10-25:
-        a room's Grep there was refused, and it relayed a worker's claim about Yerk unchecked): the checkout whole, else its
-        entries around the private and state folders when it holds one (a clone's example layer). Rules, never an --add-dir,
-        which Claude Code's sandbox opens to the room's shell for writing; never_read's denies still beat them."""
+        """Read rules opening Yerk's own code, the checkout that runs (REPO), to an owner room's Read, Grep and Glob, so it checks
+        a claim about Yerk itself: the checkout whole, else its entries around the private and state folders when it holds one (a
+        clone's example layer)."""
         return [f"Read(/{p}/**)" if p.is_dir() else f"Read(/{p})" for p in around(REPO.resolve(), [self.private.resolve(), self.state.resolve()])]
 
     def plugin_reads(self) -> list[str]:
         """Read rules opening each plug-in's code, the checkout its rooms run (needs.plugins: an add-on whose code is a local git
-        repository of its own), to an owner room's Read, Grep and Glob as code_reads opens Yerk's (need 152: a room asked to check
-        a plug-in worker's claim about the code its rooms run had its Grep of that checkout refused, the worker's own worktree
-        the one copy open): each checkout whole, or its entries around the private and state folders when it holds one; none
-        inside them but one `yerk add` keeps in the state folder's addons/, whole, and none that is or holds the home folder.
-        Rules, never an --add-dir; never_read's denies still beat them."""
+        repository of its own), as code_reads opens Yerk's: each checkout whole, or its entries around the private and state
+        folders; one `yerk add` keeps in the state folder's addons/ whole, and none that is or holds the home folder."""
         own, home, kept = [self.private.resolve(), self.state.resolve()], Path.home().resolve(), (self.state / addons.DIR).resolve()
         tops = [t for t in (Path(p["repo"]) for p in needs.plugins(self.room_confs, REPO).values()) if not home.is_relative_to(t)]
         return [f"Read(/{p}/**)" if p.is_dir() else f"Read(/{p})" for t in tops for p in ([t] if t.parent == kept else around(t, own))]
@@ -1173,54 +1131,38 @@ class Yerkd:
             or (r.is_relative_to(state) and not r.is_relative_to(state / "workers")))]
 
     def worktree_reads(self) -> list[str]:
-        """Read rules opening each worker's git worktrees (workers.WORKTREES in its folder, under worker_tops) to an owner
-        room's Read, Grep and Glob (need 110 of 2026-11-18: a room relaying a worker's result Grepped the worker's worktree for
-        the change it claimed, the read was refused, and the claim went out on the report's word): a pattern each, so a worker
-        started after the room's process is reached too, never the worker's own files (its report, brief and stream): a
-        sealed room's whole reach of the workers (worker_reads). Rules, never an --add-dir; never_read's denies still beat them."""
+        """Read rules opening each worker's git worktrees (workers.WORKTREES in its folder, under worker_tops), a pattern each, so
+        a worker started after the room's process is reached too; never the worker's own files (its report, brief and stream): a
+        sealed room's whole reach of the workers."""
         return [f"Read(/{r}/*/{w}/**)" for r in self.worker_tops() for w in workers.WORKTREES]
 
     def worker_reads(self, room: str) -> list[str]:
-        """Read rules opening each worker's own folder whole to an owner room's Read, Grep and Glob, beyond its worktrees (need
-        123 of 2026-11-19: a room relaying a worker's result had its Glob of the worker's folder and its Read of the patch the
-        worker left there refused, since that worker made no worktree, and gave the patch on the report's word): one pattern
-        over each of worker_tops, which Claude Code reads as each worker's folder and all under it (its report, brief, tasks,
-        stream, a patch, its worktrees), so a worker started after the room's process is reached too. A sealed room keeps to
-        the worktrees, since a worker's brief and stream carry the lines of the room that started it. A rule, never an
-        --add-dir; never_read's denies still beat it."""
+        """Read rules opening each worker's own folder whole, its worktrees in it: one pattern over each of worker_tops, so a
+        worker started after the room's process is reached too. A sealed room keeps to the worktrees, since a worker's brief and
+        stream carry the lines of the room that started it."""
         return self.worktree_reads() if self.reader(room).sealed else [f"Read(/{r}/*/**)" for r in self.worker_tops()]
 
     def docs_reads(self, room: str) -> list[str]:
-        """Read rules opening what Yerk keeps on its harness to an owner room's Read, Grep and Glob (need 124 of 2026-11-19: a
-        room asked to check a worker's re-pinned docs sentences against the fetched page, today's doctor findings read first,
-        had its Grep of both refused): the docs root (the Claude docs `yerk docs` fetches, the doctor's reports on the rules)
-        and the doctor's last run, doctor.json. A sealed room gets the fetched pages and Yerk's own docs alone (docs.own), of
-        class shared, since a shape report or a finding names other rooms' rules and files. Rules, never an --add-dir;
-        never_read's denies still beat them."""
+        """Read rules opening what Yerk keeps on its harness: the docs root (the Claude docs `yerk docs` fetches, the doctor's
+        reports on the rules) and the doctor's last run, doctor.json. A sealed room gets the fetched pages and Yerk's own docs
+        alone (docs.own), since a shape report or a finding names other rooms' rules and files."""
         if self.reader(room).sealed:
             return [f"Read(/{self.memory.docs}/claude/**)", f"Read(/{self.memory.docs}/{docs.YERK}/**)"]
         return [f"Read(/{self.memory.docs}/**)", f"Read(/{(self.state / doctor.LAST).resolve()})"]
 
     def room_reads(self, room: str) -> list[str]:
-        """Read rules opening each other room's work folder whole to an owner room's Read, Grep and Glob, read only (need 165: a
-        room asked to put a figure another room had counted on a document had its Read of that room's file refused, and gave
-        the figure on the other room's word): each room rooms.toml names, so a file one writes after this room's process
-        starts is reached too, but one whose work folder a link takes out of its room's folder. A sealed room reads only its
-        own room's lines and gets none, nor does a room whose privacy is not owner. Rules, never a `read` folder: that is an
-        --add-dir, which Claude Code's sandbox opens to the room's shell for writing, refused inside the state folder (F4).
-        never_read's denies and sign_ins' still beat them."""
+        """Read rules opening each other room's work folder whole to an admin room: each room rooms.toml names, so a file one
+        writes after this room's process starts is reached too, but one whose work folder a link takes out of its room's
+        folder."""
         if not self.admin(room):
             return []
         rooms = (self.state / "rooms").resolve()
         return [f"Read(/{w}/**)" for n in self.room_confs if n != room and (w := (rooms / n / "work").resolve()) == rooms / n / "work"]
 
     def layer_reads(self, room: str) -> list[str]:
-        """Read rules opening each other room's own files to an admin room's Read, Grep and Glob, read only, beside its work folder
-        (room_reads; need 184: a room asked to run every room of the install had a person's room's files refused, its layer
-        outside the asker's): that room's layer whole when it is a folder of its own, else (the private folder itself, or one
-        that is, holds or sits in the state or home folder) only the persona, rulebook and voice files rooms.toml names for it.
-        None already inside the asker's own layer and none in the state folder. Rules, never an --add-dir; never_read's denies
-        still beat them."""
+        """Read rules opening each other room's own files to an admin room, beside its work folder (room_reads): that room's layer whole when
+        it is a folder of its own, else (the private folder itself, or one that is, holds or sits in the state or home folder) only the
+        persona, rulebook and voice files rooms.toml names for it. None inside the asker's own layer and none in the state folder."""
         if not self.admin(room):
             return []
         own, state = context.layer_dir(self.private, self.room_confs[room]), self.state.resolve()
@@ -1246,11 +1188,9 @@ class Yerkd:
         return [str(self.state / "rooms" / room), *([str(layer)] if alone else [str(layer / str(conf[k])) for k in ("persona", "rulebook", "voice") if conf.get(k)])]
 
     def memory_reads(self, room: str) -> list[str]:
-        """The Read rule opening the install's memory folder (its days, facts and rules), at the place its links lead to, to an admin
-        room's Read, Grep and Glob (2026-12-16: a room whose layer is another folder had each read of it refused, a red line on its
-        card, while its shell and read_memory read the same files: an owner room reads all of the memory, memory.reader_of). None
-        where that folder is, or holds, the private, home or state folder. A rule, never a `read` folder: that is an --add-dir,
-        which Claude Code's sandbox opens to the room's shell for writing (F4). never_read's denies still beat it."""
+        """The Read rule opening the install's memory folder (its days, facts and rules), at the place its links lead to, to an
+        admin room, whose shell and read_memory read all of it already (memory.reader_of). None where that folder is, or holds,
+        the private, home or state folder."""
         if not self.admin(room) or not (m := self.memory.root.resolve()).is_dir():
             return []
         return [] if any(h.is_relative_to(m) for h in (self.private.resolve(), Path.home().resolve(), self.state.resolve())) else [f"Read(/{m}/**)"]
@@ -1272,10 +1212,9 @@ class Yerkd:
         return room in self.room_confs and owner_alone(room, self.room_confs[room])
 
     def admin(self, room: str) -> bool:
-        """An owner room that is not sealed: it administers every room of the install with its own tools (need 184), booking
-        jobs and starting workers for any room (owner_only) and reading every room's work folder and own files (room_reads,
-        layer_reads). The gates hold its calls as any owner room's: a job or a worker for another room waits for the word as a send does,
-        but a job in a room the owner gave it their standing word for (standing)."""
+        """An owner room that is not sealed: it administers every room of the install with its own tools, booking jobs and starting
+        workers for any room (owner_only) and reading every room's work folder and own files (room_reads, layer_reads). The gates hold
+        its calls as any owner room's: a job or a worker for another room waits for the word, but a job in a room of `standing`."""
         return self.owner(room) and not self.reader(room).sealed
 
     def kept_rows(self, room: str, key: str, by: str) -> dict[str, dict[str, str]]:
@@ -1303,10 +1242,9 @@ class Yerkd:
         return there if there and there not in self.room_confs else ""
 
     def people(self, room: str) -> bool:
-        """A room with people whose shell runs inside the daemon's wall (shell = "trusted") and whose layer is its own, as a room
-        with a `people` list's must be (unpeopled: no memory root, secrets/ or state in it, no other room's): its workers run
-        behind a wall of their own, its layer, its work folder and its own memory alone (workers.py), and it reaches its own
-        workers only."""
+        """A room with people whose shell runs inside the daemon's wall (shell = "trusted") and whose layer is its own: its
+        workers run behind a wall of their own, its layer, its work folder and its own memory alone (workers.py), and it reaches
+        its own workers only."""
         return room in self.room_confs and not self.owner(room) and trusted(self.room_confs[room]) and not self.unpeopled(room)
 
     def taste_heard(self, room: str, text: str) -> None:
@@ -1431,10 +1369,9 @@ class Yerkd:
         return await asyncio.to_thread(room.paste_check, active, text, lambda: self.earlier_blocks(at))
 
     async def tool_send(self, room: str, text: str, file: str, caller: str, made: str | None = None) -> dict[str, Any]:
-        """The `send` tool. `made`: who the session whose token made the call was made for, as its row gave it at the token
-        check (mcp_server.caller_made), None for a call no session made (the owner's command line, `caller` ""). A send to the
-        room's own channel is compared with THAT audience, never with whatever process the room runs at the read; a room's call
-        with no session row is refused and posts nothing."""
+        """The `send` tool. `made`: who the session whose token made the call was made for, as its row gave it at the token check,
+        None for a call no session made (the owner's command line, `caller` ""). A send to the room's own channel is compared with
+        THAT audience, never with whatever process the room runs at the read; a room's call with no session row is refused."""
         room = gates.room_named(room, self.room_confs) or room       # a room's name, or its channel id (the gate reads it so)
         if caller in self.rooms and made is None:     # a room's call whose token named no session: whose words, none can say
             return {"ok": False, "error": words.SEND_NO_SESSION}
@@ -1484,16 +1421,14 @@ class Yerkd:
     def no_room(self, caller: str, room: str) -> str:
         """Why a send to `room` cannot go when it names no room: the rooms there are, and in an owner room on an install with
         another assistant named ([watch] assistants), the way to post in one of that assistant's own channels, `ask` with its
-        `channel` (need 204: a send to a channel no room has was held, approved, then refused as no room). Said by the tool,
-        and by the gate before any hold where no room of rooms.toml's has that name or channel (pre_tool)."""
+        `channel`. Said by the tool, and by the gate before any hold (pre_tool)."""
         hint = dict(self.conf.get("watch") or {}).get("assistants") and self.owner(caller)
         return words.SEND_NO_ROOM.format(room=room, rooms=", ".join(self.rooms)) + (words.SEND_NO_ROOM_ASK if hint else "")
 
     async def turned_back(self, caller: str, room: str, text: str, file: str = "", tool: str = "send") -> str:
         """The rules a room's own words meet before they post, in `send` and in an `unsend` edit alike, so an edit is no way
-        around them: the paste rule (filed under `room`), then in a turn the sheet rule and the said rules, each the Stop
-        rule's words, flag and shadow row, turning the words back once (Room.paste_check, sheet_check, said_check). The
-        bounce's words, "" when they go; none for a caller that is no room (the CLI)."""
+        around them: the paste rule (filed under `room`), then in a turn the sheet rule and the said rules, each turning the words
+        back once (Room.paste_check, sheet_check, said_check). The bounce's words, "" when they go; none for the command line."""
         if (src := self.rooms.get(caller)) is None:
             return ""
         sid, hit = src.rp.session_id if src.rp else "", None
@@ -1513,11 +1448,9 @@ class Yerkd:
         return bounce
 
     async def tool_unsend(self, room: str, messages: list[str], text: str = "", made: str | None = None) -> dict[str, Any]:
-        """The `unsend` tool: posts of Yerk's own in the calling room's own channel taken back by its adapter (take_back),
-        deleted, or with `text` edited to read it once those words meet the rules a send's do (turned_back). Each message by
-        its id (its day-log [m:] too) or its link; one that is not the room's own post there is said by itself, and the
-        rest still go. Free: no spend row. `made`, as tool_send's: an edit is compared with who the calling session was made
-        for, its row's at the token check; a call with no session row is refused."""
+        """The `unsend` tool: posts of Yerk's own in the calling room's own channel taken back by its adapter (take_back), deleted, or
+        with `text` edited to read it once those words meet the rules a send's do (turned_back). Each message by its id or its link; one
+        that is not the room's own post there is said by itself, and the rest still go. `made`: as tool_send's."""
         from .channels.discord import MAX                     # what one Discord message holds
         if room not in self.rooms:
             return {"ok": False, "error": words.UNSEND_NO_ROOM.format(room=room)}
@@ -1569,11 +1502,9 @@ class Yerkd:
         return True
 
     async def page_open(self, room: str, where: str = "pc", screen: str = "") -> dict[str, Any]:
-        """The `page` tool's open: the room's page on (page_switch), then opened at a one-time address (Page.ticket), never
-        the key, which no room holds and no command line carries: on the owner's screen by the box's opener, or, `where`
-        mac, on the Mac by ssh to it ([page] mac and address, else an owner room's add-on's Mac and the box's tailnet,
-        page.mac), the address on ssh's stdin. A screen the owner names (`screen`, else [page] screen) takes the PC's open:
-        maximized on that monitor, the display woken (page.place), then said painted only once the tab says so (painted)."""
+        """The `page` tool's open: the room's page on (page_switch), then opened at a one-time address (Page.ticket): on the
+        owner's screen by the box's opener, or, `where` mac, on the Mac by ssh to it (page.mac), the address on ssh's stdin. A
+        screen the owner names (`screen`, else [page] screen) takes the PC's open: maximized on that monitor (page_placed)."""
         lines = [words.PAGE_ON if self.page_switch(room, True) else words.PAGE_WAS_ON]
         if not await asyncio.to_thread(page.sandbox_starts):
             lines.append(words.PAGE_NO_SANDBOX)
@@ -1586,6 +1517,7 @@ class Yerkd:
         elif screen := screen or self.screen_named(lines):
             return await self.page_placed(room, screen, lines)
         else:
+            # a one-time address, never the key, which no room holds and no command line carries
             why = await asyncio.to_thread(page.open_on_screen, page.opener(self.conf), self.page.ticket(room, self.port))
             done, failed = words.PAGE_OPENED, words.PAGE_NOT_OPENED.format(why=why, room=room)
         log.info("page: room %s, %s", room, why or f"opened on the owner's {'Mac' if where == 'mac' else 'screen'}")
@@ -1620,11 +1552,9 @@ class Yerkd:
         return {"ok": True, "opened": opened, "line": "; ".join(lines)}
 
     async def tool_page(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
-        """The `page` tool: `open` turns the calling room's live page on and opens it on the owner's screen (page_open), or
-        on the Mac with `where` mac, on a named monitor of the PC with `screen` (a `where` or a `screen` alone opens too),
-        `off` turns it off; what it draws goes on the page
-        (channels/page.py), shown on every open tab now; a new program or tests run at once, their result in the answer, so
-        the page's own run of them wakes no turn; the owner's rooms only (add_room and page_switch give no other room a page)."""
+        """The `page` tool: `open` turns the calling room's live page on and opens it on the owner's screen (page_open; a `where` or a
+        `screen` alone opens too), `off` turns it off; what it draws goes on the page (channels/page.py) on every open tab; a new program or
+        tests run at once, their result in the answer, so the page's own run of them wakes no turn. The owner's rooms only."""
         if not self.owner(room):
             return {"ok": False, "error": words.PAGE_OWNER_ONLY}
         if req.pop("off", False):
@@ -1648,11 +1578,9 @@ class Yerkd:
         return {**r, "opened": opened} if opened is not None else r
 
     async def tool_show(self, room: str, path: str, screen: str = "") -> dict[str, Any]:
-        """The `show` tool: a file of the calling room's own folders (may_send's rule, as render's) opened on the owner's
-        screen, in the owner's rooms only, since a room's shell reaches no screen: a type a browser shows itself (page.SHOWN),
-        never one the PC would run. On a named screen (`screen`, else [page] screen) of a Windows PC under WSL, a window of its
-        own of the default browser, maximized there and raised, the display woken, as the page's (page.place) by the file's
-        Windows path (page.windows_path); else, or when nothing opened, by the box's opener, where it puts it."""
+        """The `show` tool: a file of the calling room's own folders (may_send's rule) opened on the owner's screen, in the owner's rooms
+        only: a type a browser shows itself (page.SHOWN), never one the PC would run. On a named screen (`screen`, else [page] screen) of a
+        Windows PC under WSL, in a window of its own there (page.place); else, or when nothing opened, by the box's opener."""
         if not self.owner(room):
             return {"ok": False, "error": words.SHOW_OWNER_ONLY}
         p = Path(path).expanduser().resolve()
@@ -1710,12 +1638,9 @@ class Yerkd:
         return r
 
     async def tool_picture(self, room: str, prompt: str, file: str = "", model: str = "", made: str | None = None) -> dict[str, Any]:
-        """The `picture` tool: a picture made from `prompt`, or `file` edited (a picture of the calling room's work folder, one
-        sent to it among them), by the box's own image tool, run here off the loop and never in the room's shell
-        (pictures.lend: OpenClaw, on the providers and keys it holds), into the room's work/pictures/, then posted in the room
-        by the send tool's own path under the calling session's comparison (`made`). A room whose switch is off
-        (makes_pictures) is refused. Each run's spend row is written before it starts, and a row not written stops it there
-        (no row, no call); the row is set to what came back after. A run that made none is said in the room in one line."""
+        """The `picture` tool: a picture made from `prompt`, or `file` of the room's work folder edited, by the box's own image tool, off the
+        loop and never in the room's shell (pictures.lend: OpenClaw, on the providers and keys it holds), into the room's work/pictures/, then
+        posted by the send tool's own path (`made`: as tool_send's). A room whose switch is off (makes_pictures) is refused."""
         if not self.makes_pictures(room):                     # pictures = false, or a room with people whose table says no true
             return {"ok": False, "error": words.PICTURE_OFF}
         if room not in self.rooms:
@@ -1771,12 +1696,9 @@ class Yerkd:
         return {"ok": False, "error": said, "told": made is not None}
 
     async def tool_render(self, room: str, path: str, width: int = render.WIDTH[2], scale: int = render.SCALE[2]) -> dict[str, Any]:
-        """The `render` tool: a document from the calling room's own folders (may_send's rule, as transcribe's) made a PDF
-        beside it by LibreOffice off the loop (render.run), one at a time across rooms, and its pages counted; a PDF's
-        pages counted alone; a .tex compiled by LaTeX in its sandbox, from the room's work folder only, since its folder is
-        what the sandbox shows and the layer can be the private folder itself; a page (.html, .htm) drawn as a picture
-        `width` CSS pixels wide at `scale`, by the [render] chromium in its sandbox, from the work folder only for the
-        same reason. Free: no spend row."""
+        """The `render` tool: a document from the calling room's own folders made a PDF beside it by LibreOffice off the loop
+        (render.run), one at a time across rooms, and its pages counted. A .tex (LaTeX) and a page (.html, drawn `width` CSS pixels wide
+        at `scale`) from the work folder only: its folder is what the sandbox shows, and the layer can be the private folder itself."""
         p = Path(path).expanduser().resolve()
         if room not in self.rooms or not self.may_send(room, p):
             return {"ok": False, "error": words.RENDER_NOT_HERE.format(name=p.name)}
@@ -1794,13 +1716,9 @@ class Yerkd:
 
     async def tool_watch(self, room: str, url: str, frames: int = watch.FRAMES, owner_yes: bool = False, path: str = "",
                          said: str = "") -> dict[str, Any]:
-        """The `watch` tool: a video in a post pulled from its link by yt-dlp into the calling room's work folder off the loop
-        (watch.run), one download at a time across rooms, its frames taken and its transcript the page's own captions, else
-        its sound transcribed as transcribe's is, on the same keys and gate, each paid call a spend row under `watch`; a post
-        pulled before is neither pulled nor paid again. With `path`, a video file from the room's own folders (may_send's
-        rule, as transcribe's) watched where it is (watch.run_file): nothing pulled, its frames and transcript the same way. A
-        Discord message's link (watch.message): its first video saved to the inbox by the room's adapter (pull), then as `path`.
-        Where the owner's switch is on (moves), the video is also read for what moves in it (motion.read), a spend row under `watch`."""
+        """The `watch` tool: a video in a post pulled from its link into the calling room's work folder off the loop (watch.run), one download at a
+        time across rooms, its frames taken and its transcript the page's own captions, else its sound transcribed; one pulled before is neither
+        pulled nor paid again. `path`: a video file of the room's own folders (watch.run_file); a Discord message's link: its first video (pull)."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
         owner_yes = await asyncio.to_thread(self.said_yes, room, owner_yes, said)
@@ -1847,16 +1765,11 @@ class Yerkd:
 
     async def tool_transcripts(self, room: str, url: str, links: list[str], owner_yes: bool = False, most: int = 0,
                                path: str = "", said: str = "") -> dict[str, Any]:
-        """The `transcripts` tool: a profile's videos listed off the loop now (transcripts.listing; `links` in its place, a
-        list of video links, or `path`, a file of them in the room's own folders by may_send's rule, transcripts.from_file),
-        the most the run can cost said and held past transcribe's US$1 gate for the owner's yes, and the run started on the
-        loop as a task (transcripts.run off it): one run a room at a time, each paid chunk a spend row under transcripts, and
-        at its end one harness turn in the room, alone, with what it made (words.TRANSCRIPTS_DONE). An Instagram profile,
-        listed to a signed-in reader only, is said with the way past it: the room's browser add-on's reels action when it
-        has one (watch.browses), which saves the profile's reel links for `path`, else `links`. The owner's saved accounts
-        (signin.accounts) list and read in an owner's room alone, as logins are its alone: a person's room reads logged out.
-        Its turn goes only to a session made for who the calling session was made for (Workers.calling, read here, once), and a
-        call while it runs is told its name and count only so (TRANSCRIPTS_BUSY_HELD otherwise, the room still busy)."""
+        """The `transcripts` tool: a profile's videos listed (transcripts.listing; or `links`, or `path`, a file of them), the
+        most the run can cost said and held past transcribe's US$1 gate for the owner's yes, and the run started on the loop
+        (transcripts_run): one a room at a time, each paid chunk a spend row, one turn in the room at its end. An Instagram
+        profile, listed to a signed-in reader only, is said with the way past it. The owner's saved accounts list and read in an
+        owner's room alone. Its turn goes only to a session made for who the calling one was made for."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
         owner_yes = await asyncio.to_thread(self.said_yes, room, owner_yes, said)
@@ -1936,10 +1849,9 @@ class Yerkd:
                     folder=folder, paced=words.TRANSCRIPTS_PACED.format(took=words.span(took)) if took else "")}
 
     async def transcripts_run(self, room: str, url: str, got: dict[str, Any], into: nolink.Folder, line: float, made: str) -> None:
-        """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free
-        for its next run either way. The turn carries `made` (who the calling session was made for) and goes only to a session
-        made for it; when the room answers others by then, its own held line alone (TRANSCRIPTS_HELD). The profile's folder
-        `into`, held from the room's own folder by the tool: the run writes in it by its /proc path, the answer names the real one."""
+        """The run off the loop, then its one turn in the room (a run that broke says why in its turn); the room is free for its next run
+        either way. The turn carries `made` (who the calling session was made for); when the room answers others by then, its own held line
+        alone. The profile's folder `into` is held by the tool: the run writes in it by its /proc path, the answer names the real one."""
         try:
             r = into.named(await asyncio.to_thread(transcripts.run, url, got["videos"], into.proc(), self.private / transcribe.GROQ_KEY,
                                                    self.memory.embeddings_key, self.booker(room, "transcripts"), self.stopping, line,
@@ -2007,10 +1919,8 @@ class Yerkd:
 
     async def ask_refusal(self, room: str, payload: dict[str, Any]) -> str:
         """Why an `ask` call that names a `channel` cannot go, "" when it can or is no such call: asked at the gate before any
-        hold (the adapter's own look, DiscordChannel.elsewhere, on the loop: the hook's pre_tool runs in a thread), so the owner
-        is never asked to approve a note that would not go, and again by the tool when it runs. The look waits ASK_LOOK_WAIT at
-        most, inside the wait of the gate's curl (hooks.GATE_WAIT): a slow one is refused here in words before Claude Code gives
-        up on the call, never held after it has."""
+        hold (the adapter's own look, DiscordChannel.elsewhere), so the owner is never asked to approve a note that would not go,
+        and again by the tool when it runs."""
         ti = dict(payload.get("tool_input") or {})
         if str(payload.get("tool_name") or "") != "mcp__yerk__ask" or not (given := str(ti.get("channel") or "").strip()):
             return ""
@@ -2021,6 +1931,7 @@ class Yerkd:
         if (look := getattr(self.channels.get(room), "elsewhere", None)) is None:
             return words.WATCH_NO_DISCORD
         try:
+            # inside the wait of the gate's curl (hooks.GATE_WAIT): a slow look is refused in words before Claude Code gives up on the call
             await asyncio.wait_for(look(room, given), ASK_LOOK_WAIT)
         except watch.Failed as e:
             return str(e)
@@ -2030,12 +1941,9 @@ class Yerkd:
         return ""
 
     async def hand(self, room: str, text: str) -> dict[str, Any]:
-        """`ask` from an owner room that watches no channel: the box's hand command (handoff.command, [watch] hand else an
-        owner room's add-on's assistant.json) is given the ask, with the room it came from, in a unit of its own (handed); one
-        ask a room at a time, across a restart too (hand_busy), its slot read before the words' check and again after it, then
-        taken. Its row (<mid>.t, channel ask) is written as it is handed, open, made for who the calling session was made for,
-        its note naming who has it, and what is kept of it goes in state/asks (handoff.begin): a restart in its wait loses
-        nothing (rehand). Refused in words with no command named."""
+        """`ask` from an owner room that watches no channel: the box's hand command (handoff.command) is given the ask in a unit of its
+        own (handed); one ask a room at a time, across a restart too (hand_busy). Its row (<mid>.t, channel ask) is written open as it
+        is handed, and what is kept of it goes in state/asks (handoff.begin), so a restart in its wait loses nothing (rehand)."""
         cmd = handoff.command(dict(self.conf.get("watch") or {}).get("hand"), self.owner_servers(), self.state)
         who = str(self.room_confs[room].get("watch_assistant") or words.OTHER_ASSISTANT)
         if not cmd:
@@ -2072,10 +1980,8 @@ class Yerkd:
 
     async def handed(self, room: str, mid: str, argv: list[str] | None = None) -> None:
         """A hand in flight, watched on the loop with no thread, so a stop never waits on it: its unit started when `argv` is
-        given (yerk-hand-<mid>, which a restart of yerkd never ends), then its answer file looked for every handoff.EVERY s
-        until it is there or handoff.WAIT from the ask has passed, and its unit every handoff.LOOK s: one that no longer runs wrote
-        its answer before it ended, so the file is read once more and, with none, the hand is gone ("gone"); a list that cannot be
-        read says nothing. Then its one turn in the room (hand_tell). A stop leaves it as it stands, for the next start (rehand)."""
+        given (yerk-hand-<mid>, which outlives a restart), its answer file looked for until handoff.WAIT from the ask has passed,
+        then its one turn in the room (hand_tell). A stop leaves it as it stands, for the next start (rehand)."""
         folder, r = self.state / "asks", None
         try:
             if argv is not None and (err := await self.hands.start(f"{handoff.UNIT}{mid}", argv, handoff.WAIT + 60)):
@@ -2087,6 +1993,7 @@ class Yerkd:
                 elif time.monotonic() - looked >= handoff.LOOK:
                     units, looked = await self.hands.running(), time.monotonic()
                     if units is not None and f"{handoff.UNIT}{mid}" not in units:
+                        # it wrote its answer before it ended: read once more, and with none the hand is gone
                         r = handoff.read(folder, mid) or {"ok": False, "gone": True, "error": ""}
                 else:
                     await asyncio.sleep(handoff.EVERY)
@@ -2098,12 +2005,9 @@ class Yerkd:
         self.hand_tell(room, mid, r)
 
     def hand_tell(self, room: str, mid: str, r: dict[str, Any] | None) -> None:
-        """The hand's one turn in its room, alone: the ask's own line (HANDED) and the answer, or that none came within
-        handoff.WAIT, that it ended with none (HAND_GONE), or why it did not reach that assistant (`r`); with `r` None, that a
-        restart cut it before its answer came back (HAND_CUT), its row ended as it is asked, so it is told once. A line told
-        already (kept, a restart before its turn answered) is told as it was. The line is kept with the ask until that turn
-        ends, its files removed then; the answer filed in the day log as another assistant's is. Only to a session made for who
-        the calling session was made for: else HAND_CUT_HELD for one a restart cut, HAND_HELD for any other."""
+        """The hand's one turn in its room, alone: the ask's own line (HANDED) and the answer, or that none came in time, that it ended with
+        none, or why it did not reach that assistant (`r`; None: a restart cut it). The line is kept with the ask until that turn ends, so it
+        is told once, as it was. Only to a session made for who the calling session was made for: else HAND_CUT_HELD or HAND_HELD."""
         folder, row = self.state / "asks", self.ledger.inbound_get(f"{mid}.t") or {}
         kept = handoff.kept(folder, mid)
         who, made = str(kept.get("who") or words.OTHER_ASSISTANT), str(kept.get("made") or row.get("audience") or "")
@@ -2138,11 +2042,9 @@ class Yerkd:
                                        then=lambda *_: handoff.end(folder, mid)))
 
     async def rehand(self, room: str) -> None:
-        """Each ask of `room` a restart left open (an ask row from before this start), once, when the room's channel has been
-        recovered (the channel's room_back): one whose line its room was told and whose turn never answered: its reply in the
-        room, answered; asked twice already, abandoned; else told again. One whose answer its unit wrote meanwhile: told as it
-        would have been. One whose unit still runs (or with the list unreadable): watched again, its slot held, told when it
-        ends or once handoff.WAIT from the ask has passed. Else HAND_CUT, once. A file of state/asks no open row names goes."""
+        """Each ask of `room` a restart left open, once, when the room's channel has been recovered: one its room was told already is
+        answered when its reply is there, abandoned when asked twice, else told again; one whose answer its unit wrote meanwhile is
+        told; one whose unit still runs is watched again; else HAND_CUT, once. A file of state/asks no open row names goes."""
         folder, looked = self.state / "asks", False
         units: set[str] | None = set()
         for r in self.ledger.inbound_open(room):
@@ -2163,6 +2065,7 @@ class Yerkd:
                 continue
             if not looked:
                 units, looked = await self.hands.running(), True
+            # the list unreadable: taken as still running, and told once handoff.WAIT from the ask has passed
             if units is None or f"{handoff.UNIT}{mid}" in units:
                 self.handing.add(room)
                 self.later_on(self.handed(room, mid))
@@ -2176,10 +2079,9 @@ class Yerkd:
                     f.unlink()
 
     async def tool_attachments(self, room: str, message: str, name: str) -> dict[str, Any]:
-        """The `attachments` tool: the files an earlier Discord message carries saved again to the calling room's inbox by its
-        adapter's bot (files), so a room posts again, reads or attaches a file whose copy is gone (its outbox copy swept): the
-        message by its id (the room's own channel, then the one it watches) or its link (watch.message), or with `name` alone
-        the newest message this room posted a file of that name in (Ledger.posted). Free: no spend row."""
+        """The `attachments` tool: the files an earlier Discord message carries saved again to the calling room's inbox, so a room
+        uses a file whose copy is gone: the message by its id (the room's own channel, then the one it watches) or its link, or
+        with `name` alone the newest message this room posted a file of that name in (Ledger.posted)."""
         if room not in self.rooms:
             return {"ok": False, "error": words.ATTACH_NO_ROOM.format(room=room)}
         given, name = message.strip(), name.strip()
@@ -2204,11 +2106,9 @@ class Yerkd:
         return {"ok": True, "message": mid, "files": saved, "note": note, "next": words.ATTACH_NEXT}
 
     async def tool_github_state(self, room: str, branch_or_pr: str) -> dict[str, Any]:
-        """The `github_state` tool: a branch or a pull request of Yerk's own repository ([needs] repo, else the checkout's
-        origin) as GitHub has it now, read off the loop on the pipeline's token (github.look), from an owner's room only,
-        since the repository is the owner's and private; the token never in the result. A red head is read in the box CI's
-        records too, the folder [needs] ci_log names, and commits GitHub lacks in the box sync's log, [needs] sync_log.
-        Free: no spend row."""
+        """The `github_state` tool: a branch or a pull request of Yerk's own repository ([needs] repo, else the checkout's origin) as GitHub
+        has it now (github.look), from an owner's room only, since the repository is the owner's and private; the token never in the result. A
+        red head is read in the box CI's records too ([needs] ci_log), and commits GitHub lacks in the box sync's log ([needs] sync_log)."""
         if room not in self.rooms or not self.owner(room):
             return {"ok": False, "error": words.GITHUB_OWNER_ROOMS}
         if not (tok := await asyncio.to_thread(github.token, self.private)):
@@ -2221,10 +2121,9 @@ class Yerkd:
         return r
 
     async def tool_seen(self, room: str, path: str, text: str, shows: str) -> dict[str, Any]:
-        """The `seen` tool: what a room read on a picture it was sent, filed beside it (pictures.file) for its recall, in any
-        room (a person's: class room, memory.INBOXES). Only a picture in the calling room's own inbox, the header by code.
-        Nothing is written when a line of `text` or `shows` holds a key, a password or token line (doctor.SECRETS) or a saved
-        login's password or a saved card's number (doctor.kept): the answer names the line and its kind, never the value or the line."""
+        """The `seen` tool: what a room read on a picture in its own inbox, filed beside it for its recall (pictures.file), in any room.
+        Nothing is written when a line of `text` or `shows` holds a key, a password or token line (doctor.SECRETS), a saved login's
+        password or a saved card's number (doctor.kept): the answer names the line and its kind, never the value or the line."""
         p, inbox = Path(path).expanduser().resolve(), (self.state / "rooms" / room / "work" / "inbox").resolve()
         if (room not in self.rooms or p.parent.parent != inbox or not pictures.is_picture(p) or not p.is_file()
                 or nolink.linked(self.state / "rooms" / room, "work", "inbox")):     # an inbox through a link is none of the room's
@@ -2240,10 +2139,9 @@ class Yerkd:
         return {"ok": True, "file": str(out), "next": words.FILED_NEXT.format(clause=words.FILED_AT_MOST)}
 
     async def tool_zoom(self, room: str, path: str, x0: float, y0: float, x1: float, y1: float) -> dict[str, Any]:
-        """The `zoom` tool: a part of a picture in the calling room's own folders (may_send's rule, as render's), as fractions
-        of its width and height, made a PNG pictures.EDGE pixels on its long side by ffmpeg off the loop (pictures.zoom), in the room's
-        work/zoom/<the picture's folder's name: a message id for one sent>/, where no scan of the pictures sent looks and the
-        scratch sweep takes it. Free: no spend row."""
+        """The `zoom` tool: a part of a picture in the calling room's own folders, as fractions of its width and height, made a
+        PNG pictures.EDGE pixels on its long side (pictures.zoom), in the room's work/zoom/<the picture's folder's name>/, where
+        no scan of the pictures sent looks and the scratch sweep takes it."""
         p = Path(path).expanduser().resolve()
         if room not in self.rooms or not self.may_send(room, p):
             return {"ok": False, "error": words.ZOOM_NOT_HERE.format(name=p.name)}
@@ -2261,11 +2159,9 @@ class Yerkd:
         return r
 
     async def tool_form_file(self, room: str, path: str) -> dict[str, Any]:
-        """The `form_file` tool: a file of the calling room's work folder put, 0600, in its browser folder's uploads/ and
-        named as the room's own browser sees it (rooms.toml `browser_folder`), since a browser that sees that folder alone (a
-        container's) takes a form's file only from there and a room without a shell put none there (need 188). Read and
-        written part by part from the room's own folder (nolink): a link on the way refused, never followed. One already in
-        the browser folder is named, not copied; FORM_MOST at most."""
+        """The `form_file` tool: a file of the calling room's work folder put, 0600, in its browser folder's uploads/ and named as
+        the room's own browser sees it (rooms.toml `browser_folder`), since a browser that sees that folder alone takes a form's
+        file only from there. One already in the browser folder is named, not copied; FORM_MOST at most."""
         seen, own = str(self.room_confs.get(room, {}).get("browser_folder") or "").rstrip("/"), self.state / "rooms" / room
         if room not in self.rooms or not seen:
             return {"ok": False, "error": words.FORM_FILE_NO_BROWSER}
@@ -2276,6 +2172,7 @@ class Yerkd:
         parts = p.relative_to(base).parts
 
         def put() -> str:
+            # part by part from the room's own folder: a link on the way refused, never followed
             with nolink.Folder(base, *parts[:-1], make=False) as d:
                 flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK   # opened by open() itself, which closes it when a folder's
                 with open(nolink.plain(p.name), "rb", opener=lambda n, _: os.open(n, flags, dir_fd=d.fd)) as f:   # fd is refused
@@ -2299,11 +2196,9 @@ class Yerkd:
         return {"ok": True, "path": there, "line": words.FORM_FILE_PUT.format(name=p.name, path=there)}
 
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]:
-        """The `need` tool: what a room could not do, filed as one line (needs.file), folded into its own side's open need of
-        the same ability or riding one across the wall, and one line in the machine room while it is the owner's; a person's
-        room names only its own files (needs.foreign) and reads no path in a refusal (words.no_paths). An ask a built
-        ability or the box's lend list already meets (abilities.met, need 202's lesson) is filed nowhere: the room is told
-        what is there and how to use it, and one ledger line counts it."""
+        """The `need` tool: what a room could not do, filed as one line (needs.file), folded into its own side's open need of the same ability, and
+        one line in the machine room; a person's room names only its own files (needs.foreign) and reads no path in a refusal. An ask a built
+        ability or the box's lend list already meets (abilities.met) is filed nowhere: the room is told what is there and how to use it."""
         if not self.files_needs(room):                   # rooms.toml needs = false: nothing filed, nothing built
             return {"ok": False, "error": words.NEED_OFF}
         if room not in self.rooms:
@@ -2385,12 +2280,9 @@ class Yerkd:
         return texts.unfit(ti)                                # a number or an address each, a group two; a list's every text
 
     async def tool_text(self, room: str, to: str, text: str, many: list[dict[str, str]] | None = None) -> dict[str, Any]:
-        """The `text` tool: one text in the owner's name from the Mac (texts.send), from an owner's room only, and only
-        as the exact call the text-out gate showed the owner and released on their word, once (a hook that failed open sends
-        nothing); its outcome a gate row, the receipt after the hold, the word and the release. A list (`many`) is one such
-        call, shown whole and released by one word: each of its texts goes in its order with a receipt of its own, and the
-        first that does not go stops it, so nothing follows a text that failed or may have gone (texts.result). /stop, or yerkd's
-        own stop, ends a list after the text on its way."""
+        """The `text` tool: one text in the owner's name from the Mac (texts.send), from an owner's room only, and only as the exact call the text-out
+        gate showed the owner and released on their word, once; its outcome a gate row. A list (`many`) is one such call, each text with a receipt of
+        its own, in order: the first that does not go, a /stop or yerkd's own stop ends it, so nothing follows a text that failed or may have gone."""
         ti = {"to": to, "text": text, "many": many}
         if why := self.text_refusal(room, ti) if room in self.rooms else words.TEXT_OWNER_ROOMS:
             return {"ok": False, "maybe_sent": False, "error": words.TEXT_NOT_SENT.format(why=why)}
@@ -2422,10 +2314,9 @@ class Yerkd:
         return emails.checked(emails.normal(ti), lambda p: self.may_send(room, p))
 
     async def tool_email(self, room: str, ti: dict[str, Any]) -> dict[str, Any]:
-        """The `email` tool: one email in the owner's name from the owner's Gmail (emails.send), from an owner's room only, and only
-        as the exact call the email-out gate showed the owner and released on their word, its files' bytes too (read here once,
-        and those bytes sent: a file rewritten or swapped since is no released call), once (a hook that failed open sends
-        nothing); its outcome a gate row, the receipt after the hold, the word and the release."""
+        """The `email` tool: one email in the owner's name from the owner's Gmail (emails.send), from an owner's room only, and
+        only as the exact call the email-out gate showed the owner and released on their word, once, its files' bytes too (read
+        here once, and those bytes sent: a file rewritten or swapped since is no released call); its outcome a gate row."""
         c, parts, why = await asyncio.to_thread(self.email_check, room, ti)
         if why:
             return {"ok": False, "maybe_sent": False, "error": words.EMAIL_NOT_SENT.format(why=why)}
@@ -2456,10 +2347,9 @@ class Yerkd:
         return texts.way(self.conf, self.room_confs, self.state)
 
     def texting(self) -> list[Any]:
-        """[texting] mode dry or live: the read-only link to the Mac's bridge, the intake and, with a report room, the writer,
-        the check, the holds and the sender with its hands (texting/), to run as tasks. No table, mode off, a reply list that
-        does not load or no way to the bridge: none, so nothing connects or is written; a table set off drops, with a log line,
-        what a live run left to send."""
+        """[texting] mode dry or live: the read-only link to the Mac's bridge, the intake and, with a report room, the writer, the
+        check, the holds and the sender with its hands (texting/), to run as tasks. No table, mode off, a reply list that does not
+        load or no way to the bridge: none; a table set off drops, with a log line, what a live run left to send."""
         conf = dict(self.conf.get("texting") or {})
         if str(conf.get("mode") or "off") not in ("dry", "live"):
             if "texting" in self.conf and (left := tsender.switched_off(self.ledger)):
@@ -2503,10 +2393,9 @@ class Yerkd:
         return [link.start(), took.run(), wrote.run(), tcheck.Check(conf, wrote).run(), self.holds.run(), send.run()]
 
     def killed_told(self, room: str, sid: str) -> str:
-        """The one line that tells a room the kernel stopped processes of its own for memory: beside the next tool call of its bound
-        session to come back, so in the turn that ran them, or on its next message when no call came after, and never twice
-        (Groups.killed); "" with none, and for a copy's own call or prompt, which must not take it. Its shell saw only `Killed`, and a
-        room told nothing more starts the same run again. It names the line that was met: the room's own, or the one over all rooms."""
+        """The one line that tells a room the kernel stopped processes of its own for memory, "" with none: beside the next tool
+        call of its bound session to come back, or on its next message, once (Groups.killed), never for a copy's own call or
+        prompt, which must not take it. Its shell saw only `Killed`, and a room told nothing more starts the same run again."""
         n, own = self.groups.killed(room) if self.sessions.by_session(sid) == room else (0, False)
         if not n:
             return ""
@@ -2549,12 +2438,9 @@ class Yerkd:
             return ""
 
     async def texting_word(self, room: str, sender: str, text: str, ref: str | None, quoted: str = "", made: float | None = None) -> bool:
-        """Asked by the channel before a message in a room's own channel starts a turn: True, it was the owner's word on a
-        text card, or their yes or no to a Discord naming card (discord_answer), and is answered there. `quoted`: the words of
-        the card replied to, when it is Yerk's own post; a naming card no longer open (asked more than tdiscord.CARD_DAYS days
-        before this start, or before naming cards were kept in the ledger) is answered with one fixed line and starts no turn.
-        `made`: the message's own time on its channel (his said send counts only after the card showed). A word on a text card
-        is read only in an owner room with no people, as it stands now, whatever the card room was at the start."""
+        """Asked by the channel before a message in a room's own channel starts a turn: True, it was the owner's word on a text card, or their
+        yes or no to a Discord naming card (discord_answer), and is answered there. `quoted`: the words of the card replied to; `made`: the
+        message's own time (a said send counts only after the card showed). Read only in an owner room with no people, as it stands now."""
         if ref is not None and ref in self.discord_asked and room == self.discord_to and sender == "owner" and \
                 await self.discord_answer(ref, text):
             return True
@@ -2566,10 +2452,9 @@ class Yerkd:
             await self.holds.word(room, sender, text, ref, made)
 
     def discord_start(self) -> None:
-        """[texting.discord] (texting/discord.py): mode dry with a dm, a [texting] report room that is an owner room with no
-        people, and a Discord list that loads, makes the reader and names that room as the one its cards go to; else nothing of
-        Discord runs (live, a mode no one knows, no such room or a list that does not load: one log line). Texting's own start
-        never reads the Discord list."""
+        """[texting.discord]: mode dry with a dm, a [texting] report room that is an owner room with no people, and a Discord list
+        that loads, makes the reader and names that room as the one its cards go to; else nothing of Discord runs, and one log
+        line says why. Texting's own start never reads the Discord list."""
         conf = dict(self.conf.get("texting") or {})
         dm, line = tdiscord.settings(conf)
         report = str(conf.get("report") or "")
@@ -2604,11 +2489,9 @@ class Yerkd:
         return out
 
     async def discord_add(self, req: dict[str, Any]) -> dict[str, Any]:
-        """`yerk texting discord-add KEY --first NAME`, the id on its stdin (/control's `discord`): the conversation's name read
-        alone (--name-only) and ONE card in discord_to asking the owner whether it is NAME's (the Discord list's first for a key
-        on it, else the reply list's, which is read for that alone and never written), kept in memory and in the ledger
-        (naming_cards) until their reply to that card (discord_answer) or tdiscord.CARD_DAYS. Nothing is written to the Discord
-        list here."""
+        """`yerk texting discord-add KEY --first NAME`, the id on its stdin: the conversation's name read alone (--name-only) and
+        ONE card in discord_to asking the owner whether it is NAME's, kept in memory and in the ledger until their reply to that
+        card (discord_answer) or tdiscord.CARD_DAYS. Nothing is written to the Discord list here."""
         key, first, conv = str(req.get("key") or ""), " ".join(str(req.get("first") or "").split()), str(req.get("id") or "")
         if self.discord_reader is None:
             return {"ok": False, "line": words.DISCORD_OFF}
@@ -2625,6 +2508,7 @@ class Yerkd:
             who = await asyncio.to_thread(tpeople.load, tpeople.path(self.private, dict(self.conf.get("texting") or {})), False)
         except (OSError, ValueError):
             who = None
+        # the reply list is read for the first name alone, never written
         first = convs[key].first if key in convs else who.people[key].first if who is not None and key in who.people else first
         got = await self.discord_reader.read(conv, name_only=True)
         log.info("texting discord: %s, naming, %s", key, got.get("refused") or "read")
@@ -2673,10 +2557,9 @@ class Yerkd:
             log.info("texting: %s", await self.posted(room, line, "texting"))
 
     async def tool_texting(self, room: str, op: str, person: str = "", value: str = "", said: str = "") -> dict[str, Any]:
-        """The `texting` tool, in the [texting] report room only (another owner room is told which room; a person's room one
-        fixed line that names no room and is the same with texting on or off): `help`; a person's sheet, day or newest decision,
-        read (texting_read); or one change to their sheet or standing release (people.change), or a new person on the list
-        (people.add, then told to the running link and intake), only on the owner's own words of this turn (`said`, owner_said)."""
+        """The `texting` tool, in the [texting] report room only (another owner room is told which room; a person's room one fixed line, the same
+        with texting on or off): `help`; a person's sheet, day or newest decision (texting_read); or one change to their sheet or standing release
+        (people.change), or a new person on the list (people.add), only on the owner's own words of this turn (`said`, owner_said)."""
         conf = dict(self.conf.get("texting") or {})
         if room not in self.rooms or not self.owner(room):         # a person's room: one line, the same whatever the mode
             return {"ok": False, "line": words.TEXTING_ONLY}
@@ -2723,12 +2606,9 @@ class Yerkd:
         return await self.discord_read(c.key, c.ids[0]) if c is not None else "none"
 
     def said_yes(self, room: str, claimed: bool, said: str = "") -> bool:
-        """Whether a paid call past its limit has the owner's yes, the model's `owner_yes` (`claimed`) alone never being one: in a
-        turn of the owner's own (Room.owner_turn) that holds a message of theirs it is taken as given there. A turn that only Yerk
-        opened in their room (a job's result, a watch's finding, a note) holds none, so there the yes is tied to one on file: `said`,
-        three words or more, stands in a message the owner wrote in this room in the last 14 days (the day logs, role owner; spacing,
-        line breaks and case aside; of one edited since, as it reads now), and the log names that message. Else no: the tool answers
-        with its own line, the room asks, and the owner's answer opens a turn of theirs."""
+        """Whether a paid call past its limit has the owner's yes, the model's `owner_yes` (`claimed`) alone never being one: in a turn that holds a
+        message of the owner's it is taken as given there. In one only Yerk opened (a job's result, a watch's finding) `said`, three words or more,
+        must stand in a message the owner wrote in this room in the last 14 days, and the log names it. Else no, and the room asks."""
         if not claimed or not (turn := self.rooms[room].owner_turn()):
             return False
         if any(m.sender == "owner" for m in turn):
@@ -2747,22 +2627,19 @@ class Yerkd:
         return bool(by)
 
     def owner_said(self, room: str, said: str) -> Inbound | None:
-        """The owner's own message in `room`'s running turn holding `said` (spacing and case aside), read where said_in_turn
-        reads the turn: what a change the owner ordered carries. A person's message, one of an earlier turn, or under three words
-        (a scrap any message holds would carry any change): None. So is any message of a turn that is not the owner's own
-        (Room.owner_turn): the owner's message folded into a turn answering a person orders nothing in it."""
+        """The owner's own message in `room`'s running turn holding `said` (spacing and case aside): what a change the owner
+        ordered carries. A person's message, one of an earlier turn, one of a turn that is not the owner's own (Room.owner_turn),
+        or under three words (a scrap any message holds): None."""
         want = " ".join(said.split()).casefold()
         return next((m for m in self.rooms[room].owner_turn()
                      if len(want.split()) >= 3 and m.sender == "owner" and want in " ".join(m.text.split()).casefold()), None)
 
     async def tool_people(self, room: str, op: str, person: str = "", said: str = "", of: str = "") -> dict[str, Any]:
         """The `people` tool: who `room` answers besides the owner, with no op; on the owner's own words of this turn (`said`,
-        owner_said), one more from their next message on, a person who wrote in its own channel, by that message (`add`, the
-        adapter's author), a site that posts the room's person's words through a webhook on that channel, by a message the
-        webhook sent there (`site`, the adapter's site: answered as that person, never the owner, in a room that answers one),
-        or one so added no more (`drop`, by handle or id). `of`, another room by its name, from an owner's room alone
-        (elsewhere): that room's in place of `room`'s, its lines saying its name. Kept in the daemon's override over
-        rooms.toml, which is never written, and joined at each start (join_added, sites_on); never where rooms.toml's
+        owner_said), one more from their next message on, a person who wrote in its own channel, by that message (`add`), a site
+        that posts the person's words through a webhook on that channel, by a message the webhook sent (`site`), or one so added
+        no more (`drop`). `of`: another room by its name, from an owner's room alone (elsewhere). Kept in the daemon's override
+        over rooms.toml, which is never written, and joined at each start (join_added, sites_on); never where rooms.toml's
         `people` would be refused (unpeopled)."""
         there, op, given = of.strip().lstrip("#") or room, op.strip().lower(), person.strip()
         if there != room and (why := self.elsewhere(room, there)):
@@ -2862,10 +2739,9 @@ class Yerkd:
             hear(room, self.sites_on(room))
 
     def join_added(self, room: str, start: bool = False) -> None:
-        """The people the owner had `room` answer by asking (tool_people), joined to rooms.toml's in its conf: at the start, and
-        after each change. None on a room that can answer no one but the owner now (unpeopled: rooms.toml changed since) and no
-        [watch] assistant, each said in the log; the file keeps them for the owner's next word. A change goes on record before
-        the conf answers it (memory.heard_now, D4); at the `start` the start's own comparison, after its joins, puts it there."""
+        """The people the owner had `room` answer by asking (tool_people), joined to rooms.toml's in its conf, at the `start` and
+        after each change. None on a room that can answer no one but the owner now (unpeopled) and no [watch] assistant, each said
+        in the log; the file keeps them. A change goes on record before the conf answers it (memory.heard_now)."""
         ids, conf, why = [int(p["id"]) for p in added(self.state, room)], self.room_confs[room], self.unpeopled(room)
         new = joined(room, self.listed[room], self.state, self.conf, why)
         try:
@@ -2880,27 +2756,20 @@ class Yerkd:
             log.warning("people: room %s answers %s no more: [watch] assistants lists them", room, ", ".join(map(str, gone)))
 
     def voice_of(self, room: str, path: str) -> tuple[str, str]:
-        """A new room's voice (tool_new_room): (the text of the file at `path`, read once through no link, ""), or ("", why not):
-        a path holding a `..` part as written (read lexically it names another file than the room's shell reads there);
-        outside the folders the calling room writes itself, its work folder and its shell sandbox's allowWrite folders (each
-        of those only when it neither holds nor sits in a Yerk folder or an account's: the owner's memory and other rooms'
-        files never reach a room another person reads; its layer and its `read` folders it reads and never writes, so no
-        voice comes from them), a hidden name below that folder (a tool's login: .ssh, .env), a secret (secrets_at) or a text
-        of a secret's shape (doctor.first_secret), not a file of text, or past the room_voice budget. Each of those folders
-        is resolved once (the owner's own setting may pass through a link above it), and the path is matched to it as written
-        or as resolved; the file is then opened from the root of the disk, part by part with no link anywhere on the way, that
-        folder's own parts included (nolink.pinned from "/"): a link, or a folder swapped for one after the resolve, is
-        refused even when it points inside the room's own folders. A relative path is from the work folder, as the room's own
-        shell has it."""
+        """A new room's voice (tool_new_room): (the text of the file at `path`, read once through no link, ""), or ("", why not): not
+        under a folder the calling room writes itself (its work folder, its sandbox's allowWrite), a hidden name there, a secret or a
+        text of a secret's shape, no file of text, or past the room_voice budget. A relative path is from the work folder."""
         conf, written, (folders, files) = self.room_confs[room], self.state / "rooms" / room / "work", self.secrets_at()
         work, yerk = written.resolve(), [self.private.resolve(), self.state.resolve(), *(a.config_dir.expanduser().resolve() for a in self.accounts)]
         box = s if isinstance(s := conf.get("sandbox"), dict) else {}     # a shell room's sandbox table, as Claude Code takes it
         fs = got if isinstance(got := box.get("filesystem"), dict) else {}
         given = [written / Path(w[1:] if w.startswith("//") else w).expanduser() for w in fs.get("allowWrite") or [] if isinstance(w, str)]
+        # none that holds or sits in a Yerk folder or an account's: the owner's memory and other rooms' files never reach a room another
+        # person reads
         roots = [(written, work), *((g, r) for g, r in ((g, g.resolve()) for g in given)      # each resolved once, as written beside it
                                     if not any(y.is_relative_to(r) or r.is_relative_to(y) for y in yerk))]
         p = written / Path(path).expanduser()     # as written: no `..` read lexically, no link resolved
-        if ".." in Path(path).parts:
+        if ".." in Path(path).parts:  # read lexically it names another file than the room's shell reads there
             return "", words.NEW_ROOM_VOICE_BACK.format(name=p.name)
         under, parts = next(((r, p.relative_to(x).parts) for g, r in roots for x in (g, r) if p.is_relative_to(x)), (None, ()))
         real = under.joinpath(*parts) if under else p
@@ -2931,18 +2800,9 @@ class Yerkd:
 
     async def tool_new_room(self, room: str, name: str, person: str, voice: str, who: str, said: str, like: str = "",
                             standing: str = "") -> dict[str, Any]:
-        """The `new_room` tool (need 170): a person's room made from an owner room, on the owner's own words of this turn
-        (owner_said), by `yerk room add`'s own road with no chat moved in (move.add: a channel of its own with the person let
-        in, the layer written from the person template with the voice, never copied from the room it is made like, the block
-        loaded and through the people guard before anything is written; no test webhook; like a room whose shell is trusted,
-        with that room's tools and its own sandbox table, need 214: move.as_like), then served at once with nothing
-        restarted, or left to setup's restart where only one serves it (serve_made). A name already a room or a layer, or one a
-        room had before, a person not a Discord user id, a voice voice_of refuses, a `who` not one sentence of three words or
-        more, or a `like` that is no person room on Discord: refused, and nothing made. One call at a time, setup's switch
-        waiting too (rooms_lock), so a second reads the first one's block. With no words of the owner's this turn, made on their
-        standing word for `like` alone (need 195: each room made ahead of its person took their words, and its jobs' word one
-        more line once it was served), for the owner alone, MAKES_A_DAY a day (on_word); `standing` on or off keeps or takes
-        back that word (makes_word)."""
+        """The `new_room` tool: a person's room made from an owner room by `yerk room add`'s own road with no chat moved in (new_room), and
+        served at once where it can be, on the owner's own words of this turn (owner_said), or with none on their standing word for `like`,
+        MAKES_A_DAY a day (on_word); `standing` on or off keeps or takes back that word (makes_word). One call at a time (rooms_lock)."""
         if not self.owner(room) or room not in self.rooms:
             return {"ok": False, "line": words.NEW_ROOM_OWNER_ONLY}
         if standing.strip():
@@ -3017,11 +2877,9 @@ class Yerkd:
         return got
 
     async def new_room(self, room: str, name: str, person: str, voice: str, who: str, like: str, word: bool = False) -> dict[str, Any]:
-        """tool_new_room's own steps, under rooms_lock; a name Yerk writes a folder of in the private folder is never taken, nor one a
-        room had before: its folder, with that person's uploads, sign-ins and added people, or its session, would be the new person's.
-        `word`: made on the owner's standing word (made_on). Made, the room is served at once, with nothing restarted (serve_made):
-        setup's restart serves it only where a room with a wall is in a reply or its serving failed, its line saying which, and a
-        block a start would refuse is put back with nothing restarted."""
+        """tool_new_room's own steps, under rooms_lock: the name, the person, the voice, `who` and `like` judged, the room made (move.add) and
+        served at once (serve_made), a block a start would refuse put back with nothing restarted. A name a room had before is never taken:
+        its folder, with that person's uploads and sign-ins, would be the new person's. `word`: made on the owner's standing word."""
         n, pid, who = name.strip().lower().removesuffix("-on-yerk"), discord_id(person.strip().strip("<@!>")), " ".join(who.split())
         rs = rooms(self.private, own=True)
         if not logins.NAME.fullmatch(n) or f"{n}-on-yerk" in rs or n in move.OWN_NAMES or (self.private / n).exists():
@@ -3064,16 +2922,15 @@ class Yerkd:
         return await to_end(self.serve_made(room, like, change, cid, word, trusted(rs[like])))
 
     async def serve_made(self, room: str, like: str, change: dict[str, Any], channel: str, word: bool, tools: bool = False) -> dict[str, Any]:
-        """new_room's last step, on a task of its own that no cancel of the call reaches (to_end): the room `change` added served at
-        once (serve_new), or, where only a restart serves it, setup's restart as any change takes, its reason said first. One a
-        start would refuse is put back with nothing restarted: its own block and folder, never a reminder or a setting another call
-        wrote meanwhile, and its channel while nobody has written in it (setup.put_back); the line says what became of it.
-        `tools`: made like a room whose shell is trusted, so with that room's tools and sandbox table, which its line says."""
+        """new_room's last step, on a task of its own that no cancel of the call reaches: the room `change` added served at once (serve_new), or,
+        where only a restart serves it, setup's restart, its reason said first. One a start would refuse is put back with nothing restarted, its
+        channel too while nobody has written in it (setup.put_back). `tools`: made like a room whose shell is trusted, which its line says."""
         name = str(change["name"])
         self.made.add(name)
         what, why = await self.serve_new(name)
         if what == "refused":
             self.made.discard(name)
+            # its own block and folder alone, never a reminder or a setting another call wrote meanwhile
             back, line = {**change, "texts": {"rooms.toml": change["texts"]["rooms.toml"]}}, words.NEW_ROOM_REFUSED
             log.warning("new room %s: put back, a start would refuse it: %s", name, why)
             gone: dict[str, str] = {}
@@ -3093,16 +2950,9 @@ class Yerkd:
         return {"ok": True, "line": "\n".join(x for x in (line + jobs, why, later) if x)}
 
     async def tool_config(self, room: str, kind: str, to: str = "", name: str = "", file: str = "", hook: str = "", said: str = "") -> dict[str, Any]:
-        """The `config` tool: an owner room changes Yerk's own settings on the owner's own words of this turn (owner_said), one
-        named change at a time under rooms_lock: a test sender added to yerkd.toml's [discord] test_senders and to the running
-        channel's set at once, from a file of the room's work folder or a key the secrets folder keeps (test-sender-add),
-        taken out (test-sender-remove), or made on a room's channel first (test-sender-make); a key moved from the work
-        folder into the secrets folder (key-put); setup's restart, its outcome said in this room after it (restart). A
-        refusal writes nothing anywhere, a write that fails among them. The answer, the log line and the ledger row (gate config)
-        hold no address, token or key; the row's decision is done, refused, made (a webhook made and kept whose add was refused)
-        or left (what the call could not take back, said in its line with the one way to take it back), and the answer's ok is
-        true for done and made alone. Past the caller's checks the call runs on a task of its own that the call's cancel never
-        reaches (config_run): a cancelled call still ends in its row."""
+        """The `config` tool: an owner room changes Yerk's own settings on the owner's own words of this turn, one named change at a time
+        (configure): a test sender added, taken out or made, a key moved into the secrets folder, or setup's restart. The answer's ok is true
+        for done and for made (a webhook made and kept whose add was refused); its line, the log and the row hold no address, token or key."""
         kind = kind.strip().lower()
         ok: bool | str                       # True done, False refused, "made": a webhook made and kept, its add refused; "left"
         rule, word = kind if kind in CONFIG_KINDS else "unknown", False     # word: no words, a room made on the standing word's sender
@@ -3113,6 +2963,7 @@ class Yerkd:
         elif rule == "unknown":
             ok, line, what = False, words.CONFIG_KINDS, ""
         else:                                # the rest on its own task, shielded from this call's cancel: it ends in its row
+            # a task of its own, which the call's cancel never reaches: a cancelled call still ends in its row
             task = asyncio.get_running_loop().create_task(self.config_run(room, kind, to.strip(), name.strip(), file.strip(), hook.strip(), word))
             self.configs.add(task)
             task.add_done_callback(self.config_ended)
@@ -3120,11 +2971,9 @@ class Yerkd:
         return self.config_said(room, rule, ok, line, what)
 
     async def config_run(self, room: str, kind: str, to: str, name: str, file: str, hook: str, word: bool = False) -> dict[str, Any]:
-        """tool_config past the caller's checks, on a task of its own that the call's cancel (the MCP client's
-        notifications/cancelled) never reaches: rooms_lock, configure, the row and the log line, so a cancelled call ends as it
-        would have, holding the lock until its last write ends and a second call waiting for it. Only yerkd's own stop past
-        its cap cancels it (configs_end): its row then says what it reached (CUT), a write in flight run to its end first.
-        `word`: the one test sender of a room made on the owner's standing word, its entry taken first (sender_word)."""
+        """tool_config past the caller's checks, on a task of its own: rooms_lock, configure, the row and the log line, so a cancelled call ends as
+        it would have, holding the lock until its last write ends. Only yerkd's own stop past its cap cancels it (configs_end): its row then says
+        what it reached (CUT). `word`: the one test sender of a room made on the owner's standing word, its entry taken first (sender_word)."""
         CUT.set((False, words.CONFIG_STOPPED, ""))
         try:
             async with self.rooms_lock:          # new_room's and setup's lock: one change of Yerk's own files at a time
@@ -3255,14 +3104,13 @@ class Yerkd:
         await self.link.client.http.request(discord.http.Route("DELETE", "/webhooks/{webhook_id}", webhook_id=wid))
 
     async def webhook_make(self, cid: int, *, name: str) -> dict[str, Any]:
-        """A webhook named `name` made by the bot on channel `cid` with ONE request, never sent again: a POST on the channel's
-        webhooks with the bot's own token, 10 s, no redirect followed. The bot's own client sends a POST again after a 5xx or
-        a dropped link, so a try Discord made one on whose answer was lost would sit beside the next try's answer, a no after
-        it read as nothing made. An answer outside the 200s raises WebhookNo with its status alone: no text, no token."""
+        """A webhook named `name` made by the bot on channel `cid` with ONE request, 10 s, no redirect followed. An answer outside
+        the 200s raises WebhookNo with its status alone: no text, no token."""
         import aiohttp
         import discord
         http = self.link.client.http
         head = {"Authorization": f"Bot {http.token}", "User-Agent": http.user_agent}
+        # never the bot's own client, which sends a POST again after a 5xx or a dropped link: a try whose answer was lost may have made one
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s, \
                 s.post(f"{discord.http.Route.BASE}/channels/{cid}/webhooks", json={"name": name}, headers=head, allow_redirects=False) as r:
             if not 200 <= r.status < 300:
@@ -3270,12 +3118,9 @@ class Yerkd:
             return dict(await r.json())
 
     def senders_write(self, wid: str, add: bool) -> str:
-        """yerkd.toml's [discord] test_senders with id `wid` added or taken out by its own one line (setup.senders): a 0600 copy
-        of the file as it was in the private folder's backups/ first, then the file written through write_private with its own
-        mode, read back, and put back as it was, refused, when it does not read or anything in it but that array moved. Its
-        bytes as they are, read and written with no line ending changed. A refusal leaves nothing of the call: a put back, or a
-        write that fails, takes the call's backup out, and backups/ when the call made it; a put back that fails keeps it. ""
-        when written, else why not; an id there already to add, or not there to take out, is refused."""
+        """yerkd.toml's [discord] test_senders with id `wid` added or taken out by its own one line (setup.senders): a 0600 copy in the
+        private folder's backups/ first, then the file written, read back, and put back as it was when it does not read or anything in it but
+        that array moved. "" when written, else why not; a refusal leaves nothing of the call, but a put back that fails keeps the copy."""
         p, folder = self.private / "yerkd.toml", self.private / "backups"
         try:
             raw = p.read_bytes()
@@ -3322,15 +3167,11 @@ class Yerkd:
         return why
 
     async def sender_make(self, to: str, name: str) -> tuple[bool | str, str, str]:
-        """test-sender-make, each step its own: the secrets folder's `name`.webhook reserved first (O_EXCL, O_NOFOLLOW, 0600,
-        empty: one there already, or any error, refuses with nothing made); then a webhook named `name` made by the bot in one
-        request (webhook_make) on room `to`'s Discord channel (a make that fails takes the reservation back; one whose answer holds no id or
-        token is taken back by its id); then its address written into the reservation, the one open of that file in the call,
-        while it is still that file, empty, 0600 and its one link (a write that fails takes the reservation back, a name
-        another took or changed meanwhile is left as it is, and either takes the webhook back on its own address); then added
-        as test-sender-add adds one. An add refused after the make is no refused call: "made", the webhook and its key kept
-        and said. A webhook that could not be taken back is "left", never refused: said, with the one way to remove it.
-        Discord's refusal for want of Manage Webhooks names that permission."""
+        """test-sender-make, each step its own: the secrets folder's `name`.webhook reserved first, empty; a webhook named `name`
+        made by the bot on room `to`'s Discord channel; its address written into the reservation; then added as test-sender-add
+        adds one. A step that fails takes back what the ones before it made. An add refused after the make is "made", the webhook
+        and its key kept and said; a webhook that could not be taken back is "left", never refused: said, with the one way to
+        remove it."""
         try:
             conf = (load_toml(self.private / "rooms.toml").get("rooms") or {}).get(to)
         except (OSError, ValueError):
@@ -3399,10 +3240,9 @@ class Yerkd:
         return "left" if ok == "left" else "made", line + "\n" + words.CONFIG_ADD_LATER.format(name=name), f"{key}, {what}"
 
     def work_file(self, room: str, file: str, most: int) -> tuple[bytes, tuple[str, ...], str]:
-        """A file of `room`'s own work folder for the config tool: (its bytes, its parts below the folder, ""), the path matched
-        to the folder as written or resolved, then read through no link anywhere below it (workers.own_file); or (b"", (), why
-        not): outside the folder or holding `..`; no regular file of bytes reached so (a link that leads out, or any link);
-        past `most` bytes."""
+        """A file of `room`'s own work folder for the config tool: (its bytes, its parts below the folder, ""), read through no
+        link anywhere below it (workers.own_file); or (b"", (), why not): outside the folder or holding `..`, no regular file
+        reached so, or past `most` bytes."""
         written = self.state / "rooms" / room / "work"
         work, p = written.resolve(), written / Path(file).expanduser()       # an absolute path stands as it is
         parts = next((p.relative_to(x).parts for x in (written, work) if p.is_relative_to(x)), ())
@@ -3413,10 +3253,9 @@ class Yerkd:
         return (b"", (), words.CONFIG_FILE_SIZE.format(most=most)) if len(got) > most else (got, parts, "")
 
     def key_put(self, room: str, name: str, file: str) -> tuple[bool | str, str, str]:
-        """key-put: the file at `file` in `room`'s work folder (work_file, KEY_MOST bytes at most) moved into the private secrets
-        folder as key `name` (O_EXCL, 0600), read back equal by SHA-256, then the work folder's file removed through no link.
-        A name there already is refused, and so is the name of any of the install's own key files (secrets_at), whatever its
-        spelling (case, dots, hyphens and underscores aside). Its next call reads it."""
+        """key-put: the file at `file` in `room`'s work folder (work_file) moved into the private secrets folder as key `name`
+        (O_EXCL, 0600), read back equal by SHA-256, then the work folder's file removed through no link. A name there already is
+        refused, and so is the name of any of the install's own key files (secrets_at), whatever its spelling."""
         if not logins.NAME.fullmatch(name):
             return False, words.CONFIG_NAME, ""
         if re.sub(r"[^0-9a-z]", "", name) in {re.sub(r"[^0-9a-z]", "", f.name.casefold()) for f in self.secrets_at()[1]}:
@@ -3463,9 +3302,8 @@ class Yerkd:
 
     async def say_told(self, wait: float = 120.0, every: float = 2.0) -> None:
         """setup.restart's lines for a change the config tool asked (setup.told), each said in the room that asked when that room
-        is the owner's at this start, else in the machine room when it is the owner's, else in the log alone: never in a room
-        with people, whatever the room was when the change was asked. Then the file removed: once no change waits for the
-        restart that started this yerkd, which keeps its line before that change leaves the list, `wait` s at most."""
+        is the owner's at this start, else in the machine room when it is the owner's, else in the log alone: never in a room with
+        people. Then the file removed, once no change waits for the restart that started this yerkd, `wait` s at most."""
         end = time.monotonic() + wait
         while setup.waits(self.state).get("changes") and time.monotonic() < end:
             await asyncio.sleep(every)
@@ -3511,10 +3349,9 @@ class Yerkd:
                                                                                             (start + timedelta(days=1)).timestamp())]}
 
     async def tool_texts(self, room: str, limit: int = 0, who: str = "", since: Any = "", until: Any = "") -> dict[str, Any]:
-        """The `texts` tool: the owner's recent texts, read from the Mac's Messages database (inbox.read), from an owner's
-        room only. With the Mac awake the copy on the box is refreshed first and the answer is live; with it asleep the
-        answer is the last copy and says that copy's time, so a stale answer is never passed off as a fresh one. Narrowed
-        to one person (`who`) or to a time (`since`, `until`), it is texts_of's."""
+        """The `texts` tool: the owner's recent texts, read from the Mac's Messages database (inbox.read), from an owner's room
+        only: with the Mac awake live, with it asleep the last copy on the box, which says that copy's time, so a stale answer is
+        never passed off as a fresh one. Narrowed to one person (`who`) or to a time (`since`, `until`), it is texts_of's."""
         if not self.owner(room) or room not in self.rooms:
             return {"ok": False, "error": words.TEXTS_OWNER_ROOMS}
         if not (host := self.mac_host()):
@@ -3532,12 +3369,9 @@ class Yerkd:
         return {"ok": True, "awake": awake, "at": at, "as_of": note, "messages": copy["messages"][:n]}
 
     async def texts_of(self, room: str, host: str, n: int, who: str, since: Any, until: Any) -> dict[str, Any]:
-        """tool_texts narrowed to one person (`who`, a number or an address: inbox.person) or to a time (`since` and
-        `until`, in the owner's zone: inbox.moment): the newest `n` of those, read on the Mac for them alone (inbox.where),
-        since the newest of everyone together is a list one busy thread fills; one more is asked for, so `more` says an
-        older one matches too. With the Mac away they are cut out of the last copy (inbox.kept), and `as_of` says where
-        that copy ends when it may be too short to hold them (inbox.stops), so none found there is never told as none
-        sent. A `who` that is no number or address, or a time that is none, is refused before anything is read."""
+        """tool_texts narrowed to one person (`who`, a number or an address) or to a time (`since` and `until`, in the owner's zone):
+        the newest `n` of those, read on the Mac for them alone (inbox.where), since the newest of everyone together is a list one busy
+        thread fills; `more` says an older one matches too. With the Mac away they are cut out of the last copy (inbox.kept)."""
         key, span = inbox.person(who), list[float]()          # "" with no person named: a time alone narrows it
         if who.strip() and not key:
             return {"ok": False, "error": words.TEXT_NO_HANDLE.format(given=words.line(words.no_paths(who), 60))}
@@ -3556,6 +3390,7 @@ class Yerkd:
             found, at = inbox.kept(copy["messages"], key, start, end), float(copy.get("at") or 0.0)
             note = words.TEXTS_FROM_COPY.format(when=words.since(max(0.0, time.time() - at)))
             if oldest := inbox.stops(copy["messages"], start):
+                # the copy may be too short to hold them: none found there is never told as none sent
                 note += words.TEXTS_COPY_STOPS.format(n=inbox.LIMIT, when=words.since(max(0.0, time.time() - oldest)))
         log.info("texts: %s, %s, narrowed, %d message(s)", room, "live" if awake else "from the copy", len(found[:n]))
         return {"ok": True, "awake": awake, "at": at, "as_of": note, "messages": found[:n], **({"more": True} if len(found) > n else {})}
@@ -3577,10 +3412,9 @@ class Yerkd:
         return next((w for p in paths if (w := deletes.why(p, own, Path.home(), mounted, self.keep))), "" if paths else words.DELETE_NO_PATHS)
 
     async def tool_delete(self, room: str, paths: list[str]) -> dict[str, Any]:
-        """The `delete` tool: whole paths outside the room's work folder deleted for good by the daemon (deletes.run), whose
-        shell is not the room's sandbox, from an owner's room only: at once in a room whose list drops the delete-outside rule
-        (its gates_off), what delete_refusal names still refused; else only as the exact call that gate showed the owner and
-        released on their word, once (a hook that failed open deletes nothing); its outcome a gate row."""
+        """The `delete` tool: whole paths outside the room's work folder deleted for good by the daemon (deletes.run), from an owner's
+        room only: at once in a room whose list drops the delete-outside rule (its gates_off), what delete_refusal names still refused;
+        else only as the exact call that gate showed the owner and released on their word, once; its outcome a gate row."""
         if why := self.delete_refusal(room, paths) if room in self.rooms else words.DELETE_OWNER_ROOMS:
             return {"ok": False, "error": words.NOT_DELETED.format(why=why)}
         if "delete-outside" in self.room_gates.get(room, self.gates).external:        # kept: the call the gate released, once
@@ -3596,13 +3430,9 @@ class Yerkd:
         return r
 
     async def pictures(self, req: dict[str, Any]) -> dict[str, Any]:
-        """`yerk pictures backfill ROOM`: the owner room's pictures with no sidecar (at most `limit`), BATCH to a Yerk worker on the
-        room's own account and model unless the command names others (pictures.RUNS_ON), one batch at a time (pictures_done
-        starts the next), so the account's other workers wait for one batch at most. A model off the install's list is refused
-        here, an alias made its full id as a booked job's is; an account or a level Workers.start refuses; either way nothing
-        starts and the room holds no chain. The card is in the machine room, the worker's folder bound to the room's work
-        folder. `root`: the pictures under a folder the room lists (`read` or `also`, pictures.root_of), each sidecar beside its
-        picture; no bind."""
+        """`yerk pictures backfill ROOM`: the owner room's pictures with no sidecar (at most `limit`), BATCH to a worker on the room's own account and
+        model unless the command names others (pictures.RUNS_ON), one batch at a time (pictures_done starts the next), so the account's other workers
+        wait for one batch at most. `root`: the pictures under a folder the room lists (`read` or `also`), each sidecar beside its picture."""
         room = str(req.get("room") or "")
         if room not in self.rooms or not self.owner(room):
             return {"ok": False, "error": words.PICTURES_PERSON.format(room=room)}
@@ -3681,21 +3511,16 @@ class Yerkd:
         return words.LINE_NOT_POSTED.format(what=what, why=why)
 
     async def need_build(self, req: dict[str, Any], hand: bool = False) -> dict[str, Any]:
-        """`yerk needs build DAY N`: the need's brief (needs.brief) to a builder worker on [needs] account, else [curate]
-        account, else the workers' own pick, its card in the machine room. One builder a need: the need is claimed under the
-        lock, so only one filed, queued, held or stuck starts one (the pipeline's road from there, pipeline.py); one held as a test
-        sender's message filed it (needs.HELD) only on the hand road, so no road of the pipeline's ever starts it. A builder that
-        cannot start holds the need with why under [needs] auto, as a fix's or a read's does; on the hand road it is filed. The
-        hand road (`hand`) is never held, so its builder starts past the machine's hold as a start given `now` does. Its claim of
-        a turned-down rider whose need is on file takes it back to riding it instead (needs.back, need_back's rule): no builder.
-        A builder whose launch was held as its account rests by then (Pipeline.launched, which put the need back) waits, as one
-        with no account; the hand road's is never held so (its spec says `hand`)."""
+        """`yerk needs build DAY N`: the need's brief (needs.brief) to a builder worker, its card in the machine room. The need is claimed under the
+        lock, so only one filed, queued, held or stuck starts one. The hand road (`hand`) starts past the machine's hold; a turned-down rider whose
+        need is on file goes back to riding it instead. A builder that cannot start holds the need with why under [needs] auto."""
         day, n = str(req.get("day") or ""), int(req.get("n") or 0)
         if (acct := self.pipeline.account() if hand else await self.pipeline.spare("build")) is None:
             return {"ok": False, "waits": True, "error": words.NEED_NO_ACCOUNT, "day": day, "n": n}   # nothing claimed: it waits
         if needs.refused(got := await asyncio.to_thread(needs.update, self.memory, self.state, day, n, lambda r, rows: (
                          r.get("state") == needs.DOWN and needs.back(r, rows)) or {"state": "building", "worker": "", "fixes": 0},
                          lambda r: r.get("state", "filed") in ("filed", "queued", "held", "stuck", *(needs.DOWN,) * hand)
+                         # one held as a test sender's message filed it (needs.HELD): never by any road of the pipeline's
                          and (hand or not (r.get("state") == "held" and r.get("held_by"))))):   # a test sender's: by hand alone
             return got                                   # the store cannot be read: nothing claimed, nothing started
         if got is None:
@@ -3725,10 +3550,9 @@ class Yerkd:
         return {**out, "day": day, "n": n}
 
     async def need_down(self, day: str, n: int, why: str = "", by: str = "") -> dict[str, Any]:
-        """A need turned down on the owner's word (turn_down, `yerk needs decline`; need 201: a builder the owner stopped was
-        read as a failed build and started again): declined first (needs.turn_down), so the end of the worker it had acts for
-        nothing, then that worker, or its rehearsal, stopped, one line in the machine room, and the next queued need starts. A need merged,
-        deploying or live is a revert's to take out, never a turn-down's."""
+        """A need turned down on the owner's word (turn_down, `yerk needs decline`): declined first (needs.turn_down), so the end
+        of the worker it had acts for nothing, then that worker, or its rehearsal, stopped, one line in the machine room, and the
+        next queued need starts. A need merged, deploying or live is a revert's to take out, never a turn-down's."""
         got, was = await asyncio.to_thread(needs.turn_down, self.memory, self.state, day, n,
                                            {"why": words.line(why, 160), "by": by, "down_at": round(time.time(), 3)})
         if needs.refused(got):
@@ -3751,10 +3575,9 @@ class Yerkd:
         return {"ok": True, "line": line}
 
     async def need_back(self, day: str, n: int, by: str = "") -> dict[str, Any]:
-        """A turn-down taken back on the owner's word: queued under [needs] auto, so the queue starts its builder in its turn,
-        else filed for `yerk needs build`, its failed builds counted from none again; one line in the machine room. A rider
-        (`rides`) whose need is on file, which can still go live in any state, rides it again in the same step: never built
-        by itself, live with it (Pipeline.riders); one whose need left the store, which never goes live, is a need of its own."""
+        """A turn-down taken back on the owner's word: queued under [needs] auto, else filed for `yerk needs build`, its failed
+        builds counted from none again; one line in the machine room. A rider (`rides`) whose need is on file rides it again in
+        the same step, never built by itself; one whose need left the store is a need of its own."""
         auto = self.pipeline.auto()
 
         def back(r: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:   # a rider whose need is on file: needs.back
@@ -3780,16 +3603,9 @@ class Yerkd:
         return line
 
     async def worker_limit(self, row: dict[str, Any], end: dict[str, Any]) -> bool:
-        """Any worker but a need's (need_built rests that, Pipeline.rested) that died on its account's limit (workers.limit): the
-        account rests for the model as a need's does (workers.rested), and for every model too on a week's limit (`seven_day`: the
-        account's whole week). A room's own worker (or a room with people's) dead within workers.EARLY of its launch with no tool
-        call, on no account its caller named ([workers] account, the start's own `asked`), not started by hand (`hand`) and no
-        retry itself (`again`) and with a card (one started with none, workers.uncarded, ends there: its room waits on its id and
-        reads how it ended), starts once more where a start goes now: another account free for its model, else its room's
-        rooms.toml model when another and free (room.py's _fall_back), a room with people its own model alone. Its room hears one
-        line (an owner room the model, the account and the reset; any other room neither, as MOVED_ON) and the start answered,
-        True: no relay. Every other end goes on to the next hook and the relay as before (False), with that line first when no
-        account was free or the start failed."""
+        """Any worker but a need's that died on its account's limit (workers.limit): the account rests (workers.rested), for every model on a week's
+        limit. A room's own worker that died within workers.EARLY of its launch with no tool call, on no account its caller named and no retry
+        itself, starts once more where a start goes now, its room told in one line: True, no relay. Any other end goes on to the relay."""
         if self.workers.needy(row):
             return False
         c, f, now, wid = self.workers.cooldowns, self.failures, self.workers.clock(), str(row["id"])
@@ -3922,10 +3738,9 @@ class Yerkd:
         return book
 
     async def tool_recall(self, room: str, query: str, k: int, since: str = "", until: str = "") -> dict[str, Any]:
-        """Off the loop: the index is yerk-index's file, read here, never built here (L47). The first
-        recall in a room while yerk-index runs without a provider key tells the room so, once. A superseded
-        line never comes above its replacement (memory.live_first). `since` and `until`: a range of days (memory.recall); one that
-        reaches past today (due.ahead) also returns what is due in it, `due_line` and `due` before the hits, the hits as they were."""
+        """The `recall` tool, off the loop: the index is yerk-index's file, read here, never built here. The first recall in a room
+        while yerk-index runs without a provider key tells the room so, once. `since` and `until`: a range of days (memory.recall); one
+        that reaches past today (due.ahead) also returns what is due in it, `due_line` and `due`, before the hits."""
         def find() -> tuple[dict[str, Any], list[dict[str, Any]] | None]:
             r, s, now = self.search(room, query, k, since=since, until=until), self.scoped.get(room, self.memory), datetime.now(self.memory.tz)
             if not (r["ok"] and due.ahead(since, until, memory.local_day(s, now))):
@@ -4031,16 +3846,9 @@ class Yerkd:
         return {**r, "next": words.FILED_NEXT.format(clause=words.FILED_AT_MOST)} if r["ok"] else r
 
     async def tool_rule(self, room: str, text: str, job: str, triggers: list[str] | None = None, older: list[str] | None = None) -> dict[str, Any]:
-        """`remember` with a `job`: an owner's room files how it is done from now on (memory.rule) for every room, fitted under
-        the rules part's budget; one with no room even with no examples is filed as a topic rule in rules-topics.md and said
-        (`topic`: the reply's clause and one machine-room notice, each naming the words it loads on: `triggers`, when given).
-        Turned back first, nothing written: a line out of the prompting guide's shape or missing one of the six parts (memory.unshaped,
-        shape.parts: a line of another job it clashes with stays open settled kept), then one with live lines of other jobs on the
-        same thing (curate.same) until `older` settles each (curate.settled); `older` also names an old example dropped
-        (curate.dropped). Each verdict is a line in the room's day log; a line superseded in the rules file or the topic rules is
-        marked by the new one, and one in a rulebook, persona or voice file, which no room changes, is one notice in the machine
-        room for whoever keeps that file. The store as same() and the try read it (memory.looked) goes to the writers' lock, where a
-        filing of the same store meanwhile turns this one back (words.RULE_MOVED) to be called again."""
+        """`remember` with a `job`: an owner's room files how it is done from now on (memory.rule) for every room; one with no room under the rules
+        part's budget is a topic rule (`topic`: what loads it, `triggers` when given). Turned back first, nothing written: a line out of the guide's
+        shape or missing a part (memory.unshaped, shape.parts), then one with live lines on the same thing (curate.same) until `older` settles each."""
         if room not in self.rooms or not self.owner(room):
             return {"ok": False, "line": words.RULES_OWNER_ONLY}
         if self.reader(room).sealed:        # its teaching stays its own day-log note, the job its label, never the shared rules
@@ -4092,13 +3900,9 @@ class Yerkd:
         return await self.workers.handle(room, req, people=self.people(room))
 
     async def tool_schedule(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
-        """The `schedule` tool (add, remove, list); the job runner's hand-offs come through /control. An agent,
-        script job runs as the owner's user (a worker; a shell command with no sandbox at all), so an
-        owner's room adds one by the worker rule (for itself; an admin room's for any room, a room with people's agent job then
-        run behind that room's walls, Jobs.fire) and lists or removes any. A note runs nothing (its room
-        is told its text when due), so a room that is not the owner's keeps its own notes and nothing else. An agent job for a
-        room whose privacy is not the owner's takes what that room's own start takes, the rest refused before it is written (there_asks).
-        `standing`: the owner's standing word on jobs booked in another room (schedule_standing)."""
+        """The `schedule` tool (add, remove, list). A job runs as the owner's user, so an owner's room adds one by the worker rule (for
+        itself; an admin room's for any room, a room with people's agent job behind that room's walls) and lists or removes any. A note runs
+        nothing, so any room keeps its own notes. `standing`: the owner's standing word on jobs booked in another room (schedule_standing)."""
         if req.get("action") == "standing":
             return self.schedule_standing(room, req)
         if room and not self.owner(room):
@@ -4113,12 +3917,9 @@ class Yerkd:
         return await self.jobs.handle(room, req)
 
     def schedule_standing(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
-        """`schedule`'s `standing` (need 192: a room booking one job in each of the rooms it runs waited for the owner's word
-        once a room, and the tool took no standing word): with `room`, the owner's standing word that a job `room` books there
-        waits for no word each time (the gates' STANDING rule), on their own words of this turn (`said`, owner_said), or with
-        `what` "off" taken back the same way; with no `room`, the rooms it holds one for. An admin room's alone, the one kind
-        that books in another room; kept in its override, the daemon's own file (rooms.toml is never written). A room new_room
-        made since the start is named too (need 195), so the word for it is given in the turn that made it."""
+        """`schedule`'s `standing`: with `room`, the owner's standing word that a job `room` books there waits for no word each time (the gates'
+        STANDING rule), on their own words of this turn (`said`, owner_said), or with `what` "off" taken back the same way; with no `room`, the
+        rooms it holds one for. An admin room's alone; kept in its override, the daemon's own file (rooms.toml is never written)."""
         if not self.admin(room):
             return {"ok": False, "line": words.STANDING_ADMIN}
         kept, word = self.standing(room), self.gates.word
@@ -4150,10 +3951,9 @@ class Yerkd:
         return {"ok": True, "hold": hid, "next": "End your turn now with one short line; no more tool calls."}
 
     async def tool_settings(self, room: str, model: str, effort: str, account: str = "", by_owner: bool = False) -> dict[str, Any]:
-        """The `settings` tool: an owner room's model, thinking level and account (tried first, the room's order behind
-        it), the daemon's override over rooms.toml (which is never written). The running turn ends as it began; then the
-        room's process closes and the next message resumes the same session on the new ones (Room.respec), on another
-        account as a hop does; after an account change the line's second line says which (`carried`)."""
+        """The `settings` tool: an owner room's model, thinking level and account (tried first, the room's order behind it), the daemon's override
+        over rooms.toml (which is never written). The running turn ends as it began; then the room's process closes and the next message resumes the
+        same session on the new ones (Room.respec); after an account change the line's second line says how (`carried`)."""
         if not (self.owner(room) or by_owner):      # by_owner: the owner's own slash command, any of their rooms
             return {"ok": False, "line": words.OWNER_ONLY}
         conf, names = self.room_confs[room], {a.name.lower(): a.name for a in self.accounts}
@@ -4182,9 +3982,8 @@ class Yerkd:
 
     async def fast_command(self, room: str, choice: str) -> dict[str, Any]:
         """/fast: on, off, or nothing for the room's state. On is kept only in a room on Fable 5.2 and only when Claude Code
-        itself, asked on the account the room is on now (engine.fast_probe, a local command), turns it on; the next reply's
-        process then launches with it (Room.respec, as a changed effort does); off drops it the same way. Never "on" when
-        Claude Code refused it: the line is its refusal, in plain words, and nothing is kept."""
+        itself, asked on the account the room is on now (engine.fast_probe), turns it on; the next reply's process then launches
+        with it (Room.respec). Never "on" when Claude Code refused it: the line is its refusal, in plain words."""
         def on_now() -> str:
             return room_settings(self.room_confs[room], self.state, room, self.models)["model"][0]
         want, model, r = choice.strip().lower(), on_now(), self.rooms.get(room)
@@ -4243,10 +4042,9 @@ class Yerkd:
         return [p for p in picks + both if t in p[1] or t in p[0].lower()][:25] if t else picks[:25]
 
     def carried(self, room: str, pin: str) -> str:
-        """After an account change, the line's second line: what the next message does where it starts (RoomProcess.start).
-        The session goes on, by id on its own account, by the transcript's path on another; with no path on file there is
-        none to find, so the turn starts fresh with a recap (session_missing). Nothing if no session or a fresh start is due
-        (/new's, a refusal's, or who the room answers changed since its session was made)."""
+        """After an account change, the line's second line: what the next message does where it starts (RoomProcess.start). The
+        session goes on, by id on its own account, by the transcript's path on another; with no path on file the turn starts fresh
+        with a recap. Nothing if no session or a fresh start is due."""
         row, r = self.sessions.get(room) or {}, self.rooms.get(room)
         if not row or r is None or r.fresh_next or (self.state / "rooms" / room / "fresh-next").is_file() \
                 or not answers(made_for(row), audience(room, r.conf)):
@@ -4286,12 +4084,8 @@ class Yerkd:
 
     async def room_side(self, room: str, question: str, mid: str) -> dict[str, Any]:
         """/btw: the owner's side question (`mid`, the command's own id), asked of the room's session as it stands (Room.aside),
-        its answer posted in the room as a message of its own under the question quoted; a turn that runs meanwhile, its card
-        and its result never know of it. In an owner room alone: any other gets one line, and nothing is asked or written. Its
-        inbound row is ASIDE from its first write, so no restart takes it up as a turn, and both rows' words are in the room's
-        day log, said to be a side question's. The answer goes out as a room's send does (send_text), compared with who its
-        session was made for right before each post. `ok` when it is posted; else one line that says why, and nothing is asked
-        again by itself."""
+        its answer posted as a message of its own under the question quoted; a turn that runs meanwhile never knows of it. In an
+        owner room alone. `ok` when it is posted; else one line that says why, and nothing is asked again by itself."""
         if room not in self.rooms:
             return {"ok": False, "line": words.NOT_A_ROOM}
         if not self.owner(room):
@@ -4300,6 +4094,7 @@ class Yerkd:
             return {"ok": False, "line": words.SIDE_NOTHING}
         r = self.rooms[room]
         try:
+            # ASIDE from its first write, so no restart takes it up as a turn
             if not self.ledger.inbound_add(mid, room, SIDE_CHANNEL, "owner", len(question), audience=audience(room, r.conf), state=ASIDE):
                 return {"ok": False, "line": words.SIDE_TWICE}
         except sqlite3.OperationalError as e:     # the ledger cannot be written (the disk full): asked all the same
@@ -4375,13 +4170,9 @@ class Yerkd:
         return part.text
 
     def compact_pack(self, room: str, sid: str = "") -> str:
-        """The re-add after a compaction: the recall pack as a first message's (context.first_pack), an uncapped install's whole,
-        then the topic rules its session start did not carry (context.topics), under Claude Code's hook ceiling (context.ceiling);
-        a room whose start is the lessons' index (`lessons_index`) gets the pack alone, as a capped install's: each lesson rides again
-        on a message that names its words, where all of them here would fill the ceiling and mark every one told.
-        A copy off to the side of a session on a start without a pack (context.packless) gets no pack: its first message after
-        its adoption carries it whole (Room). The bound session's, and an old session's copy's, as before. Only the topic rules
-        that fit go in, whole, so none is marked as told that the ceiling cut."""
+        """The re-add after a compaction: the recall pack as a first message's (context.first_pack), then the topic rules its session
+        start did not carry, whole ones alone, under Claude Code's hook ceiling; in a room whose start is the lessons' index the pack
+        alone. A copy of a session with no pack in its start gets none: its first message after its adoption carries it."""
         conf, copy = self.room_confs[room], bool(sid) and self.sessions.by_session(sid) != room and \
             context.packless(self.state / "rooms" / room / STARTS / f"{sid}.md")
         text = "" if copy else context.first_pack(self.private, conf, self.budgets, lambda left: self.room_pack(room, left),
@@ -4394,11 +4185,9 @@ class Yerkd:
         return text
 
     def recall_for(self, room: str, prompt: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[str]]:
-        """(names, topics, past, absent), each search decided by code (decision 42), read as the room's reader in its scope: names
-        on file (every one for an owner room; for any other, those in files it may read now, R2), each with its best lines from
-        the room's whole scope (memory.lines_on), as each name or topic the message asks about gets (words.asked), or the absence
-        line when it has none; the room's own lines on the topic; a question about the past (words.PAST): the recall tool's own search.
-        None of them reads the docs root: a room reaches the docs by its own recall and read_memory. Off the loop."""
+        """(names, topics, past, absent), each search decided by code, read as the room's reader in its scope: names on file, each with its best
+        lines (memory.lines_on), or the absence line when it has none; the room's own lines on the topic; a question about the past (words.PAST):
+        the recall tool's own search. None reads the docs root: a room reaches the docs by its own recall and read_memory. Off the loop."""
         conf, s, rd = self.room_confs.get(room, {}), self.scoped.get(room, self.memory), self.reader(room)
         names: list[dict[str, Any]] = []
         deep: list[dict[str, Any]] = []
@@ -4460,12 +4249,9 @@ class Yerkd:
         return context.topics(self.state / "rooms" / room / context.TOLD, sid, room, self.memory.root / memory.RULES, prompt, budget, start)
 
     async def browsers(self, names: list[str] | None = None) -> str:
-        """Each person's room's browser.env made empty where none is (logins.ready), never written over one: at the start for
-        every person's room before any room's process (its browser add-on reads the file at its own start and stops on one
-        missing), its lines of the logins a person saved there alone made right for the people it answers now, every other
-        line as it was and the file untouched when none changes (logins.again), and at a person's room's logins call
-        (`names`). The machine room's line for each folder found at that path, once a room ("" for none: its browser takes
-        no login from it, and make refuses); folders that cannot be made are logged (need 160)."""
+        """Each person's room's browser.env made empty where none is (logins.ready), never written over one: at the start, before any room's
+        process (its browser stops on one missing), a person's own logins there made right for who the room answers now (logins.again), and at
+        a room's logins call (`names`). The machine room's line for each folder found at that path, once a room."""
         folded = []
         for name in names if names is not None else [n for n in self.rooms if not self.owner(n) and logins.apart(n)]:
             try:
@@ -4481,10 +4267,9 @@ class Yerkd:
         return f"{words.WORKING} " + words.BROWSER_FOLDER.format(rooms=", ".join(new))
 
     def shadow_stop(self, name: str, room: Room, reply: str, sid: str, refused: bool = False, went: bool = False) -> list[tuple[str, str]]:
-        """The evidence rules after a reply: ledgered and logged, never a block (shadow, DESIGN 8). `refused`: the said check
-        turned this reply back, its own row written, so its person and quote rows are not written twice. `went`: no Stop rule
-        turned it back, so each call it makes is a `calls` row with the cites its turn read (claim 19), a person's room's
-        for its people, never the owner."""
+        """The evidence rules after a reply: ledgered and logged, never a block (shadow). `refused`: the said check turned this
+        reply back, its own row written, so its person and quote rows are not written twice. `went`: no Stop rule turned it back,
+        so each call it makes is a `calls` row with the cites its turn read, a person's room's for its people, never the owner."""
         figure = memory.on_file(self.memory)
         said = self.ledger.said(name, sid, room.evidence.started)     # its replies posted earlier in this session
         found = evidence.check(reply, room.evidence, figure, said)
@@ -4536,13 +4321,9 @@ class Yerkd:
 
     async def _notice(self, room: str, text: str, file: Path | None, fits: Fits | None = None, in_place: str = "",
                       hold: int = 0) -> None:
-        """The line, and the held file after it, each under its own key with the session's comparison, made on the channel's
-        loop right before each send: a difference posts `in_place` (the adapter's own line when "") and none of the session's
-        words, and closes the hold whose line it was (Ledger.hold_withheld). A gate's hold is made waiting (pre_tool) and is
-        opened to the word here alone, once its line and its file went out (Ledger.hold_shown), so no word takes a hold whose
-        call the room was not shown. A file withheld after its line went out closes the hold too, and Yerk's own line in its
-        place says so (HELD_FILE_OTHERS); a file that could not go out leaves it waiting. A channel with no post_check (a
-        stand-in) or no comparison: posted as any notice."""
+        """The line, and the held file after it, each under its own key, compared with the session's audience right before each send: a
+        difference posts `in_place` and none of the session's words, and closes the hold (Ledger.hold_withheld). A hold is opened to the word
+        here alone, once its line and its file went out (Ledger.hold_shown), so no word takes a hold whose call the room was not shown."""
         ch = self.channels[room]
         check = getattr(ch, "post_check", None) if fits is not None else None
         key = f"g{uuid.uuid4().hex[:12]}" if check is not None else None
@@ -4599,11 +4380,9 @@ class Yerkd:
                 log.exception("hook: %d timing rows were not written", len(rows))
 
     async def hook(self, payload: dict[str, Any], auth: dict[str, str] | None = None) -> dict[str, Any]:
-        """Every hook event, timed: the daemon's own time per call goes to the hook_calls ledger, so
-        the overhead per turn is a query on that table, never a guess. A call no binding
-        explains is answered with the unbound marker and logged, never with a silent {}. A room's token's call reads as who its
-        session was made for (hook_made into memory.HEARD_BY, "" as NOBODY: its per-message recall), whoever the room answers now;
-        a call with no token reads the room as it answers now (the row its payload names is a gate line's comparison alone)."""
+        """Every hook event, timed: the daemon's own time per call goes to the hook_calls ledger. A call no binding explains is answered
+        with the unbound marker and logged, never with a silent {}. A room's token's call reads as who its session was made for
+        (hook_made into memory.HEARD_BY), whoever the room answers now; a call with no token reads the room as it answers now."""
         t0 = time.monotonic()
         event = str(payload.get("hook_event_name") or "")
         name = self.room_of(payload, auth)
@@ -4633,11 +4412,9 @@ class Yerkd:
                                          "ms": round((time.monotonic() - t0) * 1000, 2), "outcome": str(outcome)})
 
     def learn_transcript(self, name: str, payload: dict[str, Any]) -> None:
-        """The session's transcript path, from the first hook call that carries it, into the room's
-        binding: an account hop then resumes by that path (R1), which Claude Code's docs promise.
-        Only a path Claude Code would name is taken, an absolute `<session id>.jsonl`, so a room's own
-        hook call cannot point its binding at another file (cold read F5); anything else is logged
-        and ignored."""
+        """The session's transcript path, from the first hook call that carries it, into the room's binding: an account hop then
+        resumes by that path. Only a path Claude Code would name is taken, an absolute `<session id>.jsonl`, so a room's own hook
+        call cannot point its binding at another file; anything else is logged and ignored."""
         path = str(payload.get("transcript_path") or "")
         sid = str(payload.get("session_id", ""))
         if not path:
@@ -4922,10 +4699,9 @@ class Yerkd:
         return v.output(), v.line, in_place, hold, held
 
     def said_in_turn(self, name: str, sid: str, prompt: str) -> Inbound | None:
-        """The message behind a prompt, for the approval word: the hook call must carry the room's bound
-        session id (the cwd fallback is not enough), and the prompt must be a message the room itself
-        wrote into its running turn, as it wrote it (a recap or the fold's line ahead of it too). /hook has
-        no secret yet (restart test R3), so this binding is what keeps a posted "approve" from counting."""
+        """The message behind a prompt, for the approval word: the hook call must carry the room's bound session id (the cwd
+        fallback is not enough), and the prompt must be a message the room itself wrote into its running turn, as it wrote it.
+        /hook has no secret yet, so this binding is what keeps a posted "approve" from counting."""
         if self.sessions.by_session(sid) != name:
             return None
         room = self.rooms[name]
@@ -4974,13 +4750,10 @@ class Yerkd:
                            diff_lines=sum(1 for x in diff.splitlines() if x[:1] in "+-" and x[:3] not in ("+++", "---")))
 
     async def control(self, payload: dict[str, Any], auth: dict[str, str] | None = None) -> dict[str, Any]:
-        """`yerk room close ROOM`: close the room's process now unless a turn runs; the session stays.
-        `yerk room compact ROOM`: the overflow path's /compact, asked for, when no turn runs.
-        `yerk room stop ROOM`: the running turn ends as /stop ends one (room_stop); `ok` and `running` say whether one ran.
-        `yerk worker ...`: start, list, stop, report. `{"job": ...}`: the job runner's fire and result.
-        Under the worker secret only `recall` and `read_memory` answer, each alone in its call: a worker starts nothing, and
-        another key beside one of the two would be served before it (2026-11-24: `worker` beside an empty `recall` was). Under
-        a people room's worker's own token (its auth names its room) the two answer for that room, whatever room the call names."""
+        """What the command line and the job runner ask: `yerk room close`, `compact` and `stop ROOM`, `yerk worker ...`, `{"job":
+        ...}`. Under the worker secret only `recall` and `read_memory` answer, each alone in its call: a worker starts nothing,
+        and another key beside one of the two would be served before it. Under a people room's worker's own token the two answer
+        for that room, whatever room the call names."""
         if auth and auth.get("kind") == "worker" and not (len(payload) == 1 and (isinstance(payload.get("recall"), dict)
                                                                                  or isinstance(payload.get("read_memory"), dict))):
             log.warning("control: a worker-secret call asked for %s; refused", ", ".join(sorted(payload)) or "nothing")
@@ -5087,11 +4860,9 @@ class Yerkd:
         return self.http is not None and bool(self.http.started)
 
     async def until_stopped(self, tasks: list[asyncio.Task[Any]], close: Callable[[], Awaitable[Any]]) -> None:
-        """The daemon runs until one of its tasks ends (the channel's start raising at boot ends it as before: that error
-        is the exit) or SIGTERM or SIGINT comes. On a signal: STOPPING=1 to systemd, every room's process ended (a turn
-        mid-run is cut and its messages stay open in the ledger, marked, so the next start takes it up again), each config
-        call in flight let end in its row (configs_end, CONFIG_CAP at most), the channel closed clean, the HTTP server ended,
-        exit 0; measured 1 to 2 s with a turn running (signal drill)."""
+        """The daemon runs until one of its tasks ends (the channel's start raising at boot is the exit) or SIGTERM or SIGINT comes. On a
+        signal: STOPPING=1 to systemd, every room's process ended (a turn cut mid-run stays open in the ledger, so the next start takes it up
+        again), each config call let end in its row (configs_end), the channel closed clean, the HTTP server ended, exit 0."""
         asked = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
@@ -5133,10 +4904,9 @@ class Yerkd:
                 log.exception("workers: the reconcile pass failed")
 
     async def keep_meters(self, every: float = 30.0) -> None:
-        """Each account's live reading kept under usage.EVERY old for /status's first answer: one step of usage.keep (one
-        account read at most, through nice) in a thread, then `every` seconds' sleep, forever; none with no account. A step
-        that raises is a warning, once for each distinct message, and the next step runs: a keeper that died unseen would
-        bring the stale card back. A reading it files ends a rate limit's rest it shows over (usage.back)."""
+        """Each account's live reading kept under usage.EVERY old for /status's first answer: one step of usage.keep in a thread,
+        then `every` seconds' sleep, forever; none with no account. A step that raises is a warning, once for each distinct
+        message, and the next step runs: a keeper that died unseen would bring the stale card back."""
         tried: dict[str, float] = {}
         said: set[str] = set()
         while True:
@@ -5150,10 +4920,9 @@ class Yerkd:
             await asyncio.sleep(every)
 
     async def refresh_inbox(self, every: float) -> None:
-        """The light check behind the `texts` tool: every `every` seconds, read the owner's newest texts off the Mac if it
-        answers and copy them to the box, its own short wakes included, so a room asked while the Mac sleeps answers from a
-        copy no older than the Mac's last wake. Never a busy loop (it sleeps between checks) and never a keep-awake or a
-        wake: ssh fails fast on a shut Mac and nothing is retried. [imessage] poll_seconds = 0 turns it off (not started)."""
+        """The light check behind the `texts` tool: every `every` seconds, read the owner's newest texts off the Mac if it answers and
+        copy them to the box, so a room asked while the Mac sleeps answers from a copy no older than the Mac's last wake. Never a
+        keep-awake or a wake: ssh fails fast on a shut Mac and nothing is retried. [imessage] poll_seconds = 0 turns it off."""
         while True:
             await asyncio.sleep(every)
             if host := self.mac_host():

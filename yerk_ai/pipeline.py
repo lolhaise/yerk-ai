@@ -1,71 +1,13 @@
-"""The needs pipeline: a missing ability a room filed (a need, see needs.py) goes built, checked, read cold by a fresh worker,
-merged, deployed and live with no person in the loop, except a change to a sensitive part, which waits for one. Yerk maintains
-itself this way: one need at a time (two open PRs that change the same lines conflict), the rest queued.
+"""The needs pipeline: a missing ability a room filed (a need, see needs.py) goes built, checked, read cold by a fresh worker, merged, deployed and
+live with no person in the loop, except a change to a sensitive part, which waits for one. One need at a time unless [needs] at_once says more.
 
-- Start ([needs] auto, default true where the private folder holds a GitHub login and false where it holds none; false is the
-  hand road of needs.py exactly): a new need starts its builder when no need
-  is in flight (needs.FLIGHT, and for a start a need stuck waiting on its checks too, `waiting`, so none is built off a main
-  without it), else it is queued; a need that reaches live, held or stuck first takes up a stuck need whose checks are all
-  in and final (`late`, oldest first), and only when none was, starts the oldest queued one. A
-  builder that fails starts once more; failed twice, the need is stuck; one cut off by a stop nobody asked for (a box
-  shutdown) is queued, uncounted, and the next tick starts it; one that died for memory is held with that, never started
-  again by itself (workers.for_memory: it would only run out again). A need still filed that no build ever claimed (filed
-  before the pipeline, or with auto off) is queued on a tick (`pickup`); one a build came back from stays, a person's call.
-  At the daemon's start a need left building with no worker (the daemon died between the claim and its start) is queued (`begin`).
-  A need a test sender's message filed is never started here: needs.file holds it, and need_build's claim takes it by hand alone.
-- The watch (`tick`: its own task every EVERY seconds, and once each time the channel connects): built, then its PR
-  (github.pr_for), then PR; a PR's head's checks all in ([needs] contexts) and green: the cold read; one red: a fix worker
-  while fixes < [needs] fix_cap, else held. Two clocks a head, each in time not held (`run`), a new head starts both: no
-  status at all within [needs] reach_minutes of the first tick that saw the head (the box's CI posts pending on each context
-  as it starts a head, so none is a head it has not reached): stuck; not all in and final within [needs] checks_minutes of
-  the first tick that saw a status: stuck; either is PR again once they are all in and final and no other need is in flight
-  (`late`), and a head that does not hold origin/main then gets main folded in first, by a fix worker (it counts toward the
-  cap); no PR NO_PR after the build: stuck (the box's sync is down).
-- The cold read, a fresh worker and never the builder: `merge` merges with the head's sha (github.merge, the sha guard);
-  `fix first: why` is a fix worker (it counts toward the cap) and the checks again; `unsure: why` is held. A fix worker:
-  `fixed: sha` is PR again with its new head; `cannot: why` is held. A read or a fix cut off by a stop nobody asked for
-  (workers.cut_off, a box shutdown) is no verdict: PR again, a fix's count as it was; one that died for memory is not, so with no verdict it is held with that.
-- The deeper check (2026-11-17: review matched to risk, the tier set by the change and never by who built it): before a
-  `merge` merges or lands anything, a change on the [needs] sensitive list (SENSITIVE unless it says otherwise; [] is the road
-  above exactly) is held, its why NEED_DEEPER naming what it touches and the row's `deeper` its head, paths and plug-ins, so a
-  later step finds the needs that wait (`waits`: the paths its head changes against its merge base with origin/main, read by
-  git in the daemon's own tree; a change git cannot read waits too). The list is the running daemon's, never the PR's, and
-  this file is on it. A person releases one as any held need: merges it and runs `yerk needs done`, and the deploy follows.
-- The rehearsal (2026-12-24: a delete passed every test and two cold reads and could never have finished on a real install):
-  before that hold the change is run for real over this install, every write thrown away (rehearse.py), by the command the cold
-  read names on its second line (needs.rehearsal): `rehearsing` until the unit the tick starts for it (yerk-rehearse-<id>) has
-  ended, at [needs] rehearse_minutes at the latest (0: none, the hold as it was). Exit 0 is that hold, the run ahead of its why
-  and in `deeper`; nothing ran, or no command named, that hold with `not rehearsed`; cut off by a stop nobody asked for, once
-  more, then that hold. Any other exit, or the cap, may be the install's own leftovers and no fault of the change, so main's own
-  code runs the command next, the same way (`own`, `main`): main ends so too, that hold (`compared`); it ends otherwise, or could
-  not be run, a fix worker (it counts toward the cap), told the command, how each run ended and the change's `frames`, nothing
-  else of the output, the owner's own data.
-- A plug-in branch (need 36 of 2026-11-02, needs.plugins): the cold read and a fix worker are handed the need's branch in
-  a plug-in's own repository at its head then (`heads`); the merge checks each lands as a fast-forward before GitHub's and
-  lands it after (needs.land), in the checkout the rooms run; one that cannot land holds the need, said with why.
-- The deploy: merged, with no deploy running, `yerk deploy origin/main` in a transient unit yerk-deploy-<id> (the restart
-  cannot run inside the daemon), after a `git fetch origin` that authenticates through git_askpass; deploying.
-- Live: a proven deploys row after the merge whose commit holds it: live, its branches dropped (`drop`), one line in the
-  machine room and one in each room that filed it, each once, in its own words; a deploy row that failed: held. A need
-  riding it (filed across the wall, never built) goes live with it (`riders`), at its live or the next tick.
-- Side by side ([needs] at_once above 1; 1, the default, is every road above exactly): up to that many needs on the road at
-  once (needs.ROAD, `road`), each built, checked, fixed and read cold as soon as it can be, a need stuck or held shutting
-  nothing (`fill`, `late` without the others' flight, `release` letting nothing go); a cold read's merge makes it `ready` at
-  the head it read, and the land line takes the ready ones one at a time in the order (`key`, [needs] first), each only once
-  the need merged before it is live (`land`): behind main, a fold worker folds main in (never a counted fix) and the read's
-  verdict carries when the need's own change outside the papers is the one it read (`carry`), else a cold read again. A
-  deploy that failed pauses the merges until a person releases them (`failed`, `yerk needs resume`). Each need worker's
-  account is picked by its week and the need workers on it (`pick`); the line's heads are in needs-line.json for the box's CI
-  (`line`); [needs] test_slots gives the landing need's workers a test slot of their own (hold.py, `slots`).
-- The hold ([needs] hold, hold.py; empty, as shipped, is none): while the machine's own file says it is in use, the pipeline
-  starts nothing of its own, no builder (a new need is queued, the queue waits, a failed builder's second start is queued), no
-  fix worker (a cold read's fix first is owed), no cold read, no rehearsal and no deploy; what runs already goes on, and each waiting
-  step starts on the first tick after the hold ends. The hand road (`yerk needs build`, `yerk deploy`) is never held. A hold's
-  beginning and end are one line each (`turn`), kept in KEPT so a daemon restart says neither twice. What the hold's folder
-  holds decides only whether a need worker is shown it and waits on it (hold.alone), never whether the pipeline holds, and
-  a tick lists that folder once (hold.once).
-Every change is one line in the machine room, never a relay turn. With no GitHub token every GitHub step is skipped and one
-line says so; a person merges, runs `yerk needs done` and deploys, and live still follows the proven deploy."""
+- [needs] auto starts it: a need's builder, once none is in flight (`flight`, `next`). `tick`, every EVERY seconds, moves each need on: its PR, its
+  checks, the cold read (never by its builder), a fix worker on a red or a `fix first`, the merge under the head's sha, the deploy, live.
+- A change on the [needs] sensitive list, the running daemon's and never the PR's, is rehearsed over this install (rehearse.py), then held for a
+  person (`waits`, `rehearsal`). At at_once above 1 needs go side by side and land one at a time (`fill`, `land`).
+- While the machine is in use ([needs] hold, hold.py) it starts nothing of its own; what runs goes on, and the hand road is never held (`turn`).
+- Held or stuck, with why, is where it stops (`stop`). Every change is one line in the machine room, never a relay turn. With no GitHub token a
+  person merges, runs `yerk needs done` and deploys."""
 from __future__ import annotations
 
 import asyncio
@@ -154,16 +96,15 @@ class Units:
 
 
 def drop_local(repo: str | Path, branch: str) -> str:
-    """`branch` deleted in `repo`: "" when it is gone or never was, else why it stays. Only once HEAD holds it (-d alone would
-    go by an upstream the branch has), and git's own -d does it. -d also refuses a branch a worktree is on, and a worker's
-    worktree stays on its branch when the worker ends, so each linked one on it is detached first, its files untouched;
-    the main checkout, first in git's list, never."""
+    """`branch` deleted in `repo`: "" when it is gone or never was, else why it stays. Only once HEAD holds it (-d alone would go
+    by an upstream the branch has). -d also refuses a branch a worktree is on, and a worker's worktree stays on its branch when
+    the worker ends, so each linked one on it is detached first, its files untouched."""
     ref = f"refs/heads/{branch}"
     if needs.git(repo, "show-ref", "--verify", "--quiet", ref).returncode == 1:
         return ""
     if (held := needs.git(repo, "merge-base", "--is-ancestor", ref, "HEAD")).returncode:
         return words.line(held.stderr or "its HEAD does not hold it", 200)
-    for block in needs.git(repo, "worktree", "list", "--porcelain").stdout.split("\n\n")[1:]:
+    for block in needs.git(repo, "worktree", "list", "--porcelain").stdout.split("\n\n")[1:]:  # the main checkout, first in git's list, never
         if f"branch {ref}" in (lines := block.splitlines()):
             needs.git(lines[0].removeprefix("worktree "), "checkout", "--quiet", "--detach")
     p = needs.git(repo, "branch", "-d", branch)
@@ -172,9 +113,8 @@ def drop_local(repo: str | Path, branch: str) -> str:
 
 def deeper_why(w: dict[str, Any]) -> str:
     """The why of a need that waits for the deeper check (Pipeline.waits) in lines of phone width (STYLE.md): its rehearsal first
-    (`run`: the command, its exit, its seconds and the line on files, and that main's own code ends so too where it does; or why
-    there was none), then the fixed words, then the first three things it touches and how many more, or what git said when it could
-    not read the change."""
+    (`run`, or why there was none), then the fixed words, then the first three things it touches and how many more, or what git
+    said when it could not read the change."""
     text = words.NEED_DEEPER_UNREAD.format(why=w["unread"]) if "unread" in w else words.NEED_DEEPER.format(what=words.few(
         [words.line(p) for p in w["paths"]] + [words.NEED_DEEPER_PLUGIN.format(name=k) for k in w["plugins"]]))
     if run := w.get("run"):
@@ -222,10 +162,9 @@ def resume(state: Path, need: str = "") -> bool:
 
 
 def found(pr: Any, since: float, rev: str) -> tuple[str, float] | None:
-    """PR N's merge in rev's history: the newest commit whose message holds its merge line ("Merge pull request #N from") or
-    its squash line ("(#N)") and whose committer time is not before `since`, the need's filing (`needs.filed_at`), as (its
-    full sha, that time); None when there is none. This repository's history holds older pull requests of the same numbers,
-    and one of them made a need live on a deploy that lacked its merge: a commit older than the need is never its merge."""
+    """PR N's merge in rev's history, as (its full sha, its committer time), None when there is none: the newest commit whose
+    message holds its merge line or its squash line and whose time is not before `since`, the need's filing. This repository's
+    history holds older pull requests of the same numbers, so a commit older than the need is never its merge."""
     p = subprocess.run(["git", "-C", str(REPO), "log", "--format=%H %ct", "-E", f"--grep=^Merge pull request #{pr} from |\\(#{pr}\\)$",
                         rev, "--"], capture_output=True, text=True)
     hits = [(sha, float(t)) for sha, _, t in (x.partition(" ") for x in p.stdout.splitlines()) if t.isdigit() and float(t) >= since]
@@ -233,10 +172,9 @@ def found(pr: Any, since: float, rev: str) -> tuple[str, float] | None:
 
 
 def by_hand(private: Path, named: str, pr: int, since: float) -> dict[str, Any]:
-    """`yerk needs done DAY N PR`'s merge, never a guess: GitHub's merge commit of PR N (`github.pull`, the token and the
-    repository as the tick reads them, `named` its [needs] repo), else the newest of origin/main's made since the need was
-    filed (`found`); with that commit's own committer time, so `ship` sees a deploy of it made before the command.
-    {"ok": True, "sha", "at"}; else {"ok": False}, with "sha" when GitHub's merge is not in this checkout yet."""
+    """`yerk needs done DAY N PR`'s merge, never a guess: GitHub's merge commit of PR N (`github.pull`), else the newest of
+    origin/main's made since the need was filed (`found`), with that commit's own time, so `ship` sees a deploy of it made before
+    the command. {"ok": True, "sha", "at"}; else {"ok": False}, with "sha" when GitHub's merge is not in this checkout yet."""
     tok = github.token(private)
     repo = github.slug(REPO, named) if tok else ""
     p = github.pull(repo, pr, tok) if tok and repo else {}
@@ -349,11 +287,9 @@ class Pipeline:
         return str(d)
 
     def kept(self) -> dict[str, Any] | None:
-        """What the pipeline keeps of the hold in the state folder (KEPT): held at the last tick, since when, the seconds
-        every hold before it lasted, the record's `epoch` (each clock on a row keeps the one it started under) and a refused
-        path's why; {} when there is no such file, None when one is there and cannot be read as it (garbled, of the wrong
-        shape, a folder): nothing then counts on it (`count`). While the file cannot be written (`keep`), the record as last
-        meant, kept in memory, is read instead, so a hold the file could not take still stops the clocks."""
+        """What the pipeline keeps of the hold in the state folder (KEPT): held at the last tick, since when, the seconds every hold before it
+        lasted, the record's `epoch` and a refused path's why; {} when there is no such file, None when one cannot be read as it: nothing then
+        counts on it (`count`). While the file cannot be written (`keep`), the record kept in memory is read instead."""
         if self.mem is not None:
             return dict(self.mem)
         try:
@@ -368,17 +304,15 @@ class Pipeline:
         return k if all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 for v in nums) else None
 
     async def keep(self, k: dict[str, Any]) -> bool:
-        """KEPT written (a temp file and a rename); False when it cannot be, as with a folder at its path or a full disk:
-        never a raise. Then the record is kept in memory (`kept` reads it) and tried again each tick, and the machine room
-        told once a daemon run. A hold that begins while it cannot be written takes a new epoch in memory, so each clock
-        starts again under it, and a daemon restart that reads the old file (a full disk leaves it there, without the hold)
-        meets an epoch none of its rows started under and starts them again too: late, never early."""
+        """KEPT written; False when it cannot be, as with a full disk: never a raise. Then the record is kept in memory (`kept`
+        reads it) and tried again each tick, and the machine room told once a daemon run."""
         try:
             await asyncio.to_thread(write_private, self.y.state / KEPT, json.dumps(k))
         except OSError as e:
             log.info("needs: the hold's record could not be written: %s", e)
             began, self.mem = k.get("held") and not (self.mem or {}).get("held"), dict(k)
             if began:                                    # the file holds no hold the memory does: never one epoch for both
+                # each clock starts again under it, and after a restart that reads the old file too: late, never early
                 self.mem["epoch"] = uuid.uuid4().hex[:12]
             if "written" not in self.told:
                 self.told.add("written")
@@ -401,19 +335,15 @@ class Pipeline:
         return {} if (run := self.run(now, k)) is None else {"seen": run, "reached": 0, "epoch": str((k or {}).get("epoch") or ""), "clocked": head}
 
     def count(self, r: dict[str, Any], now: float) -> tuple[float | None, dict[str, Any]]:
-        """The clocks' time now for the need `r` and what its row needs to count on it: (None, {}) while the record cannot
-        be read; (None, its clocks started again) when the record was written anew since they started (lost and found
-        missing, or unreadable and rewritten: its `epoch` is not theirs) or the row's head is not the one they started on
-        (`clocked`: one moved by a daemon that keeps no clocks, as after a rollback), so they run late, never early; else the
-        time, and for a row from before the two clocks (or one a daemon that keeps none moved on) its `seen`, the epoch and
-        its head: its since only when that is not past the clocks' time now (a record that has held nothing yet, as at the
-        first deploy), else that time, since a wall-clock since runs ahead of the clocks by every hold the record holds and
-        would start them early by its whole total; the true start lies at or before both, so either is late, never early."""
+        """The clocks' time now for the need `r` and what its row needs to count on it: (None, {}) while the record cannot be read;
+        (None, its clocks started again) when the record was written anew since they started (`epoch`) or the row's head is not the one
+        they started on (`clocked`); else the time, and for a row from before the two clocks its `seen`, the epoch and its head."""
         k = self.kept()
         if (run := self.run(now, k)) is None or k is None:
             return None, {}
         epoch, head = str(k.get("epoch") or ""), str(r.get("head") or "")
         if "seen" not in r:
+            # a wall-clock since runs ahead of the clocks by every hold the record holds: the earlier of the two is late, never early
             return run, {"seen": min(float(r.get("since") or now), run), "epoch": epoch, "clocked": head}
         if str(r.get("epoch") or "") != epoch or str(r.get("clocked") or "") != head:
             log.info("needs: need %s of %s: the hold's record was written anew or its head is not its clocks', so they start again", r.get("n"), r.get("day"))
@@ -421,11 +351,9 @@ class Pipeline:
         return run, {}
 
     async def turn(self) -> bool:
-        """Held now, and a hold that begins or ends said once in the machine room: the turn kept first (KEPT), then said, so
-        a daemon restart, or a line that could not be posted, never says it twice; an ending adds its length to the time held.
-        A [needs] hold path that is refused (`refused`) is said once the same way, with why, kept as `refused` until the
-        setting or its why changes; so is a folder that holds more than the hold file (hold.alone, kept as `unshown`): the
-        pipeline still holds on the file, and a need worker started meanwhile is not shown it and does not wait on it."""
+        """Held now, and a hold that begins or ends said once in the machine room: the turn kept first (KEPT), then said, so a
+        daemon restart never says it twice; an ending adds its length to the time held. A [needs] hold path that is refused
+        (`refused`) and a folder that holds more than the hold file (`unshown`) are said once the same way, with why."""
         now, on, k = self.now(), self.held(), self.kept()
         raw, why, apart = str(self.conf().get("hold") or ""), self.refused(), hold.alone(self.hold())
         marks = {"refused": f"{raw}\n{why}" if why else "", "unshown": f"{raw}\n{apart}" if apart else ""}
@@ -473,16 +401,13 @@ class Pipeline:
         return [a for a in self.y.workers.accounts if names is None or a.name in names]
 
     def pick(self, role: str) -> str | None:
-        """The account a need's worker (`role`: build, read, fix, fold) starts on, from its `pool`: each one not resting and
-        under [needs] week_stop by its week as the status card reads it (Jobs.week; none read in the last half hour ranks last),
-        ranked by its week and accounts.toml's order. Above [needs] at_once 1 the need workers on it now rank first, one an
-        account, a second only under [needs] second_under, never a third; at 1 [workers] per_account's line holds a second, and
-        `account` naming none of accounts.toml's is given as before, so its start says so. None when none fits, never one that
-        rests (it would only die on its limit again): the start waits (`spare`)."""
+        """The account a need's worker (`role`: build, read, fix, fold) starts on, from its `pool`: each one not resting and under [needs]
+        week_stop, ranked by its week and accounts.toml's order. Above at_once 1 the need workers on it now rank first, one an account, a
+        second only under [needs] second_under, never a third. None when none fits, never one that rests: the start waits (`spare`)."""
         c, w, wide = self.conf(), self.y.workers, self.wide()
         order = [a.name for a in w.accounts]
         if not wide and (pin := self.account()) and pin not in order:
-            return pin
+            return pin  # none of accounts.toml's: given as before, so its start says so
         stop, second, now = float(c.get("week_stop") or 90), float(c.get("second_under") or 50), self.now()
         fits = []
         for a in self.pool():
@@ -505,11 +430,9 @@ class Pipeline:
         return min((e for e in ends if e), default=None)
 
     async def rested(self, row: dict[str, Any], end: dict[str, Any]) -> dict[str, Any] | None:
-        """A need worker that died on its account's limit (workers.limit): the account rests until the limit's reset, else
-        by failures.toml's [cooldown], keyed as a room's quota failure keys it (a rate limit to the model it ran on), never
-        to an end before the rest it has there already for that model (a room's or health's, to a weekly reset: kept), and
-        the end is no verdict on the need (Yerkd.need_built, `ended`). {account, until} (workers.rested, the one rest of every
-        worker's limit death); None for any other end."""
+        """A need worker that died on its account's limit (workers.limit): the account rests (workers.rested, the one rest of
+        every worker's limit death), and the end is no verdict on the need (Yerkd.need_built, `ended`). {account, until}; None for
+        any other end."""
         now = self.now()
         try:
             if (hit := await asyncio.to_thread(workers.rested, row, end, self.y.workers.cooldowns, self.y.failures, now)) is None:
@@ -521,13 +444,9 @@ class Pipeline:
         return hit
 
     async def launched(self, row: dict[str, Any]) -> str:
-        """Workers' launch hook (Workers.launches, as jobs.py's launch_line), on every road to a unit: a need's worker launches
-        on no account that rests (every rest counted, as `pick` reads it), whatever the order of ticks: a rest written while
-        its start waited (the claim, the plug-ins, the hold, its account's line) by a room, health, another need worker or by
-        hand. Resting: its words, so the worker is held back (no unit, Workers.held_back), and its need put back as a limit
-        death puts it: a builder's queued with its tries as they were, a read's, a fix's or a fold's back to `pr` with a fix's
-        count as it was (a start held at its own launch has not moved it yet: its caller takes it as `waits`); the next tick
-        picks again. "" for every other worker and for one started by hand (`yerk needs build`: it goes where it goes)."""
+        """Workers' launch hook, on every road to a unit: a need's worker launches on no account that rests, whatever wrote the rest
+        while its start waited. Resting: its words, so the worker is held back (Workers.held_back), and its need put back as a limit
+        death puts it, its tries as they were; the next tick picks again. "" for every other worker and for one started by hand."""
         spec, wid = self.y.workers.launcher._spec(Path(str(row["staging"]))), str(row["id"])   # its launcher's read, as Workers.needy
         if not isinstance(job := spec.get("need"), dict) or spec.get("hand"):
             return ""
@@ -602,17 +521,17 @@ class Pipeline:
         await self.y.need_build({"day": r["day"], "n": r["n"]})
 
     async def next(self) -> None:
-        """The oldest queued need starts when none is in flight and none waits on its checks, after a stuck need whose checks
-        are all in and final is taken up first (`revive`): a queued one only when none was. The pick has no await in it, so
-        two at once pick the same need and need_build's claim lets one start it; never under the tick's lock, since a worker
-        that fails to launch runs the hooks (and so this) inside its start. Above [needs] at_once 1 it fills the road (`fill`)."""
+        """The oldest queued need starts when none is in flight and none waits on its checks, after a stuck need whose checks are
+        all in and final is taken up first (`revive`). Above [needs] at_once 1 it fills the road (`fill`)."""
         if self.wide():
             return await self.fill()
         if self.held() or self.flight():
             return
         if await self.revive() or not self.auto() or self.flight(starting=True):
             return
+        # no await in the pick: two at once pick the same need, and need_build's claim lets one start it
         q = sorted((r for r in needs.load(self.y.state) if r.get("state") == "queued"), key=lambda r: (str(r["day"]), int(r["n"])))
+        # never under the tick's lock: a worker that fails to launch runs the hooks, and so this, inside its start
         if q and (await self.y.need_build({"day": q[0]["day"], "n": q[0]["n"]})).get("ok"):
             await self.say(words.NEED_STARTS.format(n=needs.called(self.y.state, q[0]), room=q[0]["asks"][0]["room"],
                                                     ability=words.line(str(q[0]["ability"]), 80)))
@@ -658,10 +577,9 @@ class Pipeline:
                                 lambda x: x.get("state") == "filed")
 
     def begin(self) -> None:
-        """The daemon's start, before any of its tasks: a need left building with no worker (need_build's claim, the daemon
-        gone before the start answered) is queued again, so the queue starts it; building is in flight, so it held the queue
-        for good. One building with a worker is left alone: its end comes through workers.reattach. A store that cannot be
-        read is left as it is: the first tick says so."""
+        """The daemon's start, before any of its tasks: a need left building with no worker (need_build's claim, the daemon gone
+        before the start answered) is queued again, since building is in flight and held the queue for good. One building with a
+        worker is left alone: its end comes through workers.reattach. A store that cannot be read is left as it is."""
         try:
             rows = needs.load(self.y.state)
         except needs.Unreadable:
@@ -673,10 +591,9 @@ class Pipeline:
                 log.info("needs: need %s of %s was claimed and its builder never started, so it is queued again", r["n"], r["day"])
 
     async def stop(self, r: dict[str, Any], state: str, why: str, deeper: dict[str, Any] | None = None, on: str = "") -> None:
-        """Held (a person decides) or stuck, with why; the next queued need starts. `deeper` is the row's own field of a need
-        that waits for the deeper check (`waits`), so a program finds those; any other stop clears one an earlier hold left. With a
-        rehearsal in it the why is said whole, past an alert's cut (`say`).
-        `on` is a stuck need's wait on its checks (ON, `waiting`), cleared the same way."""
+        """Held (a person decides) or stuck, with why; the next queued need starts. `deeper` is the row's own field of a need that waits
+        for the deeper check (`waits`), so a program finds those, and `on` a stuck need's wait on its checks (ON, `waiting`); any other
+        stop clears what an earlier one left. With a rehearsal in `deeper` the why is said whole, past an alert's cut (`say`)."""
         k = self.kept() if on else None                  # a wait on its checks: when, in the clocks' time, for its bound (`release`)
         at = {} if (run := self.run(self.now(), k)) is None else {"stuck_at": run, "epoch": str((k or {}).get("epoch") or "")}
         await self.set(r, {"state": state, "why": why, "worker": "", **({"deeper": deeper or {}} if deeper or r.get("deeper") else {}),
@@ -733,15 +650,9 @@ class Pipeline:
         await self.line()
 
     async def release(self, tok: str = "", repo: str = "") -> None:
-        """A need waiting on its checks (`waiting`) keeps the queue shut for at most [needs] reach_minutes of the clocks' time
-        (not held) after it was stuck: past that it lets the queue go, said once with why, and `late` still takes it up once
-        its checks come. Its own checks are read first (as `late` reads them), so one whose checks are all in is never let
-        go, whether or not another need is in flight: `late` takes it up now, or once that need leaves flight (`revive`),
-        and says so then. Its pull request is read too: one a person merged meanwhile takes `checked`'s merged road, never
-        a let-go saying its checks will come. The let-go line says the queue opens only when no other need still keeps it
-        shut, else it names that one, whose own end opens it. One stuck so before the bound, or whose record of the hold was
-        written anew since, counts from now; nothing counts while the record cannot be read. Above [needs] at_once 1 a need
-        waiting on its checks shuts nothing, so nothing is let go (`fill`, `late`)."""
+        """A need waiting on its checks (`waiting`) keeps the queue shut for at most [needs] reach_minutes of the clocks' time after it was stuck:
+        past that it lets the queue go, said once with why, and `late` still takes it up once its checks come. One stuck so before the bound, or
+        whose record of the hold was written anew since, counts from now. Above [needs] at_once 1 it shuts nothing, so nothing is let go."""
         if self.wide():
             return
         k, now = self.kept(), self.now()
@@ -758,6 +669,7 @@ class Pipeline:
                     await self.late(r, tok, repo, c)     # its checks are all in: it goes on, now or once the need in
                     continue                             # flight leaves, and is never let go
                 if tok and repo and r.get("pr") and (p := await asyncio.to_thread(github.pull, repo, int(r["pr"]), tok))["ok"] and p["merged"]:
+                    # never a let-go saying its checks will come
                     if (why := await self.lands(r)):     # merged by a person meanwhile: checked's road, the deploy and live
                         await self.stop(r, "held", f"PR {r['pr']} was merged by a person; {why}")
                     elif await self.set(r, {"state": "merged", "merged_at": now, "merge": p.get("sha") or "", "on": ""}, "stuck"):
@@ -852,18 +764,15 @@ class Pipeline:
         return bool(c.get("ok")) and len(ctx) >= int(self.conf().get("contexts") or 7) and all(v[0] in ("success", *RED) for v in ctx.values())
 
     async def late(self, r: dict[str, Any], tok: str, repo: str, c: dict[str, Any] | None = None) -> bool:
-        """A stuck need with a PR whose head's checks have all come in since, each final: PR again (True), and the next tick
-        reads it as any other, green the cold read and red a fix (2026-11-09: need 81 sat stuck with all seven green). Only
-        when no other need is in flight, the queue's own test (two in flight edit the same lines of the same bookkeeping
-        files) and never counting this need, read before the checks and again after them, since a need can start while they
-        are read; until then it stays stuck and says nothing more. `c`: its checks as the caller just read them (`release`).
-        Above [needs] at_once 1 it goes on whatever else is in flight, and a head behind main is folded at its turn to land (`land`)."""
+        """A stuck need with a PR whose head's checks have all come in since, each final: PR again (True), and the next tick reads it as any
+        other. Only when no other need is in flight, since two edit the same lines of the same files; until then it stays stuck and says
+        nothing more. `c`: its checks as the caller just read them. Above [needs] at_once 1 it goes on whatever else is in flight."""
         wide = self.wide()
         if not wide and self.flight(but=r):
             return False
         c = c if c is not None else await asyncio.to_thread(github.checks, repo, str(r["head"]), tok)
         ctx: dict[str, list[str]] = c.get("contexts") or {}
-        if self.final(c) and (wide or not self.flight(but=r)):
+        if self.final(c) and (wide or not self.flight(but=r)):  # asked again: a need can start while the checks are read
             owed = [words.NEED_FOLD, words.NEED_FOLD_HELD] if not wide and await asyncio.to_thread(self.behind, r) else []
             r = await self.set(r, {"state": "pr", "checks": ctx, **({"owed": owed} if owed else {})}, "stuck") or {**r, "state": "pr", "owed": owed}
             if not owed or int(r.get("fixes") or 0) < int(self.conf().get("fix_cap") or 2):     # spent: only the held line
@@ -890,11 +799,9 @@ class Pipeline:
         return "; ".join([w for k, p in dict(r.get("plugins") or {}).items() if (w := await asyncio.to_thread(needs.land, k, p, dry))])
 
     def waits(self, r: dict[str, Any]) -> dict[str, Any]:
-        """What of the list in force the need's change touches, {} when nothing: [needs] sensitive, else SENSITIVE, the running
-        daemon's and never the PR's tree, so a change cannot loosen the list that judges it ([] is none, and nothing is read).
-        Every need is judged alike, whoever built it, on the head its cold read read and the merge's sha guard holds: the paths
-        it changes against its merge base with origin/main, read by git in the daemon's own tree with no fetch (a rename is
-        both its paths), and each branch it carries in a listed plug-in. A change git cannot read waits, never taken as safe."""
+        """What of the list in force the need's change touches, {} when nothing: [needs] sensitive, else SENSITIVE, the running daemon's and
+        never the PR's tree, so a change cannot loosen the list that judges it ([] is none). Read by git in the daemon's own tree against the
+        merge base with origin/main, with each branch it carries in a listed plug-in. A change git cannot read waits, never taken as safe."""
         listed = s if isinstance(s := self.conf().get("sensitive", SENSITIVE), (list, tuple)) else SENSITIVE
         if not (entries := [str(e).strip().removeprefix("./").strip("/") for e in listed]):
             return {}
@@ -1051,12 +958,9 @@ class Pipeline:
         await self.stop(r, "held", deeper_why(w), w)
 
     async def rehearsal(self, r: dict[str, Any], held: bool) -> None:
-        """A tick on a need in `rehearsing`. Its unit gone: its end read off its file (`rehearsed`), one cut off by a stop nobody asked
-        for started once more, and one that failed followed by the same command by main's own code: the row keeps the change's run as
-        `own` and the sha origin/main has then as `main`, and its unit, file and tries are main's run's from there (`compared`). None
-        started yet: started, unless the machine is held, a deploy runs (the installed code changes under it; one begun by hand has its
-        ledger row, as `ship` reads it) or another rehearsal goes. The unit and its file are on the row before systemd is asked, so a
-        daemon that stops between the two finds a unit that is gone, and never starts two."""
+        """A tick on a need in `rehearsing`. Its unit gone: its end read off its file (`rehearsed`), one cut off by a stop nobody
+        asked for started once more, and one that failed followed by the same command by main's own code (`own` and `main` on the
+        row, then `compared`). None started yet: started, unless the machine is held, a deploy runs or another rehearsal goes."""
         run, up = dict(r.get("rehearsal") or {}), await asyncio.to_thread(self.units.running, REHEARSAL)
         if up is None or run.get("unit") in up:          # nobody can say, or it goes on
             return
@@ -1088,6 +992,7 @@ class Pipeline:
         try:
             file.parent.mkdir(mode=0o700, exist_ok=True)
             write_private(file, "")                      # 0600 before systemd appends to it
+            # its unit and file are on the row first: a daemon that stops in between finds a unit that is gone, and never starts two
             why = await asyncio.to_thread(self.units.start, self.rehearsal_argv(r, run))
         except (OSError, subprocess.SubprocessError) as e:
             why = str(e)
@@ -1098,10 +1003,9 @@ class Pipeline:
             n=needs.called(self.y.state, r), pr=r["pr"], command=words.line(shlex.join(run["command"]), 120)))
 
     def rehearsal_argv(self, r: dict[str, Any], run: dict[str, Any]) -> list[str]:
-        """The rehearsal's unit: `yerk rehearse HEAD -- COMMAND` on the daemon's layer (main's sha for HEAD in main's run, and nothing else
-        of it differs), the command an argument list no shell reads, at a low priority under the workers' memory ceiling, all it prints
-        appended to its file. systemd ends it at the cap: a TERM to `yerk rehearse` alone, which ends its sandbox and clears its layer;
-        and writes how it ended as the file's last line."""
+        """The rehearsal's unit: `yerk rehearse HEAD -- COMMAND` on the daemon's layer (main's sha for HEAD in main's run), the command an argument
+        list no shell reads, at a low priority under the workers' memory ceiling, all it prints appended to its file. systemd ends it at the cap by
+        a TERM to `yerk rehearse` alone, which ends its sandbox and clears its layer, and writes how it ended as the file's last line."""
         props = [f"RuntimeMaxSec={run['cap']}", "KillMode=mixed", "TimeoutStopSec=90", "Nice=10", "IOSchedulingClass=idle", f"MemoryMax={workers.MEMORY_MAX}",
                  "MemorySwapMax=0", "OOMPolicy=continue", f"StandardOutput=append:{run['file']}", f"StandardError=append:{run['file']}",
                  # ":" and nothing doubled: systemd writes a $$ down as $$$$ in its own copy, which it reads back at any daemon-reload
@@ -1121,10 +1025,9 @@ class Pipeline:
         await self.stop(r, "held", deeper_why(w), w)
 
     async def compared(self, r: dict[str, Any], run: dict[str, Any], end: dict[str, Any]) -> None:
-        """What the end of main's run does (`end`; "not run" when none started) after the change's own (`own`) failed. Main ends so too, with
-        the same exit or at the cap as well, and has each traceback of the change's (`bare`): held for the deeper check as after exit 0, since
-        what an install does to any code is no word on the change. Main ends otherwise, or its run did not end: a fix worker, told both. What
-        the change's run printed is gone meanwhile, as an erase takes it: held, with nothing to compare."""
+        """What the end of main's run does (`end`; "not run" when none started) after the change's own (`own`) failed. Main ends
+        so too, with each traceback of the change's (`bare`): held for the deeper check as after exit 0, since what an install
+        does to any code is no word on the change. Main ends otherwise, or its run did not end: a fix worker, told both."""
         own, k = run["own"], int(r.get("fixes") or 0)
         first = await asyncio.to_thread(rehearse.outcome, Path(own["file"]), float(own["at"]), float(own["cap"]))
         if first["how"] == "cut":
@@ -1142,11 +1045,9 @@ class Pipeline:
             k=k, es="es" * (k != 1), command=words.line(shlex.join(run["command"]), 80), how=how)))
 
     def frames(self, file: Path, head: str, mains: frozenset[str] = frozenset()) -> list[str]:
-        """All that a fix worker is told of a rehearsal's output, which is the owner's own data where a fix worker's commits are public: a
-        line for each traceback, its frames in yerk_ai (file, line, function) and its exception's class. Any line of the output may
-        look like one, so no word told is the output's own: the file is one of the commit's, with that many lines and that function in
-        it, the class one the commit or a module loaded here has, else its module's name alone. Alike ones once, ten at most, and those
-        main's run has too (`mains`, each `bare`) last, said so."""
+        """All that a fix worker is told of a rehearsal's output, which is the owner's own data where a fix worker's commits are public:
+        a line for each traceback, its frames in yerk_ai (file, line, function) and its exception's class, each one the commit itself
+        has, never the output's words alone. Alike ones once, ten at most, and those main's run has too (`mains`) last, said so."""
         found = self.traces(file, head)
         told = [x + f" ({n} times)" * (n > 1) + too for too in ("", needs.MAINS_TOO) for x, n in found.items() if (bare(x) in mains) == bool(too)]
         return told[:10] + [f"and {len(told) - 10} more"] * (len(told) > 10)
@@ -1223,12 +1124,9 @@ class Pipeline:
         await self.say(words.NEED_READY.format(n=needs.called(self.y.state, r), pr=r["pr"], sha=head[:7], ahead=ahead))
 
     async def land(self) -> None:
-        """The land line, one need at a time ([needs] at_once above 1; at 1 only a need left ready when it was lowered): with
-        none holding it and none merged and not live, the first ready need in the order (`key`) takes it (`landing` on its
-        row, said once); the one holding it while ready goes on to `merge` (behind main: a fold first; paused or another
-        merged and not live: it waits). A need that stops leaves the line (`stop`). A pause that a person released is said; at
-        at_once 1, where no merge reads it, a pause is cleared as `resume` clears it and said once; above it, a need that takes
-        the line while it is paused is told so with its own number."""
+        """The land line, one need at a time ([needs] at_once above 1): with none holding it and none merged and not live, the first ready need in
+        the order (`key`) takes it (`landing` on its row, said once); the one holding it while ready goes on to `merge` (behind main: a fold first).
+        A need that stops leaves the line. A pause a person released is said; at at_once 1, where no merge reads it, a pause is cleared."""
         rows = needs.load(self.y.state)
         if not self.wide() and self.paused():
             with contextlib.suppress(OSError):
@@ -1294,9 +1192,8 @@ class Pipeline:
 
     async def line(self) -> None:
         """<state>/needs-line.json ([needs] at_once above 1, for the box's CI): the head of the need holding the land line first,
-        then each ready one's in the order (`key`), each {pr, head} and nothing else; written on every tick while the line is
-        not empty, the same bytes when nothing changed, so its time says the daemon read the line within a tick; removed at
-        at_once 1 and while the line is empty, never left with heads or none."""
+        then each ready one's in the order (`key`), each {pr, head}; written on every tick while the line is not empty, so its
+        time says the daemon read the line within a tick; removed while it is empty, never left with heads or none."""
         f = self.y.state / LINE
         rows = needs.load(self.y.state) if self.wide() else []
         first = [r for r in rows if r.get("landing") and r.get("state") in needs.ROAD]

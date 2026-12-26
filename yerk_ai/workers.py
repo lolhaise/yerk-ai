@@ -1,100 +1,13 @@
-"""Workers: a heavy job moves out of the room into a worker, a separate Claude Code run with its own progress
-card that reports back when it ends. A worker is a headless `claude -p` run owned by Yerk AI (DESIGN 6,
-decision 5), one systemd transient unit `yerk-worker-<id>` each, so it outlives turns and daemon restarts.
+"""Workers: a heavy job moves out of the room into a worker, a headless `claude -p` run with a progress card of its own that reports
+back when it ends. Each is one systemd transient unit, `yerk-worker-<id>`, so it outlives turns and daemon restarts.
 
-- Start: a staging folder <root>/<id> (BRIEF.md, PROMPT.md, worker.json, TASKS.md when the call
-  gives the items), a `workers` ledger row, the card in the room, then the unit: `claude -p` under one
-  named account with the prompt on stdin, stdout and stderr to files in the folder, a cap
-  (RuntimeMaxSec, 65 minutes unless the call or [workers] says otherwise) and its own cgroup, so a
-  stop takes every process with it. A memory ceiling too (MemoryMax, 4G unless [workers] memory_max
-  says otherwise, and no swap): past it the kernel kills the process using the most memory inside
-  the unit, never one of the box's, and systemd does not stop the unit for it (OOMPolicy=continue),
-  so a command of the worker's that runs away dies alone and the worker goes on.
-  The unit's environment names its account's token file and no
-  other; its first step (`python -m yerk_ai.workers run`) reads it the way a room does
-  (accounts.account_env) and starts claude with an allowlisted environment. A worker gets no room
-  session, no `worker` or `schedule` tool on any MCP server it is given (so no workers spawning workers) and no subagent tool.
-  The unit sees the state folder read-only and its own folder writable; the install's secret, the
-  private layer's secrets/ (its own account's token alone comes back, read-only) and every room's
-  folder are not there at all (Systemd.sandbox), so a worker spends no money outside the daemon's
-  tools, their gates and the ledger.
-- The workers' disk ([workers] scratch): with it set a worker stands and writes in <scratch>/<id>, its ground, and all of the
-  above stays in the staging folder, its record, its report and its tasks copied there as it writes them (ground, carry). With under
-  a quarter of that disk free, a start has the retention sweep run now, not at night (sweep_early).
-- The card: one per worker, in the room that started it or the room named in the call: its state,
-  the time so far against the cap ("3 min of 15", refreshed each minute), then one row per TASKS.md
-  line, ticked as the worker ticks them. An inotify watch on the folder wakes the daemon when a file
-  there is written; the adapter edits at most once a second, the latest text winning, as it does
-  for turn cards. Its words come from words.py (STYLE.md): no path and no exit code in a room.
-- The clock: `claude -p` shows a run the date and never the time, so beside a tool's result, at most once a minute, the one hook
-  it has after a tool call says how much of the cap has gone (gate_settings, hidden.py, clock.py), an agent job's too.
-- Completion: the unit's ExecStopPost writes exit.json (systemd's SERVICE_RESULT, EXIT_CODE and
-  EXIT_STATUS, and how many of its processes the kernel killed for memory) and the same watch sees it. The card settles
-  with the outcome in plain words (finished clean, stopped: timed out, stopped by the owner, died: why, lost; a death
-  for memory says memory, and one that lost a process to memory and went on says so in one line), the report's first
-  line and "report saved" with `yerk worker report <id>`, where the path and the unit's exit live;
-  then ONE relay turn in the room's own session tells the outcome under 1,500 characters ending with
-  that line. The relay waits until the room is idle (no human message for 60 s and no turn running;
-  the settled card carries the result meanwhile), runs alone (never folded into another turn, never
-  merged with another relay; two completions are two relays, in order), and in a room whose process
-  is closed it resumes the room's own session, as any message does. The raw report never goes to
-  the room. A last message of exactly NO_REPLY settles the card quiet, live or at a re-attach: the
-  done mark and "finished clean" over the report's first line, or "finished clean, nothing to add" when
-  that line is the token too, no rows, the footer as ever; and no relay turn, whoever started it (the
-  tool, `yerk worker start` in a script), the ledger saying why. A job's worker names its job in its footer.
-- No card (need 216: a room's short checks inside one turn each left a settled card in the chat above its answer): the tool's
-  start with `card` false is a short worker, SHORT_CAP minutes at most, of which nothing is posted, running or ended: no
-  card (_show), no relay turn (tell), no line when it dies on its account's limit, and no second start then
-  (Yerkd.worker_limit). Its worker.json says so (uncarded), so a restart posts none either. Its result is its room's alone: the
-  tool's `wait` returns when a worker ends, or after WAIT seconds, with what `report` gives and its last message. It stands in
-  no line, since the turn that started it waits for it: it starts at once, as one given `now` does (behind a long worker on
-  every account, that turn waited for hours), SHORT_MOST of a room's at once at most, and one that cannot is refused.
-- One heavy worker per account ([workers] per_account, default 1): a worker of no need whose account is busy starts on the
-  first other account in accounts.toml's order with room for it, not resting for its model and its week under WEEK_CEILING,
-  its answer and card saying where and why (move); with none it waits in line,
-  its card saying "waiting for an account" and its place, and the daemon starts it when the account frees, or on another
-  that frees first, the oldest first (next_in_line). One started with `stay` (a job's with a line on its week too, Jobs.fire)
-  waits for its own; one given `now` (the owner's word at a start, or a job marked `now`, whose run has a deadline) never waits
-  in a line: with no account free it starts past per_account on the one with the fewest running. A worker that moves
-  account mid-run is not built.
-- The machine's hold ([workers] hold, else [needs] hold; hold.py): while it holds, a start waits in the same line, its card
-  saying it waits for room on the PC, and the loop starts the first on each account with room within a round of the
-  hold's end (look). One given `now` starts past it, one in line [workers] hold_most minutes starts anyway, and a running
-  worker is never touched.
-- Tools: a shell, files and the web (TOOLS), and one from Yerk AI, `problem` (gates.ALWAYS), on its own stdio MCP server, with
-  no secret and no port: a brief or a machine that looks broken, said in a line. It is appended to problems.jsonl in the
-  worker's folder, masked (problem_of), the answer the same every time; the same watch wakes the daemon, which masks it again and
-  keeps it in the ledger (file_problems), and a task of its own, which no worker's end, start or look waits for, says it once in
-  the machine room, the same one within a day counted on that post, one the room refused tried again for a day (tell_problems,
-  Yerkd.worker_problem). The owner's day log has its room, its kind and the worker's id, never its words (DiscordChannel._logged);
-  a room with people's worker's words stay in its folder. [workers] yerk_tools may give it the read-only
-  ones (recall, read_memory, nothing else) too, on that server, which has no send, hold, worker or
-  schedule tool to give. Of the room's own add-on tools it gets the ones the room gives every worker started from it
-  (rooms.toml worker_addons, an owner room's carried from [defaults]; a job's worker too, with no one to remember them) and
-  the ones a start's `addons` names (need 83 of 2026-11-10: a room could not hand a worker the browser), one list with no
-  repeat: each one the room's allow list has, its server's table as the room runs it plus YERK_WORKER and YERK_WORK_DIR
-  (a people room's worker's YERK_ROOM too, its room's name over the table's: its add-ons work in its room's folder);
-  never one whose table hands it a credential, which the worker's shell could read. A named one the room cannot give
-  refuses the start; a default it cannot give is skipped (a credential's with a warning) and the worker starts. Its gate
-  (gates.worker_check) refuses any other MCP tool, and every call that carries the owner's word (`confirmed`).
-- A room with people whose shell is trusted (Yerkd.people) starts workers for itself and reaches its own only (handle:
-  another room's is an id that is no worker's): one at a time, PEOPLE_CAP minutes at most, on the install's account order
-  and its own model and tools. Nothing of the owner's reaches one. Its unit is always the hidden kind, binding back only
-  its own folder and its ground, its account's token, its room's work folder and layer, Yerk's checkout with its .git shut, the python,
-  the site-packages and the trash (Systemd.back); its shell runs in its room's wall and network allowlist, writing its room's
-  work folder as the room's own does (walled_shell), kept from the token by the sandbox's own process namespace, Claude Code
-  keeping its login out of the shell, and the token file denied; its gate keeps that token and /proc and /sys from its file tools.
-  Its memory server sends a token of its own, which reads its room's lines alone (token_room). Its add-ons are its
-  room's own worker_addons only, run outside its unit in a unit of their own, yerk-worker-<id>-addons (serve_addons),
-  each reached from inside through a socket in its folder (BRIDGE).
-- A daemon start re-attaches from the ledger and the unit list: a running unit gets its watch and its
-  card back, one that ended while the daemon was away completes, one that vanished settles as lost.
-  A relay turn the old process left open, its reply not in the room, is asked again (retell): the telling half of
-  completion (the hooks, then the relay) runs once more from the settled ledger row and the worker's folder, never the
-  settle, in the same line and with its first telling's words; when that telling had begun, one line more says it is
-  told again (RELAY_AGAIN), inside the cap. One whose second run was cut too is not run a third time (the channel's
-  redeliver-once rule for a person's message); one that cannot be asked again is closed, the card having the result.
-"""
+- A start makes a staging folder <root>/<id> (BRIEF.md, PROMPT.md, worker.json, TASKS.md), a ledger row, the card and the unit, capped in time and memory.
+- The unit sees the state folder read-only, its own folder writable and no secret but its account's token (Systemd.sandbox, walled).
+- The card shows its TASKS.md as the worker ticks it: an inotify watch on the folder wakes the daemon. Its words come from words.py.
+- At its end exit.json (ExecStopPost) settles the card, then ONE relay turn tells the room, alone and once it is idle; exactly NO_REPLY ends quiet.
+- One heavy worker an account ([workers] per_account): one more takes a free account or waits in line (move, next_in_line), as all do while hold.py holds.
+- A room with people starts workers of its own only, always hidden from the home (Systemd.back), their add-ons in a unit outside (serve_addons).
+- A daemon start re-attaches from the ledger and the unit list; a relay turn cut open is asked once more, never a third time (retell)."""
 from __future__ import annotations
 
 import asyncio
@@ -351,13 +264,9 @@ def home(conf: dict[str, Any]) -> str:
 
 
 def reach(repos: Sequence[Path], gate: str = "", trash: Sequence[str] = ()) -> list[tuple[Path, str]]:
-    """What a hidden home gives back of itself besides the worker's own folder and account (Systemd.sandbox), as (path, "ro" |
-    "rw" | "repo"), each measured over the need workers' folders (2026-11-10: 156; 2026-11-24: 262): every repository a need
-    is built in, a "repo" (its working tree read-only, of its .git only GIT_RW written: every need worker); uv and uvx, uv's
-    pythons and tools read-only and a cache of the workers' own written (the builders' and fixers' `uv run`, `uv sync`; uv_cache); each python's user
-    site-packages, read-only (the trash a delete becomes runs from the system python's, whatever python the daemon runs
-    on); the browsers Playwright keeps, read-only (a page's
-    screenshot); and the pull request gate, read-only (every brief names it)."""
+    """What a hidden home gives back of itself besides the worker's own folder and account, as (path, "ro" | "rw" | "repo"): every repository
+    a need is built in (a "repo": of its .git only GIT_RW is written), uv with its pythons, its tools and the workers' own cache, each
+    python's user site-packages (the trash a delete becomes runs from them), Playwright's browsers and the pull request gate."""
     data, cache = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"), uv_cache().parents[1]
     out = [(Path(r), "repo") for r in repos] + [(Path(t), "ro") for x in ("uv", "uvx", *trash[:1]) if (t := shutil.which(x))]
     out += [(uv_cache(), "rw"), (data / "uv", "ro"), *((p, "ro") for p in sites()),
@@ -447,30 +356,24 @@ CLEANS = shlex.join([sys.executable, "-I", "-S", str(PACKAGE / "hidden.py")])   
 
 
 def gate_settings(folder: Path, window: int = 0, shell: dict[str, Any] | None = None) -> Path:
-    """A worker's --settings: one PreToolUse hook on every tool call, the room's gates run as a local
-    process (gates.py worker-hook: no daemon round trip, no secret) with the worker's folder as the root. A hook that
-    cannot start, times out or dies (a checkout that does not import mid-deploy) blocks the call (`onFailure`), as a
-    hook that cannot read it does: Claude Code lets the call through otherwise. And one PostToolUse hook on every tool,
-    hidden.py run as a program (CLEANS, no `onFailure`: the tool has run) with the folder as its argument, so a result holding
-    a character a screen does not show reaches the model without it, as a room's does through the daemon, and at most once a
-    minute a line beside a result says how much of the cap has gone (clock.py): one process after a call, never two. Why not
-    the PreToolUse one: a hook there that meets its timeout refuses its call. `window`: its autoCompactWindow, set by
-    Yerk since Claude Code 2.1.334's own default for -p runs on a 1M model is near 400K (Workers.start); 0: no key. `shell`:
-    a people room's worker's sandbox (walled_shell)."""
+    """A worker's --settings: the room's gates as one local process before every tool call (gates.py worker-hook), and hidden.py
+    after it, which takes out the characters a screen does not show and says how much of the cap has gone (clock.py). `window`:
+    its autoCompactWindow, 0 for none; `shell`: a people room's worker's sandbox (walled_shell)."""
     cmd = shlex.join(["env", f"PYTHONPATH={PACKAGE.parent}", sys.executable, "-P", "-m", "yerk_ai.gates", "worker-hook", str(folder)])
     path = folder / "settings.json"
     gate: dict[str, Any] = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
+        # Claude Code lets a call through when its hook cannot start, times out or dies
         {"type": "command", "command": cmd, "timeout": 15, "onFailure": "block"}]}],
+        # the clock's line rides here, never on the hook before a call: one there that meets its timeout refuses its call
         "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": f"{CLEANS} {shlex.quote(str(folder))}", "timeout": 15}]}]}}
     path.write_text(json.dumps({**gate, **({"autoCompactWindow": window} if window else {}), **({"sandbox": shell} if shell else {})}, indent=1))
     return path
 
 
 def walled_shell(conf: dict[str, Any], token: str, work: Path) -> dict[str, Any]:
-    """A people room's worker's shell: the daemon's wall for a trusted room (daemon.WALL: no command outside it, no start
-    without it), its room's own network allowlist (none: no domain at all), its account's token file denied a read, and its
-    room's work folder `work` written as by the room's shell, but its `browser` and the room's own denyWrite (need 163 of
-    2026-12-09: the sandbox wrote its own folder alone, which the room never reads, so its browser's files never reached it)."""
+    """A people room's worker's shell: the daemon's wall for a trusted room (WALL: no command outside it), its room's own network
+    allowlist (none: no domain at all), its account's token file denied a read, and its room's work folder `work` written as the
+    room's shell does, but its `browser` and the room's own denyWrite."""
     box = dict(conf.get("sandbox") or {})
     net, own = dict(box.get("network") or {"strictAllowlist": True, "allowedDomains": []}), dict(box.get("filesystem") or {}).get("denyWrite") or []
     return {**WALL, "network": net, "filesystem": {"denyRead": [token] if token else [], "allowWrite": [str(work)],
@@ -479,11 +382,9 @@ def walled_shell(conf: dict[str, Any], token: str, work: Path) -> dict[str, Any]
 
 def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: dict[str, Any] | None = None, token: str = "",
                folder: str = "") -> Path:
-    """A worker's --mcp-config: its own stdio server (mcp_server.py `worker`) with `problem`, which every worker has and which
-    writes in its own folder (`folder`, its YERK_WORK_DIR), and `tools`, none by default; and the room's add-on servers it was
-    given (`servers`, from room_addons; a people room's worker's, a bridge to each). `token`: the file of a people room's
-    worker's own memory token, which its server sends in place of the worker secret. With no `folder` it is no worker's (the
-    texting writer's, texting/writer.py): `tools` alone, and no `problem`, which nobody would read there."""
+    """A worker's --mcp-config: its own stdio server with `problem`, which writes in its own folder (`folder`; none: the texting
+    writer's, which has no `problem`), the read-only `tools` it was given and the add-on servers it was given (`servers`, from
+    room_addons). `token`: the file of a people room's worker's own memory token, sent in place of the worker secret."""
     cfg: dict[str, Any] = dict(servers or {})
     if tools or folder:
         args = ["-P", "-m", "yerk_ai.mcp_server", "worker", str(state), room, ",".join(tools), *([token] if token else [])]
@@ -494,13 +395,9 @@ def mcp_config(state: Path, room: str, tools: list[str], path: Path, servers: di
 
 
 def room_addons(conf: dict[str, Any], want: Sequence[str], wid: str, folder: Path, room: str = "") -> tuple[dict[str, Any], list[str]] | str:
-    """The room's own add-on tools a worker asks for, from its rooms.toml table (`conf`, [defaults] in it): each a tool's
-    name as the room has it (mcp__hands__browser) or a server's name (hands) for every one of its tools the room's allow
-    names. (its servers, each as the room runs it, its env with YERK_WORKER, YERK_WORK_DIR and YERK_TOOL_TIMEOUT, and with `room`, a
-    people room's worker's, YERK_ROOM set to it after the table's own, so no table names another room's folder, and TOLD_COST, as
-    the room's own servers have it, whether the room is told what a call cost; the tools), or why not:
-    a tool the room has not, or a server whose table hands over a credential (an env name or header saying key, token,
-    secret, pass, auth, cookie or credential), since an add-on's process and its table are the worker's shell's to read."""
+    """The room's own add-on tools a worker asks for, each a tool as the room has it (mcp__hands__browser) or a server's name for
+    every one the room allows: (its servers as the room runs them, the worker's folder and room set over their env; the tools), or
+    why not: a tool the room has not, or a server whose table hands over a credential, which the worker's shell could read."""
     servers = {str(k): v for k, v in dict(conf.get("mcp") or {}).items() if isinstance(v, dict)}
     have = [str(t) for t in conf.get("allow") or [] if (m := ADDON.match(str(t))) and m.group(1) in servers]
     tools: list[str] = []
@@ -682,12 +579,9 @@ class Systemd:
         return bool(spec.get("people")) or self.home == "hidden" or (self.home == "needs" and bool(spec.get("need")))
 
     def own(self, folder: Path, env: dict[str, str], spec: dict[str, Any] | None = None) -> dict[str, str]:
-        """A hidden worker's environment, its three folders made: a Claude config folder of its own, one for every other program's config
-        (XDG_CONFIG_HOME: the home's is not there to write; never XDG_CACHE_HOME, by which Playwright finds its browsers) and the workers' uv
-        cache (a people room's worker's, `spec` says, one where it stands, its ground when it has one: the shared one is never bound back to it;
-        the config folder there too, where its shell may write; with that disk gone since, no folder of its is made where the disk was: OSError in barred's words). Its
-        account's config folder is not there for it: that one holds every room's transcripts on the account, and the settings and
-        wrapper other programs run. Its login is its account's token file alone, so without one it does not start (OSError)."""
+        """A hidden worker's environment, its three folders made: a Claude config folder of its own (its account's holds every
+        room's transcripts), one for other programs' config, and the workers' uv cache (a people room's worker's in its own
+        ground). OSError with no token file, its one login, or with its ground's disk gone."""
         if not env.get("YERK_TOKEN_FILE"):
             raise OSError("its account has no token file (accounts.toml, token), and a worker whose home is hidden has no other login")
         people, at = bool((spec or {}).get("people")), ground(folder)
@@ -696,18 +590,13 @@ class Systemd:
         for d in (folder / OWN_CONFIG, conf := (at if people else folder) / OWN_XDG):
             d.mkdir(mode=0o700, exist_ok=True)
         (cache := at / OWN_UV if people else uv_cache()).mkdir(mode=0o700, parents=True, exist_ok=True)
+        # never XDG_CACHE_HOME, by which Playwright finds its browsers
         return {**env, "CLAUDE_CONFIG_DIR": str(folder / OWN_CONFIG), "XDG_CONFIG_HOME": str(conf), "UV_CACHE_DIR": str(cache)}
 
     def sandbox(self, folder: Path, env: dict[str, str]) -> list[str]:
-        """The state folder read-only; the worker's own folder writable, and its account's config
-        folder when that lives under the state folder (Claude Code writes its transcript there); the
-        worker's own gate files (gates.GATE_FILES) read-only inside it; the
-        install's secret, the private layer's secrets/ (every provider key and account token but the
-        worker's own token, bound back read-only for its first step) and every room's folder (its
-        token, settings and override) not there at all. The worker secret stays readable: a worker's
-        read-only memory tools reach the daemon with it. PrivateUsers is what lets a user manager set
-        up the mounts. One with a ground has the workers' folder on that disk read-only too and its own ground writable, so none
-        writes another's. A worker the home is hidden from (hides) gets `walled` instead."""
+        """An open unit's view: the state folder read-only but for the worker's own folder and its account's config folder, its
+        gate files read-only inside it, and the install's secret, the private secrets/ (its own token alone bound back) and every
+        room's folder not there at all. A worker the home is hidden from gets `walled` instead."""
         if self.state is None:
             return []
         if self.hides(spec := self._spec(folder)):
@@ -740,24 +629,20 @@ class Systemd:
         return [x for p in [*props, *self.shown(spec)] for x in ("-p", p)]
 
     def shown(self, spec: dict[str, Any]) -> list[str]:
-        """[needs] hold's folder read-only, whatever else the unit hides, so a need worker's waiter (hold.py) reads the hold
-        its writer replaces there: only to a need's own workers (its builder, cold read and fix: the spec carries the need),
-        never a room's worker, a job or the pictures backfill; nothing when no hold is set or its path is not one a unit may
-        be shown (hold.usable: the daemon's own reading refuses the rest, this one with what the launcher knows) or whose
-        folder holds more than the hold file (hold.alone, one listing with the brief's waiter inside hold.once). The test slots'
-        folder ([needs] test_slots, hold.SLOTS in the state folder, made by the pipeline) the same way, read-only, when it is there."""
+        """[needs] hold's folder read-only, so a need worker's waiter (hold.py) reads the hold its writer replaces there, and the
+        test slots' folder ([needs] test_slots) when it is there; no hold's when none is set, or its path is not one a unit may be
+        shown (hold.usable) or holds more than the hold file (hold.alone)."""
         f, d = str(self.hold() or ""), self.state / hold.SLOTS if self.state else None
         slots = [f"BindReadOnlyPaths=-{d}"] if spec.get("need") and d is not None and d.is_dir() else []
+        # a need's own workers alone, never a room's worker, a job or the pictures backfill
         if not spec.get("need") or not f.strip() or hold.usable(f, [self.state] if self.state else [], self.hidden) or hold.alone(f):
             return slots
         return [f"BindReadOnlyPaths=-{Path(os.path.normpath(f)).parent}", *slots]
 
     def walled(self, spec: dict[str, Any], folder: Path, env: dict[str, str]) -> list[str]:
-        """A hidden home's unit: the home an empty read-only filesystem (systemd.exec's TemporaryFileSystem), the state folder
-        too where it lives outside it, and the workers' disk (_roots), with only what the worker's job reaches bound back
-        (back); its own gate files read-only, and a hidden path outside both (a private secrets/ elsewhere), as an open unit has them; then the DOORS
-        that are there shut (the resolver's file back when it lives under one), its own folder of the cgroup tree back
-        read-only (own_cgroup) and the WALLS."""
+        """A hidden home's unit: the home, the state folder and the workers' disk (_roots) empty, with only what the worker's job
+        reaches bound back (back) and its own gate files read-only; then the DOORS that are there shut (the resolver's file back),
+        its own folder of the cgroup tree read-only (own_cgroup) and the WALLS."""
         roots, token = self._roots(spec), env.get("YERK_TOKEN_FILE", "")
         props = ["PrivateUsers=yes", *(f"TemporaryFileSystem={r}:ro" for r in roots)]
         for p, how in self.back(spec, folder, env):
@@ -784,30 +669,22 @@ class Systemd:
         return [*props, *doors(), f"BindReadOnlyPaths=-{own_cgroup(UNIT + folder.name)}", *WALLS]
 
     def back(self, spec: dict[str, Any], folder: Path, env: dict[str, str]) -> list[tuple[Path, str]]:
-        """What a hidden home binds back, as (path, "rw" | "ro" | "repo", "-" after one the daemon names that may be missing;
-        "hide": a tmpfs over it, no bind), each once and only when it is there (or "-", "hide") and inside what is hidden
-        (_roots): the worker's own folder read and write (its
-        Claude config folder in it: own) and its ground, its account's token read-only, and for a worker that is not a need's its room's work
-        folder as an open unit has it; of the state folder only `docs` (the public docs mirror), the same need's other workers'
-        folders (_kin), each with its ground, and, for a worker with yerk_tools, the two files its memory server reads
-        (_server), all read-only; and what `reach` names. Never ~/.ssh, ~/.netrc, an account's folder (its own too), the owner's uv cache, the private folder,
-        a workspace of the owner's, or the state's ledger, memory, texts, logs, web cache, trash, rooms or another need's or a
-        room's worker. A people room's worker's (its spec says `people`): its own folder, its ground, its token, its room's work folder (its
-        browser folder hidden, "hide": the web plug-in's form browser holds its profile by path in the worker's add-ons unit,
-        outside this one, and nothing here reads it; a mount with no source, so no rename of the room's shell can turn it onto
-        another folder, as a bind's source path, which systemd resolves and mounts later, could) and layer, Yerk's checkout (its .git
-        shut: _gitless), the python the daemon runs, each python's site-packages, the trash a delete becomes and yerkd.json for
-        its memory server, the last six read-only; no repository's .git, uv cache, docs, kin, gate or worker secret, and of the
-        workers' disk its own ground alone."""
+        """What a hidden home binds back, as (path, "rw" | "ro" | "repo", "-" after one that may be missing; "hide": a tmpfs over
+        it), each once and only when it is there and inside what is hidden (_roots). Of the state folder only the docs, the same
+        need's other workers (_kin) and what a worker's memory server reads (_server)."""
         room, token, roots, state = self._bound(spec), env.get("YERK_TOKEN_FILE", ""), self._roots(spec), self.state or folder
         work = [(state / "rooms" / room / "work", "rw-")] if room and "/" not in room and room not in (".", "..") and not spec.get("need") else []
+        # a mount with no source: a bind's source path, which systemd mounts later, could be renamed onto another folder by the room's shell
         shut = [(state / "rooms" / room / "work" / "browser", "hide")] if work else []   # its form browser's profile (daemon wall)
         trash = shutil.which(t) if (t := str((dict(spec.get("gate") or {}).get("trash") or [""])[0])) else None
         own = [(Path(str(spec["ground"])), "rw")] if spec.get("ground") else []
+        # a people room's worker: never a repository's .git, the uv cache, docs, kin, the gate or the worker secret
         people = [(folder, "rw"), *own, *([(Path(token), "ro-")] if token else []), *work, *shut, *([(Path(str(spec["layer"])), "ro")] if spec.get("layer") else []),
                   (PACKAGE.parent, "ro"), *((p, "ro") for p in pythons()), *((p, "ro") for p in sites()), *([(Path(trash), "ro")] if trash else []),
                   *([(state / "yerkd.json", "ro")] if spec.get("yerk_tools") else [])]     # its memory server's port; never the worker secret
         kin = [folder.parent / w for w in self._kin(spec) if w != folder.name]
+        # never ~/.ssh, ~/.netrc, an account's folder, the owner's uv cache or workspaces, the private folder, or the state's ledger, memory,
+        # texts, logs, trash, rooms and other workers
         want = people if spec.get("people") else [(folder, "rw"), *own, *([(Path(token), "ro-")] if token else []),
                 *work, (state / "docs", "ro"), *((p, "ro") for k in kin for p in dict.fromkeys((k, ground(k)))),
                 *(self._server() if spec.get("yerk_tools") else ()), *self.reach()]
@@ -876,13 +753,9 @@ class Systemd:
 
     def unseen(self, room: str, bind: str, token: str, paths: Sequence[str], spec: dict[str, Any] | None = None,
                folder: Path | None = None) -> list[str]:
-        """Of `paths`, those this unit hides from a worker of `room` (of `bind`, when the daemon's caller gave one; the calling
-        room's own work folder is then hidden like any other room's) whose own token file is `token`: one of the hidden paths
-        or under one, and not what comes back inside it (_fence). The rooms' root itself is hidden: a worker sees it holding
-        one room. Each path as written and resolved, so a link into a hidden folder is hidden too, and a glob by the part
-        before its first wildcard; with no state folder there is no fence and nothing is hidden. Each once, in order. For a
-        worker the home is hidden from (hides: `spec`, the keys its worker.json will carry; `folder`, its folder), the fence is
-        that unit's (walls): a path is hidden when nothing binds it back."""
+        """Of `paths`, those this unit hides from a worker of `room` (or of `bind`, as the daemon's caller gave it) whose own token file
+        is `token`: a hidden path or one under it, and not what comes back inside it (_fence); for a worker the home is hidden from
+        (`spec`, `folder`), what nothing binds back. Each as written and as resolved, a glob by the part before its first wildcard."""
         if self.state is None:
             return []
         s, out = {**(spec or {}), "room": room, "bind": bind}, list[str]()
@@ -914,12 +787,11 @@ class Systemd:
 
     def start(self, unit: str, argv: list[str], env: dict[str, str], cwd: Path, out: Path, err: Path, cap: float, post: list[str]) -> None:
         """systemd-run for one worker: argv the unit's main process, or for a worker the home is hidden from (hides) the child of
-        INIT, process 1 of the unit's own process list (PrivatePIDs, WALLS), which reaps every orphan and ends as argv ends.
-        `cwd` is its record; one with a ground (its spec says) stands there, and only while that disk is mounted, which systemd
-        asks too as the unit starts: else OSError in barred's words, never a start that would write on the root."""
+        INIT, which reaps every orphan and ends as argv ends. One with a ground stands there, and only while that disk is mounted:
+        else OSError in barred's words."""
         at, disk = ground(cwd), None
         if at != cwd and (disk := mount(at)) is None:
-            raise OSError(words.SCRATCH_GONE)
+            raise OSError(words.SCRATCH_GONE)  # never a start that would write on the root disk
         cmd = ["systemd-run", "--user", "--unit", unit, "--collect", "--quiet", "--working-directory", str(at),
                *(["-p", f"AssertPathIsMountPoint={disk}"] if disk else []), "--description", f"Yerk AI worker {unit.removeprefix(UNIT)}",
                "-p", f"RuntimeMaxSec={max(1, int(cap))}", "-p", f"StandardOutput=append:{out}",
@@ -934,9 +806,8 @@ class Systemd:
 
     def serve(self, unit: str, argv: list[str], env: dict[str, str], cwd: Path, cap: float, sockets: Sequence[Path]) -> None:
         """systemd-run for a people room's worker's add-ons (serve_addons), a unit of its own so a daemon restart leaves them
-        running: open, as a room's own servers run outside the room's sandbox, under the worker's memory ceiling. Back once each
-        of `sockets` is there, so the tables were read before the worker that writes its folder runs; OSError when they are
-        not, in ADDONS_WAIT seconds."""
+        running: open, as a room's own servers run outside the room's sandbox. Back once each of `sockets` is there, so the tables
+        were read before the worker that writes its folder runs; OSError when they are not in ADDONS_WAIT seconds."""
         cmd = ["systemd-run", "--user", "--unit", unit, "--collect", "--quiet", "--working-directory", str(cwd),
                "--description", f"Yerk AI worker add-ons {unit.removeprefix(UNIT)}", "-p", f"RuntimeMaxSec={max(1, int(cap))}",
                "-p", f"StandardOutput=append:{cwd / 'addons.log'}", "-p", f"StandardError=append:{cwd / 'addons.log'}",
@@ -972,10 +843,9 @@ class NoWall(OSError):
 
 
 class Ran(subprocess.CompletedProcess[str]):
-    """What checked returns: subprocess.run's; `limit`, the seconds of the time limit systemd ended the check at, by the
-    caller's own clock (0 when it ended on its own); and `word`, systemd's Result for a check that came back non-zero, read
-    from its unit (oom-kill when the memory ceiling ended it, timeout, exit-code, whatever else systemd says), "" when it
-    ended 0 or the word could not be read. Neither is ever read from the check's output, which could carry systemd's words."""
+    """What checked returns: subprocess.run's, with `limit`, the seconds of the time limit systemd ended the check at (0 when it
+    ended on its own), and `word`, systemd's Result for one that came back non-zero (oom-kill, timeout, exit-code; "" when it
+    could not be read), neither ever read from the check's output, which could carry systemd's words."""
     limit, word = 0, ""
 
 
@@ -1002,25 +872,15 @@ def links(path: str | Path) -> tuple[list[Path], list[Path]]:
 
 
 def check_props(tree: Path, private: Path, state: Path, cwd: Path, denylist: str = "", reads: Sequence[Path] = ()) -> list[str]:
-    """A deploy check's unit (checked) from a hidden worker's parts: each root hidden as walled hides it (_roots); bound back
-    read-only, each once (not inside another) when it is there and the unit hides it (a root, its own /tmp, a door), the tree, the
-    interpreter (sys.prefix and sys.base_prefix, what it needs, found by running it), the private layer, the state
-    folder and the folder the command runs in; then each link on the way from sys.executable to the file it ends at (links)
-    that the unit hides, that none of those holds and whose target the unit reads already (it lies in one of those, or under
-    nothing the unit hides: a link above the tree would bring the tree's siblings in), by the link's own path, so its target is there under the name the link
-    gives (uv's own python: a venv's bin/python goes through uv's cpython-3.13-<platform>, a link to the folder sys.base_prefix
-    names, and without it the unit cannot run its interpreter: 203), none when that way is in or passes through a secrets/
-    the unit keeps out; the private layer's secrets/ not there, or an empty read-only filesystem with one
-    file back when `denylist` (the deploy's YERK_DENYLIST_FILE) is a file in it, never one outside the private layer; the state
-    folder's own secrets/ (the install's secret, the workers') not there; each file of `reads` back read-only too, when it
-    lies in none of those (so never one out of a secrets/): the one more thing its caller's check reads; then the
-    DOORS and the WALLS. No PrivateNetwork: the controls and the bench ask yerk-index on this machine, so that door is the
-    deploy's own (the network slice, not built)."""
+    """A deploy check's unit (checked) from a hidden worker's parts: the same roots hidden (_roots); bound back read-only the
+    tree, the interpreter with the links on the way to it, the private layer, the state folder, the folder the command runs in and
+    each file of `reads`; no secrets/ but `denylist` when it is a file in the private one; then the DOORS and the WALLS."""
     roots, priv = Systemd(state)._roots(), Path(os.path.abspath(private))
     hidden, back = [*roots, Path("/tmp"), Path("/var/tmp"), *(d for d, _ in DOORS)], list[Path]()
     for p in (Path(os.path.abspath(x)) for x in (tree, sys.prefix, sys.base_prefix, private, state, cwd)):
         if not any(p.is_relative_to(q) for q in back) and p.exists() and any(p.is_relative_to(r) for r in hidden):
             back.append(p)
+    # uv's own python: a venv's bin/python goes through a link to the folder sys.base_prefix names, and without it nothing runs (203)
     found, way = links(sys.executable)
     kept = {s for d in (priv, Path(os.path.abspath(state))) for s in (d / "secrets", Path(os.path.realpath(d / "secrets")))}
     seen = [Path(os.path.realpath(q)) for q in back]                 # what the unit reads already, by where it really is
@@ -1034,15 +894,14 @@ def check_props(tree: Path, private: Path, state: Path, cwd: Path, denylist: str
     more = [p for p in (Path(os.path.abspath(x)) for x in reads) if p.is_file() and not any(p.is_relative_to(q) for q in back)]
     props = ["PrivateUsers=yes", *(f"TemporaryFileSystem={r}:ro" for r in roots), *(f"BindReadOnlyPaths={p}" for p in [*back, *more])]
     props += [f"TemporaryFileSystem={priv / 'secrets'}:ro", f"BindReadOnlyPaths={deny}"] if mine else [f"InaccessiblePaths=-{priv / 'secrets'}"]
+    # no PrivateNetwork: the controls and the bench ask yerk-index on this machine
     return [*props, f"InaccessiblePaths=-{Path(os.path.abspath(state)) / 'secrets'}", *doors(), *WALLS]   # nor the install's own secrets
 
 
 def unseen(cwd: Path, paths: Sequence[str], tree: Path, private: Path, state: Path, reads: Sequence[Path] = ()) -> Path | None:
-    """The first of a check's folder `cwd` and its test `paths` (each from cwd, a pytest node's file, links followed; an option
-    is not one) that its unit would hide, read from what check_props returns for that check (checked's own arguments): the
-    deepest mount that holds it decides, a path bound back read-only is there, one under a root, the unit's own /tmp
-    (PrivateTmp), a door or a secrets/ is not, one under none of them is as the system has it. None when each is there.
-    Nothing is bound back for it: a path a setting or a link names never widens the wall."""
+    """The first of a check's folder `cwd` and its test `paths` (a pytest node's file, links followed; an option is not one) that
+    its unit would hide, by the deepest mount of check_props that holds it; None when each is there. Nothing is bound back for it:
+    a path a setting or a link names never widens the wall."""
     props, mounts = check_props(tree, private, state, cwd, os.environ.get("YERK_DENYLIST_FILE", ""), reads), list[tuple[str, bool]]()
     for p in props:
         key, _, value = p.partition("=")
@@ -1058,10 +917,9 @@ def unseen(cwd: Path, paths: Sequence[str], tree: Path, private: Path, state: Pa
 
 
 def check_env(tree: Path, private: Path, state: Path) -> dict[str, str]:
-    """A deploy check's environment, a short fixed list and never the deploy's own: HOME, USER, LOGNAME, LANG and PATH as the
-    deploy has them, TMPDIR the unit's own /tmp, the layer and the tree (YERK_PRIVATE, YERK_STATE, PYTHONPATH), no bytecode
-    written, and when the deploy has them (CHECK_PASS) YERK_DENYLIST_FILE (its file comes back only from the private layer:
-    check_props) and YERK_INDEX_SEEN (the pid the deploy saw yerk-index alive under: the unit's process list is its own)."""
+    """A deploy check's environment, a short fixed list and never the deploy's own: HOME, USER, LOGNAME, LANG and PATH, the unit's
+    own /tmp, the layer and the tree, no bytecode written, and when the deploy has them (CHECK_PASS) YERK_DENYLIST_FILE and
+    YERK_INDEX_SEEN (the pid yerk-index was seen alive under: the unit's process list is its own)."""
     env = {k: os.environ[k] for k in CHECK_ENV if os.environ.get(k)}
     env.update(HOME=str(Path.home()), TMPDIR="/tmp", YERK_PRIVATE=os.path.abspath(private), YERK_STATE=os.path.abspath(state),
                PYTHONPATH=os.path.abspath(tree), PYTHONDONTWRITEBYTECODE="1")
@@ -1071,18 +929,9 @@ def check_env(tree: Path, private: Path, state: Path) -> dict[str, str]:
 def checked(argv: Sequence[str], cwd: Path, tree: Path, private: Path, state: Path, timeout: float | None = None,
             run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run, reads: Sequence[Path] = (),
             clock: Callable[[], float] = time.monotonic) -> subprocess.CompletedProcess[str]:
-    """One command of a deploy's checks behind the wall (check_props, check_env), waited for; what subprocess.run(...,
-    capture_output=True, text=True) returns, so its caller reads it as before, with `limit` (Ran) set when systemd ended it at
-    its time limit: a failure that came back no sooner than the limit by `clock`, the caller's own; and `word` (Ran), the
-    unit's Result for a check that came back non-zero (ended): oom-kill when the workers' memory ceiling ended it. A unit of
-    its own (yerk-deploy-check-<pid>-<n>, never a worker's name) that systemd stops at `timeout` (CHECK_SECONDS when None),
-    held to that ceiling, and kept until it is read: a check that ends 0 leaves nothing, any other end is read once and
-    reset-failed once, a unit a fault or Ctrl-C left is stopped and reset-failed, so none stays loaded; a pytest run writes no
-    cache and keeps its temp folders in the unit's /tmp. NoWall with systemd's words when no wall was built (no user bus, a
-    property refused, no systemd-run, the unit's own start step failed: its codes are 200 and up; 203, its command could not
-    be executed, said as NO_EXEC), never a run outside it. The command is the child of INIT, process 1 of the unit's process
-    list (PrivatePIDs, WALLS): its code comes back (128 plus a signal's number when one ended it), and one it cannot start is
-    127, a failed check."""
+    """One command of a deploy's checks behind the wall (check_props, check_env), in a unit of its own that systemd stops at
+    `timeout` (CHECK_SECONDS when None), waited for: what subprocess.run returns, with `limit` and `word` (Ran). NoWall, in
+    systemd's words, when no wall was built, never a run outside it; a command that cannot start is 127, a failed check (INIT)."""
     argv, cap = list(argv), max(1, int(timeout or CHECK_SECONDS))
     argv[3:3] = PYTEST_WALLED if argv[1:3] == ["-m", "pytest"] else ()
     unit = f"{CHECK_UNIT}{os.getpid()}-{next(_checks)}"
@@ -1097,7 +946,7 @@ def checked(argv: Sequence[str], cwd: Path, tree: Path, private: Path, state: Pa
     except BaseException as e:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             systemctl("stop", f"{unit}.service", timeout=30)
-        ended(unit, read=False)
+        ended(unit, read=False)  # a unit a fault or Ctrl-C left: stopped and reset, so none stays loaded
         if isinstance(e, (OSError, subprocess.SubprocessError)):
             raise NoWall(f"systemd-run: {type(e).__name__}: {e}"[:300]) from e
         raise
@@ -1105,6 +954,7 @@ def checked(argv: Sequence[str], cwd: Path, tree: Path, private: Path, state: Pa
     word = ended(unit) if p.returncode else ""          # a check that ends 0 leaves no unit: nothing to read or reset
     if p.returncode >= 200 or p.returncode and not p.stdout.strip() and NO_START.search(p.stderr):
         said = " ".join(p.stderr.split())[:300]
+        # the unit's own start step failed: its codes are 200 and up; 203, its command could not be executed
         raise NoWall(NO_EXEC + (f": {said}" if said else "") if p.returncode == 203 else f"systemd-run exited {p.returncode}: {said}")
     r = Ran(argv, p.returncode, p.stdout, p.stderr)
     r.limit = cap if p.returncode and spent >= cap else 0     # RuntimeMaxSec ended it: it never ends sooner on its own
@@ -1149,19 +999,17 @@ def run(spec_path: Path) -> int:
 
 
 def claude_env(spec: dict[str, Any], account: Account) -> dict[str, str]:
-    """claude's environment in the unit, every worker's alike: the unit's own as ENV_KEEP allows it, on its account
-    (account_env), and for a hidden one the config folder Systemd.own made it (an open one's programs use the owner's, as ever). A people room's worker has no CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, because with it this Claude Code asks
-    approval for a pipe, a $(...) or a redirect, which a worker cannot give, and its shell is already kept from the token
-    by the sandbox's own process namespace, Claude Code keeping its login out of the shell, and the token file denied."""
+    """claude's environment in the unit: the unit's own as ENV_KEEP allows it, on its account, and for a hidden one the config
+    folder Systemd.own made. A people room's worker has no CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: with it Claude Code asks approval for
+    a pipe, a $(...) or a redirect, which a worker cannot give, and the sandbox keeps the token from its shell already."""
     keep = (*ENV_KEEP, "XDG_CONFIG_HOME") if spec.get("hidden") else ENV_KEEP
     return account_env(account, {k: v for k, v in os.environ.items() if k in keep})
 
 
 def serve_addons(folder: Path) -> int:
-    """A people room's worker's add-ons unit (Systemd.serve), outside its unit as a room's own servers run outside the room's
-    sandbox: the tables in its folder's addons.json read once at the start, each env given PEOPLE_ADDON after its own (no table
-    clears it), then one socket each in its folder's addons/, 0600, each server started from its table on a connection with its
-    stdin and stdout pumped to it, one connection at a time. The unit is started for a people room's worker alone (start)."""
+    """A people room's worker's add-ons unit (Systemd.serve), outside its own as a room's servers run outside the room's sandbox:
+    the tables in its folder's addons.json read once, each env given PEOPLE_ADDON after its own (no table clears it), then one
+    socket each in its folder's addons/, 0600, served one connection at a time (pump_addon)."""
     servers = {str(k): {**dict(v), "env": {**dict(dict(v).get("env") or {}), PEOPLE_ADDON: "1"}}
                for k, v in dict(json.loads((folder / ADDONS).read_text()).get("servers") or {}).items()}
     (folder / SOCKETS).mkdir(mode=0o700, exist_ok=True)
@@ -1182,17 +1030,15 @@ def serve_addons(folder: Path) -> int:
 
 
 def pump_addon(sock: socket.socket, table: dict[str, Any]) -> None:
-    """One add-on's socket, a connection at a time: its server started from its table (its command, args and env over the
-    unit's), its stdout to the connection and the connection to its stdin; the server ended with the connection. It runs in
-    the cwd its rooms.toml table names, as the owner set it, or else in the worker's own work folder (YERK_WORK_DIR), which
-    the worker's shell can swap: that folder opened at each connection as own_file opens a file's folders (nolink.pinned:
-    the worker's folder by its path, `work` below it O_NOFOLLOW|O_DIRECTORY) and the server's working folder set from that
-    descriptor (its /proc name), never from the path again; a link, a FIFO, a file or nothing at `work` starts no server."""
+    """One add-on's socket, a connection at a time: its server started from its table, its stdout to the connection and the
+    connection to its stdin, and ended with it. It runs in the cwd its rooms.toml table names, else in the worker's own work
+    folder (YERK_WORK_DIR); a link, a FIFO, a file or nothing there starts no server."""
     argv, env = [str(table.get("command") or ""), *(str(a) for a in table.get("args") or [])], {**os.environ, **{str(k): str(v) for k, v in dict(table.get("env") or {}).items()}}
     work = "" if table.get("cwd") else str(dict(table.get("env") or {}).get("YERK_WORK_DIR") or "")
     while True:
         conn, _ = sock.accept()
         try:
+            # entered by its descriptor, never by its path again, which the worker's shell can swap
             with nolink.Folder(Path(work).parent, Path(work).name, make=False) if work else contextlib.nullcontext() as at:
                 proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,   # in its own work folder
                                         cwd=str(at.proc()) if at else str(table.get("cwd") or "") or None)
@@ -1222,12 +1068,8 @@ def _pump(read: Callable[[int], bytes], write: Callable[[bytes], Any], done: Cal
 
 def post(folder: Path) -> int:
     """ExecStopPost: how the unit ended, as systemd tells it, and how many of its processes the kernel killed for memory
-    (oom_kills; left out when it cannot be read), in exit.json (written whole, then renamed). A hidden worker's command ran
-    behind INIT (its spec says hidden: Workers._launch), which ends 137 where the kernel's KILL ended the command: with a kill
-    for memory counted, that end is written as systemd tells it of a main process killed for memory (signal, killed KILL), so
-    every reader of the record (for_memory, oom_note, cut_off, the ledger's detail) reads it as an open unit's. First its report and
-    its tasks from its ground (carry), so its record has its last words with the daemon down too; whatever that meets is a line
-    in its log, and the exit is written all the same: with none the worker would be lost."""
+    (oom_kills), in exit.json. First its report and its tasks are copied from its ground (carry), so its record has its last words
+    with the daemon down too; a fault there is a line in its log, since with no exit written the worker would be lost."""
     try:
         carry(folder)
     except Exception as e:
@@ -1237,6 +1079,7 @@ def post(folder: Path) -> int:
     if (n := oom_kills()) is not None:
         rec["oom_kill"] = n
     if n and (rec["result"], rec["code"], rec["status"]) == ("exit-code", "exited", "137") and Systemd._spec(folder).get("hidden"):
+        # a hidden worker's INIT ends 137 where the kernel's KILL ended its command: told as an open unit's
         rec.update(result="signal", code="killed", status="KILL")
     write_private(folder / EXIT, json.dumps(rec))
     return 0
@@ -1300,19 +1143,16 @@ class Watch:
 
 # the card
 def own_file(folder: Path, *parts: str, most: int, tail: bool = False) -> bytes | None:
-    """A file of a worker's own folder as the daemon reads it, as the owner and outside the worker's unit, whose shell writes
-    that folder (its unit binds it read and write, Systemd.back; its sandbox writes its working folder): `folder` opened by
-    its path (its parent is the daemon's, which no unit of a worker writes), each part below it at the fd of the one above
-    with O_NOFOLLOW (nolink.pinned), the file's own name O_NOFOLLOW|O_NONBLOCK and taken only when its fstat says a regular
-    file, then at most `most` bytes read from that descriptor (its last `most` with `tail`). None, no file, for a link at
-    any part (to anything), a FIFO, a device, a socket or a folder there, nothing there or any error: each caller reads that
-    as no report, no rows, no message or no exit record. One open and its descriptor, never a look and then an open."""
+    """A file of a worker's own folder as the daemon reads it, outside the worker's unit, whose shell writes that folder: each
+    part opened from the one above with no link followed (nolink.pinned), a regular file alone, at most `most` bytes (its last
+    with `tail`). None for anything else at any part, which each caller reads as no report, no rows, no message."""
     *up, name = parts
     try:
         at = nolink.pinned(folder, *up, make=False)
     except OSError:
         return None
     try:
+        # one open and its descriptor, never a look and then an open: the shell could swap the file between
         fd = os.open(nolink.plain(name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=at)
     except OSError:
         return None
@@ -1370,20 +1210,17 @@ def barred(scratch: Path) -> str:
 
 
 def carry(folder: Path) -> None:
-    """A worker's report and tasks copied from its ground to its record `folder`, where the card, the relay and `worker report` read
-    them; nothing for one that stands in its record. A copy, since a worker edits the two any way it likes, and `sed -i` renames
-    a new file over a link and is refused by a bound one. Each is copied when it is there as a regular file (own_file), not empty (a
-    write that found no space), other than the record's and changed no earlier than it, by ctime, which a rename moves too: a report
-    written straight to the record, the disk full, is never lost to the older one; a record that is empty (a power cut can leave a
-    file just made so) always gives way. And again, CARRIES times at most, while the record's is this call's own copy and the
-    ground's another: a write that lands under a copy has the earlier time of the two."""
+    """A worker's report and tasks copied from its ground to its record `folder`, where the card, the relay and `worker report`
+    read them: each a regular file (own_file), not empty and changed no earlier than the record's, by ctime, which a rename moves
+    too; an empty one in the record always gives way. A copy, since `sed -i` renames a new file over a link."""
     if (at := ground(folder)) == folder:
         return
     for name in (REPORT, TASKS):
         mine: bytes | None = None
         with contextlib.suppress(FileNotFoundError):     # one taken away between two reads: no file
-            for _ in range(CARRIES):
+            for _ in range(CARRIES):  # again while the ground's changed under the copy: a write that lands then has the earlier time
                 new, old = (own_file(p, name, most=TAIL_MOST) for p in (at, folder))
+                # a report written straight to the record, the disk full, is never lost to the older one
                 if not new or new == old or old and old != mine and \
                         os.lstat(at / name).st_ctime_ns < os.lstat(folder / name).st_ctime_ns:
                     break
@@ -1392,10 +1229,9 @@ def carry(folder: Path) -> None:
 
 
 def keep_out(folder: Path) -> None:
-    """Each top folder of a worker's ground that holds a file named KEEP, copied whole to its record `folder`, which outlives that disk's
-    clocks; one that is there already is left as it is. A real folder with a regular KEEP alone (retention.kept's rule), copied under
-    a name of its own and then renamed, so no half of one ever stands there; a link in it stays a link, never followed, and a FIFO, a
-    socket or a device is left out. One that will not be copied keeps no other from it: the first such error is raised at the end."""
+    """Each top folder of a worker's ground that holds a file named KEEP, copied whole to its record `folder`, which outlives that
+    disk's clocks; one there already is left. A link in it stays a link; a FIFO, a socket or a device is left out. One that will
+    not be copied keeps no other from it: the first such error is raised at the end."""
     from .retention import KEEP, opened                  # late: retention reads this module
     if (at := ground(folder)) == folder:
         return
@@ -1411,7 +1247,7 @@ def keep_out(folder: Path) -> None:
             shutil.copytree(sub, tmp, symlinks=True, ignore=aside)
             if to.is_symlink():                          # a link at its name (the record's own `ground` too) is replaced, never followed
                 to.unlink()
-            tmp.rename(to)
+            tmp.rename(to)  # under a name of its own until here, so no half of one ever stands there
         except (OSError, RecursionError) as e:
             bad = bad or e
             opened(tmp)
@@ -1506,16 +1342,12 @@ def masked(text: str) -> str:
 
 
 def problem_of(kind: Any, what: str) -> tuple[str, str]:
-    """A problem as both who take it do, the worker's server before its write (mcp_server.worker_server) and the daemon after its
-    read (Workers.file_problems: the worker's shell can write that file too): its kind, one of PROBLEM_KINDS, anything else "other",
-    and its words on one line, no secret in them. In this order, since each would break what the next one looks for: what no
-    screen shows comes out (hidden.out, UNSEEN); a private key goes whole, its body with its header; a text past PROBLEM_READ is
-    cut between two words, because the masker's time on a line made to slow it grows by the square, with the daemon's loop held
-    for it; a secret broken over a line is put together (whole); then the mask (masked), an exit, error, status, return or HTTP
-    code's number left as it is, since it is no one-time code (CODES). It errs to withholding: a problem that loses a word is
-    still a problem. The cut to PROBLEM_MOST is the caller's, after it."""
+    """A problem as both who take it read it, the worker's server before its write and the daemon after its read: its kind (one of
+    PROBLEM_KINDS, else "other") and its words on one line, no secret in them. The steps stand in this order, since each would
+    break what the next looks for. It errs to withholding; the cut to PROBLEM_MOST is the caller's."""
     from . import hidden                             # late, as sources above: it reads the mail and memory modules, and only a problem needs it
     text = PEM.sub("[private-key withheld]", UNSEEN.sub("", hidden.out(cut(what, 4 * PROBLEM_READ))))
+    # cut before the masker, whose time on a line made to slow it grows by the square with the daemon's loop held for it
     text = cut(GAP.sub(lambda m: "\n" if m[0].strip(" ") else " ", text).strip(), PROBLEM_READ)
     bits = CODES.split(PEM.sub("[private-key withheld]", whole(text)))                # its numbers every second one
     text = "".join(x if i % 2 else masked(x) for i, x in enumerate(bits))
@@ -1610,17 +1442,14 @@ def exited(folder: Path) -> bool:
 
 
 def run_use(folder: Path) -> dict[str, Any]:
-    """A worker's use of its account, from the last result event in its stdout.jsonl (last_result): its run's tokens by model
-    summed (modelUsage, a run's whole: input with cache writes, those writes alone, cache reads, output) and its estimate (total_cost_usd, Claude
-    Code's; None where it is no finite number from 0). {} when it left no result, a crash's (its figures may be zeroed), one
-    with no modelUsage or an empty one (missing, null, [], "", {}: no figure, so its use is unknown, never zero tokens that
-    would count and move the record's start, Ledger.use_from), or one whose modelUsage is no table of tables or holds a count
-    that is none (count_of): the ledger holds no use it cannot show, and nothing in a file the worker's own shell writes makes
-    this raise."""
+    """A worker's use of its account, from the last result event in its stdout.jsonl: its run's tokens by model summed
+    (modelUsage) and its estimate (total_cost_usd, None where it is no finite number). {} when it left no result, a crash's, or
+    one whose modelUsage is missing, empty or no table of counts: its use is unknown."""
     ev = last_result(folder / "stdout.jsonl")
     if ev is None or ev.get("subtype") == CRASHED:
         return {}
     by = ev.get("modelUsage")
+    # never zero tokens, which would count and move the record's start (Ledger.use_from)
     if not by or not isinstance(by, dict) or not all(isinstance(m, dict) for m in by.values()):
         return {}
     n = dict.fromkeys(("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens", "outputTokens"), 0)
@@ -1671,20 +1500,16 @@ def oom_note(end: dict[str, Any]) -> str:
 
 
 def cut_off(end: dict[str, Any]) -> bool:
-    """A worker that died from a stop nobody asked for, a box shutdown (seen live on need 83's fix): settled "died",
-    which a row with a stop request never is ("stopped"), and its exit the termination signal, exited 143 or killed by
-    TERM (exit.json's status is systemd's EXIT_STATUS, the signal's name once killed); never a death for memory, which
-    would only run out again (seen live: oom-kill, exited 143, started again)."""
+    """A worker that died from a stop nobody asked for, a box shutdown: settled "died", which a row with a stop request never is,
+    and ended by TERM, exited 143 or killed (exit.json's status is systemd's EXIT_STATUS). Never a death for memory, which would
+    only run out again."""
     return end.get("exit") == "died" and str(end.get("status") or "") in ("143", "TERM") and not for_memory(end)
 
 
 def limit(folder: Path, end: dict[str, Any], failures: FailureTable, now: float) -> dict[str, Any] | None:
-    """A worker that died on its account's limit: its stream (stdout.jsonl's last TAIL_MOST bytes, own_file) read with a room's
-    own Turn and failure table, as a room's failed turn is (seen live: a rejected rate_limit_event, then an error result 'You've
-    hit your weekly limit · resets 12am (zone)', exited 1). {kind, until}: the reset the event named, else the one its text
-    names (usage.reset_at), else None; None for any other end, a stop nobody asked for and a death for memory among them.
-    With them, from the same read: `type`, the rejected event's rateLimitType ("" when none), and `tools`, the tool_use blocks
-    the run's messages hold (a run that did something before its limit)."""
+    """A worker that died on its account's limit, its stream read with a room's own Turn and failure table: {kind, until (the
+    reset the event or its text names, else None), type (the rejected event's rateLimitType), tools (the tool_use blocks its
+    messages hold)}. None for any other end, a stop nobody asked for and a death for memory among them."""
     if end.get("exit") != "died" or cut_off(end) or for_memory(end):
         return None
     turn, window, tools = Turn(started=now), "", 0
@@ -1707,15 +1532,14 @@ def limit(folder: Path, end: dict[str, Any], failures: FailureTable, now: float)
 
 def rested(row: dict[str, Any], end: dict[str, Any], cooldowns: Cooldowns, failures: FailureTable, now: float) -> dict[str, Any] | None:
     """A worker that died on its account's limit (limit): the account rests until the limit's reset, else by failures.toml's
-    [cooldown], keyed as a room's quota failure keys it (a rate limit to the model it ran on), never to an end before the rest
-    it has there already for that model (a room's or health's, to a weekly reset: kept). Pipeline.rested's for a need's worker,
-    Yerkd.worker_limit's for any other. {account, until} with limit's own read (kind, type, tools); None for any other end or a
-    row with no account. It raises what the rest store raises (OSError, ValueError) and logs nothing: its callers do."""
+    [cooldown], keyed as a room's quota failure keys it. {account, until} with limit's own read; None for any other end or a row
+    with no account. What the rest store raises is raised: its callers log it."""
     name = str(row.get("account") or "")
     if not name or (hit := limit(Path(row["staging"]), end, failures, now)) is None:
         return None
     kind = str(hit["kind"])
     model = str(row.get("model") or "") if kind == "rate_limit" else ""
+    # never to an end before the rest it has already, a room's or health's, to a weekly reset
     longest = max((x for x in (hit["until"], cooldowns.until(name, now, model)) if x), default=None)
     until = cooldowns.fail(name, kind, lambda k: failures.cooldown_seconds(kind, k), now, model=model, until=longest)
     return {**hit, "account": name, "until": until}
@@ -1735,14 +1559,9 @@ def footer(parts: Sequence[str]) -> list[str]:
 def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str, Any] | None = None,
               accounts: int = 1, privacy: str = "owner", look: words.Look | None = None,
               now: float | None = None) -> str:
-    """The worker's card, state first (STYLE.md). Running: its state and its rows, then the time so
-    far against the cap. Settled: the outcome in plain words, the report's first line (two phone lines at most), the
-    rows as they were, then how long it ran and "report saved" with the command that opens it; settled quiet
-    (end["quiet"]), the done mark and no rows: "finished clean" over the report's first line, or QUIET_WORKER when that
-    line is the token itself or there is no report. A scheduled job's worker names its job first in the footer (need
-    100 of 2026-11-16: six quiet job cards read alike, whatever each found). The account shows only when the install
-    has more than one, and never on one whose launch a hook held (held_back) nor in a room with people (`privacy` not the owner's:
-    waiting, its place in line alone); the path only under presentation.paths = owner, in an owner room."""
+    """The worker's card, state first (STYLE.md). Running: its state, its rows and the time so far against the cap. Settled: the
+    outcome in plain words, the report's first line, the rows as they were, how long it ran and the command that opens the report;
+    settled quiet (end["quiet"]), the done mark and no rows. A job's worker names its job first in the footer."""
     look = look or words.LOOK
     now = time.time() if now is None else now
     ticked = sum(1 for t, _ in items if t)
@@ -1802,10 +1621,9 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
 
 # the relay
 def relay_text(row: dict[str, Any], end: dict[str, Any], cap: int, tail: str = "") -> str:
-    """The one harness line the room's session gets: the outcome in plain words, the report's
-    first line and start, and the line the reply ends with ("report saved" and the command); the
-    room says it in its own voice. Never the path, never the exit (STYLE.md). At most `cap` characters; 0: the whole report.
-    `tail` (a telling a restart cut, told again: RELAY_AGAIN) ends it, inside the cap: the report's part gives way to it."""
+    """The one harness line the room's session gets: the outcome in plain words, the report's first line and start, and the line
+    the reply ends with; never the path, never the exit (STYLE.md). At most `cap` characters, 0 for the whole report. `tail` (a
+    telling a restart cut, told again: RELAY_AGAIN) ends it inside the cap: the report's part gives way to it."""
     _, state = settled_state(row, tasks_of(Path(row["tasks"])), end)
     ran = float(end["finished"]) - float(row["started"])
     head = (f"[worker {row['id']} finished] {state}, {words.of_cap(ran, float(row['cap']))}"
@@ -2008,20 +1826,17 @@ class Workers:
         return self.answering(room) if spec is None else str(getattr(spec, "audience", "") or "") or OWNER_AUDIENCE
 
     def withheld(self, row: dict[str, Any], session: str = "") -> str:
-        """Why a worker's report is kept from its room, "" when it is not: its room answers others than its worker.json says
-        it did at the start; one that says none (started before this was kept) is told in a room that answers the owner alone.
-        `session` (the room's tool, `calling`): kept too from a session made for others than it was briefed for, the stricter
-        of the two, so neither that session nor the room's people now read a report briefed for others. The card and the relay
-        give none: who the room answers alone."""
+        """Why a worker's report is kept from its room, "" when it is not: its room answers others than its worker.json says it
+        did at the start (none said: told in a room that answers the owner alone). `session` (the room's tool): kept too from a
+        session made for others than it was briefed for, the stricter of the two."""
         made = started_for(row)
         mine = made or OWNER_AUDIENCE
         return "" if mine == self.answering(str(row["room"])) and mine == (session or mine) else words.HELD_CHANGED if made else words.HELD_UNKNOWN
 
     def keep_token(self, row: dict[str, Any]) -> None:
-        """A people room's worker's memory token back from its folder, where its start kept it (0600), at a re-attach: only for
-        one its worker.json (the daemon's, written before its unit starts and read-only in every unit) says was given Yerk
-        tools, the one case where the start wrote the token before the launch and the unit binds it read-only, and read
-        through own_file. Any other people worker holds no token after a re-attach, whatever its folder holds."""
+        """A people room's worker's memory token back from its folder, where its start kept it (0600), at a re-attach, read
+        through own_file: only for one its worker.json says was given Yerk tools, the one case where the start wrote it. Any other
+        holds no token, whatever its folder holds."""
         spec = self.launcher._spec(d := Path(row["staging"]))
         if spec.get("people") and spec.get("yerk_tools") and (token := (own_file(d, MEMORY_TOKEN, most=256) or b"").decode(errors="replace").strip()):
             self.tokens[str(row["id"])], self.heard_by[str(row["id"])] = (token, str(row["room"])), str(spec.get("audience") or "")
@@ -2091,23 +1906,16 @@ class Workers:
             self.file_problems(row)
 
     def file_problems(self, row: dict[str, Any]) -> None:
-        """The problems this worker filed since the last look, each a ledger row, which the telling then says in the machine room
-        (tell_problems). In one go, for a look and for the worker's end alike, so its end waits for none of it. Its server appends
-        them to PROBLEMS in its folder and its shell can write there too, so the file is the worker's: read through own_file,
-        PROBLEM_BYTES of it, each line alone, the new ones (two written before the loop reads are one event), its words masked here
-        again and their paths taken out (filed); PROBLEM_LINES of a worker at most, which is read before any mask, so past them a
-        look masks nothing. A file that is not what was read of it before, or after a start shorter than the last line the ledger
-        has, was begun again: it is read from its first line, what this worker filed already passed over. A worker of a room with
-        people, or one started for others than the owner or for nobody on file (started_for), keeps its words in its folder: its
-        row has none, and so no line, log or count of it, but for the daemon's own line on why it works on the root (start), which is
-        no word of its and counts with every other room's. An error is the log's, never the worker's end, and the file is read again
-        by the minute's pass (reconcile)."""
+        """The problems this worker filed since the last look, each a ledger row, said in the machine room by tell_problems.
+        PROBLEMS is the worker's own file, so it is read through own_file and its words masked again here (filed), the first
+        PROBLEM_LINES alone; one begun again is read from its first line, what is filed already passed over."""
         wid, d, now = str(row["id"]), Path(row["staging"]), time.time()
         self.unread.pop(wid, None)
         try:
             mine, was = self.ledger.problems(worker=wid), self.seen.get(wid, b"")
             text = own_file(d, PROBLEMS, most=PROBLEM_BYTES) or b""
             lines, last = text.split(b"\n"), was.count(b"\n") + (was != b"") if wid in self.seen else self.ledger.problem_last(wid)
+            # a worker of a room with people, or started for others than the owner, keeps its words in its folder: its row has none
             kept = bool(self.launcher._spec(d).get("people")) or started_for(row) != OWNER_AUDIENCE
             if again := not text.startswith(was) or len(lines) - (not lines[-1]) < last:
                 log.info("worker %s: its problems file was begun again; read from its first line", wid)
@@ -2135,7 +1943,7 @@ class Workers:
             if new or any(r["post"] is None for r in mine):
                 self.tell_problems()
         except Exception as e:
-            self.unread[wid] = row
+            self.unread[wid] = row  # never the worker's end: the file is read again by the minute's pass (reconcile)
             self._once(f"unread {wid}", "worker %s: its problems could not all be read (%s)", wid, type(e).__name__)
 
     def _once(self, what: str, line: str, *args: Any) -> None:
@@ -2153,11 +1961,9 @@ class Workers:
             self.teller = self._spawn(self._tell_problems())
 
     async def _tell_problems(self) -> None:
-        """Every row whose `post` is NULL, PROBLEM_DAY old at most, oldest first (tell_problems): one post or edit at a time, whoever's
-        it is, and of one problem's rows the first not told before any after it, so the same problem from two workers at once is one
-        post, counted. A post has PROBLEM_WAIT and a task of its own: one that takes longer is cut short and tried at the next
-        round, one the room refuses not before PROBLEM_AGAIN; each goes out under its row's own key (Yerkd.worker_problem), so
-        asked again it is the same post."""
+        """Every row whose `post` is NULL, PROBLEM_DAY old at most, oldest first, one post or edit at a time, so the same problem from two workers
+        at once is one post, counted. A post has PROBLEM_WAIT and a task of its own: one that takes longer is tried at the next round, one the room
+        refuses not before PROBLEM_AGAIN, each under its row's own key (Yerkd.worker_problem), so asked again it is the same post."""
         while self.untold:
             self.untold = False
             try:
@@ -2210,13 +2016,12 @@ class Workers:
 
     # the tool and the command line
     async def handle(self, caller: str, req: dict[str, Any], people: bool = False, hand: bool = False) -> dict[str, Any]:
-        """`people`: the caller is a room with people behind its own wall (the daemon's Yerkd.people, never the request's). It
-        starts for itself only, one at a time, on the install's own account order and its own model within PEOPLE_CAP; it
-        lists, reads and stops its own workers only, another room's answered as an id that is no worker's. `hand`: the command
-        line's start (/control), its worker.json marked so (`hand`), which a limit death never moves (Yerkd.worker_limit)."""
+        """A `worker` call. `people`: the caller is a room with people behind its own wall (Yerkd.people, never the request's), which
+        starts for itself only, one at a time, on the install's own account order and its own model, and lists, reads and stops its own
+        alone. `hand`: the command line's start, its worker.json marked so, which a limit death never moves (Yerkd.worker_limit)."""
         action, wid = str(req.get("action", "")), str(req.get("id", ""))
         if people and action in ("stop", "report", "wait") and (self.ledger.worker_get(wid) or {}).get("room") != caller:
-            return {"ok": False, "error": f"no worker {wid!r}"}
+            return {"ok": False, "error": f"no worker {wid!r}"}  # another room's is answered as an id that is no worker's
         if people and action == "start":
             running = next((r["id"] for r in self.ledger.workers(running=True) if r["room"] == caller), None) or self.starting.get(caller)
             if (line := words.WORKER_HERE_ACCOUNT if req.get("account") else words.WORKER_HERE_MODEL if req.get("model") else
@@ -2249,11 +2054,9 @@ class Workers:
         return {"ok": False, "error": f"no action {action!r}; actions: start, list, stop, report, wait"}
 
     async def wait(self, caller: str, wid: str) -> dict[str, Any]:
-        """`worker` wait: the answer once worker `wid` has ended, as the ledger says (its settle's write, its report carried to
-        its record before it), or after WAIT seconds, whichever is first. Ended: what `report` gives, withheld as `report`
-        withholds, and its last message (`said`, as long as the report's text at most). Still going: its state, and one line
-        saying how far it is and to wait again. How a worker with no card (uncarded) hands its result to its room alone; any
-        worker's id is taken, a carded one's relay coming as ever."""
+        """`worker` wait: the answer once worker `wid` has ended, as the ledger says, or after WAIT seconds. Ended: what `report`
+        gives, withheld as `report` withholds, and its last message (`said`). Still going: its state and one line saying how far
+        it is and to wait again. This is how a worker with no card (uncarded) hands its result to its room."""
         if (row := self.ledger.worker_get(wid)) is None:
             return {"ok": False, "error": f"no worker {wid!r}"}
         until = time.monotonic() + WAIT
@@ -2296,12 +2099,9 @@ class Workers:
         return hold.held(self.conf.hold, self.conf.hold_minutes, self.clock())
 
     def room_gate(self, room: str) -> dict[str, Any]:
-        """A worker's gate (its spec's): the daemon's, with the approval rules of the room it starts for, cut from the whole
-        list as that room's own are (gates.room_external), so a worker started from a room with people keeps every rule, a job's
-        worker its job's room's. With it go the rooms with people's own files (people_paths), which an owner room's worker
-        writes only where that room's list drops people-files (gates.worker_check); a people room's own worker is told of none, since
-        the list names every other room with people and its unit holds no file of theirs; nor is one whose unit hides the home
-        (start), a need's builder among them."""
+        """A worker's gate (its spec's): the daemon's, with the approval rules of the room it starts for (gates.room_external), so a worker
+        started from a room with people keeps every rule. With it go the other rooms' own files (people_paths), which it may not write; none
+        for a people room's own worker, whose list would name every other such room, nor for one whose unit hides the home."""
         conf = self.room_confs.get(room, {})
         theirs = self.people_paths if str(conf.get("privacy", "owner")) == "owner" else {}
         return {**self.gate, "external": room_external(self.gate.get("external") or dict(EXTERNAL), conf), "people_paths": theirs}
@@ -2326,25 +2126,12 @@ class Workers:
                     more: dict[str, Any] | None = None, effort: str = "", addons: list[str] | None = None,
                     now: bool = False, people: bool = False, made: Callable[[str], Any] | None = None,
                     stay: bool = False, card: bool = True) -> dict[str, Any]:
-        """`more`: keys the daemon's own callers add to worker.json (never the tool's or the command line's), none replacing one.
-        `made`: told the worker's id once its row is in the ledger, before any launch of it reads it (a job's run names it then).
-        A start whose own launch a launch hook held answers `held` (its words), never an error: nothing failed.
-        `now`: a run the owner asked for now never waits: past the hold ([workers] hold), and past its account's line, on another
-        account with room (move) or, with none, past per_account on the one with the fewest running (fewest), its card saying so.
-        A job marked `now` starts its worker so too (Jobs.fire), its card naming the job's mark in the owner's word's place.
-        `stay`: it must have its own account: never moved, it waits in that account's line (given `now`, starts there past it).
-        `card` False: a short worker with no card (uncarded): SHORT_CAP minutes at most, nothing of it posted in its room, its
-        answer's `next` saying its result is read with `wait`. Its turn waits for it, so it never waits in line: it starts as
-        one given `now` does, and past SHORT_MOST of its room's, or in a room with people while the machine is held, not at all.
-        `addons`: the room's own add-on tools the worker gets (room_addons), refused whole when one is not given; the room's
-        worker_addons come with every start, whoever calls it (with_defaults).
-        With [workers] scratch it stands in a folder made for it on that disk, its ground, beside its record `d`; with the disk not
-        mounted or nearly full (barred), or no folder to be made there, on the root as without the setting. Launched or in line, that
-        disk is looked at, whichever of the two it stands on (sweep_early).
-        `people`: a room with people behind its own wall started it (handle): its room's own model, tools and worker_addons
-        (a start's `addons` picks among them), its cap PEOPLE_CAP at most, its unit hidden with its room's layer, its memory
-        server under a token of its own (token_room) and its add-ons served from outside its unit (serve_addons), at work in `work`
-        where it stands."""
+        """A worker started for `room`. `more`: keys the daemon's own callers add to worker.json. `made`: told its id once its row is in
+        the ledger. `now`: it never waits, past the hold and past its account's line (room_for). `stay`: never moved to another account.
+        `card` False: a short worker of which nothing is posted, SHORT_CAP minutes at most, never in line, its result read with `wait`.
+        `addons`: the room's own add-on tools it gets (room_addons), beside the room's worker_addons. `people`: a room with people
+        started it (handle), on its own model and tools, its unit hidden. With [workers] scratch it stands on that disk, its ground,
+        beside its record `d`; on the root when that disk is barred. One whose launch a hook held answers `held`, never an error."""
         if room not in self.rooms:
             return {"ok": False, "error": f"no room {room!r}; rooms: {', '.join(self.rooms)}"}
         if brief_file and self.key_file(Path(brief_file)):      # read here, by the daemon, and copied where the room reads
@@ -2531,10 +2318,9 @@ class Workers:
         return {**out, "card": row["card"]}
 
     async def sweep_early(self) -> None:
-        """The workers' disk ([workers] scratch) looked at once a worker is launched or in line, on that disk or, with it nearly full, on
-        the root: under retention.EARLY of it free, the install's own sweep is started now and not at night (SWEEP; what workers that ended left
-        there then goes before its days, retention.run), once in SWEEP_AGAIN seconds at most. The unit is a oneshot, so a start of one
-        that runs is no second sweep. No start waits for this, and whatever it meets, no such unit least of all, is one log line."""
+        """The workers' disk looked at once a worker is launched or in line: under retention.EARLY of it free, the install's own
+        sweep starts now and not at night, once in SWEEP_AGAIN seconds at most. Its unit is a oneshot, so a start of one that runs
+        is no second sweep. No start waits for this, and whatever it meets is one log line."""
         if (disk := self.conf.scratch) is None:
             return
         from .retention import EARLY as part             # late: retention reads this module, whose own EARLY is a limit death's
@@ -2558,10 +2344,9 @@ class Workers:
         return (self.most() if need and self.most else 0) or self.conf.per_account
 
     def room_for(self, row: dict[str, Any], own: Account, now: bool = False, stay: bool = False, card: bool = True) -> Account | None:
-        """A start of no need whose own account `own` is full (start): the first other account with room for it (free), the
-        row moved there (move); with none, given `now`, the one with the fewest running (fewest), past the line, `own` when it
-        must stay (`stay`) or none fits (its line says why: the owner's word, its job's mark, or no `card`); else None: it waits in
-        its own account's line."""
+        """Where a start whose own account `own` is full goes: the first other account with room for it (free), the row moved
+        there (move); with none, given `now`, the one with the fewest running, past the line (`own` when it must `stay` or none
+        fits); else None: it waits in its own account's line."""
         if not stay and (to := self.free(row)) is not None:
             self.move(row, to, words.WORKER_MOVED)
             return to
@@ -2633,10 +2418,9 @@ class Workers:
                       key=lambda r: (float(r.get("queued") or 0), r["id"]))
 
     async def _launch(self, row: dict[str, Any]) -> str:
-        """The unit, now; "" or why it did not start (then the worker is settled as such). Every road to a unit passes here (the
-        start's own; the line's after an end, at the hold's end or at a later start; the line a restart rebuilt), so each launch
-        hook reads the row first, out of its line already so that no other road launches it meanwhile: words back hold it
-        (held_back), and they are returned; a hook that fails starts nothing, a start that failed."""
+        """The unit, now; "" or why it did not start (then the worker is settled as such). Every road to a unit passes here, so
+        each launch hook reads the row first, out of its line already so that no other road launches it meanwhile: words back hold
+        it (held_back) and are returned; a hook that fails starts nothing, a start that failed."""
         acct = next((a for a in self.accounts if a.name == row["account"]), None)
         d, wid, cap = Path(row["staging"]), str(row["id"]), float(row["cap"])
 
@@ -2696,12 +2480,9 @@ class Workers:
         return ""
 
     async def held_back(self, row: dict[str, Any], why: str) -> None:
-        """A worker whose launch a hook held: no unit, settled once as one that did not start, its card and its row saying that
-        alone (never the hook's words, nor its account); no completion hook and no relay, the hook told whom it tells; its account
-        free at once, so the line it was in goes on in the same round. A ledger another process holds past its wait settles
-        nothing (until 2026-12-17 the worker was then in no list until a restart): the row goes back among the live ones, held
-        (`held_back`, its why), out of any line, the error goes on, and the next minute's pass (reconcile) settles it so, as
-        complete's own; its account is its till then."""
+        """A worker whose launch a hook held: no unit, settled once as one that did not start, its account free at once, no
+        completion hook and no relay, since the hook told whom it tells. A ledger another process holds past its wait settles
+        nothing: the row goes back among the live ones, held, and the next minute's pass (reconcile) settles it."""
         wid = str(row["id"])
         self.live.pop(wid, None)
         self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing
@@ -2715,7 +2496,7 @@ class Workers:
         except sqlite3.Error:
             self.live[wid] = {**row, "held_back": why}
             raise
-        await self._show(row, end)
+        await self._show(row, end)  # the card says that alone, never the hook's words nor its account
         log.info("worker %s: not started, its launch held: %s", wid, why)
 
     async def next_in_line(self) -> None:
@@ -2781,12 +2562,9 @@ class Workers:
 
     # completion
     async def complete(self, wid: str, lost: bool = False, failed: str = "") -> None:
-        """Settle the worker once: the last problems it filed, read into the ledger (file_problems, which waits for nothing), the
-        ledger row, the card, then the telling half (tell: the hooks, then the relay or the skip), the next in line, its use
-        (keep_use), its KEEP folders (keep_folders) and the count of the tool's misses. A relay a restart cuts is told again by retell, which never runs this. A
-        ledger another process holds past its wait settles nothing (until 2026-12-17 the worker was then in no list until a
-        restart): the row goes back among the live ones, out of any line it stood in, with why its start failed when it did, the
-        error goes on, and the next minute's pass (reconcile) settles it as what it was."""
+        """Settle the worker once: the ledger row, the card, then the telling half (tell: the hooks, then the relay or the skip), the next in line, its
+        use, its KEEP folders and the count of the tool's misses. A relay a restart cuts is told again by retell, which never runs this. A ledger
+        another process holds past its wait settles nothing: the row goes back among the live ones, and reconcile settles it as what it was."""
         row = self.live.pop(wid, None) or self.ledger.worker_get(wid)
         try:
             end = await self._settle(wid, row, lost, failed)
@@ -2808,9 +2586,8 @@ class Workers:
 
     async def _settle(self, wid: str, row: dict[str, Any] | None, lost: bool, failed: str) -> dict[str, Any] | None:
         """complete's ledger half, up to the write that says the row finished: how it ended, None for a row that is gone or
-        finished already. Cut short by the ledger, it is run again whole: nothing before that write is done once only. What its
-        ground holds of its report and its tasks goes to its record first of all (_carry), so a worker lost to a power cut is
-        settled from it; first, since that waits, and no two who complete one worker may both find it unfinished."""
+        finished already. Cut short by the ledger, it is run again whole. What its ground holds goes to its record first of all
+        (_carry): that waits, and no two who complete one worker may both find it unfinished."""
         if row is not None:
             await self._carry(row)
         if row is None or (self.ledger.worker_get(wid) or {}).get("finished"):
@@ -2896,15 +2673,9 @@ class Workers:
 
     async def relay(self, row: dict[str, Any], end: dict[str, Any], text: str | None = None,
                     after: Callable[[str, list[str], int], None] | None = None) -> str:
-        """ONE short turn in the room's own session, alone, once the room is idle (the settled card
-        carries the result meanwhile); skipped, with why, only when it cannot run at all (returned;
-        "" when the turn is asked or waiting). `text` replaces the harness line (a job's result);
-        `after` hears how the turn ended, after the ledger does. `end`'s "again" (retell's) is a relay a restart cut, asked
-        again: its own inbound row back to received, its attempts so far carried, so a third run never happens, and past
-        none, RELAY_AGAIN at its end (retold); where a planned stop cut it ("cut", its row's cut_turn), the session that was cut
-        is told in that line's place what was cut and what of it is done (cuts.of), and any other session that line as before.
-        Held (`withheld`, returned): its room answers others than at its start, so the turn is RELAY_HELD alone, `after` never
-        hears it, and the report stays in its folder for the owner."""
+        """ONE short turn in the room's own session, alone, once the room is idle: "" when it is asked or waiting, else why it cannot run. `text`
+        replaces the harness line (a job's result); `after` hears how the turn ended. One a restart cut (`end`'s "again") goes on its own inbound
+        row, so a third run never happens. Held (`withheld`, returned): the turn is RELAY_HELD alone, the report left in its folder."""
         room = self.rooms.get(row["room"])
         why = "no such room in this daemon" if room is None else ""
         if end["exit"] == "did not start":
@@ -2948,10 +2719,9 @@ class Workers:
         self.pump(room)
 
     def ask_next(self, room: str, msg: Inbound) -> None:
-        """ask, ahead of every other harness turn in the room's line but one a restart cut (cut_first): what goes on with a long turn that
-        was asked to end (Room._rest); in_place puts it behind those that waited where that turn itself went on. From the room's thread as
-        that turn ends, so it takes its place on the loop, before the pump that end asks for. A /stop that came as the turn ended stops this too; a loop that is gone (yerkd stopping) leaves its row open for the
-        next start."""
+        """ask, ahead of every other harness turn in the room's line but one a restart cut (cut_first): what goes on with a long turn
+        that was asked to end (Room._rest). Called from the room's thread, it takes its place on the loop, before the pump that end asks
+        for. A /stop that came as the turn ended stops this too; a loop that is gone leaves its row open for the next start."""
         def first() -> None:
             if getattr(self.rooms.get(room), "stopped", False):
                 self.ledger.inbound_set(msg.id, state="stopped", note="/stop")
@@ -3024,24 +2794,17 @@ class Workers:
         room.submit(msg)
 
     def cut_first(self, q: list[Inbound], room: Any) -> int | None:
-        """Where the first turn a restart cut stands in the line of a room with `copy_first_at` or `handover_at` (None: none does, or the
-        room has neither and its line keeps its order). It goes ahead of every other, what a long turn left too (ask_next), and never
-        waits for a copy: it runs at once on its own whole session, since it was in the middle of something and a summary could lose
-        which step it had done. The turns come back one at a time after a restart, so one never begun can stand ahead of it (seen
-        live: a note waiting for its copy when the turn that was cut came back behind it. Nothing waited while that one stood in
-        line, so the note and twice what it left ran on the big session, each asked to end at its first step, and the cut one last)."""
+        """Where the first turn a restart cut stands in the line of a room with `copy_first_at` or `handover_at`, None when none
+        does. It goes ahead of every other, since it was in the middle of something: at once, on its own whole session, never on a
+        copy, whose summary could lose which step it had done."""
         if not getattr(room, "copy_first_at", 0) and not getattr(room, "handover_at", 0):
             return None
         return next((i for i, m in enumerate(q) if begun(self.ledger, m)), None)
 
     def together(self, name: str, q: list[Inbound], msg: Inbound) -> list[Inbound]:
-        """The turn `msg` of the line `q` is next in: `msg` alone, or, where it is a reminder or a watch's finding (Inbound.due) for who the
-        room answers now, those and every other such one of the line, oldest first by when each was due, whole ones only and
-        TOGETHER_MOST characters at most; the rest waits for the line's next turn. A turn each was slower than they come (seen live: six
-        heard in ten hours and 24 left, the oldest a day old), each a long one, since the room goes on with its work in it. One a
-        restart cut goes with those of the turn it was cut in alone, so what was told together comes back together. What long turns
-        left (go_on) goes in one turn the same way, all of it, oldest first by when each of those turns ended: a turn each left one more
-        at the line's back every round (seen live: twelve, some eight hours ahead of the next reminder), and most of it was done since."""
+        """The turn `msg` of the line `q` is next in: `msg` alone, or, for a reminder or a watch's finding (Inbound.due), with every other such one
+        for who the room answers now, oldest first, whole ones and TOGETHER_MOST characters at most: a turn each was slower than they come. What
+        long turns left (go_on) goes in one turn the same way. One a restart cut goes with those of the turn it was cut in alone."""
         def like(m: Inbound) -> tuple[str, str, bool]:
             row, kind = self.ledger.inbound_get(m.id) or {}, "due" if m.due else GO_ON if goes(m) else ""
             return kind if answers(m.made, now) else "", str(row.get("cut_turn") or ""), bool(row.get("attempts"))
@@ -3058,10 +2821,9 @@ class Workers:
         return turn
 
     def in_place(self, q: list[Inbound]) -> None:
-        """What a turn that itself went on left (Inbound.late), at the front of the line, goes behind each turn that waited when it came, by
-        their rows, so a restart changes nothing. Ahead of them every time, a room whose work has no end never comes to its line
-        (seen live: eighteen long turns in eleven hours, each what the one before left, and seventeen reports, notes and findings
-        behind them). What came after it stays behind it, so the work waits for those alone."""
+        """What a turn that itself went on left (Inbound.late), at the front of the line, goes behind each turn that waited when
+        it came, by their rows, so a restart changes nothing. Ahead of them every time, a room whose work has no end never comes
+        to its line. What came after it stays behind it, so the work waits for those alone."""
         if q[0].late:
             came = [self.came(m) for m in q]
             q[:] = [*(m for m, t in zip(q, came) if t < came[0]), q[0], *(m for m, t in zip(q[1:], came[1:]) if t >= came[0])]
@@ -3096,10 +2858,9 @@ class Workers:
 
     # after a daemon start, and the minute backstop
     async def reattach(self) -> None:
-        """A relay turn the old process left open, its reply not in the room: asked again (retell), the first telling's
-        words, in the order they were first asked; one whose second run was cut too is not run a third time (the channel's
-        redeliver-once rule for a person's message). Then every worker the ledger has running: its watch and its card back
-        when its unit still runs, completion when it ended while the daemon was away, settled as lost when it vanished."""
+        """At a start: first each relay turn the old process left open, its reply not in the room, asked again in the order they were
+        first asked (retell), one whose second run was cut too not a third time. Then every worker the ledger has running: its watch and
+        its card back when its unit still runs, completion when it ended while the daemon was away, settled as lost when it vanished."""
         self.tell_problems()                             # a problem the old process had not told
         await self.go_on_left(late=False)                # what a long turn left: ahead of the relays
         for r in self.ledger.inbound_open():           # a relay turn the old process left open
@@ -3177,10 +2938,9 @@ class Workers:
             log.warning("worker %s: its settle at the start failed (%s: %s); the next row goes on", wid, type(e).__name__, e)
 
     async def retell(self, r: dict[str, Any]) -> None:
-        """A relay a restart cut before its reply reached the room (its inbound row `r`, attempts under 2), asked again: the
-        telling half once more (tell: the hooks, then the relay), from the settled ledger row and the worker's folder, so a
-        job worker's relay is its job's line again; the settle (the ledger's end, the card, the next in line) is never run
-        again. One that cannot be asked again is closed, never left open."""
+        """A relay a restart cut before its reply reached the room (its inbound row `r`, attempts under 2), asked again: the telling
+        half once more (tell: the hooks, then the relay), from the settled ledger row and the worker's folder. The settle (the ledger's
+        end, the card, the next in line) is never run again. One that cannot be asked again is closed, never left open."""
         mid, n = str(r["message_id"]), int(r["attempts"] or 0)
         row = self.ledger.worker_get(wid := mid.removeprefix("relay-"))
         if row is None or not Path(row["staging"]).is_dir():
@@ -3204,10 +2964,9 @@ class Workers:
         self.ledger.worker_set(wid, relay="failed", relay_note=words.RELAY_LOST.format(why=why))
 
     async def reconcile(self) -> None:
-        """A missed watch event never strands a worker: an exit file that is there completes it, a unit
-        that is gone with none settles it as lost. Units are listed first, so an exit written in
-        between is seen. One whose end the ledger would not take (complete) ends the pass with a log line and is tried
-        last by the next, so none keeps the others from theirs for longer than the ledger is held."""
+        """A missed watch event never strands a worker: an exit file that is there completes it, a unit that is gone with none
+        settles it as lost. Units are listed first, so an exit written in between is seen. One whose end the ledger would not take
+        ends the pass with a log line and is tried last by the next, so none keeps the others from theirs."""
         for name in list(self.waiting):
             self.pump(name)
         for row in [*self.unread.values()]:              # a look that failed, at a worker's end too: read again
@@ -3292,14 +3051,13 @@ def hid(folder: Path) -> bool:
 
 def linked(tree: Path, record: Path | None = None) -> bool:
     """Is this a worktree its repository knows: its .git names a folder of that repository's .git/worktrees, which names it back
-    and no other common folder? Git runs out here only on one that is. A hidden worker's never is (its unit's list of worktrees
-    is its own), and a .git it wrote to name a repository of its making (in the workers' folders, the workers' uv cache or inside
-    a .git) would have git out here run what that repository's config names. `record`: its worker's, else the tree's folder is it: a
-    worker with a ground writes both, so in a tree in either the records' folder and the grounds' are refused alike."""
+    and no other common folder? Git runs out here only on one that is. `record`: its worker's, else the tree's folder is it: a
+    worker with a ground writes both, so a tree in either the records' folder and the grounds' are refused alike."""
     if tree.is_symlink() or (admin := pointer(tree)) is None:      # a link to another's worktree is that one's, never this worker's
         return False
     try:
         real, record = admin.resolve(), record or tree.parent     # where it says, judged before any file there is read (no worker's folder)
+        # a .git the worker wrote to name a repository of its making would have git out here run what that repository's config names
         if not (real == admin and real.parts.count(".git") == 1 and real.parts[-3:-1] == (".git", "worktrees")
                 and not any(real.is_relative_to(d.resolve()) for d in (tree.parent.parent, record.parent, ground(record).parent, uv_cache()))):
             return False
@@ -3311,14 +3069,9 @@ def linked(tree: Path, record: Path | None = None) -> bool:
 
 
 def branch(tree: Path, now: float | None = None, record: Path | None = None) -> dict[str, Any]:
-    """A worktree's branch as git has it, so a room checks a worker's claim on its commits (need 134 of 2026-11-21: a plug-in
-    worktree's .git is a pointer into the plug-in's own .git, which no room reads, and a commit there is compressed, so a
-    relay read neither its head nor its commits): its repository's own checkout (`repo`) and the branch that is on (`base`),
-    its branch (None when detached) and head, how many commits each side has that the other lacks, the newest COMMITS of
-    those its base lacks (of its own history when that checkout is on no branch, and when its base holds its head, `on_base`:
-    a branch landed since), each sha, subject and age, and how many of its files are not committed. Read only: no fetch, no ref, lock or
-    index written, no fsmonitor or signature program run (a clean filter its config names still can); a worktree git cannot read is git's first line of why.
-    `record`: its worker's, which alone says whether its unit hid the home (hid), when the tree is in its ground; else the tree's folder is it."""
+    """A worktree's branch as git has it, so a room checks a worker's claim on its commits: its repository's own checkout (`repo`) and the branch
+    that is on (`base`), its branch and head, how many commits each side has that the other lacks, the newest COMMITS of those its base lacks, and
+    how many of its files are not committed. Read only: no fetch, no ref, lock or index written. `record`: its worker's, for a tree in a ground."""
     now = time.time() if now is None else now
 
     def git(*a: str) -> subprocess.CompletedProcess[str]:
@@ -3346,10 +3099,9 @@ def branch(tree: Path, now: float | None = None, record: Path | None = None) -> 
 
 
 def report(ledger: Ledger, wid: str, limit: int = 6000) -> dict[str, Any]:
-    """A worker's report: its path, first line and text (at most `limit` characters), its worktrees (each a folder of its
-    own holding a .git file, read through own_file: a link there names none) and each one's branch as git has it (branch).
-    Its report is its record's; its worktrees are where it stands (ground), named too when that is another folder and still there (the
-    sweep may take it before the record's days, with that disk nearly full)."""
+    """A worker's report: its path, first line and text (at most `limit` characters), its worktrees (each a folder of its own
+    holding a .git file, read through own_file) and each one's branch as git has it. Its report is its record's; its worktrees are
+    where it stands (ground), named too when that is another folder and still there."""
     if (row := ledger.worker_get(wid)) is None:
         return {"ok": False, "error": f"no worker {wid!r}"}
     text = (own_file((at := Path(row["report"])).parent, at.name, most=4 * limit + 4) or b"").decode(errors="replace")

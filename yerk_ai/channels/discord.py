@@ -1,53 +1,13 @@
 """Yerk AI in Discord, through the discord.py library: one connection that reads only the channels rooms.toml names and posts their cards and replies.
 
-- Every other channel is ignored before anything is read: no reply, no reaction, no history.
-- A room's `watch` channel is read as its own and written to only by an owner room's own `ask` (ask): what it sends,
-  its card, its typing signal and its reactions go to its own channel only; a slash command there gets one ephemeral line.
-  A message taken there waits (Hold) for the answer of the assistant there (`watch_assistant`), counted again from its
-  progress card's newest edit while that card is up (CARD_PATIENCE waits at most), then reaches the room in one turn with
-  it, under a line saying it was sent to that assistant; the room's ask, one post there under a mention of that assistant,
-  waits the same way, ASK_WAIT at least, and its answer comes back as a turn of its own. Another assistant's message there (`[watch] assistants` in
-  yerkd.toml) is filed under its own role once it has settled (SETTLE), its progress card never, and never answered;
-  its files, there or in the room's own channel, are saved to the room's inbox as a person's are (_keep).
-- One read past those channels: the message whose link `watch` or `attachments` is handed, in an owner's room anywhere
-  in its own server, read once for the files attached to it (pull, files), which are saved as a person's files are.
-- Only the owner, the people a room lists (`people` in rooms.toml, and those the owner had it answer by asking, the
-  people tool), in test mode the listed webhooks, and in a person's room's own channel the webhooks of a site that posts
-  its person's words (the people tool's `site`, answered as that person, never the owner), are answered; in a room that
-  answers more than one person, a line above each one's message names who sent it (said). Webhook senders pass a loop
-  guard (lifted/loopguard.py) so a runaway script cannot run the room.
-- A message is ledgered by its Discord id before anything runs, then acked with a reaction. Its
-  files are staged in the room's inbox under their own names, a ledger row each; a file that
-  cannot be fetched gets a visible "could not fetch NAME" and the turn still runs. Every notice
-  takes its words from words.py (STYLE.md): state first, no path, no status code.
-- A turn owns one card: posted when the turn starts, edited from the stream (the first edit at
-  once, then at most one a second, the latest text winning), replaced by the reply, or kept and
-  edited to say what was owed when the turn ends with nothing to show. A worker owns one too
-  (workers.py), on the same cadence, kept through a restart and settled when the worker ends.
-- Every outbound part has an idempotency key (the turn's key and the part's index) and its row in
-  the delivery ledger before it is posted; the key is also the post's nonce, so Discord itself
-  returns the first message for a repeat within its window. On start, parts a crash left
-  unconfirmed are posted once, labelled, unless the room already shows them (a file: from its
-  outbox snapshot, found by name and size); then messages a crash left open run again once,
-  marked, told which files are already in the room, and messages that arrived while the daemon
-  was down are read from the room's own history, filed and run.
-- A sender's edits and deletes of their own messages: one still waiting is revised or dropped before it runs;
-  an edit of one already run comes in again, marked; a reply says which message it answers.
-- Replies: the final text only, split under 2,000 characters, never inside a code block.
-- Files: one path (`send_file`): a snapshot under a new name in the room's outbox, size and type
-  checked against what the bot can send (measured, BOT_UPLOAD), the message id recorded, a
-  visible notice on any miss that names the limit (in exact bytes only where MB would read the same).
-  A script (SCRIPTS) goes to a room that answers the owner alone; a program (FORBIDDEN) to none.
-- A saved card's or login's detail (the `saved` tool, on the owner's own word): one post in the room naming it, never a
-  value, with one button; the owner's tap is answered where only the owner sees it, deleted after `[discord]
-  reveal_seconds`; the offer's token only in the state's secrets until its tap or its end. Never a direct message.
-- Slash commands (/model, /effort, /new, /stop, /status, /fast, /login, /card, /saved): on connect exactly this install's, on the
-  guilds its rooms live in, never global; the owner's only (/login a person's too, in their own room, as its own login),
-  in a room only, each the daemon method
-  the room's tool or `yerk` command calls; every answer ephemeral, inside Discord's three seconds;
-  /status's from what is on hand, the meters asked now edited into it once they come.
-  `[discord] commands = false` in yerkd.toml: none registered, none answered.
-"""
+- Every other channel is ignored before anything is read. A room's `watch` channel is read as its own and written to only by an owner room's own `ask`;
+  a message taken there waits for the answer of the assistant there (Hold) and reaches the room in one turn with it.
+- Only the owner, the people a room lists, the listed test webhooks and a person's site's webhooks are answered (sender_of); webhook senders pass a
+  loop guard (lifted/loopguard.py), so a runaway script cannot run the room.
+- A message is ledgered by its Discord id before anything runs. Every outbound part has its key and its row before it is posted; the key is also the post's
+  nonce, so Discord returns the first message for a repeat. What a crash left unconfirmed or open is taken up at the start (recover).
+- A turn owns one card, edited from the stream, then replaced by the reply or kept to say what was owed. Files take one path (send_file).
+- Slash commands are the owner's, in a room only, each the daemon method the room's tool or `yerk` command calls; every answer is ephemeral."""
 from __future__ import annotations
 
 import asyncio
@@ -217,10 +177,9 @@ def file_type(name: str, given: str | None = None) -> str:
 
 
 def message_text(m: Any, files: list[dict[str, Any]] | None = None, reply: str = "", reads: dict[str, str] | None = None) -> str:
-    """The message body (mentions as names), with what it replies to and its files listed (staged path, or why it is missing)
-    so none is dropped unseen, a voice note with the line that it is heard only through the transcribe tool, a video with the
-    line that it is seen only through the watch tool, a type an installed add-on reads with the line naming its tool (`reads`,
-    addons.reads). Without `files`, the attachments as Discord lists them."""
+    """The message body (mentions as names), with what it replies to and its files listed (staged path, or why it is missing) so
+    none is dropped unseen: a voice note, a video or a type an installed add-on reads with the line naming the tool that opens it
+    (`reads`, addons.reads). Without `files`, the attachments as Discord lists them."""
     lines = [reply, str(getattr(m, "clean_content", None) or m.content or "")]
     if files is None:
         files = [{"name": a.filename, "size": a.size, "type": file_type(a.filename, getattr(a, "content_type", None)),
@@ -406,10 +365,9 @@ class DiscordChannel:
         self.names = {n: c for n, c in self.names.items() if n != name}
 
     def forget(self, name: str, others: frozenset[int] = frozenset()) -> None:
-        """What the adapter keeps of room `name` in memory beside add_room's maps, which drop_room cuts (Yerkd.forget): its card and
-        the texts shown on it or waiting for it, its posts' comparisons (each holds the Room), its line of messages, its locks and its
-        typing, what its watched channel waits on, an assistant's files saved for it, and the server's names of its people who
-        are in no other room (`others`, the ids those answer)."""
+        """What the adapter keeps of room `name` in memory beside add_room's maps, which drop_room cuts (Yerkd.forget): its card,
+        its posts' comparisons, its line of messages, its locks and its typing, what its watched channel waits on, an assistant's
+        files saved for it, and the names of its people who are in no other room (`others`, the ids those answer)."""
         for kept in (self.cards, self.want, self.shown, self.edited, self.locks, self.marking, self.order):
             kept.pop(name, None)
         for k in [k for k in self.checks if k[0] == name]:
@@ -444,9 +402,8 @@ class DiscordChannel:
 
     async def site(self, room: str, cid: int | None, mid: int) -> tuple[int, str]:
         """Which webhook sent message `mid` in `room`'s own channel (`cid`, from a link, must be it), for the people tool's
-        `site`: its id and the name it posted under; watch.Failed in words for a message elsewhere, not there or unread, one
-        no webhook sent (a person's, a bot's, Yerk's own answer to a slash command, another assistant's), or a test sender's,
-        which yerkd.toml has answered as the owner."""
+        `site`: its id and the name it posted under; watch.Failed in words for a message elsewhere or unread, one no webhook sent,
+        or a test sender's, which yerkd.toml has answered as the owner."""
         if cid not in (None, self.names[room]):
             raise watch.Failed(words.SITE_NOT_THERE)
         m = await self._read(room, self.names[room], mid, False, words.SITE_NOT_THERE)
@@ -517,10 +474,9 @@ class DiscordChannel:
         return str(got.content or "") if got is not None and hasattr(got, "content") and got.author.id == self._me() else ""
 
     def inbound_text(self, room: Room, m: Any, files: list[dict[str, Any]]) -> str:
-        """What the room reads of a message it takes: said, and from the channel it watches, a line above it naming who
-        the message was sent to there (`watch_assistant`, the channel's name as the client sees it, else its id), so the room
-        reads along and answers NO_REPLY unless the sender's words ask it something; with `watch_audit` true, so it grades that
-        assistant's answer, never NO_REPLY, naming the sender and who reads the room (_readers). Never in its own channel."""
+        """What the room reads of a message it takes: said, and from the channel it watches, a line above it naming who the
+        message was sent to there, so the room reads along and answers NO_REPLY unless the sender's words ask it something; with
+        `watch_audit` true, so it grades that assistant's answer, never NO_REPLY."""
         text = self.said(room.name, m, files)
         if m.channel.id == self.names[room.name]:
             return text
@@ -577,11 +533,9 @@ class DiscordChannel:
             await self.in_thread(room, m)         # a thread under a room's OWN channel; under one it watches, nothing: never written to
 
     async def in_thread(self, room: Room, m: Any) -> None:
-        """A message in a thread under `room`'s own channel, which reads no thread yet, is never lost in silence: the owner's or
-        one of that channel's people's gets its inbound row in the room's name, filed and never run, and its line in the day's
-        log as one in the room's own channel gets (never file's watched-channel road), and the thread is told so once in this
-        process (THREAD_UNREAD, `told`; after a restart once more). No turn starts. A bot's, a webhook's, another assistant's
-        and Yerk AI's own, listed or not, and anyone else's: nothing, so no thread of theirs starts a loop."""
+        """A message in a thread under `room`'s own channel, which reads no thread yet, is never lost in silence: the owner's or one of that
+        channel's people's gets its inbound row in the room's name, filed and never run, and its line in the day's log, and the thread is told
+        so once in this process (THREAD_UNREAD, `told`). No turn starts. Anyone else's: nothing, so no thread of theirs starts a loop."""
         a, mid = m.author, str(m.id)
         if getattr(m, "webhook_id", None) or getattr(a, "bot", False) or a.id in self.assistants or a.id == self._me():
             return
@@ -634,11 +588,9 @@ class DiscordChannel:
         self._file(room, str(m.id), role, text, files, getattr(m, "created_at", None), edited, who)
 
     def _assistant(self, room: str, m: Any, settled: bool = False) -> None:
-        """Another assistant's message where `room` watches, filed under ASSISTANT with its handle once it has gone SETTLE
-        seconds with no edit and no delete: an edit starts the wait again, a delete ends it (on_raw_message_delete). Its
-        progress card (is_card) never is, settled or not, live or read from history; one edited into a plain message is, once
-        that settles. Filed once by its id, an edit after that is not; read from history, at once. Its files are saved as it is
-        filed (_keep)."""
+        """Another assistant's message where `room` watches, filed once by its id under ASSISTANT once it has gone SETTLE seconds with
+        no edit and no delete: an edit starts the wait again, a delete ends it. Its progress card (is_card) never is; one edited into a
+        plain message is, once that settles. Read from history, at once. Its files are saved as it is filed (_keep)."""
         mid, at = str(m.id), getattr(m, "edited_at", None) or getattr(m, "created_at", None)
         if (old := self.settling.pop(mid, None)) is not None:
             old.cancel()
@@ -773,11 +725,9 @@ class DiscordChannel:
             h.timer = asyncio.get_running_loop().call_later(max(0.0, h.due() - time.time()), self._close, h)
 
     def _offer(self, room: str, m: Any) -> None:
-        """The watched assistant's message, new or edited, made after the open group's newest: its answer once it has gone
-        ANSWER_SETTLE seconds with no edit and no delete (on_raw_message_delete), whichever settles first. Its progress card
-        (is_card), however long it sits still, never is: while it is up the wait runs from its newest edit, an edit that makes
-        a message one ends its judging, and one edited into a plain message is judged from that edit. Nor is a line of
-        Discord's in its name (SAID); read from history, it has settled already."""
+        """The watched assistant's message, new or edited, made after the open group's newest: its answer once it has gone ANSWER_SETTLE
+        seconds with no edit and no delete, whichever settles first. Its progress card (is_card) never is: while it is up the wait runs
+        from its newest edit. Nor is a line of Discord's in its name (SAID); read from history, it has settled already."""
         if (h := self.held.get(room)) is None or getattr(m, "type", discord.MessageType.default) not in SAID:
             return
         if (old := h.judging.pop(mid := str(m.id), None)) is not None:
@@ -1032,10 +982,9 @@ class DiscordChannel:
         return m
 
     async def files(self, room: str, at: tuple[int | None, int] | None, name: str, wide: bool) -> tuple[str, list[dict[str, Any]], str]:
-        """The files an earlier message carries, for `attachments`: message `at` (its channel and id; no channel, the room's own
-        channel, then the one it watches), or with none the newest message `room` posted file `name` in (the ledger's outbound
-        rows); `name` keeps the one of that name. Read where _read lets the room read, each saved to the room's inbox as a
-        person's files are (stage), but one past watch.MOST_BYTES. Returns the message's id, what stage gave and the names too big."""
+        """The files an earlier message carries, for `attachments`: message `at` (its channel and id; no channel, the room's own, then the one it
+        watches), or with none the newest message `room` posted file `name` in; `name` keeps the one of that name. Read where _read lets the room
+        read, each saved to the room's inbox (stage). Returns the message's id, what stage gave and the names past watch.MOST_BYTES."""
         if at is None:
             if (row := self.ledger.posted(room, safe_name(name))) is None:
                 raise watch.Failed(words.ATTACH_NOT_POSTED.format(name=name))
@@ -1096,11 +1045,9 @@ class DiscordChannel:
         await self.register()
 
     async def catch_up(self, cid: int, room: Room) -> None:
-        """The owner's messages the channel got since the last one ledgered: 50 at most, however many others wrote
-        between them, which never count; each filed and taken as on_message does. After every ready, since a gateway
-        session Discord let go replays nothing (network drill 3), and again RETRY s after a message the ledger could
-        not take (disk-full drill b). A channel with no ledgered message yet is read from its own making when that was less than
-        JUST_MADE s ago, by its id: a room made for someone who types at once, before it is served. An older one has no place to read from."""
+        """The owner's messages the channel got since the last one ledgered, 50 at most, however many others wrote between them; each filed and
+        taken as on_message does. After every ready, since a gateway session Discord let go replays nothing, and again RETRY s after a message the
+        ledger could not take. A channel with no ledgered message is read from its own making when that was less than JUST_MADE s ago."""
         self.retry.discard(cid)
         last, left = self.ledger.last_inbound(str(cid)), 50
         if not last and time.time() - snowflake_time(cid).timestamp() < JUST_MADE:
@@ -1144,11 +1091,9 @@ class DiscordChannel:
                 log.warning("discord: slash commands not registered in guild %s: %s", g, e)
 
     async def on_interaction(self, it: Any) -> None:
-        """A slash command: the owner's only, in a room only; anyone else, or any other channel, gets one
-        ephemeral line. /login is a person's too (need 166): one the room answers (people), in a person's room's own
-        channel, saving a login of their own as the room's (Yerkd.login_save), never the owner's. A tap on a saved secret's
-        offer or on the setup card: _tap; the setup card's form submitted: _setup_submit. Off (`daemon` None): left to
-        whatever else answers."""
+        """A slash command: the owner's only, in a room only; anyone else, or any other channel, gets one ephemeral line. A tap on
+        a saved secret's offer or on the setup card: _tap; the setup card's form submitted: _setup_submit. Off (`daemon` None):
+        left to whatever else answers."""
         if self.daemon is not None and it.type == discord.InteractionType.autocomplete:
             return await self._suggest(it)
         if self.daemon is not None and it.type == discord.InteractionType.component:
@@ -1160,6 +1105,7 @@ class DiscordChannel:
         data = it.data or {}
         args = {str(o["name"]): str(o.get("value", "")) for o in data.get("options") or []}
         room, uid = self.rooms.get(int(it.channel_id or 0)), getattr(it.user, "id", None)
+        # /login is a person's too, in a person's room's own channel, saving a login as the room's, never the owner's
         person = (data.get("name") == "login" and room is not None and uid != self.owner          # need 166: their own login,
                   and uid in self.people.get(int(it.channel_id or 0), ()) and not self.daemon.owner(room.name))   # their room's
         if (why := self._refused(it, room, person)) or room is None:
@@ -1201,11 +1147,9 @@ class DiscordChannel:
         await it.response.autocomplete([discord.app_commands.Choice(name=n[:100], value=v[:100]) for n, v in picks])
 
     async def _command(self, name: str, room: str, args: dict[str, str], person: int | None = None) -> str | tuple[str, Callable[[], Awaitable[str]]]:
-        """Each command is the daemon method the room's tool or `yerk` command calls; no second path. /status: the room's own
-        card (not yerk status') from what is on hand; while an account on it has no reading under a minute old, a line
-        saying its meters are being asked, and the call that asks them now (usage.py), whose card _answer edits in.
-        `person`: the id of a person of a person's room who typed /login there (on_interaction), the room's own login stamped
-        with it (need 166); None, the owner's."""
+        """Each command is the daemon method the room's tool or `yerk` command calls; no second path. /status: the room's own card from what
+        is on hand; while an account on it has no reading under a minute old, a line saying its meters are being asked, and the call that asks
+        them now, whose card _answer edits in. `person`: the id of a person of a person's room who typed /login there; None, the owner's."""
         d = self.daemon
         if name == "status":
             card = status.room_card(s := await d.status_now({}), room)       # no Claude Code started
@@ -1236,10 +1180,9 @@ class DiscordChannel:
         return f"{words.NOT_DONE} {words.NOT_RUN}"
 
     async def _answer(self, it: Any, call: Awaitable[str | tuple[str, Callable[[], Awaitable[str]]]]) -> None:
-        """Ephemeral, inside Discord's three seconds: a call still running after QUICK is deferred first
-        (Discord shows it thinking) and answered when it ends. A call that hands back a second one (/status's meters)
-        has that one's answer edited into the same message once, as an ephemeral one is while its token lives (15 minutes);
-        an edit that fails is one log line, and the first answer stays."""
+        """Ephemeral, inside Discord's three seconds: a call still running after QUICK is deferred first (Discord shows it
+        thinking) and answered when it ends. A call that hands back a second one (/status's meters) has that one's answer edited
+        into the same message once; an edit that fails is one log line, and the first answer stays."""
         task = asyncio.ensure_future(call)
         if (slow := not (await asyncio.wait({task}, timeout=QUICK))[0]):
             await it.response.defer(ephemeral=True, thinking=True)
@@ -1263,10 +1206,9 @@ class DiscordChannel:
             log.warning("discord: a slash command's second answer was not edited in, its first stays: %s", e)
 
     async def _btw(self, it: Any, room: str, question: str) -> None:
-        """/btw: the side question asked (Yerkd.room_side), which posts its answer in the room as a message of its own, since a
-        slash command is no message to reply to, an edit of the command's own answer notifies nobody and an ephemeral one is
-        gone once the app is opened again. The command's own answer is deferred inside Discord's three seconds as _answer's is,
-        and taken back once the post is up; with no answer posted it says why, in one line only its sender sees."""
+        """/btw: the side question asked (Yerkd.room_side), which posts its answer in the room as a message of its own: a slash
+        command is no message to reply to, and an ephemeral answer is gone once the app is opened again. The command's own answer
+        is deferred, and taken back once the post is up; with none posted it says why, in one line only its sender sees."""
         task = asyncio.ensure_future(self.daemon.room_side(room, question, str(it.id)))
         if slow := not (await asyncio.wait({task}, timeout=QUICK))[0]:
             await it.response.defer(ephemeral=True, thinking=True)
@@ -1286,14 +1228,9 @@ class DiscordChannel:
             log.warning("discord: /btw's own answer was not taken back, its post is up: %s", fault(e))
 
     async def recover(self, cid: int, room: Room) -> None:
-        """What a restart left in channel `cid` of `room`, once per process (on_ready). In its own channel the old process's
-        cards are removed, then the replies a crash left unconfirmed redelivered: either failing is one log line, and the
-        rest still runs. Then each open message of the channel, and in the room's own one each typed on its live page, is its own
-        step (_reopen): one deleted, or run twice already, ends as it always has; one whose step raises anything else (a 5xx, a
-        timeout, a save cut off) is tried once more after the channel's catch-up, in the order it was met, and one that fails
-        that too is said in the room and only then ended, or left open for the next start when that notice cannot be posted
-        (_again). The catch-up runs whatever a message did. A channel not reached, a catch-up that failed (once the second tries
-        ran) and a cancellation reach the caller."""
+        """What a restart left in channel `cid` of `room`, once per process (on_ready): in its own channel the old process's cards removed and the
+        replies a crash left unconfirmed redelivered; then each open message its own step (_reopen), one that raises tried once more after the channel's
+        catch-up (_again), which runs whatever a message did. A channel not reached, a failed catch-up and a cancellation reach the caller."""
         ch = self.client.get_channel(cid) or await self.client.fetch_channel(cid)
         if cid == self.names[room.name]:                   # its own: what a restart left there; a watched one is only read
             try:
@@ -1344,10 +1281,9 @@ class DiscordChannel:
             raise caught
 
     async def _unrecorded(self, ch: Any, room: str) -> None:
-        """A card the old process posted and never wrote down, its end coming between the post and the row: no row names it, so
-        nothing would edit or remove it, and it would stand over the answer saying "working on it" for good (seen 2026-12-15).
-        Looked for only where a message was left open, since a card is posted for one: among the channel's newest posts, Yerk
-        AI's own from before this process, a card's first line and nothing more, that the ledger does not know."""
+        """A card the old process posted and never wrote down, its end coming between the post and the row: it would stand over
+        the answer saying "working on it" for good. Looked for only where a message was left open: among the channel's newest
+        posts, Yerk AI's own from before this process, a card's first line and nothing more, that the ledger does not know."""
         if not self.ledger.inbound_open(room):
             return
         ours = {words.line(f"{words.WORKING} {x}") for x in (words.START, words.COMPACTING, words.AFTER_FAILED, words.PICKED_UP)}
@@ -1359,21 +1295,11 @@ class DiscordChannel:
                     log.info("room %s: a card no row named was removed after the restart", room)
 
     async def _reopen(self, ch: Any, cid: int, room: Room, row: dict[str, Any]) -> None:
-        """One open message of recover's: read back and handed to the room, or held when the channel is a watched one; ended
-        as abandoned when run twice already or cut by more than CUT_MOST restarts its own room asked for (a turn that asks for
-        the restart that cuts it, taken up again, may ask again; one cut by others' restarts is taken up every time) or when
-        deleted. One written to others than the room answers now (_written_to: its row's audience, else its record's at its
-        time; none read is never the room's) is never run, held or read back: NOT_RUN_OTHERS, Yerk's own line that names nothing
-        of it. Either line is posted first and its row ended after, so a post that fails leaves it open for _again and the next
-        start, never ended unsaid. These looks read the row and the record alone, ahead of the fetch: a watched channel's row and
-        _again's second try meet them too. One whose reply a planned stop cut (its row's `cut_turn`) carries what was cut and
-        what of it is done (_cut), told to the session that was cut alone (Room._write). What runs keeps its row's time of
-        receipt (Inbound.received), never the re-submit's: the approval word reads it (Ledger.approve's `before`). Whatever else
-        it hits is raised, for recover. One whose cut turn ended ok and put every part of its reply in the room (the stop came
-        between the last post and `answered`) is ended answered: nothing run, nothing posted, its session never written again.
-        One typed on the room's live page is taken up here too, its words from the file they are kept in (page.said_file) where a
-        Discord message is fetched: no file, edit or mark of Discord's is its, and the words go once its turn ends, or as its row
-        does here. With none to be read, its row ends as it did before they were kept."""
+        """One open message of recover's: read back and handed to the room, or held when the channel is a watched one. Ended as
+        abandoned when run twice already, cut by more than CUT_MOST restarts its own room asked for, deleted, or written to others
+        than the room answers now (_written_to); ended as answered when a stop came between the last part of its reply and its
+        row. One typed on the room's live page has its words from the file they are kept in (page.said_file). What a planned stop
+        cut (`cut_turn`) carries what was cut and what of it is done (_cut). Whatever else it hits is raised, for recover."""
         typed = page.said_file(self.state, str(row["message_id"])) if row["channel"] == page.CHANNEL and self.state else None
 
         def gone(*_: Any) -> None:                # a page message's kept words, as its turn ends or its row does here
@@ -1386,6 +1312,7 @@ class DiscordChannel:
             await self._react(cid, row["message_id"], DONE, remove=ACK)
             return gone()
         if (attempts := int(row["attempts"] or 0)) >= 2 or int(row.get("cuts") or 0) > CUT_MOST:
+            # posted first, its row ended after: a post that fails leaves it open for the next start, never ended unsaid
             await self._post(room.name, f"{words.NOT_DONE} {words.NOT_RUN_AGAIN}", "notice", [row["message_id"]])
             self.ledger.inbound_set(row["message_id"], state="abandoned", note="redelivered once already" if attempts >= 2 else
                                     f"cut by {int(row['cuts'])} restarts its own room asked for")
@@ -1435,6 +1362,7 @@ class DiscordChannel:
         if any(str(getattr(r, "emoji", "")) == WAIT and getattr(r, "me", False) for r in getattr(m, "reactions", None) or []):
             await self._react(cid, m.id, "", remove=WAIT)   # it waited behind a turn when the restart came; marked again if it does again
         room.submit(Inbound(str(m.id), str(row["sender"]), self.inbound_text(room, m, files) + extra, attempt=attempts, files=files, cut=cut,
+                            # its row's time of receipt, never the re-submit's: the approval word reads it (Ledger.approve's `before`)
                             by=author_of(m), received=float(row["received"] or 0)))   # its first time: no later hold is its word's
 
     def _cut(self, room: str, turn: str, plain: str, sent: list[dict[str, Any]]) -> tuple[tuple[str, str, str], ...]:
@@ -1473,10 +1401,9 @@ class DiscordChannel:
                     room.name, mid, cid, fault(failed))
 
     async def redeliver(self, ch: Any, room: Room) -> None:
-        """Parts a crash left unconfirmed: posted once, labelled, unless the room already shows
-        them (posted before the crash, never confirmed); their messages are then answered. Each post meets the comparison of
-        who its rows' session was made for, as the rows keep it, with who the room answers now (_kept), right before its send:
-        a difference posts none of that key's words, its rows failed POST_OTHERS, and its messages are left for the start."""
+        """Parts a crash left unconfirmed: posted once, labelled, unless the room already shows them; their messages are then answered.
+        Each post meets the comparison of who its rows' session was made for with who the room answers now (_kept), right before its
+        send: a difference posts none of that key's words, its rows failed POST_OTHERS, and its messages are left for the start."""
         pending = self.ledger.deliveries(room.name, "pending")
         if not (keys := list(dict.fromkeys(r["key"].rsplit(":", 1)[0] for r in pending))):
             return
@@ -1515,11 +1442,9 @@ class DiscordChannel:
             log.info("room %s: %s redelivered after a restart (%d part(s))", room.name, key, len(ids))
 
     def _kept(self, room: Room, rows: list[dict[str, Any]]) -> Callable[[], bool] | None:
-        """The comparison a redelivery's posts meet right before each send: each pending row's words with who its session was
-        made for, as the row keeps it (Room.fits_kept: a row from before the column as made for the owner alone, since where
-        no audience is known none of the words is posted); None when every one holds no session's words (OWN). A job's output
-        planned as OWN, as main's code planned it before a run's stamp reached its rows, holds a run's words all the same:
-        compared as made for the owner alone, since its row keeps no audience."""
+        """The comparison a redelivery's posts meet right before each send: each pending row's words with who its session was made
+        for, as the row keeps it (Room.fits_kept); None when every one holds no session's words (OWN). A job's output planned as
+        OWN before a run's stamp reached its rows holds a run's words all the same: compared as made for the owner alone."""
         def made(r: dict[str, Any]) -> str | None:
             a = r.get("audience")
             return ("" if str(r["key"]).startswith("job-") else None) if a == OWN else str(a or "")
@@ -1528,11 +1453,9 @@ class DiscordChannel:
 
     async def _redeliver_file(self, ch: Any, room: str, r: dict[str, Any], seen: list[tuple[str, str, int]], claimed: set[str],
                               fits: Callable[[], bool] | None = None) -> None:
-        """A file a crash left unconfirmed: in the room already (a bot post since it was planned with
-        an attachment of its name and size that no other delivery holds), it is recorded; absent, it
-        is sent once from its outbox snapshot, labelled; with no snapshot, the room is told. `fits`, its row's comparison
-        (_kept), is made before it is sent or said and again right before each send: a difference posts none of it, its
-        caption, its name or its notice, the row failed POST_OTHERS."""
+        """A file a crash left unconfirmed: in the room already (a bot post since it was planned with an attachment of its name and size
+        that no other delivery holds), it is recorded; absent, it is sent once from its outbox snapshot, labelled; with no snapshot, the
+        room is told. `fits`, its row's comparison (_kept), is made before it is sent or said and again right before each send."""
         key, name, size = str(r["key"]), str(r["file"] or ""), r["size"]
         hit = next((mid for mid, n, s in seen if n == name and (size is None or s == int(size)) and mid not in claimed), None)
         if hit:
@@ -1715,13 +1638,9 @@ class DiscordChannel:
                 return
 
     async def take_back(self, room: str, at: tuple[int | None, int], text: str = "") -> str:
-        """A post of Yerk's own in `room`'s own channel taken back for `unsend`: deleted, or with `text` edited to read it.
-        Discord's word decides whose it is (the message read there first): the bot's own post in that channel and no other,
-        never a person's or another channel's, and never a card still open (its turn or worker settles it); the ledger's then
-        decides it is the room's own words, a part of its reply or its send (Ledger.room_said), never the code's in its name,
-        a gate's hold notice the owner's word answers, a texting card or a held call's file among them, nor a send another
-        room made here (its turn's key says whose). Its outbound row says what became of it, and the day log files that
-        under its id as an edit is filed. Returns its id; a miss is watch.Failed in words."""
+        """A post of Yerk's own in `room`'s own channel taken back for `unsend`: deleted, or with `text` edited to read it. Discord's word
+        decides whose it is, the bot's own post there and no other, never a card still open; the ledger's then decides it is the room's own
+        words (Ledger.room_said). Its outbound row and the day log say what became of it. Returns its id; a miss is watch.Failed in words."""
         cid, mid = at
         if cid not in (None, own := self.names[room]):
             raise watch.Failed(words.UNSEND_NOT_HERE)
@@ -1818,14 +1737,9 @@ class DiscordChannel:
         return str(getattr(r, "conf", {}).get("watch_assistant") or words.OTHER_ASSISTANT)
 
     async def elsewhere(self, room: str, given: str) -> tuple[Any, int, str]:
-        """The channel an ask's `channel` names (need 204), one of the other assistant's own in the room's own server: (the
-        channel, whom to mention, its name). By its link, its mention or its id (channel_named; fetched when the cache lacks
-        it, an archived thread too), else by its name as Discord shows it (folded) among the text channels and active threads
-        of the server the room's own channel and the one it watches are in. That assistant's own: one of `[watch] assistants`
-        has spoken in its last ASK_LOOK messages, the newest of them there the one mentioned. watch.Failed in words for no
-        assistant named, none found or several, one outside that server, the channel the room watches (an ask there comes
-        back: no `channel`), a room's own channel (`send` posts there), one none of them has spoken in, and a Discord fault on
-        the way (the fetch, the read). The gate asks it before any hold (Yerkd.ask_refusal), and the post again (note)."""
+        """The channel an ask's `channel` names, one of the other assistant's own in the room's own server: (the channel, whom to mention, its
+        name). By its link, its mention, its id or its name; that assistant's own where one of `[watch] assistants` has spoken in its last ASK_LOOK
+        messages. watch.Failed in words for any other. The gate asks it before any hold (Yerkd.ask_refusal), and the post again (note)."""
         if not self.assistants:
             raise watch.Failed(words.ASK_NO_ASSISTANT)
         watched, cid, name = self._watched(room), channel_named(given), given.strip().lstrip("#")
@@ -1858,11 +1772,9 @@ class DiscordChannel:
         raise watch.Failed(words.ASK_THERE_NOT_THEIRS.format(channel=name, who=self._who(room), n=ASK_LOOK))
 
     async def note(self, room: str, text: str, given: str) -> dict[str, str]:
-        """`ask` with a `channel` (need 204): `text` as a note in another of the other assistant's own channels, the one the
-        owner names (elsewhere), under a mention of that assistant alone (_mentioning), a line under it naming the room it came
-        from and that the answer stays there. Nothing is held and no turn waits on it: the owner reads the answer there. Its
-        row is an outbound ask's and the room's day log files it as its own post. Returns whom it mentioned, the channel's
-        name, the post's id and its link; a miss is watch.Failed in words, a Discord fault on the way too."""
+        """`ask` with a `channel`: `text` as a note in another of the other assistant's own channels (elsewhere), under a mention of
+        that assistant alone, a line under it naming the room it came from. Nothing is held and no turn waits on it: the owner reads the
+        answer there. Returns whom it mentioned, the channel's name, the post's id and its link; a miss is watch.Failed in words."""
         ch, bot, where = await self.elsewhere(room, given)
         own = self.client.get_channel(self.names[room])
         body = words.ASK_THERE_POST.format(mention=f"<@{bot}>", text=text.strip(), channel=getattr(own, "name", None) or self.names[room])
@@ -1889,12 +1801,9 @@ class DiscordChannel:
                                         text=said if len(said) <= ANSWER_MAX else said[:ANSWER_MAX - 3] + "...")
 
     async def offer(self, room: str, kind: str, name: str, part: str, parts: list[str]) -> None:
-        """A saved card's or login's offer to the owner (Yerkd.tool_saved): one post in `room`'s own channel naming it by kind,
-        name and part, never a value, with one button whose custom_id is OFFER_ID and a single-use token. The button goes as
-        the post's components alone, no view kept in the library's store, so the tap is on_interaction's to answer, after a
-        restart as before. Its row (token, room, kind, name, the part asked, the post's id, due) is kept in OFFERS until the
-        owner's tap (_tap) or OFFER_LIFE's end (lapse: a timer on this loop, or the next start's pass). A post Discord refuses
-        or a lost connection raises watch.Failed in words, and no row is kept; so does a channel with no tap to answer it."""
+        """A saved card's or login's offer to the owner (Yerkd.tool_saved): one post in `room`'s own channel naming it by kind, name and part,
+        never a value, with one button whose custom_id is OFFER_ID and a single-use token. Its row is kept in OFFERS until the owner's tap
+        (_tap) or OFFER_LIFE's end (lapse). watch.Failed in words, no row kept, when it cannot be posted or no tap would be answered."""
         if self.daemon is None:                            # [discord] commands off: no interaction is answered here
             raise watch.Failed(words.SAVED_NO_TAP)
         token, what = secrets.token_urlsafe(16), {"kind": kind, "name": name, "parts": ", ".join(parts)}
@@ -1903,6 +1812,7 @@ class DiscordChannel:
         text = words.SAVED_OFFER.format(**what, n=f"{OFFER_LIFE:g}")
         try:
             ch = await self._channel(room)
+            # no view kept in the library's store, so the tap is on_interaction's to answer, after a restart as before
             with handle_message_parameters(content=text, view=view, allowed_mentions=discord.AllowedMentions.none()) as params:
                 post = (await self.client.http.send_message(ch.id, params=params))["id"]
         except discord.HTTPException as e:
@@ -1935,13 +1845,9 @@ class DiscordChannel:
             (folder / OFFERS).unlink(missing_ok=True)
 
     async def _tap(self, it: Any) -> None:
-        """A tap on a saved secret's offer (offer's button), in this order, each refusal one ephemeral line and nothing read
-        from the private folder: no owner set; not the owner (the offer stays his); not the offer's room's own channel (as a
-        command is refused there); a token not in OFFERS, spent or past its due. The owner's first tap in time marks the row
-        spent in OFFERS first, so a failure after it still leaves it spent; then the parts are read again (Yerkd.saved_parts)
-        and answered as a NEW ephemeral message through _answer, never an edit of the post the channel sees, deleted after
-        `reveal_s` as /saved's is; then the post loses its button. A custom_id of SETUP_ID is the setup card's (_setup_tap);
-        any other not of OFFER_ID is not this code's: no answer."""
+        """A tap on a saved secret's offer: refused in one ephemeral line, nothing read from the private folder, by _refused's order, in
+        another room's channel, or with its token spent or past its due. Else the parts are read again (Yerkd.saved_parts) and answered, and
+        the post loses its button. A custom_id of SETUP_ID is the setup card's (_setup_tap); any other not of OFFER_ID is not this code's."""
         if (cid := str((it.data or {}).get("custom_id", ""))).startswith(SETUP_ID):
             return await self._setup_tap(it)
         if not cid.startswith(OFFER_ID):
@@ -1974,7 +1880,7 @@ class DiscordChannel:
                 return f"{words.NOT_DONE} {got}"
             shown.append("")
             return revealed(got[0], got[1], got[2], self.reveal_s if self.reveal_s <= TOKEN_LIFE else 0)
-        await self._answer(it, read())
+        await self._answer(it, read())  # a NEW ephemeral message, never an edit of the post the channel sees
         self._forget(it, "the tap's answer")
         if shown == [""]:
             self._count(room.name, "shown", row)
@@ -2046,10 +1952,9 @@ class DiscordChannel:
         return "\n".join(r["lines"]) or f"{words.NOT_DONE} {words.NOT_RUN}"
 
     async def _setup_tap(self, it: Any) -> None:
-        """A tap on the card's Turn on or Turn off (D8), refused in _setup_refused's order, one ephemeral line each and nothing
-        written. Turn on for an entry that asks something not there yet: answered with a form (_setup_form). Else on or off
-        at once through _answer (a slow one, npm and a Chromium download, answered in two), then the post's lines and
-        buttons edited to the install's new state; the answer's last line says when the rooms get it."""
+        """A tap on the card's Turn on or Turn off, refused in _setup_refused's order, one ephemeral line each and nothing written. Turn
+        on for an entry that asks something not there yet: answered with a form (_setup_form). Else on or off at once through _answer,
+        then the post's lines and buttons edited to the install's new state; the answer's last line says when the rooms get it."""
         name, _, act = str((it.data or {}).get("custom_id", "")).removeprefix(SETUP_ID).rpartition(":")
         room = self.rooms.get(int(it.channel_id or 0))
         if why := self._setup_refused(it, room):
@@ -2063,10 +1968,9 @@ class DiscordChannel:
         await self._setup_edit(room.name, name, it)
 
     async def _setup_form(self, it: Any, name: str, fields: list[dict[str, Any]]) -> None:
-        """The form a Turn on is answered with (D8): its title names the entry and that what is typed goes through Discord to
-        this install's bot, as /login's password does; one short text field an ask, its words the field's label (45 characters
-        at most, Discord's limit: a longer one cut at a word, the whole of it the label's description). Stopped before it is
-        sent, so discord.py keeps it in no store and its submit comes to on_interaction as a new interaction by its id."""
+        """The form a Turn on is answered with: its title names the entry and that what is typed goes through Discord to this
+        install's bot; one short text field an ask, its label 45 characters at most, Discord's limit. Stopped before it is sent,
+        so discord.py keeps it in no store and its submit comes to on_interaction as a new interaction by its id."""
         modal = discord.ui.Modal(title=words.SETUP_MODAL.format(name=name)[:45], custom_id=f"{SETUP_ID}{name}:ask", timeout=None)
         for a in fields:
             what = str(a["what"])
@@ -2171,10 +2075,9 @@ class DiscordChannel:
         log.info("room %s: %s closed, its room answers others than its worker was started for", room, key)
 
     async def worker_card(self, room: str, key: str, text: str, message_id: str | None = None) -> str | None:
-        """A worker's card: posted the first time, or taken back by its message id after a restart,
-        then edited on the turn cards' cadence, the latest text winning. Returns its message id. A CardText's comparison
-        (Workers._show: who the worker was started for is who its room answers now) is made on the loop right before the
-        first post and each edit (_edit): a difference shows nothing more of it, the card closed POST_OTHERS for good."""
+        """A worker's card: posted the first time, or taken back by its message id after a restart, then edited on the turn cards' cadence,
+        the latest text winning. Returns its message id. A CardText's comparison (Workers._show: who the worker was started for is who its
+        room answers now) is made right before the first post and each edit: a difference closes the card POST_OTHERS for good."""
         async with self._lock(key):
             if key in self.closed:
                 return None
@@ -2302,12 +2205,11 @@ class DiscordChannel:
 
     async def _deliver(self, room: str, key: str, label: bool = False, fits: Callable[[], bool] | None = None) -> list[str]:
         """Post every part of `key` not yet in the room, in order; the caller holds the room's lock. A post that dies on the
-        connection is sent once more under the same nonce: Discord answers a nonce it already took with that message, never
-        a second one (discord.py sends enforce_nonce). A part that failed, and the parts after it, are never posted again. An
-        answer of a turn whose earlier answer was refused (Ledger.gave_up) posts under its parts' keys with +N after them: those
-        nonces are the refused parts' own, and Discord would give their messages back for this answer's."""
+        connection is sent once more under the same nonce: Discord answers a nonce it already took with that message, never a
+        second one. A part that failed, and the parts after it, are never posted again."""
         ch, ids = await self._channel(room), []
         rows = sorted(self.ledger.deliveries_of(room, key), key=lambda r: int(r["key"].rsplit(":", 1)[1]))   # this reply's parts, never the room's history
+        # an earlier answer of this turn was refused: its parts' nonces would give their messages back for this one's
         again = f"+{n}" if (n := self.ledger.gave_up(room, key)) else ""
         for i, r in enumerate(rows):
             if r["state"] == "sent":
@@ -2393,12 +2295,9 @@ class DiscordChannel:
 
     async def _notice(self, room: str, text: str, key: str, in_place: str = "",
                       withheld: Callable[[], None] | None = None) -> list[str]:
-        """A notice that carries a session's words (the name of a file it chose: NOT_SENT, NOT_SENT_AGAIN; a gate's line that
-        quotes its call) under `key`, whose comparison (the post it speaks of, registered where the key is made) is made on the
-        loop right before its send (_deliver): a difference posts Yerk's own line in its place (`in_place`, else NOT_DONE
-        POST_OTHERS), which names nothing of the session's, and tells the caller so by `withheld`, called once before that line
-        (Yerkd._notice closes the hold whose line it was), never by a second read of the comparison. With none registered
-        it posts as any notice."""
+        """A notice that carries a session's words (the name of a file it chose, a gate's line that quotes its call) under `key`,
+        compared right before its send (_deliver): a difference posts Yerk's own line in its place (`in_place`, else NOT_DONE
+        POST_OTHERS), which names nothing of the session's, and tells the caller so by `withheld`, called once before that line."""
         try:
             return await self._post(room, text, "notice", [], key=key)
         except OtherAudience:
@@ -2431,10 +2330,9 @@ class DiscordChannel:
 
     async def _voice(self, ch: Any, path: Path, name: str, meta: dict[str, Any], nonce: str, plain: list[str],
                      fits: Callable[[], bool] | None = None) -> Any:
-        """One voice message: flag 8192, no content, the file as audio/ogg with its duration and waveform, through the bot's
-        own HTTP client, since discord.py's send posts a file as application/octet-stream and Discord reads the voice fields
-        only beside an audio/ type. Refused (but for size), it goes as the plain file and `plain` says why, its send_file's
-        comparison made again right before it."""
+        """One voice message: flag 8192, no content, the file as audio/ogg with its duration and waveform, through the bot's own
+        HTTP client, since discord.py's send posts a file as application/octet-stream and Discord reads the voice fields only
+        beside an audio/ type. Refused (but for size), it goes as the plain file and `plain` says why."""
         try:
             with handle_message_parameters(file=VoiceFile(str(path), name, meta), flags=discord.MessageFlags(voice=True),
                                            nonce=nonce) as params:
@@ -2455,12 +2353,9 @@ class DiscordChannel:
 
     async def send_file(self, room: str, path: Path, caption: str = "", key: str | None = None, inbound: str = "",
                         voice: tuple[dict[str, Any], list[str]] | None = None) -> list[str]:
-        """The one file path: checked, sent from a snapshot under a new name, its message id
-        recorded; any miss is a visible notice in the room and a ValueError for the caller. A file
-        the same message already had in the room (a turn a crash cut short, run again) is not sent
-        twice: its message id comes back. With `voice` (send_voice's), it is posted as a voice message. A room's send to its own
-        channel carries its comparison (post_check, under `key`), made on the loop right before each send: a difference sends
-        nothing of it, the caption or the note either, and raises OtherAudience."""
+        """The one file path: checked, sent from a snapshot under a new name, its message id recorded; any miss is a visible notice in the room and
+        a ValueError for the caller. A file the same message already had in the room is not sent twice: its message id comes back. `voice`: posted
+        as a voice message. A room's send to its own channel is compared right before each send (`key`): OtherAudience on a difference."""
         fits = self.checks.pop((room, key), None) if key else None    # popped first: no road below leaves it behind
         key = key or f"f{uuid.uuid4().hex[:12]}"
         ch, name = await self._channel(room), safe_name(path.name)
