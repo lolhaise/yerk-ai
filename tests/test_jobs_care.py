@@ -1,12 +1,15 @@
 """Checks how scheduled jobs are stopped, alerted on and reviewed, on the fakes of the jobs tests. The cases: a job's
-run in progress stopped by `yerk jobs stop` or the schedule tool (J1), one alert per unchanged failure, edited in
-place (J2), the doctor's review of the jobs (J3), and a held finding's folder kept by the sweep (J4)."""
+run in progress stopped by `yerk jobs stop` or the schedule tool (J1), one whose runner died closed by the minute's look,
+one alert per unchanged failure, edited in place (J2), the doctor's review of the jobs (J3), and a held finding's folder
+kept by the sweep (J4)."""
 import asyncio
 import calendar
 import hashlib
 import io
 import json
 import os
+import sqlite3
+import subprocess
 import time
 from contextlib import redirect_stdout
 
@@ -16,6 +19,7 @@ from yerk_ai import cli, jobs
 from yerk_ai import words as W
 
 from test_jobs import ENV, FakeSystemd, Rec, manager, runner, script, write_jobs
+from test_remember import daemon
 from test_workers import ended, setup, told  # noqa: F401  (the worker fixture: fake units, fake claude, a room)
 
 SCRIPT = '[jobs.{n}]\nkind = "script"\n{key} = "{when}"\ntz = "UTC"\nroom = "r"\ncommand = "sleep 600"\n'
@@ -265,6 +269,153 @@ def test_the_tools_stop_works_in_an_owner_room_and_is_refused_elsewhere_with_tod
     assert asyncio.run(d.tool_schedule("guests", {"action": "stop", "name": "nightly"}))["line"] == W.JOBS_OWNER_ONLY
     assert asyncio.run(d.tool_schedule("r", {"action": "stop", "name": "nightly"}))["ok"]
     assert s.ledger.job_run_get(rid)["note"] == "stopped from room r" and not sd.active
+
+
+# a script's run whose runner died with no end written (Jobs.reconcile, the daemon's look each minute)
+def lone(setup, tmp_path, *names, ops=None):
+    """`care` with a script job of each name every hour, and `row(id)`'s end as the look or the runner left it."""
+    j, w, sd, priv, state, rec, ops = care(setup, tmp_path, "".join(SCRIPT.format(n=n, key="schedule", when="*:00") for n in names), ops=ops)
+    return j, sd, rec, ops, lambda rid: tuple(setup.ledger.job_run_get(rid)[k] for k in ("exit", "result", "delivery", "message_ids", "note"))
+
+
+OPEN = (None,) * 5
+
+
+def test_a_run_whose_runner_died_is_closed_at_the_next_look_once_and_its_room_told_as_of_any_failed_run(setup, tmp_path):
+    """The kernel's kill for memory takes a unit whole, the runner with its program: no end was ever written, and the row read as running until the next
+    start past its cap. A run of a job that has left the file since is told too, as its failed end would have been."""
+    j, sd, rec, ops, row = lone(setup, tmp_path, "dead", "long")
+    dead, left, goes, young = (started(setup.ledger, n, ago) for n, ago in (("dead", 200), ("left", 190), ("long", 9000), ("dead", 5)))
+    others = [started(setup.ledger, "think", 9000, "agent"), started(setup.ledger, "later", 9000, "note")]     # a worker's to end, and a room's
+    sd.active.add("yerk-job-long.service")
+    t0 = time.time()
+    asyncio.run(j.reconcile())
+    assert row(dead) == ("cut", "cut", "alert", "n1", W.JOB_CUT_NOTE) and row(left) == ("cut", "cut", "alert", "n2", W.JOB_CUT_NOTE)
+    assert t0 <= setup.ledger.job_run_get(dead)["ended"] <= time.time()
+    assert ops.notified == [("ops", f"{W.NOT_DONE} job {n} failed: it was killed") for n in ("dead", "left")] and rec.notified == rec.sent == []
+    assert [row(i) for i in (goes, young, *others)] == [OPEN] * 4
+    setup.ledger.job_run_set(goes, ended=time.time(), exit="exited 0", result="nothing", delivery="silent (no output)")
+    for look in (j.reconcile, j.reconcile, j.reattach):               # closed once, told once, at the next start too
+        asyncio.run(look())
+    assert len(ops.notified) == 2 and row(young) == OPEN
+
+
+@pytest.mark.parametrize("case", ["one stale list", "a list not read", "the second not read", "ended by itself meanwhile", "only being told", "a person stops it"])
+def test_a_run_that_goes_or_has_an_end_of_its_own_is_never_closed_by_the_look(setup, tmp_path, case):
+    j, sd, rec, ops, row = lone(setup, tmp_path, "nightly")
+    rid = started(setup.ledger, "nightly", 9000)
+    own = {"ended": time.time(), "exit": "exited 0", "chars": 3}      # what a runner writes as its script ends, before it hands it over to be told
+    if case == "only being told":
+        setup.ledger.job_run_set(rid, **own)
+    if case == "a person stops it":
+        j.stopping.add("nightly")
+    lists = []
+
+    def going():
+        lists.append(1)
+        if case in ("a list not read", "the second not read" if len(lists) == 2 else ""):
+            raise OSError("systemctl --user list-units exited 1")
+        if len(lists) == 2 and case == "ended by itself meanwhile":
+            setup.ledger.job_run_set(rid, **own)
+        return {"yerk-job-nightly"} if len(lists) == 2 and case == "one stale list" else set()
+    sd.going = going
+    asyncio.run(j.reconcile())
+    assert len(lists) == {"a list not read": 1, "only being told": 0, "a person stops it": 0}.get(case, 2)
+    assert row(rid) == (("exited 0", None, None, None, None) if case in ("ended by itself meanwhile", "only being told") else OPEN) and ops.notified == []
+
+
+@pytest.mark.parametrize("over", [False, True], ids=["the-later-one-goes", "the-later-one-ended"])
+def test_a_dead_run_is_closed_while_a_later_run_goes_in_the_same_unit(setup, tmp_path, over):
+    """One unit runs one run at a time, so an earlier one still open is over, whatever the unit list says of the unit."""
+    j, sd, rec, ops, row = lone(setup, tmp_path, "nightly")
+    dead, later = started(setup.ledger, "nightly", 9000), started(setup.ledger, "nightly", 4000)
+    if over:
+        setup.ledger.job_run_set(later, ended=time.time() - 60, exit="exited 0", result="nothing", delivery="silent (no output)")
+    kept = row(later)
+    sd.active.add("yerk-job-nightly.service")
+    asyncio.run(j.reconcile())
+    assert row(dead)[:3] == ("cut", "cut", "alert") and row(later) == kept and len(ops.notified) == 1
+
+
+def test_a_stop_by_hand_that_a_look_falls_into_is_a_stop_and_no_failure(setup, tmp_path):
+    j, sd, rec, ops, row = lone(setup, tmp_path, "nightly")
+    rid = started(setup.ledger, "nightly", 9000)
+    sd.active.add("yerk-job-nightly.service")
+    real, looked = sd.stop, []
+
+    async def both():
+        loop = asyncio.get_running_loop()
+
+        def stops(unit):                                              # the unit is down, its row not closed yet: the minute's look comes by
+            why = real(unit)
+            asyncio.run_coroutine_threadsafe(j.reconcile(), loop).result(20)
+            looked.append(row(rid))
+            return why
+        sd.stop = stops
+        return await j.stop("nightly", "room r")
+    assert asyncio.run(both())["ok"] and looked == [OPEN] and row(rid)[:2] == ("stopped", "stopped")
+    assert ops.notified == [("ops", W.job_line("nightly", "stopped"))] and j.stopping == set()
+
+
+def test_a_job_whose_runner_dies_each_time_is_one_post_edited_and_a_good_run_says_ok_again(setup, tmp_path):
+    j, sd, rec, ops, row = lone(setup, tmp_path, "nightly", ops=Edits())
+    runs = [started(setup.ledger, "nightly", ago) for ago in (9000, 6000)]        # two found at one look, the older told first
+    asyncio.run(j.reconcile())
+    runs.append(started(setup.ledger, "nightly", 3000))
+    asyncio.run(j.reconcile())
+    assert ops.notified == [("ops", f"{W.NOT_DONE} job nightly failed: it was killed")] and [row(i)[3] for i in runs] == ["n1"] * 3
+    assert [text.split("\n")[1].split(" since ")[0] for _, _, text in ops.edits] == ["2 times", "3 times"]
+    good = ended_at(j, "nightly", 0, 60)["id"]
+    assert row(good)[1] == "nothing" and ops.edits[-1][1] == "n1" and ops.edits[-1][2].startswith(f"{W.DONE} job nightly is ok again") and len(ops.notified) == 1
+
+
+def test_a_start_and_a_look_that_meet_close_and_tell_each_cut_run_once(setup, tmp_path):
+    j, sd, rec, ops, row = lone(setup, tmp_path, "one", "two")
+    runs = [started(setup.ledger, n, 9000) for n in ("one", "two")]
+    real, met = ops.notify, []
+
+    async def notify(room, text):                                     # the minute's look comes by while the start tells the first of the two
+        if not met:
+            met.append(1)
+            await j.reconcile()
+        return await real(room, text)
+    ops.notify = notify
+    asyncio.run(j.reattach())
+    assert sorted(ops.notified) == [("ops", f"{W.NOT_DONE} job {n} failed: it was killed") for n in ("one", "two")]
+    assert [row(i)[:3] for i in runs] == [("cut", "cut", "alert")] * 2
+
+
+def test_the_daemons_minute_makes_the_look_and_one_that_fails_stops_no_later_one(tmp_path):
+    y, looks = daemon(tmp_path), []
+
+    async def go():
+        two = asyncio.Event()
+
+        async def look():
+            looks.append(1)
+            if len(looks) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            two.set()
+        y.jobs.reconcile = look
+        task = asyncio.create_task(y.reap(0.01))
+        await asyncio.wait_for(two.wait(), 30)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(go())
+    assert len(looks) >= 2
+
+
+def test_systemds_own_list_says_which_job_units_a_run_goes_in_and_one_it_cannot_give_is_an_error(monkeypatch, tmp_path):
+    """`activating` is a one-shot service's whole run; `deactivating`, its end under way: the runner may still write its own. Never empty for unread."""
+    out = subprocess.CompletedProcess([], 0, "yerk-job-a.service loaded activating start Yerk AI job a\nyerk-job-b.service loaded inactive dead Yerk AI job b\n"
+                                             "yerk-job-c.service not-found failed failed yerk-job-c.service\nyerk-job-d.service loaded deactivating stop-sigterm x\n\n", "")
+    asked = []
+    monkeypatch.setattr("yerk_ai.workers.subprocess.run", lambda argv, **k: (asked.append(argv), out)[1])
+    assert jobs.Systemd(tmp_path).going() == {"yerk-job-a", "yerk-job-d"}
+    assert asked[0][:4] == ["systemctl", "--user", "list-units", "yerk-job-*.service"] and "--plain" in asked[0] and "--all" in asked[0]
+    out.returncode = 1
+    with pytest.raises(OSError):
+        jobs.Systemd(tmp_path).going()
 
 
 # J2: one alert per unchanged failure

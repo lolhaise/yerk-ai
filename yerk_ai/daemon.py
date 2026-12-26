@@ -4917,6 +4917,10 @@ class Yerkd:
                 await self.workers.reconcile()         # the backstop for a missed watch event
             except Exception:
                 log.exception("workers: the reconcile pass failed")
+            try:
+                await self.jobs.reconcile()            # a script's run whose runner died with no end written
+            except Exception:
+                log.exception("jobs: the look for a run cut off failed")
 
     async def keep_meters(self, every: float = 30.0) -> None:
         """Each account's live reading kept under usage.EVERY old for /status's first answer: one step of usage.keep in a thread,
