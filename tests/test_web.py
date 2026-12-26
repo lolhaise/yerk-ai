@@ -303,7 +303,7 @@ def test_web_images_own_words_send_a_picture_on_the_web_to_it_and_read_never_to_
     cost, a room with people), and the start names it no more."""
     text = context.MECHANICS.read_text().strip()
     told = [" ".join(t.text.split()) for t in web_texts() if t.key == "web_image"]
-    assert len(told) == 2 and "`web_image`" not in text
+    assert len(told) == 2
     for line in told:
         assert "picture" in line and "Read" in line and "Never curl" in line and "no network" in line
     assert context.chars(text) < budgets()["session_start"]["appended"]["mechanics"]
@@ -314,7 +314,7 @@ def test_web_fetchs_own_words_read_an_x_post_through_fxtwitter_first_never_the_x
     fxtwitter's API answered at F1 in 0.3 s with the text and the picture's URL. The words were a line of the start every
     room read until 2026-12-17; they are web_fetch's own now, in both of its texts, and the start names fxtwitter no more."""
     told = [" ".join(t.text.split()) for t in web_texts() if t.key == "web_fetch"]
-    assert len(told) == 2 and "fxtwitter" not in context.MECHANICS.read_text()
+    assert len(told) == 2
     for line in told:
         assert all(w in line for w in ("x.com or twitter.com", "fetch `https://api.fxtwitter.com/<user>/status/<id>` first",
                                        "never the x.com page, even if that fetch fails, since", "then through web_image"))

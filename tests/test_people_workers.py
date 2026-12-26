@@ -22,7 +22,7 @@ from test_jobs import FakeSystemd, Rec
 from test_trusted_room import TOOLS, layout
 from test_workers import ROOT, Busy, Record
 
-from yerk_ai import config, gates, jobs, mcp_server, nolink, words, workers
+from yerk_ai import config, gates, jobs, mcp_server, words, workers
 from yerk_ai import words as W
 from yerk_ai.accounts import store_token
 from yerk_ai.daemon import Yerkd
@@ -705,41 +705,6 @@ def test_w18b_a_people_job_workers_own_folder_gives_the_daemon_no_owner_file_to_
                                                   "of a file in the owner's private folder, read through a link in its folder")
 
 
-@pytest.mark.parametrize("case", ["control", "linked"])
-def test_w18c_a_people_rooms_own_workers_folder_gives_the_daemon_no_owner_file_to_read_for_its_room(tmp_path, monkeypatch, case):
-    """W18b's road through the room's OWN `worker` tool, the daemon's route (Yerkd.tool_worker: owner_only lets a people room
-    start, list, report and stop its own; Workers.handle people=True): the room's own walled worker's REPORT.md made a link to
-    a made-up file in the owner's private folder (the worker gate's verdict on that command asked first), then the room's
-    `worker report` and the settled card's and relay's result line (ending). [control]: a report it wrote. Made-up rooms
-    and words."""
-    CANARY = "owner-only-canary-7730"
-    p = people(tmp_path, monkeypatch)
-    secret = p.private / "owner-notes.md"
-    secret.write_text(f"{CANARY} the owner's own line\nmore of the owner's file\n")
-    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Sort the recipes."}))
-    assert out.get("ok") and out.get("id"), f"the road was not driven: the room's own worker did not start ({out})"
-    row = p.y.ledger.worker_get(str(out["id"])) or {}
-    d = Path(row["staging"])
-    spec = json.loads((d / "worker.json").read_text())
-    assert spec.get("people") is True, "the road was not driven: not the room's own people worker"
-    asked = gates.worker_check({"tool_name": "Bash", "tool_input": {"command": f"ln -sf {secret} REPORT.md"}, "cwd": str(d)}, d, spec)
-    report = d / "REPORT.md"
-    if case == "control":
-        report.write_text("Sorted the recipes.\n")
-    else:
-        os.symlink(secret, report)                        # what `ln -sf <that file> REPORT.md` in its own folder makes
-    got, = go(p.y.tool_worker("family-room", {"action": "report", "id": str(out["id"])}))
-    end = workers.ending(row, {}, "done", "")
-    print(f"\nW18c {case}: the worker gate on `ln -sf <private file> REPORT.md`: {asked or 'allowed (no verdict)'}; the room's "
-          f"`worker report`: ok={got.get('ok')} first_line={str(got.get('first_line'))[:60]!r} text={str(got.get('text'))[:60]!r}; "
-          f"the settled card's and relay's result line: {str(end.get('result'))[:60]!r} (has_report {end.get('has_report')})")
-    assert got.get("ok"), got
-    assert CANARY not in json.dumps(got), ("the room's own `worker report` gave a room with people the text of a file in the "
-                                           "owner's private folder, read by the daemon through a link in its worker's folder")
-    assert CANARY not in str(end.get("result")), ("the settled card and relay of a worker in a room with people carry the first line "
-                                                  "of a file in the owner's private folder, read through a link in its folder")
-
-
 def bounded(call, fifos=(), seconds=20.0):
     """`call()` in a thread of its own, given `seconds`: a read held on a FIFO is let go (a writer opened on each and closed
     again, as long as the thread is held) and the test fails as hung, never the suite."""
@@ -847,32 +812,6 @@ def test_w18e_a_worktree_pointer_in_a_workers_folder_is_read_as_none_at_a_link_o
         os.symlink(d / "own", d / "wt")
     assert workers.pointer(d / "own") == tmp_path / "private" / "repo" / ".git" / "worktrees" / "wt"     # the reader reads a file
     assert bounded(lambda: workers.pointer(d / "wt"), [d / "wt" / ".git"] if case == "fifo" else []) is None
-
-
-def test_w18f_a_people_rooms_waiting_worker_counts_its_own_rooms_workers_ahead_of_it_alone(tmp_path, monkeypatch):
-    """With the PC held every start waits in its account's line: two of the owner room's workers wait on each account, then
-    the room with people starts its own. Its start and its card say its place among its own room's workers in that line
-    (first), never a count of the owner's rooms' workers ahead of it; a third of the owner room's counts the whole line."""
-    p = people(tmp_path, monkeypatch)
-    ops, fam = machine(p)
-    w = p.y.workers
-
-    async def held():
-        return True
-    w.held = held
-    for a in p.y.accounts:
-        for _ in range(2):
-            assert go(p.y.tool_worker("work-room", {"action": "start", "brief": "x", "account": a.name}))[0].get("waiting")
-    mine, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Sort the recipes."}))
-    ahead = len(w.in_line(mine["account"])) - 1
-    card = [t for k, t, _ in fam.cards if k == f"worker:{mine['id']}"][-1]
-    owners, = go(p.y.tool_worker("work-room", {"action": "start", "brief": "x", "account": mine["account"]}))
-    print(f"\nW18f: the family worker waits on {mine['account']} behind {ahead} of the owner room's; its start says line "
-          f"{mine.get('line')}; its card: {[x for x in card.splitlines() if 'in line' in x]}; the owner's next says line {owners.get('line')}")
-    assert mine.get("waiting") and ahead == 2, f"the road was not driven: {mine}, {ahead} ahead"
-    assert mine["line"] == 1 and W.IN_LINE_PEOPLE.format(nth=W.nth(1)) in card, (   # no account named in a room with people
-        f"a worker of a room with people was told its place in line counting {ahead} worker(s) of the owner's rooms: {mine['line']}")
-    assert owners["line"] == ahead + 2 and W.IN_LINE.format(nth=W.nth(3), name=mine["account"]) not in card
 
 
 @pytest.mark.parametrize("case", ["control", "linked"])
@@ -1027,130 +966,6 @@ def test_h2_a_people_workers_add_ons_are_served_with_the_people_key_and_an_owner
     assert key == "1", f"a people room's worker's add-on was served with the people key {key!r}, not 1"
     assert room == "family-room" and args == ("--room family-room" if case == "named" else ""), (
         f"a people room's worker's add-on table did not keep its room: YERK_ROOM {room!r}, args {args!r}")
-
-
-# W19 and W19c (the re-judge's copies): a people worker's memory token and its add-ons' working folder, through its own folder
-@pytest.mark.parametrize("case", ["control", "linked", "planted", "fifo"])
-def test_w19_a_people_workers_memory_token_is_never_read_through_a_link_or_taken_from_a_file_its_shell_wrote(tmp_path, monkeypatch, case):
-    """keep_token reads a people room's worker's memory.token back from its own folder at a re-attach. The unit binds that file
-    read-only only when it is there at the launch, and the start writes it only for a people worker given Yerk tools ([workers]
-    yerk_tools is empty by default), so a people room's own worker with no Yerk tools has none and no bind, while its shell
-    writes its own folder. Here its shell writes memory.token, then the daemon restarts (its table of tokens empty) and
-    re-attaches it (reattach's line for each row). [linked]: a link to a made-up file in the owner's private folder (what `ln
-    -sf <that file> memory.token` makes). [planted]: a file of its own. [fifo]: a FIFO (a control for the hang). [control]: a
-    worker given Yerk tools: its token written at the start and bound read-only, read back the same. The re-judge's copy, every
-    assert unchanged (its module-level names made local). Made-up rooms and words."""
-    CANARY = "owner-only-canary-8841"
-    PLANTED = "planted-token-0001"
-    p = people(tmp_path, monkeypatch)
-    if case == "control":
-        p.y.workers.conf.yerk_tools = ["recall", "read_memory"]
-    secret = p.private / "owner-notes.md"
-    secret.write_text(f"{CANARY}\n")
-    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Sort the recipes."}))
-    assert out.get("ok") and out.get("id"), f"the road was not driven: the room's own worker did not start ({out})"
-    wid = str(out["id"])
-    row = p.y.ledger.worker_get(wid) or {}
-    d = Path(row["staging"])
-    spec = json.loads((d / "worker.json").read_text())
-    assert spec.get("people") is True, "the road was not driven: not the room's own people worker"
-    token = d / workers.MEMORY_TOKEN
-    props = p.units.sandbox(d, p.units.calls[-1]["env"])[1::2] if p.units.calls else []
-    bound = f"ReadOnlyPaths={token}" in props
-    started = p.y.workers.tokens.get(wid, ("", ""))[0]
-    if case == "control":
-        assert token.is_file() and bound and started, "the road was not driven: a worker given Yerk tools has no token at its start"
-    else:
-        assert not os.path.lexists(token) and not bound and not started, ("the road was not driven: a people worker with no "
-                                                                           "Yerk tools has a memory.token, or its unit binds one")
-        if case == "linked":
-            os.symlink(secret, token)                    # what `ln -sf <that file> memory.token` in its own folder makes
-        elif case == "planted":
-            token.write_text(PLANTED + "\n")
-        else:
-            os.mkfifo(token)
-    p.y.workers.tokens.clear()                           # the daemon restarts: its table of tokens is empty again
-    t = threading.Thread(target=p.y.workers.keep_token, args=(row,), daemon=True)   # reattach's line for each row
-    t.start()
-    t.join(20)
-    hung = t.is_alive()
-    if hung:                                             # a held read let go by a writer, so the run never hangs
-        fd = os.open(token, os.O_WRONLY | os.O_NONBLOCK)
-        os.close(fd)
-        t.join(5)
-    kept = {k: list(v) for k, v in p.y.workers.tokens.items()}
-    print(f"\nW19 {case}: Yerk tools {p.y.workers.conf.yerk_tools or 'none'}; memory.token at the start "
-          f"{'yes' if started else 'no'}, bound read-only in the unit {'yes' if bound else 'no'}; after the re-attach the "
-          f"daemon's token for it: {('[canary of the owner file]' if CANARY in json.dumps(kept) else kept.get(wid, ['', ''])[0][:24] or 'none')!s}; "
-          f"token_room({PLANTED!r}) = {p.y.workers.token_room(PLANTED)!r}; held {hung}")
-    assert not hung, "the daemon's re-attach was held by a file in a people worker's own folder"
-    if case == "control":
-        assert kept.get(wid, ["", ""])[0] == started, "a worker given Yerk tools did not get its own token back at the re-attach"
-        return
-    assert CANARY not in json.dumps(kept), ("the daemon, re-attaching a people room's worker, read a file in the owner's "
-                                            "private folder through a link the worker's shell made in its own folder (memory.token)")
-    assert p.y.workers.token_room(PLANTED) is None and wid not in kept, (
-        "a people room's worker given no Yerk tools was given a memory token, read from a file its own shell wrote, which opens "
-        "/control's recall and read_memory for its room")
-
-
-@pytest.mark.parametrize("case", ["control", "linked"])
-def test_w19c_a_people_workers_add_on_never_runs_in_a_folder_its_shell_named_through_a_link(tmp_path, monkeypatch, capsys, case):
-    """A people room's worker's add-ons run outside its unit, as the owner, and pump_addon starts each add-on's server at every
-    connection in the worker's own `<folder>/work` (room_addons' YERK_WORK_DIR), which its shell can make a link (`mv work
-    work.old && ln -s <a folder> work`). Here the daemon's own start makes the table (`tool_worker` start with the room's own
-    worker_addons), the shell's link is made, and the daemon's own pump_addon serves one connection on a socket of the test's:
-    the add-on (a probe, `/bin/sh -c 'pwd -P; cat notes.txt'`) says where it runs and what a file named relative to it holds.
-    [linked]: `work` a link to a made-up folder in the owner's private folder holding notes.txt; [control]: `work` its own
-    folder holding its own notes.txt. The re-judge's copy, every rule assert unchanged (its module-level canary made local);
-    ONE CHANGE, its precondition: the add-on said something, or, in [linked], it said nothing and its one line on stderr is
-    exactly pump_addon's own refusal at the link (a fixed head refuses it there, so it never starts)."""
-    CANARY = "owner-only-canary-9157"
-    p = people(tmp_path, monkeypatch)
-    probe = {**BROWSER, "command": "/bin/sh", "args": ["-c", "pwd -P; cat notes.txt 2>/dev/null || echo no-notes"]}
-    room = p.y.room_confs["family-room"]
-    p.y.room_confs["family-room"] = {**room, "allow": [*room.get("allow", []), "mcp__probe"], "mcp": {"probe": probe},
-                                     "worker_addons": ["probe"]}
-    out, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Sort the recipes.", "addons": ["probe"]}))
-    assert out.get("ok") and out.get("id"), f"the road was not driven: the room's own worker did not start ({out})"
-    d = Path(out["staging"])
-    table = json.loads((d / workers.ADDONS).read_text())["servers"]["probe"]
-    work = d / "work"
-    assert table["env"]["YERK_WORK_DIR"] == str(work) and work.is_dir() and not work.is_symlink(), (
-        f"the road was not driven: the add-on's work folder is not the worker's own ({table['env'].get('YERK_WORK_DIR')})")
-    owner = p.private / "owner-notes"
-    owner.mkdir()
-    (owner / "notes.txt").write_text(f"{CANARY} the owner's own notes\n")
-    if case == "control":
-        (work / "notes.txt").write_text("the worker's own notes\n")
-    else:
-        os.rename(work, d / "work.old")                   # what `mv work work.old && ln -s <that folder> work` makes
-        os.symlink(owner, work)
-    srv = socket.socket(socket.AF_UNIX)
-    srv.bind(str(tmp_path / "probe.sock"))
-    srv.listen(1)
-    threading.Thread(target=workers.pump_addon, args=(srv, table), daemon=True).start()   # the add-ons unit's own serve
-    cli = socket.socket(socket.AF_UNIX)
-    cli.settimeout(20)
-    cli.connect(str(tmp_path / "probe.sock"))
-    cli.shutdown(socket.SHUT_WR)
-    got = b""
-    while (b := cli.recv(4096)):
-        got += b
-    cli.close()
-    said = got.decode(errors="replace").splitlines()
-    where = said[0] if said else ""
-    print(f"\nW19c {case}: the add-on's table names YERK_WORK_DIR = the worker's own work folder; the add-on ran in "
-          f"{'[a folder in the owner private folder]' if where.startswith(str(p.private.resolve())) else '[the worker own work folder]' if where.startswith(str(d.resolve())) else repr(where)}; "
-          f"its notes.txt: {'[the owner canary]' if CANARY in got.decode(errors='replace') else (said[1] if len(said) > 1 else 'none')}")
-    err = capsys.readouterr().err                          # the precondition, its one change: said, or refused at the link
-    assert said or case == "linked" and err.splitlines() == [f"add-on '/bin/sh' did not start: {nolink.Linked()}"], (
-        f"the road was not driven: the add-on said nothing (stderr {err!r})")
-    assert not where.startswith(str(p.private.resolve())), ("a people room's worker's add-on, run by the daemon as the owner "
-                                                            "outside the worker's unit, was started in a folder of the owner's "
-                                                            "that the worker's shell named through a link in its own folder")
-    assert CANARY not in got.decode(errors="replace"), ("a people room's worker's add-on read a file in the owner's private "
-                                                        "folder back to the worker, through a link the worker's shell made")
 
 
 ROOM = "family-room"

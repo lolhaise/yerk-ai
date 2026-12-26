@@ -542,13 +542,6 @@ def test_f1_a_withheld_hold_is_closed_and_the_owners_word_approves_only_a_hold_t
     assert y.ledger.approval(two)["approved_by"] == "withheld"
 
 
-MAIN_APPROVE = ("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? AND held <= ? AND rule != 'text-thread' "
-                "ORDER BY id DESC LIMIT 1")      # main's own reads of a hold (ledger.approve, holds_open, release) at 2430aa66
-MAIN_OPEN = "SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? ORDER BY id"
-MAIN_RELEASE = ("SELECT * FROM approvals WHERE room = ? AND rule = ? AND call = ? AND cwd = ? AND approved > ? "
-                "AND released IS NULL ORDER BY id DESC LIMIT 1")
-
-
 def test_f1_a_ledger_from_before_the_close_keeps_its_holds_approvable(tmp_path):
     """Main's ledger, its hold made as main's hold_add makes it, opened by this code: no column is added (the close is the
     `approved` and `approved_by` main already has), and the hold made before stays approvable, then released once."""
@@ -568,30 +561,6 @@ def test_f1_a_ledger_from_before_the_close_keeps_its_holds_approvable(tmp_path):
         assert led.release("example-room", "gh-write", "gh issue comment 3", "/w", 600) is not None
     finally:
         led.close()
-
-
-def test_f1_a_closed_hold_read_by_mains_code_is_never_approved_listed_or_released(tmp_path):
-    """This code's ledger with a withheld hold, read as main reads a hold (its three SELECTs, as they stand at 2430aa66): main
-    lists it as no open hold, a word said after the close approves none (the older shown hold, when there is one), and the
-    call made again is never released."""
-    import time
-    led = Ledger(tmp_path / "ledger.db")
-    try:
-        shown = led.hold_add("example-room", "gh-write", "a made-up comment", 1, "gh issue comment 3", "/w")
-        closed = led.hold_add("example-room", "gh-write", "a made-up comment", 2, "gh issue comment 4", "/w")
-        led.hold_withheld(closed)
-    finally:
-        led.close()
-    db = sqlite3.connect(tmp_path / "ledger.db")
-    db.row_factory = sqlite3.Row
-    now = time.time() + 1
-    assert [r["id"] for r in db.execute(MAIN_OPEN, ("example-room", 0))] == [shown]
-    assert [r["id"] for r in db.execute(MAIN_APPROVE, ("example-room", now - 600, now))] == [shown]
-    db.execute("UPDATE approvals SET approved = ?, approved_by = 'owner' WHERE id = ?", (now, shown))   # main's word takes it
-    assert [r["id"] for r in db.execute(MAIN_APPROVE, ("example-room", now - 600, now))] == []
-    assert [r["id"] for r in db.execute(MAIN_RELEASE, ("example-room", "gh-write", "gh issue comment 4", "/w", now - 600))] == []
-    assert [r["id"] for r in db.execute(MAIN_RELEASE, ("example-room", "gh-write", "gh issue comment 3", "/w", now - 600))] == [shown]
-    db.close()
 
 
 def test_f1_a_restart_refusals_line_names_no_link_the_session_chose_once_the_room_answers_a_person(tmp_path, monkeypatch):
@@ -812,30 +781,6 @@ def test_f1_the_withheld_close_never_writes_over_an_owners_approval_or_a_release
         led.close()
     assert [(r["approved_by"], r["approved"] > 0, r["released"] is not None) for r in rows] == [("owner", True, True),
                                                                                                 ("owner", True, False)], rows
-
-
-def test_f1_a_hold_whose_line_has_not_gone_out_read_by_mains_code_is_never_listed_approved_or_released(tmp_path):
-    """This code's ledger with a gate's hold still waiting for its line and one opened once shown, read as main reads a hold
-    (its three SELECTs): main lists and approves the opened one alone, and the waiting one's call is never released."""
-    import time
-    led = Ledger(tmp_path / "ledger.db")
-    try:
-        waiting = led.hold_add("example-room", "gh-write", "a made-up comment", 1, "gh issue comment 3", "/w", waits=True)
-        opened = led.hold_add("example-room", "gh-write", "a made-up comment", 2, "gh issue comment 4", "/w", waits=True)
-        led.hold_shown(opened)
-    finally:
-        led.close()
-    db = sqlite3.connect(tmp_path / "ledger.db")
-    db.row_factory = sqlite3.Row
-    now = time.time() + 1
-    assert tuple(db.execute("SELECT approved, approved_by FROM approvals WHERE id = ?", (waiting,)).fetchone()) == (-1.0, "waiting")
-    assert [r["id"] for r in db.execute(MAIN_OPEN, ("example-room", 0))] == [opened]
-    assert [r["id"] for r in db.execute(MAIN_APPROVE, ("example-room", now - 600, now))] == [opened]
-    db.execute("UPDATE approvals SET approved = ?, approved_by = 'owner' WHERE id = ?", (now, opened))   # main's word takes it
-    assert [r["id"] for r in db.execute(MAIN_APPROVE, ("example-room", now - 600, now))] == []
-    assert [r["id"] for r in db.execute(MAIN_RELEASE, ("example-room", "gh-write", "gh issue comment 3", "/w", now - 600))] == []
-    assert [r["id"] for r in db.execute(MAIN_RELEASE, ("example-room", "gh-write", "gh issue comment 4", "/w", now - 600))] == [opened]
-    db.close()
 
 
 def test_f1_a_hold_whose_line_has_not_gone_out_is_listed_open_and_taken_by_no_word(tmp_path):

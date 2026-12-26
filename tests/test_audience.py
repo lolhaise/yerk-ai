@@ -2189,6 +2189,8 @@ def test_w17b_a_notes_message_edited_by_hand_in_place_with_no_sync_and_no_start_
 # B(11,22), and a run of each. The rule: a job set again under the rollback with other content is never run with the stamp
 # written before it (it is a new taking, stamped at the start with who r answers then); the same content keeps its taking and
 # stamp, and `kept` (untouched) keeps both. The second start changes no file. Every room, person and word here is made up.
+# No deploy rolls back that far any more, but the road is open all the same: the owner's own hand in the jobs file while yerkd is
+# down, met by its next start. No other test walks it.
 FWD_FIRST, FWD_AGAIN, FWD_KEPT = "osierbrook-4471", "wrenmarsh-7302", "hollinsgate-2286"     # made up: one word in each message
 
 

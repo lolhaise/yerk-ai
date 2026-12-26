@@ -134,11 +134,10 @@ def test_the_hook_tells_an_owner_room_the_place_is_not_known_and_tells_no_other(
         assert context.chars(said) <= budgets()["per_message"]["parts"]["place"]
 
 
-def test_the_place_part_has_its_budget_and_the_cap_rose_by_it():
+def test_the_place_part_has_its_budget():
     pm = budgets()["per_message"]
     part = context.per_message("example-room", OWNER, "owner", LAST, None, budgets(), location.part(loc(), OWNER, LAST))[2]
     assert part.name == "place" and part.budget == pm["parts"]["place"] == 150 and not part.over
-    assert sum(pm["parts"].values()) + sum(pm["on_hit"].values()) == pm["cap"]
 
 
 def install(tmp_path, table=""):

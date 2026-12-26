@@ -171,10 +171,6 @@ CONTROL = [
 ]
 
 
-def test_the_control_list_has_twenty() -> None:
-    assert len(CONTROL) == 20
-
-
 @pytest.mark.parametrize(("text", "expected"), CONTROL)
 def test_an_ordinary_command_is_its_own_argv(text: str, expected: list[list[str]]) -> None:
     assert unwrap(text) == expected

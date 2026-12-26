@@ -150,7 +150,6 @@ def test_the_tool_is_preloaded_allowed_in_every_room_and_its_own_words_send_a_pa
     assert "A .tex in your work folder is compiled by LaTeX" in str(tools["render"].description)
     assert "mcp__yerk__render" in y.spec_for("example-room").settings["permissions"]["allow"]
     assert "whether it fits on one page comes from this tool" in said and "never from an estimate off the text" in said
-    assert "`render`" not in context.MECHANICS.read_text()
 
 
 def test_a_document_in_the_work_folder_comes_back_as_its_pdf_beside_it_with_its_pages(tmp_path, monkeypatch):

@@ -4,7 +4,6 @@ without it and says so, and a room reads no more with a range than without one. 
 import asyncio
 import json
 import os
-import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -302,31 +301,8 @@ def test_the_prompt_hooks_own_search_is_as_it_was(tmp_path, monkeypatch):
 
 
 # R6: the bench
-def shipped_bench(s: memory.Settings, qfile: Path, k: int = 6) -> dict:
-    """memory.bench as it was before the range (main 66377a20), kept here to hold the plain numbers to it byte for byte."""
-    rows = []
-    for kind, f in ((x, qfile if x == "recall" else qfile.with_name(f"{x}-questions.json")) for x in memory.KINDS):
-        if kind != "recall" and not f.is_file():
-            continue
-        data = json.loads(f.read_text())
-        stale = re.compile(str(data.get("stale") or r"(^|/)overwrite-backups/"))
-        for q in data["questions"]:
-            weights: dict[str, float] = {}
-            r = memory.ranked(s, str(q["q"]), k, deadline_s=30.0, weights=weights)
-            rank = memory.rank_of(r["hits"], q, stale)
-            cut = memory.snippets(r["hits"], weights, s.recall_chars) if rank else []
-            rows.append({"id": q["id"], "kind": kind, "control": bool(q.get("control")), "rank": rank,
-                         "kept": memory.has_all(cut[rank - 1]["text"], list(q["answer_tokens"])) if rank else None,
-                         "top": r["hits"][0]["path"] if r["hits"] else None})
-    scored = [r for r in rows if not r["control"]]
-    return {"ok": True, **memory.score(rows), "controls": len(rows) - len(scored), "k": k,
-            "blind": [r["id"] for r in rows if r["control"] and not r["rank"]],
-            "kept": sum(1 for r in scored if r["kept"]), "lost": [r["id"] for r in scored if r["rank"] and not r["kept"]],
-            "kinds": {x: memory.score(xs) for x in memory.KINDS if (xs := [r for r in rows if r["kind"] == x])}, "rows": rows, "file": str(qfile)}
-
-
 def plain(r: dict) -> str:
-    """A bench's answer less what came after the shipped one: the weekly run's two objects and the questions its search was half away for."""
+    """A bench's answer less what the weekly run adds, and the questions its search was half away for."""
     return json.dumps({k: v for k, v in r.items() if k not in ("dated", "k12", "away")})
 
 
@@ -350,12 +326,17 @@ def questions(tmp_path: Path) -> tuple[memory.Settings, Path]:
     return s, at / "recall-questions.json"
 
 
+BENCHED = {"ok": True, "questions": 6, "top_k": 3, "top_1": 3, "top_k_rate": 0.5, "top_1_rate": 0.5, "controls": 1, "k": 6, "blind": [], "kept": 3,
+           "lost": [], "kinds": {"recall": {"questions": 5, "top_k": 3, "top_1": 3, "top_k_rate": 0.6, "top_1_rate": 0.6},
+                                 "episodic": {"questions": 1, "top_k": 0, "top_1": 0, "top_k_rate": 0.0, "top_1_rate": 0.0}}}
+
+
 def test_the_bench_runs_the_dated_questions_both_ways_and_its_plain_numbers_are_as_they_were(tmp_path, monkeypatch, capsys):
     s, qfile = questions(tmp_path)
-    was, got = shipped_bench(s, qfile), memory.bench(s, qfile, days=True)
+    was, got = memory.bench(s, qfile), memory.bench(s, qfile, days=True)
     assert got["dated"] == {"questions": 4, "top_k": 1, "top_k_day": 3}
-    assert plain(got) == json.dumps(was) == plain(memory.bench(s, qfile)) and got["away"] == []
-    assert (was["questions"], was["top_k"]) == (6, 3)                           # q1, q3 and e1 plainly missed
+    assert plain(got) == plain(was) and got["away"] == [] and "dated" not in was and "k12" not in was
+    assert {k: v for k, v in was.items() if k not in ("rows", "file", "away")} == BENCHED      # q1, q3 and e1 plainly missed
     args = ["recall-bench", "--private", str(s.private), "--state", str(tmp_path / "state"), "--questions", str(qfile)]
     assert cli.main(args) == 0
     raw = (tmp_path / "state" / "memory" / "recall-bench.jsonl").read_text().splitlines()[-1]
@@ -366,7 +347,7 @@ def test_the_bench_runs_the_dated_questions_both_ways_and_its_plain_numbers_are_
     real = memory.ranked                                                         # a dated search that did not finish is no miss, and
     monkeypatch.setattr(memory, "ranked", lambda *a, **k: {"ok": False, "status": "timeout", "error": "busy"} if k.get("since") else real(*a, **k))
     late = memory.bench(s, qfile, days=True)                                     # the plain numbers stand
-    assert late["dated"] == {"status": "timeout"} and plain(late) == json.dumps(was)
+    assert late["dated"] == {"status": "timeout"} and plain(late) == plain(was)
     assert cli.main(args) == 0 and "dated: timeout" in capsys.readouterr().out.splitlines()
 
 

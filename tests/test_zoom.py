@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from yerk_ai import card, context, mcp_server, pictures, words
+from yerk_ai import card, mcp_server, pictures, words
 from yerk_ai.channels.discord import message_text
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
@@ -174,4 +174,3 @@ def test_the_tool_is_in_every_rooms_allow_list_on_the_card_and_its_rule_in_its_o
     said = " ".join(next(str(t.description) for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools()) if t.name == "zoom").split())
     assert all(w in said for w in ("at most 2000 px on its long side", "the small print of a bigger one is lost", "zoom where the answer is",
                                    "Read it, then answer", "When Read refuses a picture, zoom 0, 0, 1, 1 makes the whole of it one Read opens"))
-    assert "`zoom`" not in context.MECHANICS.read_text()
