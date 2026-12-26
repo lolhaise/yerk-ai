@@ -380,6 +380,31 @@ def test_a_script_that_hangs_one_that_dies_and_a_runner_killed_take_no_other_wit
     assert way.row("cut")["result"] == "cut" and [x for _, x in v.ops.notified if x.startswith(f"{W.NOT_DONE} job cut failed")]
 
 
+def test_a_runner_killed_with_its_program_is_closed_by_the_next_look_and_the_one_that_goes_beside_it_is_not(setup, tmp_path, way):  # noqa: F811
+    wait = 'echo $$ > "$YERK_STATE/{n}"; while [ ! -e "$YERK_STATE/end" ]; do sleep 0.05; done'
+    v = runner(setup, tmp_path, "".join(script(n, f'[ ! -e "$YERK_STATE/go" ] || {{ {wait.format(n=n)}; }}') for n in ("killed", "goes")))
+    way.on(v)
+    assert [way.whole(n) for n in ("killed", "goes")] == [0, 0]
+    (v.state / "go").touch()
+    units = {n: start(v, n) for n in ("killed", "goes")}                                  # the light way, each in a process of its own
+    until(lambda: all((v.state / n).exists() and (v.state / n).read_text().strip() for n in units))
+    units["killed"].send_signal(signal.SIGKILL)
+    os.killpg(int((v.state / "killed").read_text()), signal.SIGKILL)
+    units["killed"].communicate(timeout=60)
+    v.sd.active.add("yerk-job-goes.service")
+    asyncio.run(v.j.reconcile())
+    assert v.sd.lists == 0 and {way.row(n)["ended"] for n in units} == {None}              # too young to ask systemd about
+    for n in units:
+        v.ledger.job_run_set(way.row(n)["id"], fired=time.time() - 121)
+    asyncio.run(v.j.reconcile())
+    assert (way.row("killed")["exit"], way.row("goes")["exit"], v.sd.lists) == ("cut", None, 2)
+    assert [x for _, x in v.ops.notified] == [f"{W.NOT_DONE} job killed failed: it was killed"]
+    (v.state / "end").touch()
+    units["goes"].communicate(timeout=60)
+    asyncio.run(v.j.reconcile())
+    assert way.row("goes")["exit"] == "exited 0" and len(v.ops.notified) == 1
+
+
 def test_a_daemon_that_goes_down_in_the_burst_loses_nothing_a_script_said(setup, tmp_path, way):  # noqa: F811
     """What three units printed while none was up is said at the next start, once: a watch's told by its room's session, a job's posted late. A check that
     said nothing owes nobody anything."""
@@ -479,6 +504,24 @@ def test_a_runs_end_costs_the_daemon_the_same_whatever_its_job_ran_before(setup,
                 await settled(v.j.ledger, rid)
     asyncio.run(go())
     assert cost["long"] <= cost["short"] + 12, f"{cost}: in ticks of 50 of sqlite's steps, 20 runs before it against 6,000"
+
+
+def test_the_minutes_look_costs_32_quiet_checks_one_short_read_of_the_ledger_and_asks_systemd_nothing(setup, tmp_path):  # noqa: F811
+    """The look that finds a run whose runner died comes by each minute, and all 32 may be open as it does. What they ran before adds nothing to it."""
+    names = [f"check-{i}" for i in range(32)]
+    v = runner(setup, tmp_path, "".join(script(n, "true") for n in names))
+    v.ledger.index_runs()                           # as the daemon's start leaves the ledger
+    cost = []
+    for before in (0, 500):
+        for n in names:
+            planted(v, n, before, jobs.taken(v.state, n))
+        now = time.time()
+        opened = [v.ledger.job_run_add(job=n, kind="script", room="r", unit=f"{jobs.UNIT}{n}", planned=now, fired=now) for n in names]
+        cost.append(steps(v.ledger, lambda: asyncio.run(v.j.reconcile()))[0])
+        assert {v.ledger.job_run_get(i)["ended"] for i in opened} == {None}
+        for i in opened:
+            v.ledger.job_run_set(i, ended=now, exit="exited 0", result="nothing", delivery="silent (no output)")
+    assert v.sd.lists == 0 and cost[1] <= cost[0] + 2, f"{cost} in ticks of sqlite's steps, no run before it against 16,000"
 
 
 def test_a_watch_past_its_wakes_a_stop_by_hand_and_a_start_read_only_the_runs_they_are_about(setup, tmp_path):  # noqa: F811

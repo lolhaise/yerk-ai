@@ -4,6 +4,7 @@ nothing is written but this module's own files under <state>/replay/.
 - The record (record): every tool call since a time, whole, as the gate is handed it, read off Claude Code's own transcripts.
 - The asker (Asker): this same file run as a program over one version's tree, behind a deploy's wall. That tree's own Yerkd.pre_tool and
   gates.worker_check answer each call, on a bare daemon: a field a rule reads is filled by the constructor's own line for it, so no list is kept here.
+- The second asking (again): each call that looked for a guarded file the wall hides, asked once more, told whether this box has it and of what kind.
 - The comparison (compare, trusted): the calls answered differently, in kinds, and every reason the replay is not to be believed. The running
   version runs it and the new one's own file asks both, so what passes between the two (ask's four arguments, the facts, the lines) may gain keys
   and never lose one.
@@ -42,6 +43,7 @@ import traceback
 from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Iterable, Iterator
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple, NoReturn
 
@@ -55,6 +57,7 @@ NO_ANSWER = ("BLIND", "ERROR")                             # an answer's `gate` 
 NOW_GOES, NOW_STOPS = "asked or refused before, goes now", "went before, asked or refused now"
 OTHER_STOP, OTHER_GO = "stopped both times, another way", "goes both times, another way"
 MADE_UP = "a made-up call"
+ROUNDS = 5                                                 # times a call is asked again at most: what it looks for next can hang on what it was told
 NOT_SEEN = ("not asked, since no replay of the gate sees them: what a tool refuses inside itself after the gate (a worker's start, a job's "
             "booking), Claude Code's own permission lists and the sandbox")
 TABLES = ("gates.py", "unwrap.py", "deletes.py", "lifted/shellguard.py", "lifted/hardline.py")    # the files whose tables are rules
@@ -219,6 +222,15 @@ def seen(d: dict[str, Any], on: Counter[tuple[str, bool]]) -> Seen:
     return s
 
 
+class Shape:
+    """A path as this replay was told of it: there, and of what kind (`st_mode`'s own bits for it). Any other of its numbers it was not told."""
+    def __init__(self, mode: int, lost: Callable[[str], NoReturn]) -> None:
+        self.st_mode, self.lost = mode, lost
+
+    def __getattr__(self, n: str) -> Any:
+        self.lost(f"the {n} of a path the wall hides")
+
+
 class Kind(type):
     def __instancecheck__(cls, x: object) -> bool:
         return isinstance(x, dict)
@@ -305,8 +317,8 @@ class Asker:
     folder of the rooms.toml and yerkd.toml it reads, whatever the private folder holds. `facts`: the world, read outside and one
     for both versions: the folders, the mount points, the workers' specs, whether a mail password and a Mac for texts are set
     up here, which programs are there. Given, not filled: a ledger with no approval that keeps the gate's row, rooms with a person
-    mid-turn in each, no index rebuild. A path a call names is there, so a file deleted since is asked about as it was; nothing is
-    written, run or reached (shut), and a read of what this replay does not have is said by name."""
+    mid-turn in each, no index rebuild. A path a call names is there, so a file deleted since is asked about as it was, and one of facts' `there`
+    (again) is, of its kind; nothing is written, run or reached (shut), and a read of what this replay does not have is said by name."""
 
     def __init__(self, tree: Path, settings: Path, facts: dict[str, Any]) -> None:
         self.tree, self.facts, self.private, self.state = tree, facts, Path(facts["private"]), Path(facts["state"])
@@ -320,7 +332,9 @@ class Asker:
             for at in {str(self.private / f), str(self.private.resolve() / f)}:
                 self.texts[at], self.own[at] = text, settings / f
         self.texts["/proc/self/mounts"] = facts["mounts"]
-        self.asking, self.call = False, ""
+        self.asking, self.call, self.n = False, "", -1     # the call being asked, and its line in the record (-1: a made-up one's)
+        self.where: dict[str, set[int]] = defaultdict(set)     # each path looked for and not found, and the lines of the calls that did
+        self.asks, self.guards = set[str](), set[str]()    # those a second asking can answer, and the people rooms' guarded names (guarded)
         self.row: dict[str, Any] = {}
         self.verdict: Any = None
         self.rule, self.unseen = "", list[str]()
@@ -361,19 +375,34 @@ class Asker:
         bare = str.maketrans("", "", "\\\"'")
         return os.path.basename(at).translate(bare) in self.call.translate(bare)
 
-    def tried(self, fn: Callable[..., Any], *a: Any, **k: Any) -> Any:
+    def guarded(self, at: str) -> bool:
+        """`at` ends in the name of a file or folder the gate guards (its readers of a write: restart_hit, own_gate_hit, people_hit): a start-up
+        file's, a worker's own gate file's, one of a room with people's own, as this version's own tables have them."""
+        if not self.guards and (own := self.y.__dict__.get("people_paths")) is not None:     # filled by now where a call could look for one
+            self.guards = {os.path.basename(q) for paths in own.values() for p in paths for q in (os.path.normpath(p), os.path.realpath(p))}
+        return at.startswith("/") and os.path.basename(at) in {*getattr(self.gates, "RESTART_FILES", ()), *getattr(self.gates, "GATE_FILES", ()), *self.guards}
+
+    def miss(self, at: str, asks: bool) -> None:
+        """A path looked for and not found, noted with its call; `asks`: the look asked no more than whether it is there and of what kind."""
+        self.missing[at] += 1
+        self.where[at].update([self.n] if self.n >= 0 else [])
+        self.asks.update([at] if asks and self.guarded(at) else [])
+
+    def tried(self, fn: Callable[..., Any], *a: Any, asks: bool = False, **k: Any) -> Any:
         """One look at the disk by the code itself; a file it looks for and does not find, never one the call names, is noted."""
         try:
             return fn(*a, **k)
         except OSError:
             at = os.fspath(a[0]) if isinstance(a[0], (str, os.PathLike)) else ""
             if self.asking and at.startswith("/") and not self.named(at):
-                self.missing[at] += 1
+                self.miss(at, asks)
             raise
 
     def world(self) -> None:
         facts = self.facts
-        real: dict[str, Callable[..., Any]] = {"open": io.open, "stat": os.stat, "lexists": os.path.lexists, "strftime": time.strftime, "which": shutil.which}
+        real: dict[str, Callable[..., Any]] = {"open": io.open, "stat": os.stat, "lstat": os.lstat, "lexists": os.path.lexists, "strftime": time.strftime,
+                                               "which": shutil.which}
+        there: dict[str, list[int]] = facts.get("there") or {}     # what this box holds of the paths a first asking missed (kinds)
         put: Any = setattr                                 # the box's own calls, each put in place for this process alone
 
         def at(path: Any) -> str:
@@ -385,10 +414,24 @@ class Asker:
             return self.tried(real["open"], path, mode, *a, **k)
 
         def lexists(path: Any) -> bool:
-            if real["lexists"](path) or at(path) and self.named(at(path)):
+            if at(path) in there or real["lexists"](path) or at(path) and self.named(at(path)):
                 return True
-            self.missing.update([at(path)] if self.asking else [])
+            if self.asking:
+                self.miss(at(path), True)
             return False
+
+        def told(path: Any, through: bool) -> Shape | None:
+            """A path of `there` by its kind; `through`: what it leads to, where it is a link."""
+            if (kinds := there.get(at(path))) is None:
+                return None
+            if not kinds[through]:
+                raise FileNotFoundError(errno.ENOENT, "a link that leads nowhere", at(path))
+            return Shape(kinds[through], self.lost)
+
+        def stat_(path: Any, *a: Any, **k: Any) -> Any:
+            if at(path) in self.own:
+                return real["stat"](self.own[at(path)])
+            return told(path, k.get("follow_symlinks", True)) or self.tried(real["stat"], path, *a, asks=True, **k)
 
         def stand(module: str, name: str, fn: Callable[[Any], Any]) -> None:
             """`name` of one of the tree's modules made `fn` of what it was; a tree without it is left as it is."""
@@ -397,7 +440,9 @@ class Asker:
                     setattr(m, name, fn(was))
         for m in (builtins, io):
             put(m, "open", opened)
-        put(os, "stat", lambda path, *a, **k: real["stat"](self.own[at(path)]) if at(path) in self.own else self.tried(real["stat"], path, *a, **k))
+        put(os, "stat", stat_)
+        if there:                                          # the first asking's own is left alone: a gate asks it hundreds of times a call
+            put(os, "lstat", lambda path, *a, **k: told(path, False) or real["lstat"](path, *a, **k))
         for name in ("listdir", "scandir"):
             put(os, name, lambda path=".", fn=getattr(os, name): self.tried(fn, path))
         put(os.path, "lexists", lexists)
@@ -605,7 +650,7 @@ class Asker:
         self.y.rooms = {n: self.busy() for n in self.y.room_confs}
         with io.open(record, encoding="utf-8", errors="surrogatepass") as f:
             for n, self.call in enumerate(f):
-                c = json.loads(self.call)
+                c, self.n = json.loads(self.call), n
                 if c["room"] not in self.y.rooms:
                     self.unserved[c["room"]] += 1
                     continue
@@ -613,7 +658,7 @@ class Asker:
                 if (got := self.one(c)) != PASS:
                     say(json.dumps({"n": n, **got}))
         for rule, c in self.made_up():
-            made, self.call = made + 1, json.dumps(c)
+            made, self.call, self.n = made + 1, json.dumps(c), -1
             if (got := self.one(c, noting=False)) != PASS:
                 say(json.dumps({"made": rule, "room": c["room"], "tool": c["payload"]["tool_name"], **got}))
         mon.set_events(mon.PROFILER_ID, 0)
@@ -622,6 +667,7 @@ class Asker:
         return {"asked": asked, "made": made, "seconds": round(time.monotonic() - t0, 1), "blind": self.blind, "errors": self.errors, "unserved": self.unserved,
                 "reads": {of: sorted({k for k, _ in got}) for of, got in self.keys.items()},
                 "unmet": sorted({k for k, there in keys if not there} - {k for k, there in keys if there}), "missing": self.missing,
+                "where": {at: sorted(ns) for at, ns in self.where.items()}, "asks": sorted(self.asks),
                 "rules": sorted(self.y.gates.external), "kept": len(self.y.keep) if "keep" in self.sets else None, "ran": sorted(self.ran)}
 
 
@@ -707,6 +753,55 @@ def compare(record: Path, old: Asked, new: Asked, mid: Asked | None = None, by: 
     said = [{**dict(zip(("way", "who", "tool", "old", "new", "by"), k)), "rooms": dict(sorted(rooms.items()))}
             for k, rooms in sorted(kinds.items(), key=lambda x: (x[0][1] == MADE_UP, x[0][0], -x[1].total(), x[0]))]
     return {"alike": alike, "words": words, "unanswered": unanswered, "kinds": said, "rows": rows, "mark": marked(said)}
+
+
+# -- the second asking
+def kinds(path: str) -> list[int] | None:
+    """What this box holds at `path` by its kind alone, its own and that of what it leads to (0 where a link leads nowhere); None for nothing there. Asked
+    as the gate asks it, by the same person on the same box, and never opened."""
+    try:
+        own = stat.S_IFMT(os.lstat(path).st_mode)
+    except (OSError, ValueError):
+        return None
+    with contextlib.suppress(OSError, ValueError):
+        return [own, stat.S_IFMT(os.stat(path).st_mode)]
+    return [own, 0]
+
+
+def again(got: dict[str, Asked], ask: Callable[[list[int], dict[str, list[int]]], dict[str, Asked]],
+          there: Callable[[str], list[int] | None] = kinds) -> tuple[dict[str, Asked], dict[str, int]]:
+    """`got` with each call that looked for a guarded path this box has asked once more of every version, all told the same of what is there (`ask`: the
+    calls by their lines, what is there), until none looks for another, ROUNDS times at most; and how many calls and paths that was. What stays
+    in `missing` is what no asking answered: a path of another name, or what one holds."""
+    box, nowhere, asked = dict[str, list[int]](), set[str](), set[int]()     # nowhere: not on this box either, so answered right the first time
+    for _ in range(ROUNDS):                                # an asker from before this says no `asks`: its answers stay as they were
+        looks = {p for v in got.values() for p in v.says.get("asks", ())} - box.keys() - nowhere
+        new = {p: k for p in sorted(looks) if (k := there(p)) is not None}
+        nowhere |= looks - new.keys()
+        if not new:
+            break
+        box |= new
+        lines = sorted({n for v in got.values() for p in new for n in v.says.get("where", {}).get(p, ())})
+        asked.update(lines)
+        more = ask(lines, box)
+        got = {who: joined(v, more[who], lines) for who, v in got.items()}
+    return ({who: v._replace(says={**v.says, "missing": {p: n for p, n in v.says["missing"].items() if p not in nowhere}}) for who, v in got.items()},
+            {"calls": len(asked), "paths": len(box)})
+
+
+def joined(was: Asked, now: Asked, lines: list[int]) -> Asked:
+    """One version's answers with those of the calls at `lines`, and of every made-up call, as it gave them when asked again."""
+    a, b, new = was.says, now.says, set(lines)
+    calls = {**{n: x for n, x in was.calls.items() if n not in new}, **{lines[n]: x for n, x in now.calls.items()}}
+    where = {p: left for p, ns in a.get("where", {}).items() if (left := [n for n in ns if n not in new])}
+    for p, ns in b.get("where", {}).items():
+        where[p] = sorted([*where.get(p, []), *(lines[n] for n in ns)])
+    met = {k for s in (a, b) for of in s["reads"].values() for k in of if k not in s["unmet"]}
+    none = {kind: {**dict.fromkeys(b[kind], 0), **Counter(x["rule"] for x in calls.values() if x["gate"] == gate)}     # a made-up call's counts none
+            for kind, gate in (("blind", "BLIND"), ("errors", "ERROR"))}
+    return Asked(calls, now.made, {**a, **none, "where": where, "missing": {p: len(ns) for p, ns in where.items()}, "asks": b.get("asks", []),
+                                   "reads": {of: sorted({*a["reads"].get(of, ()), *b["reads"].get(of, ())}) for of in a["reads"] | b["reads"]},
+                                   "unmet": sorted({*a["unmet"], *b["unmet"]} - met), "ran": sorted({*a["ran"], *b["ran"]}), "seconds": a["seconds"] + b["seconds"]})
 
 
 # -- whether it is to be believed
@@ -881,9 +976,9 @@ def run(private: Path, state: Path, old: Path, new: Path, *, commit: str = "", s
             if not asker.is_file():                        # a version from before this: this one's own file asks
                 shutil.copyfile(__file__, asker := at / "replay.py")
 
-            def asked(tree: Path, side: str) -> Asked:
-                argv = [sys.executable, "-B", str(asker), "ask", "--tree", str(tree), "--settings", str(at / side), "--record", str(calls),
-                        "--facts", str(at / side / "facts.json")]
+            def asked(tree: Path, side: str, record: Path = calls, facts: str = "facts.json") -> Asked:
+                argv = [sys.executable, "-B", str(asker), "ask", "--tree", str(tree), "--settings", str(at / side), "--record", str(record),
+                        "--facts", str(at / side / facts)]
                 try:
                     p = go(argv, cwd=at, tree=tree, private=private, state=state, timeout=left())
                 except subprocess.TimeoutExpired as e:
@@ -893,6 +988,15 @@ def run(private: Path, state: Path, old: Path, new: Path, *, commit: str = "", s
                 if p.returncode:
                     raise CannotRun(f"the {side} side did not answer: {(p.stderr.strip().splitlines() or [f'exit {p.returncode}'])[-1][:200]}")
                 return answered(p.stdout)
+
+            def once_more(lines: list[int], box: dict[str, list[int]]) -> dict[str, Asked]:
+                want, few = set(lines), at / "again.jsonl"
+                with open(calls, "rb") as f:
+                    write_private(few, b"".join(line for n, line in enumerate(f) if n in want))
+                for side in sides:
+                    write_private(at / side / "again.json", json.dumps({**json.loads((at / side / "facts.json").read_text()), "there": box}))
+                of = {"the running version": (old, "old"), "the new version": (new, "new")}
+                return side_by_side({who: partial(asked, *of.get(who, (new, "old")), few, "again.json") for who in got})
             got = side_by_side({"the running version": lambda: asked(old, "old"), "the new version": lambda: asked(new, "new")})
             moved, by = any(sides["old"]["said"][f] != sides["new"]["said"][f] for f in SETTINGS), "the settings" if same else "the code"
             if moved and not same:
@@ -900,6 +1004,9 @@ def run(private: Path, state: Path, old: Path, new: Path, *, commit: str = "", s
                     got["the new code on today's settings"] = asked(new, "old")
                 except CannotRun:                          # the new code does not start on today's settings: the two cannot be told apart
                     by = "the code or the settings"
+            r["again"] = {"calls": 0, "paths": 0}
+            with contextlib.suppress(Late):                # no time left to ask again: the first answers stand, and what they lacked is a reason
+                got, r["again"] = again(got, once_more)
             mid, (was, will) = got.get("the new code on today's settings"), list(got.values())[:2]
             apart = {room: n["room"] + n["workers"] for room, n in rec["rooms"].items() if any(room in v.says["unserved"] for v in got.values())}
             r |= compare(calls, was, will, mid, by, apart)
@@ -985,6 +1092,8 @@ def report(r: dict[str, Any], old: str, new: str) -> list[str]:
         out += [f"  not asked: {n:,} of {room}, a room not in both rooms.toml" for room, n in r["apart"].items()]
         out += [f"{who} answered in {v['seconds']:.0f} s on {len(v['rules'])} approval rules and {'no list of' if v['kept'] is None else v['kept']} kept paths"
                 for who, v in r["says"].items()]
+        if paths := r["again"]["paths"]:
+            out.append(f"asked once more, told what this box has where the wall hides it: {r['again']['calls']:,} calls, {paths:,} paths")
         n = sum(sum(k["rooms"].values()) for k in kinds if k["who"] != MADE_UP)
         made = r["says"]["the new version"]["made"]
         out.append(f"the same: each of the {r['alike']:,} calls and the {made:,} made-up ones, {r['words']:,} of the calls in other words" if not kinds and not why else

@@ -883,6 +883,18 @@ class Ledger:
                                   (generation, cap, tz, run_id))
         return bool(cur.rowcount)
 
+    def job_run_cut(self, run_id: int, ended: float, delivery: str, note: str | None = None) -> bool:
+        """A script's run whose runner is gone closed as cut, only while it has no end: one its runner wrote meanwhile stands. True: closed here, now."""
+        with self.lock:
+            cur = self.db.execute("UPDATE job_runs SET ended = ?, exit = 'cut', result = 'cut', delivery = ?, note = COALESCE(?, note) "
+                                  "WHERE id = ? AND ended IS NULL", (ended, delivery, note, run_id))
+        return bool(cur.rowcount)
+
+    def job_run_passed(self, run_id: int) -> bool:
+        """Whether a later run of its job's name is on record, whatever its taking: they all go in the name's one unit, which runs one at a time."""
+        return self._first("SELECT later.id FROM job_runs AS me JOIN job_runs AS later ON later.job = me.job AND later.id > me.id WHERE me.id = ? LIMIT 1",
+                           (run_id,)) is not None
+
     def job_runs_unmade(self, *waits: str, col: str = "made") -> list[dict[str, Any]]:
         """The runs with no `made` kept still in flight: no end, or ended with no delivery yet, undelivered, or a delivery that
         starts with any of `waits` (a watch's findings its bound holds); oldest first."""

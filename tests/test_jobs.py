@@ -43,11 +43,15 @@ class FakeSystemd:
     runs while the test has it in `active`."""
 
     def __init__(self, folder):
-        self.folder, self.calls, self.enabled, self.next, self.last, self.active = folder, [], {}, {}, {}, set()
+        self.folder, self.calls, self.enabled, self.next, self.last, self.active, self.lists = folder, [], {}, {}, {}, set(), 0
         folder.mkdir(parents=True, exist_ok=True)
 
     def running(self, unit):
         return unit in self.active
+
+    def going(self):
+        self.lists += 1
+        return {u.removesuffix(".service") for u in self.active}
 
     def read(self, unit):
         p = self.folder / unit
