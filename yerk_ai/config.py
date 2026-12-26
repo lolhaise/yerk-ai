@@ -10,9 +10,10 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 log = logging.getLogger("yerk.config")
 PACKAGE = Path(__file__).resolve().parent
@@ -796,6 +797,20 @@ def override(state: Path, name: str) -> dict[str, Any]:
         return dict(json.loads((state / "rooms" / name / "override.json").read_text()))
     except (OSError, ValueError, TypeError):
         return {}
+
+
+_OVERRIDES = threading.Lock()
+
+
+def change_override(state: Path, name: str, change: Callable[[dict[str, Any]], Any]) -> None:
+    """The one writer of a room's override: read here, changed in place by `change` and written, one change at a time (a room's own
+    thread makes them too) and nothing waited for between, so none writes back a copy read before another's. No change, no write."""
+    with _OVERRIDES:
+        was = json.dumps(over := override(state, name))
+        change(over)
+        if (now := json.dumps(over)) != was:
+            (at := state / "rooms" / name).mkdir(parents=True, exist_ok=True)
+            write_private(at / "override.json", now)
 
 
 def added(state: Path, name: str, key: str = "people") -> list[dict[str, str]]:

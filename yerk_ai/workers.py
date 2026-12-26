@@ -2082,24 +2082,23 @@ class Workers:
             for p in dict.fromkeys((d := Path(row["staging"]), ground(d))):
                 self.watch.drop(p)
 
-    async def _carry(self, row: dict[str, Any]) -> bool:
-        """A worker's report and tasks from its ground to its record (carry), off the loop, one at a time for each worker; whether it
-        has a ground: for one with none nothing is waited for. An error is one log line and never a card's, a pass's or an end's."""
+    async def _carry(self, row: dict[str, Any]) -> None:
+        """A worker's report and tasks from its ground to its record (carry), off the loop, one at a time for each worker; for one
+        with no ground nothing is waited for. An error is one log line and never a card's, a pass's or an end's."""
         wid, d = str(row["id"]), Path(row["staging"])
         if ground(d) == d:
-            self.behind.discard(wid)
-            return False
+            return self.behind.discard(wid)
         async with self.carries.setdefault(wid, asyncio.Lock()):
             self.behind.discard(wid)                     # what changes from here on asks for the next one
             try:
                 await asyncio.to_thread(carry, d)
             except Exception as e:
                 self._once(f"carry {wid}", "worker %s: its report and its tasks were not copied from its ground (%s: %s)", wid, type(e).__name__, e)
-        return True
 
     async def _card(self, row: dict[str, Any]) -> None:
         """A running worker's card shown again, what its ground took since in its record first; not one that ended meanwhile."""
-        if not await self._carry(row) or str(row["id"]) in self.live:
+        await self._carry(row)
+        if str(row["id"]) in self.live:                  # else its last card stands: it ended here, or while the one before was shown
             await self._show(row)
 
     async def _problems(self, row: dict[str, Any]) -> None:
@@ -2657,6 +2656,9 @@ class Workers:
         (held_back), and they are returned; a hook that fails starts nothing, a start that failed."""
         acct = next((a for a in self.accounts if a.name == row["account"]), None)
         d, wid, cap = Path(row["staging"]), str(row["id"]), float(row["cap"])
+
+        def stopped() -> bool:
+            return bool((self.ledger.worker_get(wid) or {}).get("stop_requested"))
         if (waited := bool(row.get("waiting"))):
             row.update(waiting=0, started=round(time.time(), 3))
         for hook in self.launches:
@@ -2697,8 +2699,13 @@ class Workers:
                 names = dict(json.loads((d / ADDONS).read_text()).get("servers") or {})
                 await asyncio.to_thread(self.launcher.serve, str(unit), [*me, "addons", str(d)], {**{k: v for k, v in account_env(acct).items() if k != TOKEN_ENV},
                                         "PYTHONPATH": str(PACKAGE.parent)}, d, cap + 120, [d / SOCKETS / f"{n}.sock" for n in names])
+            if stopped():                                    # by a stop since it left its line, when it had no unit to stop: none is made
+                await self.complete(wid)
+                return "it was stopped before its unit started"
             await asyncio.to_thread(self.launcher.start, row["unit"], [*me, "run", str(d / "worker.json")], env, d,
                                     d / "stdout.jsonl", d / "stderr.log", cap, [*me, "post", str(d)])
+            if stopped():                                    # one that came while its unit was made, and found none
+                await asyncio.to_thread(self.launcher.stop, row["unit"])
         except (OSError, subprocess.SubprocessError) as e:
             await self.complete(wid, failed=str(e))
             return str(e)
@@ -2731,22 +2738,24 @@ class Workers:
     async def next_in_line(self) -> None:
         """Start the first worker in line on every account that has room, then tell the rest their place. While the machine
         is held (`held`) only one past the hold starts (`passes`); the rest keep their place, each card saying what it waits for."""
+        def waits(r: dict[str, Any]) -> bool:                   # asked right before each launch: the one ahead takes a second or
+            return self.live.get(str(r["id"])) is r and bool(r.get("waiting"))     # so, and a stop or another look may have had it
         on = await self.held()
         for acct in {str(r["account"]) for r in self.live.values() if r.get("waiting")}:
             for r in [r for r in self.in_line(acct) if not on or self.passes(r)]:     # held: only one past the hold goes
-                if self.busy(acct, need := self.needy(r)) >= self.limit(need):
-                    continue                                    # full for its kind: the next of the other kind may go
+                if not waits(r) or self.busy(acct, need := self.needy(r)) >= self.limit(need):
+                    continue                                    # gone, or full for its kind: the next of the other kind may go
                 await self._launch(self.passed(r, on))
         for r in sorted((r for r in self.live.values() if r.get("waiting") and (not on or self.passes(r))),
                         key=lambda r: (float(r.get("queued") or 0), r["id"])):   # its own still full: one that freed, oldest first
-            if r.get("waiting") and not self.stays(r) and not self.needy(r) and self.busy(str(r["account"])) >= self.limit(False) \
+            if waits(r) and not self.stays(r) and not self.needy(r) and self.busy(str(r["account"])) >= self.limit(False) \
                     and (to := self.free(r)) is not None:
                 self.move(r, to, words.WORKER_MOVED)
                 await self._launch(self.passed(r, on))
         for acct in {str(r["account"]) for r in self.live.values() if r.get("waiting")}:
             for i, r in enumerate(self.in_line(acct), 1):
                 h = on and not self.passes(r)                   # what its card says it waits for: the PC, or its account
-                if r.get("line") != i or bool(r.get("held")) != h:
+                if waits(r) and (r.get("line") != i or bool(r.get("held")) != h):
                     r.update(line=i, held=h)
                     await self._show(r)
 
@@ -3136,6 +3145,8 @@ class Workers:
             log.warning("workers: the unit list could not be read (%s); re-attaching every running row", e)
         rows = self.ledger.workers(running=True)
         for row in rows:
+            if row["id"] in self.live or (self.ledger.worker_get(row["id"]) or {}).get("finished"):
+                continue                                 # started or stopped since the list was read: this process has it
             d = Path(row["staging"])
             self.keep_token(row)
             if row.get("waiting"):                       # still in line (its account, or the PC): no unit yet, back in line
@@ -3158,7 +3169,7 @@ class Workers:
         on = await self.held()                           # one held before the restart: its card the same, the PC's
         for i, r in enumerate(sorted((r for r in self.live.values() if r.get("waiting")), key=lambda r: float(r.get("queued") or 0)), 1):
             r.update(line=i, held=on and not self.passes(r))
-            await self._show(r)
+            await self._card(r)
         await self.next_in_line()
 
     async def go_on_left(self, late: bool = True) -> None:

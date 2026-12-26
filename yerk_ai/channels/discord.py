@@ -372,6 +372,7 @@ class DiscordChannel:
         self.after_recover: list[Callable[[], Awaitable[None]]] = [self.resume_offers]   # once, after the rooms recovered
         self.room_back: list[Callable[[str], Awaitable[None]]] = []   # each room's own, once its channel is recovered (daemon.rehand)
         self.typing: dict[str, asyncio.Task[None]] = {}   # room name -> its typing refresh, while nothing is visible
+        self.later: set[asyncio.Future[Any]] = set()      # what runs with nobody waiting for it, held until it is done (_apart)
         self.retry: set[int] = set()              # channels read again in RETRY s: a message the ledger could not take
         self.told: set[int] = set()               # threads told in this process that no thread is read (in_thread)
         if client is None:
@@ -699,7 +700,7 @@ class DiscordChannel:
             log.error("room %s: message %s not taken, the ledger cannot be written (%s); read again in %.0f s", room.name, m.id, e, RETRY)
             if m.channel.id not in self.retry:    # read again once it can (disk-full drill b), one retry per channel at a time
                 self.retry.add(m.channel.id)
-                asyncio.ensure_future(self._retry(m.channel.id, room))
+                self._apart(self._retry(m.channel.id, room))
             return
         if getattr(m, "edited_at", None) is not None:     # read late, already edited: never a go-ahead (Ledger.go_ahead)
             self.ledger.inbound_set(str(m.id), note="edited before it was read")
@@ -820,7 +821,7 @@ class DiscordChannel:
         if h.msgs:
             ahead, mine = self.order.get(name), asyncio.get_running_loop().create_future()
             self.order[name] = mine
-            asyncio.ensure_future(self._release(h, ahead, mine))
+            self._apart(self._release(h, ahead, mine))
 
     async def _release(self, h: Hold, ahead: asyncio.Future[None] | None, mine: asyncio.Future[None]) -> None:
         """The group as one turn, in its place in the order chain: the sent-to line once, each message as said
@@ -895,7 +896,8 @@ class DiscordChannel:
         except Exception as e:                    # cosmetic: a failed typing event never holds the message
             log.debug("typing in %s failed: %s", room, e)
             return
-        self.typing[room] = asyncio.ensure_future(self._typing(room, ch))
+        if room not in self.typing:               # nor since: a second message's, begun while Discord was asked, would never end
+            self.typing[room] = asyncio.ensure_future(self._typing(room, ch))
 
     async def _typing(self, room: str, ch: Any) -> None:
         try:
@@ -1181,7 +1183,7 @@ class DiscordChannel:
         """/saved's answer (or a tap's on an offer, _tap) deleted after `reveal_s` seconds while its token lives (TOKEN_LIFE):
         0 keeps it, and a wait past the token's life deletes nothing, said in the journal."""
         if 0 < self.reveal_s <= TOKEN_LIFE:
-            asyncio.get_running_loop().call_later(self.reveal_s, lambda: asyncio.ensure_future(self._unsay(it, what)))
+            asyncio.get_running_loop().call_later(self.reveal_s, lambda: self._apart(self._unsay(it, what)))
         elif self.reveal_s:
             log.warning("saved: %s stays: [discord] reveal_seconds %g is past its token's %g s", what, self.reveal_s, TOKEN_LIFE)
 
@@ -1576,11 +1578,18 @@ class DiscordChannel:
                              file=name, inbound=r["inbound"])
         log.info("room %s: file %s (%s) sent again from its snapshot after a restart", room, name, key)
 
+    def _apart(self, step: Coroutine[Any, Any, Any]) -> None:
+        """`step` run with nobody waiting for it, its task held until it is done: Python may drop one only the loop knows."""
+        self.later.add(task := asyncio.ensure_future(step))
+        task.add_done_callback(self.later.discard)
+
     # outbound: called from room threads
     def _call(self, coro: Coroutine[Any, Any, T], wait: bool = True) -> T | None:
         assert self.loop
-        fut = asyncio.run_coroutine_threadsafe(coro, self.loop)
-        return fut.result(180) if wait else None
+        if wait:
+            return asyncio.run_coroutine_threadsafe(coro, self.loop).result(180)
+        self.loop.call_soon_threadsafe(self._apart, coro)
+        return None
 
     def post_check(self, room: str, key: str, fits: Callable[[], bool]) -> None:
         """The room's comparison for its next post under `key`: whether who the session that made the words was made for is
@@ -1923,7 +1932,7 @@ class DiscordChannel:
         except OSError as e:                               # an offer not kept is no offer: its button goes at once
             await self._end(row, words.SAVED_ENDED)
             raise watch.Failed(words.SAVED_UNKEPT.format(why=type(e).__name__)) from None
-        asyncio.get_running_loop().call_later(OFFER_LIFE, lambda: asyncio.ensure_future(self.lapse(1.0)))
+        asyncio.get_running_loop().call_later(OFFER_LIFE, lambda: self._apart(self.lapse(1.0)))
 
     def offers(self) -> list[dict[str, Any]]:
         """The rows of OFFERS: each live offer of a saved secret, by its token; none with no state folder."""
@@ -2134,7 +2143,7 @@ class DiscordChannel:
         """At the first on_ready: each offer the last process left past its due ended, and each still live on a timer of its own."""
         await self.lapse()
         for r in self.offers():
-            asyncio.get_running_loop().call_later(max(float(r["due"]) - self.clock(), 0.0), lambda: asyncio.ensure_future(self.lapse(1.0)))
+            asyncio.get_running_loop().call_later(max(float(r["due"]) - self.clock(), 0.0), lambda: self._apart(self.lapse(1.0)))
 
     def _count(self, room: str, decision: str, row: dict[str, Any] | None, why: str = "", tool: str = "button") -> None:
         """A tap or an offer's end counted as the tool's call is (Yerkd.saved_count): one journal line and one gates row, its
@@ -2158,8 +2167,9 @@ class DiscordChannel:
         except (discord.HTTPException, *LOST, TypeError, ValueError) as e:
             log.warning("saved: %s %s's offer not ended yet: %s", row.get("kind"), row.get("name"), type(e).__name__)
             return False
-        self.keep_offers([r for r in self.offers() if r.get("token") != row.get("token")])
-        return True
+        rows = self.offers()
+        self.keep_offers(left := [r for r in rows if r.get("token") != row.get("token")])
+        return len(left) < len(rows)                       # else a pass at the same moment ended it, and counted it
 
     async def edit_post(self, room: str, message_id: str, text: str, fits: Callable[[], bool] | None = None) -> None:
         """A post of its own in `room`'s channel edited by its id, after a restart too (a text card, texting/holds.py). With
