@@ -3327,23 +3327,24 @@ class Yerkd:
         self.later_on(self.say_told())
 
     async def say_told(self, wait: float = 120.0, every: float = 2.0) -> None:
-        """setup.restart's lines for a change the config tool asked (setup.told), each said in the room that asked when that room
-        is the owner's at this start, else in the machine room when it is the owner's, else in the log alone: never in a room with
-        people. Then the file removed, once no change waits for the restart that started this yerkd, `wait` s at most."""
+        """setup.restart's lines for a change the config tool asked (setup.told), each said in the room that asked when that room is the owner's
+        at this start, else in the owner's machine room, else in the log alone, and then out of the file; until none is left there. Begun once
+        no change waits for the restart that started this yerkd, `wait` s at most."""
         end = time.monotonic() + wait
         while setup.waits(self.state).get("changes") and time.monotonic() < end:
             await asyncio.sleep(every)
         machine = next((n for n, c in self.room_confs.items() if c.get("role") == "machine" and n in self.channels), "")
         home = machine if self.owner(machine) else ""          # the machine room only when it is the owner's
-        for t in setup.told_lines(self.state):
-            if not (to := t["room"] if t["room"] in self.channels and self.owner(t["room"]) else home):
+        while (self.state / setup.TOLD).exists():               # read again after each: one kept there meanwhile is said too
+            t = next(iter(setup.told_lines(self.state)), {})    # {}: a file with no line in it, gone all the same
+            if t and not (to := t["room"] if t["room"] in self.channels and self.owner(t["room"]) else home):
                 log.warning("config: no room of the owner's to say it in: %s", t["line"])
-                continue
-            try:
-                await self.channels[to].notify(to, t["line"])
-            except Exception:
-                log.exception("config: not said in %s: %s", to, t["line"])
-        (self.state / setup.TOLD).unlink(missing_ok=True)
+            elif t:
+                try:
+                    await self.channels[to].notify(to, t["line"])
+                except Exception:
+                    log.exception("config: not said in %s: %s", to, t["line"])
+            setup.untold(self.state, t)
 
     def texting_read(self, file: Path, op: str, key: str, day: str) -> dict[str, Any]:
         """`sheet`: a person's sheet and standing release; `log`: their texts and decisions on `day` (YYYY-MM-DD, default

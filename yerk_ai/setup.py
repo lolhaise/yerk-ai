@@ -1064,11 +1064,26 @@ def told(folder: Path, changes: list[dict[str, Any]], line: str) -> None:
     """config-told.json (0600): `line` kept for each room that asked one of `changes` (the config tool's `room` on a change),
     which yerkd says there at its next start (Yerkd.say_told) and then removes; a change of no room keeps nothing."""
     if asked := list(dict.fromkeys(str(c["room"]) for c in changes if c.get("room"))):
-        write_private(folder / TOLD, json.dumps([*told_lines(folder), *({"room": r, "line": line} for r in asked)]) + "\n")
+        from .jobs import locked
+        with locked(folder / TOLD):                       # another process than the yerkd that says them
+            write_private(folder / TOLD, json.dumps([*told_lines(folder), *({"room": r, "line": line} for r in asked)]) + "\n")
 
 
 def told_lines(folder: Path) -> list[dict[str, str]]:
     return [x for x in kept_json(folder / TOLD, list) if isinstance(x, dict) and isinstance(x.get("room"), str) and isinstance(x.get("line"), str)]
+
+
+def untold(folder: Path, said: dict[str, str]) -> None:
+    """One line of config-told.json taken out once it was said, the file gone with its last; a line kept there meanwhile stays."""
+    from .jobs import locked
+    with locked(folder / TOLD):
+        rows = told_lines(folder)
+        if said in rows:
+            rows.remove(said)
+        if rows:
+            write_private(folder / TOLD, json.dumps(rows) + "\n")
+        else:
+            (folder / TOLD).unlink(missing_ok=True)
 
 
 def begin(argv: list[str]) -> subprocess.CompletedProcess[str]:
