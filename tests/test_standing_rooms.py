@@ -109,6 +109,25 @@ def test_the_standing_word_is_kept_only_on_the_owner_s_own_words_of_this_turn_an
     assert fake.calls == [] and changes == []
 
 
+def test_a_file_that_does_not_read_refuses_the_word_and_a_room_made_meanwhile_is_said_as_made(made, monkeypatch):  # noqa: F811
+    """The standing word is kept in the room's override, never written over one that does not read. Gone bad between the word's reading and
+    the day's count, the room is made and said so, with why it is not counted; its test sender's make is refused, with its row."""
+    y, home, fake, changes, voice = made
+    assert word(y, home)["ok"]
+    good, no = override(y).read_text(), {"ok": False, "line": W.OVERRIDE_UNREAD.format(room="example-room")}
+    override(y).write_text(good[:-9])
+    assert word(y, home) == word(y, home, what="off") == word(y, home, like="") == no
+    assert ahead(y, home, voice) == {"ok": False, "line": W.PEOPLE_NOT_SAID}      # no word that reads: the owner's own are asked for
+    override(y).write_text(good)
+    count = y.made_on
+    monkeypatch.setattr(y, "made_on", lambda *a: [override(y).write_text(good[:-9]), count(*a)][1])
+    got = ahead(y, home, voice)
+    assert got["ok"] and got["line"].startswith(W.NEW_ROOM_MADE.format(room="spare-one-on-yerk", like="her-room", channel=MADE) + f"\n{no['line']}")
+    assert asyncio.run(y.config_run("example-room", "test-sender-make", "spare-one-on-yerk", "one", "", "", word=True)) == no
+    assert [(r["gate"], r["decision"], r["rule"]) for r in y.ledger.rows(1, "gates")] == [("config", "refused", "test-sender-make")]
+    assert override(y).read_text() == good[:-9]
+
+
 def test_a_room_made_on_the_word_takes_the_word_for_jobs_its_like_has_and_a_room_made_this_run_is_named_for_its_own(made):  # noqa: F811
     """The second wall: the standing word for the jobs in a new room was refused until the restart served that room, so it
     took a line of the owner's after the restart. A room made on the standing word takes the word for jobs that her-room

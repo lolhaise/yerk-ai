@@ -797,10 +797,35 @@ def models(conf: dict[str, Any]) -> dict[str, str]:
     return {str(k).lower(): str(v) for k, v in listed.items()}
 
 
+class OverrideUnread(ValueError):
+    """A room's override that is there and does not read, or holds no table: what would change it is refused with these words, for whoever asked."""
+
+
+def override_kept(state: Path, name: str) -> dict[str, Any]:
+    """What a room's override holds, {} when there is none: the reading before a change to it (change_override), and before a look for what
+    to take out of it. One that is there and does not read raises OverrideUnread: taken for empty, the change would write over the rest."""
+    try:
+        if isinstance(got := json.loads((state / "rooms" / name / "override.json").read_text()), dict):
+            return got
+        why = "no table"
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        why = type(e).__name__
+    if (name, "unread", why) not in _IGNORED:            # read several times a turn: said once
+        _IGNORED.add((name, "unread", why))
+        log.warning("room %s: its override.json is there and does not read (%s): rooms.toml alone holds, and no change is written over it", name, why)
+    from . import words
+    raise OverrideUnread(words.OVERRIDE_UNREAD.format(room=name))
+
+
 def override(state: Path, name: str) -> dict[str, Any]:
-    """A room's override: the settings tool's file under the state folder (the daemon's own, never the
-    room's; `settings.json` beside it is Claude Code's), {} when there is none."""
-    return dict(kept_json(state / "rooms" / name / "override.json"))
+    """A room's override: the settings tool's file under the state folder (the daemon's own, never the room's; `settings.json` beside it is
+    Claude Code's), {} when there is none. One that does not read gives nothing rooms.toml does not, so no one the owner took out comes back."""
+    try:
+        return override_kept(state, name)
+    except OverrideUnread:                               # no person, site or standing word: fewer than the file could say, never more, and never an
+        return {"page": False}                           # older copy of it. The live page is the one thing it can take away: off
 
 
 _OVERRIDES = threading.Lock()
@@ -808,9 +833,10 @@ _OVERRIDES = threading.Lock()
 
 def change_override(state: Path, name: str, change: Callable[[dict[str, Any]], Any]) -> None:
     """The one writer of a room's override: read here, changed in place by `change` and written, one change at a time (a room's own
-    thread makes them too) and nothing waited for between, so none writes back a copy read before another's. No change, no write."""
+    thread makes them too) and nothing waited for between, so none writes back a copy read before another's. No change, no write; a
+    file that does not read is never written over (OverrideUnread)."""
     with _OVERRIDES:
-        was = json.dumps(over := override(state, name))
+        was = json.dumps(over := override_kept(state, name))
         change(over)
         if (now := json.dumps(over)) != was:
             (at := state / "rooms" / name).mkdir(parents=True, exist_ok=True)
