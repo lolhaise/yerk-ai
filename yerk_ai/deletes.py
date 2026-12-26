@@ -7,7 +7,8 @@ with no hold. For good, not to the trash: what the owner orders deleted out ther
 nothing. Never touched, held or not (`why`): a path that is not whole, not there or not its own real path (a link or a `..`
 on its way, so the path shown is the path deleted), the root, a top folder and the home folder, a mounted disk or a folder
 holding one, what [deletes] keep names (kept; the home's .ssh and .gnupg on every install), and Yerk AI's own (its code, its state and private folders, the memory, its backups, an account's folder, the
-files of a room with people) or a folder holding one.
+files of a room with people) or a folder holding one. On the workers' disk ([workers] scratch) a worker's folder is Yerk AI's own too, with what
+is in it and the folder they all stand in (ground); what else stands there, a room's own trial copies among it, goes as any other path.
 """
 from __future__ import annotations
 
@@ -43,9 +44,18 @@ def kept(conf: dict[str, Any]) -> list[tuple[Path, bool]]:
     return [(q, inside) for p, inside in out for q in dict.fromkeys((Path(os.path.normpath(p)), p.resolve()))]
 
 
-def why(raw: str, own: list[Path], home: Path, mounted: list[Path], keep: list[tuple[Path, bool]] | None = None) -> str:
+def ground(p: Path, disk: Path | None) -> bool:
+    """Is `p` a worker's on the workers' disk (`disk`, [workers] scratch; None: an install without one)? That is the folder workers
+    stand in or one holding it, a top entry of it named as a worker's id is (retention.WID, as the sweep reads an orphan there) and
+    what lies in one. No other name there is a worker's: a room's shell writes that disk too, and what its own trials left is the room's."""
+    from .retention import WID          # late: retention reads workers, which reads this module (cuts)
+    return disk is not None and (p == disk or p in disk.parents or disk in p.parents and bool(WID.fullmatch(p.relative_to(disk).parts[0])))
+
+
+def why(raw: str, own: list[Path], home: Path, mounted: list[Path], keep: list[tuple[Path, bool]] | None = None, disk: Path | None = None) -> str:
     """Why `raw` is never deleted here, "" when it may be: once the owner says the word, or at once where the room's list drops
-    the hold. A plain `rm` outside the work folder is asked the same before it moves anything (gates.check_shell)."""
+    the hold. A plain `rm` outside the work folder is asked the same before it moves anything (gates.check_shell). `disk`: the
+    folder workers stand in on a disk of their own, where a worker's folder is Yerk AI's own and no other name is (ground)."""
     p = Path(raw)
     if not p.is_absolute() or p.name in (".", ".."):
         return words.DELETE_NOT_WHOLE.format(given=words.line(raw, 200))
@@ -60,7 +70,7 @@ def why(raw: str, own: list[Path], home: Path, mounted: list[Path], keep: list[t
     if (k := next((k for k, inside in keep or [] if k == p or p in k.parents or inside and k in p.parents), None)) is not None:
         return words.DELETE_KEPT.format(path=p, kept=k)
     mine = {q for o in own for q in (o.expanduser().absolute(), o.expanduser().resolve())}
-    return words.DELETE_OWN.format(path=p) if any(o == p or o in p.parents or p in o.parents for o in mine) else ""
+    return words.DELETE_OWN.format(path=p) if any(o == p or o in p.parents or p in o.parents for o in mine) or ground(p, disk) else ""
 
 
 def on_disk(p: Path) -> int:
@@ -96,14 +106,14 @@ def preview(ti: dict[str, Any]) -> str:
     return "\n".join(f"{p} ({kind(Path(p))})" for p in paths_of(ti))
 
 
-def run(paths: list[str], own: list[Path], home: Path, keep: list[tuple[Path, bool]] | None = None) -> dict[str, Any]:
-    """The delete, path by path, each checked again first: a link or a file unlinked, a folder removed whole (rmtree, which
+def run(paths: list[str], own: list[Path], home: Path, keep: list[tuple[Path, bool]] | None = None, disk: Path | None = None) -> dict[str, Any]:
+    """The delete, path by path, each checked again first (`disk`: why's): a link or a file unlinked, a folder removed whole (rmtree, which
     never follows a link inside it); what each took on disk counted before and after. {ok, deleted, freed, failed}."""
     deleted: list[str] = []
     failed: list[dict[str, str]] = []
     freed, mounted = 0, mounts()
     for raw in paths:
-        if no := why(raw, own, home, mounted, keep):
+        if no := why(raw, own, home, mounted, keep, disk):
             failed.append({"path": raw, "why": no})
             continue
         p, errors = Path(raw), list[str]()
