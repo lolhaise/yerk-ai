@@ -1,7 +1,8 @@
 """Checks that nothing which changes what a room keeps of its own (its override: the people it answers, its model, fast mode, its live
 page, the owner's standing words) writes back a copy it read before a wait, by the roads that wait: /fast, which asks Claude Code
 itself, and the `people` tool, which asks Discord who wrote. And that one function writes that file (config.change_override), for
-the daemon's loop and a room's own thread alike. Rooms, people and messages are placeholders."""
+the daemon's loop and a room's own thread alike, and never over one that is there and does not read: the change is refused to whoever
+asked, and a start answers rooms.toml's people alone. Rooms, people and messages are placeholders."""
 from __future__ import annotations
 
 import ast
@@ -24,6 +25,7 @@ from yerk_ai.config import override, people
 
 ROOM, THIRD = "her-room", 61
 STOP, ADD = "stop answering the newcomer", "please answer the third one here too"
+BROKEN = {"cut short": b'{"people": [{"id": "41", "na', "empty": b"", "no table": b'["41"]', "not text": b"\xff\xfe{}", "a folder": None}
 
 
 @pytest.fixture
@@ -36,6 +38,18 @@ def served(tmp_path):
     assert tool(y, "add", "501")["ok"] and people(ROOM, y.room_confs[ROOM]) == {LISTED, NEWCOMER}
     ch.old[506] = Msg(ch, 506, "and me?", author=THIRD, name="third")
     return y, dc, ch, room
+
+
+def broken(f: Path, how: str) -> object:
+    """The override `f` there and not readable, `how` of BROKEN; what stands there, for a look that it is untouched."""
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.unlink(missing_ok=True)
+    f.mkdir() if BROKEN[how] is None else f.write_bytes(BROKEN[how])
+    return standing(f)
+
+
+def standing(f: Path) -> object:
+    return (f.stat().st_ino, f.read_bytes() if f.is_file() else None, sorted(p.name for p in f.parent.iterdir()))
 
 
 def fast(dc, monkeypatch, meanwhile, state: str = "on") -> list[str]:
@@ -149,6 +163,59 @@ def test_a_model_not_found_is_dropped_by_the_rooms_thread_and_one_chosen_at_that
     monkeypatch.setattr(room_module, "fast_on", real)
     config.change_override(tmp_path, ROOM, lambda over: over.update(model="gone-1"))
     assert drop(room, fault).endswith(words.FAST_OFF) and override(tmp_path, ROOM) == {"effort": "high"}
+
+
+@pytest.mark.parametrize("how", BROKEN)
+def test_a_file_that_does_not_read_refuses_each_change_to_whoever_asked_and_is_never_written_over(served, tmp_path, monkeypatch, how):
+    """It was taken for an empty one: the next /effort wrote the file with the level alone, and the people the room answers, its sites
+    and the owner's standing words were gone. Each road that changes it, by the tool and by the owner's own command."""
+    y, dc, ch, room = served
+    monkeypatch.setattr(dm, "fast_probe", lambda account, model: ("on", ""))
+    y.room_confs[ROOM]["model"] = y.models["fable"]                              # so /fast on is asked for real
+    f, line = tmp_path / "state" / "rooms" / ROOM / "override.json", words.OVERRIDE_UNREAD.format(room=ROOM)
+    was, no = broken(f, how), {"ok": False, "line": line}
+    asked(room, ADD)
+    assert tool(y, "add", "506", ADD) == tool(y, "site", "506", ADD) == no
+    asked(room, STOP)
+    assert tool(y, "drop", "@newcomer", STOP) == tool(y) == no                   # never "no one added here is @newcomer"
+    assert asyncio.run(y.tool_settings(ROOM, "opus", "", by_owner=True)) == asyncio.run(y.fast_command(ROOM, "on")) == no
+    run(dc.on_interaction(it := It("effort", user=OWNER, channel=ROOM_CH, effort="high")))
+    assert [text for _, text, _ in it.said if text] == [f"{words.NOT_DONE} {line}"]
+    assert standing(f) == was and people(ROOM, y.room_confs[ROOM]) == {LISTED, NEWCOMER}      # the file, and who is answered until a restart
+    with pytest.raises(config.OverrideUnread, match="^not changed: "):
+        config.change_override(tmp_path / "state", ROOM, lambda over: over.update(model="m"))
+    home = tmp_path / "state" / "rooms" / "example-room" / "override.json"       # an owner's room: its page and its standing words
+    was, no = broken(home, how), {"ok": False, "line": words.OVERRIDE_UNREAD.format(room="example-room")}
+    assert asyncio.run(y.tool_page("example-room", {"off": True})) == asyncio.run(y.tool_page("example-room", {"open": True})) == no
+    for what in ("on", "off"):
+        assert asyncio.run(y.tool_schedule("example-room", {"action": "standing", "room": ROOM, "what": what, "said": STOP})) == no
+    assert standing(home) == was
+
+
+def test_a_start_on_a_file_that_does_not_read_answers_rooms_toml_s_people_alone_and_nothing_taken_back_comes_back(served, tmp_path, monkeypatch, caplog):
+    """The owner took the newcomer out and an older copy of the file, with them in it, lies beside it. The start reads no such copy and
+    guesses none: the file only adds to rooms.toml, so its people alone are fewer than it could say, never more. The one thing it can take
+    away is a live page, so that stays off. Said once in the log; the file waits as it is, and once mended it is read and changed again."""
+    y, dc, ch, room = served
+    monkeypatch.setattr(config, "_IGNORED", set())                               # what this process said once already
+    f = tmp_path / "state" / "rooms" / ROOM / "override.json"
+    f.with_name("override.json.old").write_bytes(f.read_bytes())
+    asked(room, STOP)
+    assert tool(y, "drop", "@newcomer", STOP)["ok"]
+    whole, was = f.read_bytes(), broken(f, "cut short")
+    broken(home := tmp_path / "state" / "rooms" / "example-room" / "override.json", "cut short")     # the owner had its page off there
+    y2, dc2, ch2, room2, taken = start(tmp_path)
+    assert people(ROOM, y2.room_confs[ROOM]) == {LISTED} and y2.sites_on(ROOM) == frozenset()
+    run(dc2.on_message(Msg(ch2, 700, "am I back?", author=NEWCOMER, name="newcomer")))
+    assert taken == [] and standing(f) == was
+    y2.room_confs["example-room"]["page"] = True
+    y2.add_room("example-room", dc2)
+    assert "example-room" not in y2.page.sheets
+    assert sum(ROOM in m and "override.json is there and does not read" in m for m in caplog.messages) == 1
+    f.write_bytes(whole)
+    home.unlink()                                                                # moved away: it starts over
+    assert asyncio.run(y2.tool_settings(ROOM, "", "high", by_owner=True))["ok"] and override(tmp_path / "state", ROOM)["effort"] == "high"
+    assert override(tmp_path / "state", ROOM)["people"] == [] and asyncio.run(y2.tool_settings("example-room", "", "high"))["ok"]
 
 
 def test_no_other_line_of_the_package_writes_a_rooms_override(tmp_path):

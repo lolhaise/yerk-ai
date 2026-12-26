@@ -9,5 +9,9 @@
 - In a private folder kept in git a worker commits the rest as before. A `git checkout` of a branch with another `rooms.toml`
   switches, says "unable to unlink old 'rooms.toml'" and leaves that file as it was. A plain `git stash` while one of the three
   has an edit of yours stops half way, with the other changes in the stash; `git stash push -- FILE` takes a file of its own.
+- What a room keeps of its own (the people you had it answer by asking, its sites, your standing words, its model) stands in one
+  file, and a file that could not be read counted as an empty one: the next `/effort` wrote it over with the effort alone. Now
+  such a change is refused, in words, and nothing is written over it. Yerk goes on with `rooms.toml` alone meanwhile, so no one
+  you took out of a room comes back.
 
 **Upgrading:** nothing to do.
