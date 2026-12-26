@@ -131,6 +131,7 @@ from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, TOLD_COST, audience, clamp
 from .context import layer_dir
 from .engine import CRASHED, Turn, answers, claude_bin, count_of, total_of
 from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
+from .jobrun import ENV_KEEP
 from .ledger import Ledger
 from .lifted.classify import FailureTable
 from .room import GO_ON, LATE, CardText, Inbound, begun, go_on, goes
@@ -152,8 +153,6 @@ EXIT, TASKS, REPORT, PROBLEMS = "exit.json", "TASKS.md", "REPORT.md", "problems.
 WORKTREES = ("wt", "*-wt")
 COMMITS = 10                                   # the newest commits the report reads on a worktree's branch (branch)
 TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite"]
-ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "TMPDIR",
-            "XDG_RUNTIME_DIR", "UV_CACHE_DIR")  # what claude gets from the unit's environment, a hidden one XDG_CONFIG_HOME too (claude_env); the rest stays out
 TICK = re.compile(r"^\s*[-*+]\s*\[([ xX])\]\s*(.+?)\s*$")
 WORKER_TOOLS = ("recall", "read_memory")       # the Yerk AI tools [workers] yerk_tools may give a worker beside ALWAYS: read-only
 # a problem a worker files (its server's `problem`, a JSON line each in PROBLEMS): its kinds, anything else "other"; the characters

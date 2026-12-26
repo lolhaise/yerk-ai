@@ -1490,9 +1490,10 @@ def test_a_watchs_huge_output_is_read_in_a_slice_and_told_cut(setup, tmp_path, m
     """A script that prints without end: the told turn reads a bounded slice of its stdout, never the whole file."""
     s = setup
     v = watching(setup, tmp_path, watch("big", "python3 -c \"print('y' * 9_000_000)\""))
-    reads = []
-    real = jobs.Path.read_text
+    reads, whole = [], []
+    real, said = jobs.Path.read_text, jobs.jobrun.said
     monkeypatch.setattr(jobs.Path, "read_text", lambda self, *a, **k: reads.append(str(self)) or real(self, *a, **k))
+    monkeypatch.setattr(jobs.jobrun, "said", lambda folder: whole.append(str(folder)) or said(folder))
 
     async def go():
         v.w.begin(asyncio.get_running_loop())
@@ -1500,7 +1501,7 @@ def test_a_watchs_huge_output_is_read_in_a_slice_and_told_cut(setup, tmp_path, m
         return await settled(s.ledger, s.ledger.job_runs(job="big")[0]["id"])
     row = asyncio.run(go())
     assert row["delivery"] == "delivered" and f"[cut at 4,000 characters; the whole output is in {row['folder']}/stdout]" in v.asked[0][1].text
-    assert len(v.asked[0][1].text) < 6_000 and reads.count(f"{row['folder']}/stdout") == 1     # the runner's own read, not the daemon's
+    assert len(v.asked[0][1].text) < 6_000 and whole == [row["folder"]] and f"{row['folder']}/stdout" not in reads     # the runner's own read, not the daemon's
 
 
 @pytest.mark.parametrize("wakes", [0, 61, "x", 2.5, True])

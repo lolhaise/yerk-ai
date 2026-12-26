@@ -37,18 +37,25 @@ owner's keeps its own notes and nothing else (Jobs.notes), since every other kin
 """
 from __future__ import annotations
 
+import os
+import sys
+
+if __name__ == "__main__":              # a unit's run: the light way first, before the imports below (jobrun)
+    from yerk_ai import jobrun
+    given = len(sys.argv)
+    if jobrun.light(sys.argv):          # over, and nothing open: the interpreter's own end would be a tenth of such a run
+        os._exit(0)
+    if len(sys.argv) > given:           # its script has run, minutes maybe, and a release may have come meanwhile: the end is a fresh interpreter's,
+        os.execv(sys.executable, [*sys.orig_argv[:-2], *sys.argv[1:]])    # which loads that whole, never parts of it under this file
 import asyncio
 import fcntl
 import hashlib
 import json
 import logging
-import os
 import re
 import secrets
 import sqlite3
-import stat
 import subprocess
-import sys
 import time
 import tomllib
 import urllib.error
@@ -61,17 +68,17 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Iterator
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import cuts, usage, words
+from . import cuts, jobrun, usage, words
 from .accounts import Account
 from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, toml_value, write_private
 from .config import rooms as read_rooms
 from .engine import answers
+from .jobrun import cleared, run_script
 from .ledger import Ledger
-from .lifted.killtree import stop_group
 from .meters import Meters
 from .room import HARNESS, Fits, Inbound, OtherAudience
 from .words import DONE, NOT_DONE, NOTHING, PHONE
-from .workers import ENV_KEEP, Workers, for_memory, last_message, oom_note, retold, room_addons, systemctl, took, unit_line
+from .workers import Workers, for_memory, last_message, oom_note, retold, room_addons, systemctl, took, unit_line
 
 log = logging.getLogger("yerk.jobs")
 FILE = "jobs.toml"
@@ -87,7 +94,8 @@ HELD, BATCHED = "held: past its wakes in the hour", "held: told with run "   # a
 HELD_BACK = "told for the findings held back before it"                     # the note of the run that told them
 ALERT_MAX, STOP_WAIT = 300, 150      # STOP_WAIT: seconds `systemctl stop` may take (systemd's 90 s stop wait, then SIGKILL)
 DEFAULT_CAP = {"script": 10.0, "agent": 15.0, "note": 0.0}     # a note runs nothing: no cap
-PAGE = 500                         # a job's runs read back at a time (paged): a streak and a failing job read past it
+FEW, PAGE = 4, 500                 # a job's runs read back at a time (paged), at first and at most: a streak and a failing job read past it
+NOT_RUNNING = "the daemon is not running ({})"
 KEPT, UNHEARD, RETRY_WITHIN = "job.json", "undelivered: the daemon is not running", 86400.0   # an agent run no daemon took (Jobs.retry)
 MADE = "audience.json"             # state/jobs/NAME/: who the job's room answered when it was set (stamp)
 TAKEN = "generation.json"          # state/jobs/NAME/: the taking of the name the jobs file holds now (take)
@@ -848,56 +856,10 @@ def status_lines(path: Path, units: Systemd, now: float | None = None) -> list[s
 
 
 # the run: inside the unit
-def run_script(job: Job, folder: Path) -> dict[str, Any]:
-    """The command under /bin/sh with an account-free environment, the job's cap, stdout and stderr
-    to files in the run folder. Returns exit, timed_out, output and the stderr tail. A `yerk` line in it is this install's
-    on this install's folders (the unit's YERK_PRIVATE and YERK_STATE), never the fake example layer it falls back to."""
-    env = {k: v for k, v in os.environ.items() if k in ENV_KEEP or k in ("YERK_PRIVATE", "YERK_STATE")}
-    env.update(TZ=job.tz or "UTC", YERK_JOB=job.name, YERK_JOB_DIR=str(folder), YERK_ROOM=job.room,
-               PATH=os.pathsep.join([str(Path(sys.executable).parent), *filter(None, [env.get("PATH")])]))
-    if job.deliver == "tell":                   # a watch's own memory, the same folder every run: Yerk never reads it
-        (watch := folder.parent / "watch").mkdir(mode=0o700, exist_ok=True)
-        watch.chmod(0o700)
-        env["YERK_WATCH_STATE"] = str(watch)
-    t0 = time.time()
-    with open(folder / "stdout", "wb") as out, open(folder / "stderr", "wb") as err:
-        p = subprocess.Popen(["/bin/sh", "-c", job.payload], cwd=folder, env=env, stdout=out, stderr=err,
-                             stdin=subprocess.DEVNULL, start_new_session=True)
-        try:
-            rc, timed_out = p.wait(timeout=job.cap * 60), False
-        except subprocess.TimeoutExpired:
-            stop_group(p, grace=10)                    # SIGTERM to its process group, SIGKILL 10 s on
-            rc, timed_out = p.wait(), True
-    text = (folder / "stdout").read_text(errors="replace")
-    tail = (folder / "stderr").read_text(errors="replace").strip().splitlines()
-    return {"exit": rc, "timed_out": timed_out, "output": text, "chars": len(text),
-            "stderr_tail": tail[-1][:200] if tail else "", "seconds": round(time.time() - t0, 3)}
-
-
 def quiet(r: dict[str, Any]) -> bool:
     """Whether a run's own row says it ended well and said nothing: a script's, exit 0, no output, its silence settled at its end or by a
     later start (reattach). Its exit is asked, not its result alone: one that failed while no daemon was up reads "nothing" and silent too."""
     return (r["kind"], r["exit"], r["result"]) == ("script", "exited 0", "nothing") and bool(r["ended"]) and str(r["delivery"]).startswith("silent")
-
-
-def cleared(folder: Path, dry: bool = False, free: Callable[[list[os.stat_result]], bool] = lambda found: True) -> int | None:
-    """The folder of a quiet run deleted where it stands, never through a trash, and the disk that gave back (`dry`: would give). None, with
-    nothing of it touched, where it holds anything but the run's own two files, each a plain file with no byte in it as it is read here,
-    where it is a link, or where it or a file in it is not `free`. Read and emptied through the folder held open."""
-    if folder.is_symlink():
-        return None
-    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        found, here = {n: os.stat(n, dir_fd=fd, follow_symlinks=False) for n in os.listdir(fd)}, os.fstat(fd)
-        if not found.keys() <= {"stdout", "stderr"} or any(s.st_size or not stat.S_ISREG(s.st_mode) for s in found.values()) or not free([here, *found.values()]):
-            return None
-        for name in found if not dry else ():
-            os.unlink(name, dir_fd=fd)
-    finally:
-        os.close(fd)
-    if not dry:
-        folder.rmdir()
-    return here.st_blocks * 512
 
 
 def capped(text: str, where: str = "the run's folder") -> str:
@@ -983,11 +945,12 @@ def taken(state: Path, name: str) -> str:
 
 def end(state: Path, name: str) -> bool:
     """The taking of job `name` ended, its job out of the jobs file (schedule_remove, apply's removed units, a one-shot's own
-    end in run, the owner's stop of a one-shot, an add taken out again): its generation, then its stamps for every room,
-    removed, so taken and stamped answer "" until a new taking writes its own, and a run of it finds no job of its taking.
+    end in run, the owner's stop of a one-shot, an add taken out again): its note (jobrun.leave), its generation, then its stamps for
+    every room, removed, so taken and stamped answer "" until a new taking writes its own, and a run of it finds no job of its taking.
     False (logged) when they could not be removed: a stamp left is read for no later taking (stamped)."""
     try:
-        (state / "jobs" / name / TAKEN).unlink(missing_ok=True)
+        for x in (jobrun.NOTE, TAKEN):
+            (state / "jobs" / name / x).unlink(missing_ok=True)
         stamp(state, name, "", None)
         return True
     except OSError as e:
@@ -1052,6 +1015,42 @@ def not_listening(e: Exception) -> bool:
     return isinstance(e, (FileNotFoundError, ProcessLookupError, PermissionError, ConnectionRefusedError))
 
 
+def noted(private: Path, state: Path, job: Job, table: str, made: str, gen: str, seen: list[str]) -> None:
+    """What the next run of a recurring script goes on from, the light way (jobrun.light), left where all of it was read at one time: every file it
+    came from stands as before the first was read (`seen`)."""
+    if job.kind == "script" and job.when != "at" and gen and seen == jobrun.marks(str(private), str(state), job.name):
+        jobrun.leave(str(state), job.name, [*seen, table, job.room, job.payload, job.deliver, repr(job.cap), job.tz, str(int(job.card)), made, gen])
+
+
+def handed(ledger: Ledger, name: str, run_id: int, folder: Path, r: dict[str, Any], how: str, at: float,
+           handoff: Callable[[dict[str, Any]], dict[str, Any]]) -> int:
+    """A script's end, whichever way its run began: in its row, and handed to the daemon for delivery (the ledger says
+    "undelivered" when none runs); the runner's exit code."""
+    ledger.job_run_set(run_id, ended=at, exit=how, chars=r["chars"])
+    output, rc = str(r["output"])[:OUTPUT_MAX + 1], 0 if how == "exited 0" else 1
+    try:
+        out = handoff({"job": {"action": "result", "name": name, "run": run_id, **{k: r[k] for k in ("exit", "timed_out", "stderr_tail")}, "output": output}})
+    except (OSError, ValueError) as e:
+        out = {"ok": False, "error": NOT_RUNNING.format(type(e).__name__)}
+    if not out.get("ok"):
+        why = str(out.get("error", "the daemon refused it"))
+        ledger.job_run_set(run_id, result="output" if output.strip() else "nothing", delivery=f"undelivered: {why}")
+        print(f"job {name}: {why}", file=sys.stderr)
+        rc = 1
+    with suppress(OSError, sqlite3.Error):      # ended well and said nothing, by its row read back now: the row stays, and no folder of two
+        if (row := ledger.job_run_get(run_id)) and quiet(row):       # empty files; one that will not go now goes at night (retention.run)
+            cleared(folder)
+    return rc
+
+
+def over(state: Path, name: str, run_id: int, how: str, at: float) -> int:
+    """The end of a run that began the light way (jobrun.light) and is not that way's to end: what its script said read back off its folder."""
+    ledger = Ledger(state / "ledger.sqlite")
+    folder = Path(str((ledger.job_run_get(run_id) or {}).get("folder") or ""))
+    r = {**jobrun.said(folder), "timed_out": how == "timed out", "exit": None if how == "timed out" else int(how.split()[-1])}
+    return handed(ledger, name, run_id, folder, r, how, at, lambda payload: post_control(state, payload))
+
+
 def run(name: str, private: Path, state: Path, units: Systemd | None = None,
         handoff: Callable[[dict[str, Any]], dict[str, Any]] | None = None, now: float | None = None) -> int:
     """The unit's one step. A script job: ledger the run, run the command, hand the result to the
@@ -1061,7 +1060,7 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
     units = units or Systemd()
     handoff = handoff or (lambda payload: post_control(state, payload))
     fired = time.time() if now is None else now
-    ledger = Ledger(state / "ledger.sqlite")
+    ledger, seen = Ledger(state / "ledger.sqlite"), jobrun.marks(str(private), str(state), name)
     jobs, errors = load(private / FILE, now=0)              # now=0: a one-shot that just fired is still a job
     if (job := jobs.get(name)) is None:
         why = errors.get(name, "not in the jobs file")
@@ -1089,42 +1088,30 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
                                 week_under=float(job.week_under),   # its line: its launch reads it, and the file's job's then (launch_line)
                                 card=int(job.card))                 # and whether its told turn keeps its card when it ends silent (tell)
     log.info("job %s: run %d fired %.1f s after its time", name, run_id, fired - planned)
-    rc = 0
+    rc, kept = 0, True
     if job.kind == "script":
+        with suppress(OSError, ValueError, LookupError, AttributeError):
+            noted(private, state, job, jobrun.tables(str(private))[name], made, gen, seen)
         r = run_script(job, folder)
-        ended = time.time()
-        exit_text = "timed out" if r["timed_out"] else f"exited {r['exit']}"
-        ledger.job_run_set(run_id, ended=ended, exit=exit_text, chars=r["chars"])
-        payload = {"job": {"action": "result", "name": name, "run": run_id, **{k: r[k] for k in
-                   ("exit", "timed_out", "output", "stderr_tail")}}}
-        payload["job"]["output"] = str(payload["job"]["output"])[:OUTPUT_MAX + 1]
-        rc = 0 if r["exit"] == 0 and not r["timed_out"] else 1
+        rc = handed(ledger, name, run_id, folder, r, "timed out" if r["timed_out"] else f"exited {r['exit']}", time.time(), handoff)
     else:                                       # an agent job, or a note: its text kept in the run's folder, the receipt
         if job.kind == "note":                  # and what a late tell reads (Jobs.reattach)
             (folder / "message").write_text(job.payload)
-        payload = {"job": {"action": "fire", "name": name, "run": run_id}}
-    deadline = fired + start_limit(job) - RETRY_SPARE        # a one-shot stays in the file while this waits
-    while True:
-        try:
-            out = handoff(payload)
-        except (OSError, ValueError) as e:
-            if job.kind == "agent" and not_listening(e) and time.time() + RETRY_EVERY < deadline:
-                time.sleep(RETRY_EVERY)
-                continue
-            out = {"ok": False, "error": f"the daemon is not running ({type(e).__name__})"}
-        break
-    if not out.get("ok"):
-        why = str(out.get("error", "the daemon refused it"))
-        if job.kind == "script":
-            ledger.job_run_set(run_id, result="output" if payload["job"]["output"].strip() else "nothing", delivery=f"undelivered: {why}")
-        else:
+        deadline = fired + start_limit(job) - RETRY_SPARE        # a one-shot stays in the file while this waits
+        while True:
+            try:
+                out = handoff({"job": {"action": "fire", "name": name, "run": run_id}})
+            except (OSError, ValueError) as e:
+                if job.kind == "agent" and not_listening(e) and time.time() + RETRY_EVERY < deadline:
+                    time.sleep(RETRY_EVERY)
+                    continue
+                out = {"ok": False, "error": NOT_RUNNING.format(type(e).__name__)}
+            break
+        if not out.get("ok"):
+            why = str(out.get("error", "the daemon refused it"))
             ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start", delivery=f"undelivered: {why}")
-        print(f"job {name}: {why}", file=sys.stderr)
-        rc = rc or 1
-    with suppress(OSError, sqlite3.Error):      # ended well and said nothing, by its row read back now: the row stays, and no folder of two
-        if (row := ledger.job_run_get(run_id)) and quiet(row):       # empty files; one that will not go now goes at night (retention.run)
-            cleared(folder)
-    kept = job.kind != "agent" or bool(out.get("ok")) or keep(folder, job)     # not taken: its definition kept first (0600)
+            print(f"job {name}: {why}", file=sys.stderr)
+            rc, kept = 1, job.kind != "agent" or keep(folder, job)     # not taken: its definition kept first (0600)
     if job.when == "at" and kept and not (gen and taken(state, name) == gen):     # the name is another taking's now, or none's
         log.info("job %s: one-shot fired; its name is not this run's taking now, so the jobs file is left as it is", name)
     elif job.when == "at" and kept:
@@ -1258,13 +1245,15 @@ def failure(r: dict[str, Any]) -> bool:
 
 
 def paged(read: Callable[..., list[dict[str, Any]]], **at: Any) -> Iterator[dict[str, Any]]:
-    """One job's runs newest first, a page at a time, the next read only once this one is all taken: `read(**at, limit=PAGE)`,
-    then with `before=` the oldest id read (Ledger.job_runs and the doctor's reader take the same). No cap: as far as it goes."""
-    while rows := read(**at, limit=PAGE):
+    """One job's runs newest first, a page at a time, the next read only once this one is all taken: `read(**at, limit=FEW)`,
+    then with `before=` the oldest id read (Ledger.job_runs and the doctor's reader take the same), each page longer up to PAGE: most
+    who ask look no further than the last run, and each row read is a page of the disk. No cap: as far as it goes."""
+    n = FEW
+    while rows := read(**at, limit=n):
         yield from rows
-        if len(rows) < PAGE:
+        if len(rows) < n:
             return
-        at["before"] = int(rows[-1]["id"])
+        at["before"], n = int(rows[-1]["id"]), min(8 * n, PAGE)
 
 
 def ended(runs: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
@@ -1397,9 +1386,12 @@ class Jobs:
         self.ops_room = str(conf.get("ops_room", ""))
         self.started = time.time()                      # a note fired before this is the last process's (reattach)
         self.told: set[int] = set()                     # runs this process asked a told turn for: in hand (reattach)
+        self.read: tuple[str, dict[str, Job]] = "", {}   # the jobs file as it stood when its script jobs were read, and those (scripts)
         self.releases: dict[str, asyncio.TimerHandle] = {}   # a watch whose findings the bound holds: its release
         self.added: dict[str, list[float]] = {}         # a room that is not the owner's: when it added its recent notes
         self.added_for: dict[str, str] = {}             # ...made for whom: the window counts no other audience's adds
+        with suppress(sqlite3.OperationalError):        # another writer had the ledger too long: the next start makes them
+            ledger.index_runs()
         workers.hooks.append(self.worker_done)
         workers.launches.append(self.launch_line)       # a job's line read again at its worker's launch, every road to it
         self.stamp_all()
@@ -1411,6 +1403,13 @@ class Jobs:
     def jobs(self) -> dict[str, Job]:
         return load(self.path, now=0)[0]
 
+    def scripts(self) -> dict[str, Job]:
+        """The jobs file's script jobs, read again only once the file changed (jobrun.mark): a parse is 6 ms of the event loop, and every script's
+        end asks. No note or agent job is ever kept so: its words may be a person's, who can have them erased."""
+        if not (at := jobrun.mark(self.path)) or at != self.read[0]:
+            self.read = (at if jobrun.settled(at) else ""), {n: j for n, j in self.jobs().items() if j.kind == "script"}
+        return self.read[1]
+
     def stamp_all(self) -> None:
         """At a start: each job of the file with none kept for its room (set before stamps were kept, or written in by hand) is
         stamped once with who its room answers now, never read from the conf again: a later change holds it as any. A stamp
@@ -1418,8 +1417,12 @@ class Jobs:
         room (its audience as it was). A taking is judged by what it holds: one from before takings held a fingerprint is given
         its job's once, unless its stamp is of another room (then a new taking); one that holds another job's (its name set again
         with other content while no taking was kept: a rollback) is a new taking. The taking of a name the file does not hold
-        (in error is held) ends."""
+        (in error is held) ends. Each recurring script's note is left as its own run leaves it (noted): a deploy changes the code
+        every note stands on, and without this the minute after it is a whole run of each at once."""
+        at, tables = jobrun.mark(self.path), dict[str, str]()
         jobs, errors = load(self.path, now=0)
+        with suppress(OSError, ValueError, LookupError, AttributeError):
+            tables = jobrun.tables(str(self.private))
         for name, job in jobs.items():
             try:
                 if not (taking := taken(self.state, name)):    # a job in the file with no taking kept (before generations): one
@@ -1439,6 +1442,8 @@ class Jobs:
                     stamp(self.state, name, job.room, self.workers.answering(job.room), taken(self.state, name))
             except OSError as e:
                 log.warning("job %s: who its room answers could not be kept: %s", name, e)
+            if name in tables and (seen := jobrun.marks(str(self.private), str(self.state), name))[0] == at:
+                noted(self.private, self.state, job, tables[name], stamped(self.state, name, job.room), taken(self.state, name), seen)
         with suppress(OSError):
             for d in (self.state / "jobs").iterdir():
                 if d.name not in {*jobs, *errors} and "(file)" not in errors and d.is_dir():
@@ -1463,7 +1468,8 @@ class Jobs:
         wakes and clock (how often and how long). Where and how the run's words go is read from the run alone (its room,
         made_of, deliver_of); None when the name left the file or is another kind's or room's now, or when its taking holds other
         content than the file's job (edited in place since it was taken: no run is handed new content under an earlier taking)."""
-        job = self.jobs().get(name := str(run["job"]))        # the file first, then its taking: a new taking is kept before
+        name, table = str(run["job"]), self.scripts() if run["kind"] == "script" else self.jobs()    # the file first, then its taking: a new taking
+        job = table.get(name)                                                                       # is kept before
         if job is None or (job.kind, job.room) != (run["kind"], run["room"]) or held(self.state, name) not in ("", fingerprint(job)):
             return None                                 # its job is in the file; its taking holds other content: edited in place
         return job if (gen := generation_of(run)) is None or gen and taken(self.state, name) == gen else None
@@ -1882,7 +1888,7 @@ class Jobs:
             else:
                 ids, delivery = posted, "delivered" if posted else "undelivered: the room could not be posted to"
         else:
-            result, delivery = "nothing", "silent (no output)"
+            result, delivery = "nothing", jobrun.QUIET
         self.ledger.job_run_set(run_id, result=result, delivery=delivery, message_ids=",".join(ids))
         log.info("job %s: run %d %s, %s", name, run_id, result, delivery)
         return {"ok": True, "run": run_id, "result": result, "delivery": delivery, "message_ids": ids}
@@ -1942,18 +1948,18 @@ class Jobs:
         machine = [n for n, c in self.room_confs.items() if c.get("role") == "machine" and n in self.channels]
         return (machine or [self.ops_room if self.ops_room in self.channels else room])[0]
 
-    def streak(self, name: str, gen: str | None, run_id: int, result: str) -> list[dict[str, Any]]:
-        """The job's failed runs just before run `run_id` with `result`, alerted by one post, newest first (J2): its ended
-        runs of the same taking of the name (`gen`; none for a run of no taking) read back a page at a time as far as it goes,
-        a stopped one skipped, until one differs. Rows are the only state, so it holds across a restart."""
+    def streak(self, name: str, gen: str | None, run_id: int, result: str = "") -> list[dict[str, Any]]:
+        """The job's failed runs just before run `run_id` with `result` ("": the newest one's own), alerted by one post, newest first (J2): the
+        ended runs of its own taking of the name (`gen`; none for a run of no taking), a stopped one passed over, until one differs. Read only as
+        far as that (paged), so a good run after a good one looks at the last few and never at all its job ran; rows are the only state, so it
+        holds across a restart."""
         out: list[dict[str, Any]] = []
-        for r in paged(self.ledger.job_runs, job=name, **by_taking(gen)) if gen != "" else ():
-            if int(r["id"]) >= run_id or not r["ended"] or r["result"] == "stopped":
-                continue
-            if not (r["result"] == result and r["delivery"] == "alert" and r["message_ids"] and failure(r)) or \
+        for r in ended(paged(self.ledger.job_runs, job=name, before=run_id, **by_taking(gen))) if gen != "" else ():
+            if not (failure(r) and r["delivery"] == "alert" and r["message_ids"] and r["result"] == (result or r["result"])) or \
                     out and r["message_ids"] != out[0]["message_ids"]:
                 break
             out.append(r)
+            result = str(r["result"])
         return out
 
     async def edit(self, run_id: int, rows: list[dict[str, Any]], text: str, what: str = "streak edit", room: str = "") -> bool:
@@ -2007,9 +2013,7 @@ class Jobs:
         if job is None or job.when == "at":
             return False
         gen = generation_of(self.ledger.job_run_get(run_id))
-        prev = next((r for r in self.ledger.job_runs(job=job.name, limit=500, **by_taking(gen)) if int(r["id"]) < run_id and r["ended"]
-                     and r["result"] != "stopped"), None)
-        if prev is not None and (rows := self.streak(job.name, gen, run_id, str(prev["result"]))):
+        if rows := self.streak(job.name, gen, run_id):
             run = self.ledger.job_run_get(run_id) or {}
             t = [self.hhmm(float(x), str(run.get("room") or "")) for x in (float(run.get("ended") or time.time()), rows[-1]["ended"],
                                                                           rows[0]["ended"])]
@@ -2190,6 +2194,8 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(name)s %(message)s")
     if len(a) == 2 and a[0] == "run":
         return run(a[1], private_dir(), state_dir())
+    if len(a) == 5 and a[0] == "over":          # jobrun.light's, in this same process
+        return over(state_dir(), a[1], int(a[2]), a[3], float(a[4]))
     print("usage: python -m yerk_ai.jobs run NAME (the units' own step)", file=sys.stderr)
     return 2
 

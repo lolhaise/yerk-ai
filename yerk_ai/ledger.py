@@ -33,9 +33,12 @@ import re
 import sqlite3
 import threading
 import time
+from itertools import islice, takewhile
 from pathlib import Path
 from types import EllipsisType
 from typing import Any, Callable
+
+from .jobrun import QUIET
 
 COLUMNS = ("room", "account", "config_dir", "session_id", "started", "first_visible", "ended",
            "outcome", "failure", "action", "output_chars", "models", "fallback_model", "accepted", "inbound",
@@ -137,6 +140,12 @@ CREATE TABLE IF NOT EXISTS problems (
 # the comma-joined id columns and the key column of their table: every write of one also writes its rows
 LINKED = {("turns", "inbound"): "id", ("inbound", "reply_ids"): "message_id", ("outbound", "inbound"): "id",
           ("deliveries", "inbound"): "key", ("job_runs", "message_ids"): "id", ("texting", "inbound"): "id"}
+# the few runs a question is about (not a check's silence, told to a room, or still going) among the thousands of quiet ones, each by its job: with
+# none of these a question no row answers read every run the job ever had, a page of the disk each, with the ledger's lock held (17 s on the
+# event loop, 2026-12-25). A query is served only by naming the same condition word for word
+LOUD = f"delivery != '{QUIET}'"
+RUN_INDEXES = {"job_runs_loud": f"(job, delivery) WHERE {LOUD}", "job_runs_told": "(job, told) WHERE told IS NOT NULL",
+               "job_runs_going": "(job) WHERE ended IS NULL"}
 INDEXES = """CREATE INDEX IF NOT EXISTS inbound_room_received ON inbound (room, received);
 CREATE INDEX IF NOT EXISTS inbound_channel_created ON inbound (channel, created, received);
 CREATE INDEX IF NOT EXISTS inbound_state ON inbound (state);
@@ -896,6 +905,16 @@ class Ledger:
         return self._select("SELECT * FROM problems WHERE id <= ? AND first = (SELECT first FROM problems WHERE id = ?) ORDER BY id", (rid, rid))
 
     # job runs (jobs.py): one row per fire of a scheduled job
+    def index_runs(self) -> None:
+        """RUN_INDEXES made where they are missing, once, at a daemon's start, and by no migration: the release before opens the ledger as it did. The
+        table is read through first: an index is made with the ledger held, and a run that waits 5 s for it is lost."""
+        have = {r["name"] for r in self._select("SELECT name FROM sqlite_master WHERE type = 'index'", ())}
+        if missing := {k: v for k, v in RUN_INDEXES.items() if k not in have}:
+            self._select("SELECT max(length(delivery)) FROM job_runs", ())
+            with self.lock:
+                for name, of in missing.items():
+                    self.db.execute(f"CREATE INDEX IF NOT EXISTS {name} ON job_runs {of}")
+
     def job_run_add(self, **row: Any) -> int:
         known(row, JOB_RUNS, "job_runs")
         return self._insert("job_runs", row)
@@ -1003,21 +1022,33 @@ class Ledger:
                  delivery: str | None = None, before: int = 0, generation: str | None | EllipsisType = ...) -> list[dict[str, Any]]:
         """The newest runs (of one job when named); `undelivered`: runs whose delivery waits on a daemon; `unended`: no end yet;
         `delivery`: runs whose delivery reads exactly that; `before`: runs with a lower id (a page after the one read, jobs.paged);
-        `generation`: runs of that one taking of the name alone (None: the runs from before takings were kept, among themselves)."""
-        sql, args = "SELECT * FROM job_runs WHERE 1", tuple[Any, ...]()
+        `generation`: runs of that one taking of the name alone (None: the runs from before takings were kept, among themselves); with
+        `before`, a run of that taking, the read ends at the first run of another: a taking's stand together but for one of none ("")."""
+        sql, args = "", tuple[Any, ...]()
         if job:
             sql, args = sql + " AND job = ?", (*args, job)
-        if generation is not ...:
+        if generation is not ... and not before:
             sql, args = sql + " AND generation IS ?", (*args, generation)
         if before:
             sql, args = sql + " AND id < ?", (*args, before)
         if delivery is not None:
-            sql, args = sql + " AND delivery = ?", (*args, delivery)
+            sql, args = sql + " AND delivery = ?" + f" AND {LOUD}" * (delivery != QUIET), (*args, delivery)
         if undelivered:
-            sql = sql + " AND delivery LIKE 'undelivered:%'"
+            sql = sql + f" AND delivery LIKE 'undelivered:%' AND {LOUD}"
         if unended:
             sql = sql + " AND ended IS NULL"
-        return self._select(sql + " ORDER BY id DESC LIMIT ?", (*args, limit))
+        if not job and (undelivered or unended or delivery is not None):       # of every job: the ids off the index first, never the whole table
+            sql = f" AND id IN (SELECT id FROM job_runs WHERE 1{sql})"
+        sql = "SELECT * FROM job_runs WHERE 1" + sql
+        if generation is ... or not before:
+            return self._select(sql + " ORDER BY id DESC LIMIT ?", (*args, limit))
+        with self.lock:
+            cur = self.db.execute(sql + " ORDER BY id DESC", args)
+            at = (names := [d[0] for d in cur.description]).index("generation")
+            own = (r for r in takewhile(lambda r: r[at] in (generation, ""), cur) if r[at] == generation)
+            rows = [dict(zip(names, r)) for r in islice(own, limit)]
+            cur.close()
+        return rows
 
     # outbound and holds
     def outbound(self, **row: Any) -> int:
@@ -1073,7 +1104,7 @@ class Ledger:
     def job_takings(self, job: str, delivery: str) -> list[str | None]:
         """The takings of job `job` (generations; None for its runs from before takings were kept) that have runs whose delivery
         reads `delivery`, newest first: which of a watch's queues hold findings (jobs.Jobs.release), never a run of them."""
-        return [r["generation"] for r in self._select("SELECT generation FROM job_runs WHERE job = ? AND delivery = ? "
+        return [r["generation"] for r in self._select(f"SELECT generation FROM job_runs WHERE job = ? AND delivery = ? AND {LOUD} "
                                                       "GROUP BY generation ORDER BY MAX(id) DESC", (job, delivery))]
 
     def delivered_for(self, message_id: str) -> list[str]:

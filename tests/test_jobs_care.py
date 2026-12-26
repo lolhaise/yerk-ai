@@ -719,17 +719,18 @@ def test_failing_counts_any_failing_results_from_the_newest_skipping_a_stop_and_
     assert jobs.failing([]) is None and jobs.failing([{"id": 1, "kind": "script", "ended": None, "result": None}]) is None
 
 
-def test_failing_reads_back_as_far_as_the_failures_go_a_page_at_a_time_and_a_good_newest_costs_one_page(tmp_path):
+def test_failing_reads_back_as_far_as_the_failures_go_a_longer_page_at_a_time_and_a_good_newest_costs_four_rows(tmp_path):
     from yerk_ai.ledger import Ledger
     led = Ledger(tmp_path / "ledger.sqlite")
     ends = plant(led, "flaky", ["nothing", *["exit 3"] * 600])
     plant(led, "fine", [*["exit 3"] * 600, "nothing"])
     read = Spy(led.job_runs)
     assert jobs.failing(jobs.paged(read, job="flaky")) == (600, ends[1], ends[-1])
-    first = led.job_runs(job="flaky", limit=jobs.PAGE)[-1]["id"]
-    assert read.calls == [{"job": "flaky", "limit": 500}, {"job": "flaky", "limit": 500, "before": first}]
+    at = [r["id"] for r in led.job_runs(job="flaky", limit=601)]
+    assert read.calls == [{"job": "flaky", "limit": 4}, {"job": "flaky", "limit": 32, "before": at[3]}, {"job": "flaky", "limit": 256, "before": at[35]},
+                          {"job": "flaky", "limit": 500, "before": at[291]}]
     read.calls.clear()
-    assert jobs.failing(jobs.paged(read, job="fine")) is None and read.calls == [{"job": "fine", "limit": 500}]
+    assert jobs.failing(jobs.paged(read, job="fine")) is None and read.calls == [{"job": "fine", "limit": 4}]
 
 
 SAT = float(calendar.timegm((2026, 11, 28, 4, 40, 0)))      # Sat Nov 28, 04:40 in the zone the tests pin: the doctor's hour
@@ -852,19 +853,18 @@ def test_the_501st_equal_failure_counts_from_the_first_past_a_page(setup, tmp_pa
     assert ops.edits == [("ops", "n9", f"{FAILED}\n501 times since Nov 27 15:38, last 00:14")] and ops.notified == []
 
 
-def test_a_good_run_reads_the_ledger_as_it_did_and_after_600_failures_reads_on_for_the_whole_count(setup, tmp_path):
+def test_a_good_run_reads_four_rows_and_after_600_failures_reads_on_for_the_whole_count(setup, tmp_path):
     ops = Edits()
     j, *_ = care(setup, tmp_path, FLAKY, ops=ops)
     ended_at(j, "flaky", 0, 1800)
     j.ledger.job_runs = read = Spy(j.ledger.job_runs)
-    ended_at(j, "flaky", 0, 1200)                                        # no failure before it: the calls it made before
-    assert read.calls == [{"job": "flaky", "limit": 500}, {"job": "flaky", "limit": 500}] and ops.edits == []
+    good = ended_at(j, "flaky", 0, 1200)                                 # no failure before it: one look at the last few runs, and no more
+    assert read.calls == [{"job": "flaky", "limit": 4, "before": good["id"]}] and ops.edits == []
     ends = plant(j.ledger, "flaky", ["exit 3"] * 600, start=time.time() - 1000, step=1, delivery="alert", message_ids="n4")
     read.calls.clear()
     good = ended_at(j, "flaky", 0, 60)
-    oldest = j.ledger.job_runs.read(job="flaky", limit=500)[-1]["id"]
-    assert read.calls == [{"job": "flaky", "limit": 500}, {"job": "flaky", "limit": 500},
-                          {"job": "flaky", "limit": 500, "before": oldest}]
+    at = [r["id"] for r in j.ledger.job_runs.read(job="flaky", limit=601)]           # its own first, then the 600, newest first
+    assert read.calls == [{"job": "flaky", "limit": n, "before": at[k]} for n, k in ((4, 0), (32, 4), (256, 36), (500, 292))]
     assert ops.edits == [("ops", "n4", f"{W.DONE} job flaky is ok again at {clock(good, 'UTC')}; it failed 600 times since "
                                        f"{clock({'ended': ends[0]}, 'UTC')}, last {clock({'ended': ends[-1]}, 'UTC')}")]
 
