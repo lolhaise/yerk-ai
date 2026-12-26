@@ -401,6 +401,36 @@ def test_the_doctor_names_each_room_owed_more_than_a_message_carries_and_how_man
     assert room.back()[0] and finding(inst) == [f"{words.WORKING} {waits}"]                    # gone back: it waits for a word too
 
 
+def test_the_doctor_says_what_a_room_is_owed_of_its_rule_files_beside_the_lessons_and_neither_alone_reads_as_none(env):
+    """A room owed 29,000 characters of its own rulebook and no lesson read \"0 lessons\" (2026-12-26)."""
+    inst = Install(env)
+    talking(inst)
+    book = context.layer_dir(inst.private, rooms(inst.private)[ROOM]) / str(rooms(inst.private)[ROOM]["rulebook"])
+    lines = [f"- rule {i}: count again from the other end, and write both counts down before tray {i} goes in." for i in range(300)]
+    book.write_text(book.read_text().rstrip() + "\n" + "\n".join(lines) + "\n")
+    files = len("\n".join(f"new in {book.name}: {x.removeprefix('- ')}" for x in lines))
+    assert files > 29_000 and finding(inst) == [f"{words.WORKING} {words.OWED.format(rooms=f'{ROOM} {files:,} characters of its rule files')}"]
+    inst.change((3,))
+    assert finding(inst) == [f"{words.WORKING} {words.OWED.format(rooms=f'{ROOM} 1 lesson and {files:,} characters of its rule files')}"]
+
+
+def test_the_doctor_leaves_out_a_room_nobody_has_written_in_for_14_days(env):
+    """Its next messages bring it all; a report or a note Yerk itself told it meanwhile is nobody writing."""
+    inst = Install(env)
+    talking(inst)
+    inst.change(range(8))
+    named, now = [f"{words.WORKING} {words.OWED.format(rooms=f'{ROOM} 8 lessons')}"], time.time()
+    for row in inst.y.ledger._select("SELECT message_id FROM inbound WHERE room = ?", (ROOM,)):
+        inst.y.ledger.inbound_set(row["message_id"], received=now - 14 * 86400 + 60)
+    assert finding(inst) == named
+    for row in inst.y.ledger._select("SELECT message_id FROM inbound WHERE room = ?", (ROOM,)):
+        inst.y.ledger.inbound_set(row["message_id"], received=now - 14 * 86400 - 1)
+    inst.y.ledger.inbound_add("relay-1", ROOM, "worker", "yerk", 9)
+    assert finding(inst) == []
+    inst.y.ledger.inbound_add("m-9", ROOM, "console", "owner", 9)                              # and a word there brings it back
+    assert finding(inst) == named
+
+
 def test_the_command_says_how_many_changed_lessons_the_room_is_owed(env, monkeypatch, capsys):
     inst = Install(env)
     room = talking(inst)

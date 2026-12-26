@@ -23,7 +23,7 @@ from . import shape as rule_shape                      # the check named "rule s
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
 from .config import REPO, ROOM_KEYS, OverrideUnread, budgets, filled, flag, kept_json, load_toml, override_kept, room_defaults, room_id, rooms, uncapped, write_private
-from .context import NONE, TOPICAL, attachments_dir, carries, chars, layer_dir, moved as way_back, owed, session_start
+from .context import NONE, TOPICAL, attachments_dir, carries, chars, layer_dir, moved as way_back, owed_each, session_start
 from .engine import SessionTable
 from .ledger import Ledger
 from .mentions import Builder
@@ -36,6 +36,7 @@ RED, ORANGE, SUNDAY = words.NOT_DONE, words.WORKING, 6  # a finding's severity, 
 INDEX = "`systemctl --user restart yerk-index`"         # what a stale, re-scoped, failed or behind index wants
 CGROUP, STUCK = Path("/sys/fs/cgroup"), 3               # where a process's memory cap is read; backfill pauses in a row that are a finding
 PROBLEMS = 5                                            # workers' problems listed, each a line; the rest a count (worker_problems)
+UNWRITTEN = 14 * DAY                                    # a room nobody wrote in for so long is not said to be owed: its next messages bring it all
 # Secret-shaped text in memory (claim 4): the key shapes tests/test_scrub.py knows, then one-time codes and password or
 # token lines. Said by file:line and kind, never the value; `yerk doctor --scrub` swaps each value (group v, else the whole
 # match) for MARK, which no shape matches, and the owner rotates (a key in a log is already out). A one-time code is its own
@@ -618,10 +619,14 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
 
     def starts() -> None:           # a room owed more than a message tells it: a correction that never reached it (2026-12-25)
         most, table = carries(budgets(conf)), SessionTable(state / "sessions.json").load()
-        rows = [(n, c, *owed(state / "rooms" / n, str((table.get(n) or {}).get("session_id") or ""), private, c, m.root / memory.RULES, n))
+        rows = [(n, c, *owed_each(state / "rooms" / n, str((table.get(n) or {}).get("session_id") or ""), private, c, m.root / memory.RULES, n))
                 for n, c in rooms(private).items()]
-        said = [words.OWED_ROOM.format(room=n, n=k, s="s" * (k != 1)) + (
-            words.OWED_WAITS.format(room=n) if not flag(c.get("freshen", True)) or way_back(state, n).get("back") else "") for n, c, k, size in rows if size > most]
+        if not (rows := [r for r in rows if r[3] > most]):
+            return
+        with closing(Ledger(state / "ledger.sqlite")) as ledger:
+            said = [words.owed_room(n, lessons, own) + (
+                words.OWED_WAITS.format(room=n) if not flag(c.get("freshen", True)) or way_back(state, n).get("back") else "")
+                for n, c, lessons, _, own in rows if (ledger.last_received(n) or 0) > now - UNWRITTEN]
         found.extend([f"{ORANGE} {words.OWED.format(rooms=', '.join(said))}"] if said else [])
 
     def timers() -> None:           # a timer in units/ the box never installed (yerk-curate.timer, 2026-10-24) or turned off

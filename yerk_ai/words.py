@@ -2083,8 +2083,15 @@ SWEPT_NOTE = ("# What the nightly sweep took\n\nThe sweep of {at} moved these ou
 NEVER_SWEPT = "A folder under work/ with a file named KEEP is never swept."   # RETENTION.md's last line, in a swept room's work/
 DOCTOR_OK, DOCTOR, NO_RUN = "doctor: clean", "doctor: {n} found, {first}", "no run in 24h"  # the daily check (doctor.py)
 OWED = ("rooms owed more changed rules than one message carries: {rooms}; each takes today's start at its next compaction, one that waits only "
-        "when you say so")      # one line for all, each OWED_ROOM, one kept out (its `freshen` key, a way back taken) with OWED_WAITS
-OWED_ROOM, OWED_WAITS = "{room} {n} lesson{s}", " (waits for `yerk room freshen {room}`)"
+        "when you say so")      # one line for all, each owed_room, one kept out (its `freshen` key, a way back taken) with OWED_WAITS
+OWED_LESSONS, OWED_FILES, OWED_WAITS = "{n} lesson{s}", "{n:,} characters of its rule files", " (waits for `yerk room freshen {room}`)"
+
+
+def owed_room(room: str, lessons: int, files: int) -> str:
+    """One room of OWED with what it is owed of either kind, a kind it is owed nothing of left out."""
+    return f"{room} " + " and ".join([OWED_LESSONS.format(n=lessons, s="s" * (lessons != 1))] * bool(lessons) + [OWED_FILES.format(n=files)] * bool(files))
+
+
 DOCTOR_NOT_YET = "doctor: not run yet, runs each night"     # no full run ever (a new install's first start): not a fault
 # its secret scan (doctor.leaks): a key, a password or a token in a file is out, so it is changed; a one-time code works once
 SECRET_LINES = "secret-shaped lines: {n} in {files}, first {first} ({kind}); `yerk doctor --scrub`, then rotate the key"
