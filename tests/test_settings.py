@@ -90,7 +90,7 @@ def config_get(tmp_path, capsys):
     return capsys.readouterr().out.splitlines()
 
 
-def test_the_switch_waits_for_the_turn_to_end_then_the_same_session_resumes_on_the_new_model(y, tmp_path):
+def test_the_switch_waits_for_the_turn_to_end_then_the_same_session_resumes_on_the_new_model(y, tmp_path, end_turn):
     chan = Chan()
     room = y.add_room(ROOM, chan)
     say(y, room, "1", "SLOW hello")
@@ -98,6 +98,7 @@ def test_the_switch_waits_for_the_turn_to_end_then_the_same_session_resumes_on_t
     first = room.rp
     assert ask(y, "sonnet", "low") == {"ok": True, "line": "next reply: Sonnet 5.6, low thinking"}
     assert room.rp is first and first.alive() and first.spec.model == "claude-fable-5-1"    # never mid-turn
+    end_turn()
     wait_idle(room)
     assert room.rp is None and not first.alive() and chan.replies == ["echo: SLOW hello"]   # closed at its end
     say(y, room, "2", "and now?")
@@ -339,7 +340,7 @@ def test_model_command_splits_an_account_from_a_model_and_only_its_default_clear
     assert asyncio.run(y.tool_settings("example-quiet", "", "", "2")) == {"ok": False, "line": words.OWNER_ONLY}   # not an owner room
 
 
-def test_an_account_switch_lands_between_turns_and_its_line_says_what_the_next_message_does(y, tmp_path, monkeypatch):
+def test_an_account_switch_lands_between_turns_and_its_line_says_what_the_next_message_does(y, tmp_path, monkeypatch, end_turn):
     y.accounts.append(Account("two", tmp_path / "cfg2"))
     chan = Chan()
     room = y.add_room(ROOM, chan)
@@ -352,6 +353,7 @@ def test_an_account_switch_lands_between_turns_and_its_line_says_what_the_next_m
     y.learn_transcript(ROOM, {"session_id": first.session_id, "transcript_path": str(t)})   # the hooks named it
     assert ask(y, account="two")["line"] == f"next reply: Fable 5.1, default thinking, on account two\n{words.CARRIED}"
     assert room.rp is first and first.alive() and first.account.name == "one"                # never mid-turn
+    end_turn()
     wait_idle(room)
     assert room.rp is None and chan.replies == ["echo: SLOW hello"]                       # closed at its end
     say(y, room, "2", "and now?")

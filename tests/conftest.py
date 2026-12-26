@@ -66,6 +66,16 @@ def rooms_over(monkeypatch):
     assert not (left := sorted(t.name for t in mine if t.is_alive())), f"left running by the test: {', '.join(left)}"
 
 
+@pytest.fixture
+def end_turn(tmp_path, monkeypatch):
+    """A turn whose line says SLOW stays open in the stand-in for Claude Code until the test calls this (FAKE_CLAUDE_SLOW): what is done
+    while the turn runs has all the time it takes, and nobody waits out a clock. Every SLOW turn after that ends at once."""
+    f = tmp_path / "turn-ends"
+    monkeypatch.setenv("FAKE_CLAUDE_SLOW", str(f))
+    yield f.touch
+    f.touch()                                            # a failed test's turn ends too, before rooms_over waits for it
+
+
 @pytest.fixture(autouse=True)
 def timers_enabled(monkeypatch):
     monkeypatch.setattr(doctor, "systemctl", lambda *a, **k: subprocess.CompletedProcess(a, 0, "enabled\n" * (len(a) - 1), ""))

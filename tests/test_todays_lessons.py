@@ -208,9 +208,9 @@ def test_the_two_roads_hand_the_next_turn_the_same_but_for_the_start(env, monkey
         room = talking(inst, chan := Chan())
         room.pack = lambda: "[recall pack] a made-up commitment"
         inst.change(range(8))
-        compacts(inst, room, "2", "SLOW said while the copy compacts")
+        compacts(inst, room, "2", "said before the copy compacts")
         assert len(moves(inst.y)) == (road != "kept")
-        say(inst.y, room, "3", "SLOW and the room goes on")
+        say(inst.y, room, "3", "and the room goes on")
         wait_idle(room)
         row = SessionTable(inst.state / "sessions.json").get(ROOM)
         ids = {bound_of(inst.state): "ID", str(tmp): "TMP"}

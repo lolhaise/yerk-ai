@@ -56,7 +56,8 @@ message and a success result echoing the text. Variations:
   status compacting, FAKE_CLAUDE_COMPACT_SLOW seconds, status null (compact_result success), a compact_boundary (trigger
   auto, post_tokens FAKE_CLAUDE_POST, else 20000)
 - a line containing SLOW: waits up to 1.5 s for another line; if one comes, it is replayed and
-  answered in the same result (a fold); a control request meanwhile is answered and the wait goes on
+  answered in the same result (a fold); a control request meanwhile is answered and the wait goes on. FAKE_CLAUDE_SLOW=<a file>:
+  no clock ends the wait but that file, there once the test has done what it does while the turn runs (20 s at most)
 - a line containing HOLD_OPEN: the turn stays open until another line comes, however late, and that line is replayed and
   answered in the same result (a fold on the line's arrival, never on a clock); a control request meanwhile is answered and
   the turn stays open
@@ -603,9 +604,14 @@ while True:
     if text.strip().startswith("/fast"):
         fast_command(text)
         continue
-    slow = time.monotonic() + 1.5
-    while "SLOW" in text and stdin.waits(slow - time.monotonic()) and (more := stdin.readline()):
-        if (extra := json.loads(more)).get("type") == "control_request":     # a side question or a size, mid-turn
+    told = os.environ.get("FAKE_CLAUDE_SLOW")
+    slow = time.monotonic() + (20 if told else 1.5)
+    while "SLOW" in text and not (told and os.path.exists(told)):
+        if not stdin.waits(0.02 if told else slow - time.monotonic()):
+            if stdin.over or time.monotonic() >= slow:
+                break
+            continue
+        if (extra := json.loads(more := stdin.readline())).get("type") == "control_request":     # a side question or a size, mid-turn
             control(more, extra)
             continue
         replay(extra)

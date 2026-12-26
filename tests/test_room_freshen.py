@@ -292,11 +292,12 @@ def test_a_quiet_room_copies_at_once_whatever_its_size(y, tmp_path):
     assert len(forks(tmp_path)) == 1
 
 
-def test_a_busy_room_copies_as_its_turn_ends(y, tmp_path):
+def test_a_busy_room_copies_as_its_turn_ends(y, tmp_path, end_turn):
     room = old_room(y, tmp_path)
     say(y, room, "2", "SLOW a turn that runs")
     until(lambda: room.reading)
     assert room.freshen() == (True, LATER) and room.fork is None and not forks(tmp_path)
+    end_turn()
     until(lambda: moves(y))
     assert len(forks(tmp_path)) == 1
 
@@ -410,14 +411,15 @@ def test_a_marked_room_whose_session_began_without_a_pack_goes_on_on_todays_star
     room.rp.close()
 
 
-def test_a_message_that_waits_as_the_copy_is_done_runs_right_after_on_todays_start(y, tmp_path, gate):
+def test_a_message_that_waits_as_the_copy_is_done_runs_right_after_on_todays_start(y, tmp_path, gate, end_turn):
     room = old_room(y, tmp_path, chan := Chan())
     assert room.freshen()[0]
     say(y, room, "2", "SLOW a turn while it compacts")
     until(lambda: room.reading)
     room.submit(Inbound("p", "person", "a person's, waiting its turn"))         # never folded into the owner's turn: it waits
     gate.set()
-    until(lambda: room.ready is not None or moves(y))                           # compacted while the turn ran: taken as it ends
+    until(lambda: room.ready is not None)                                       # compacted while the turn runs: taken as it ends
+    end_turn()
     until(lambda: len(chan.replies) == 3)
     wait_idle(room)
     moved = record(tmp_path)
@@ -481,12 +483,14 @@ def test_new_while_the_mark_stands_removes_it_and_ends_a_way_back_taken(y, tmp_p
     room.rp.close()
 
 
-def test_the_first_message_after_a_move_is_tail_recap_pack_text(y, tmp_path, gate):
+def test_the_first_message_after_a_move_is_tail_recap_pack_text(y, tmp_path, gate, end_turn):
     room = old_room(y, tmp_path, chan := Chan())
     assert room.freshen()[0]
     say(y, room, "2", "SLOW said while it compacted")
     until(lambda: room.reading)
     gate.set()
+    until(lambda: room.ready is not None)
+    end_turn()
     until(lambda: moves(y))
     wait_idle(room)
     tail = json.loads((folder(tmp_path) / "copy-tail").read_text())
@@ -730,7 +734,7 @@ def test_pair_the_binding_and_the_copys_first_process(y, tmp_path):
 
 
 @pytest.mark.parametrize("road", ["idle", "a turn's end"])
-def test_a_failed_write_of_the_way_back_takes_the_copy_as_ever_and_posts_nothing(y, tmp_path, gate, monkeypatch, road):
+def test_a_failed_write_of_the_way_back_takes_the_copy_as_ever_and_posts_nothing(y, tmp_path, gate, monkeypatch, end_turn, road):
     room = old_room(y, tmp_path, chan := Chan())
     old = room.rp.session_id
     done = write_fails(monkeypatch, "moved.json")
@@ -739,6 +743,9 @@ def test_a_failed_write_of_the_way_back_takes_the_copy_as_ever_and_posts_nothing
         say(y, room, "2", "SLOW a turn while the copy compacts")
         until(lambda: room.reading)
     gate.set()
+    if road != "idle":
+        until(lambda: room.ready is not None)
+        end_turn()
     until(lambda: done and bound(tmp_path) != old)
     settled(room)
     until(lambda: room.rp is not None and room.rp.session_id == bound(tmp_path))
@@ -798,7 +805,7 @@ def test_the_maps_start_line_says_the_move_its_way_back_and_its_last_day():
     assert context.built_line(k, timezone.utc, {**rec, "stands": False}, ROOM) == plain == context.built_line(k, timezone.utc, {}, ROOM)
 
 
-def test_a_tail_owed_to_the_old_session_rides_ahead_of_the_new_one_and_waits_for_the_way_back(y, tmp_path, gate):
+def test_a_tail_owed_to_the_old_session_rides_ahead_of_the_new_one_and_waits_for_the_way_back(y, tmp_path, gate, end_turn):
     room = old_room(y, tmp_path, chan := Chan())
     old = room.rp.session_id
     owed = f"{TAIL_HEAD}\n\n[2026-01-01 00:00:00] owner: OWED-LINE\n[2026-01-01 00:00:01] the room: owed reply"
@@ -807,6 +814,8 @@ def test_a_tail_owed_to_the_old_session_rides_ahead_of_the_new_one_and_waits_for
     until(lambda: room.reading)                                     # written: a tail owed to the old session now waits beside
     (folder(tmp_path) / "copy-tail").write_text(json.dumps({"session_id": old, "text": owed}))   # the copy's new one
     gate.set()
+    until(lambda: room.ready is not None)
+    end_turn()
     until(lambda: moves(y))
     wait_idle(room)
     tail = json.loads((folder(tmp_path) / "copy-tail").read_text())["text"]
@@ -930,12 +939,14 @@ def test_back_counts_the_turns_after_a_new_that_came_before_any_message(y, tmp_p
     assert room.back() == (True, words.BACK_DONE.format(n=3))
 
 
-def test_back_never_counts_a_turn_that_began_before_the_move(y, tmp_path, gate):
+def test_back_never_counts_a_turn_that_began_before_the_move(y, tmp_path, gate, end_turn):
     room = old_room(y, tmp_path)
     assert room.freshen()[0]
     say(y, room, "2", "SLOW began before the move, ended after it")
     until(lambda: room.reading)
     gate.set()
+    until(lambda: room.ready is not None)
+    end_turn()
     until(lambda: moves(y))
     wait_idle(room)
     at = record(tmp_path)["at"]

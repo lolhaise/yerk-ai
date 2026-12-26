@@ -109,7 +109,7 @@ def test_the_discord_marks_go_on_its_own_messages_alone(tmp_path):
     assert client.chans[ROOM_CH].reactions == [(5, "+", dmod.TAKEN), (6, "+", dmod.WAIT), (6, "-", dmod.WAIT)] and dmod.TAKEN != ACK
 
 
-def test_a_message_queued_behind_a_turn_is_marked_waiting_until_its_own_turn_writes_it(env):  # noqa: F811
+def test_a_message_queued_behind_a_turn_is_marked_waiting_until_its_own_turn_writes_it(env, end_turn):  # noqa: F811
     """T2: queued while another's turn runs: waiting at once, unwait as its own turn writes it, never a mark on the harness's."""
     make, ledger, _ = env
     chan = Marked()
@@ -119,6 +119,7 @@ def test_a_message_queued_behind_a_turn_is_marked_waiting_until_its_own_turn_wri
     assert sent_by(room, ledger, "2", "beta", "second") == "queued"
     assert sent_by(room, ledger, "3", HARNESS, "a note", alone=True) == "queued"
     assert chan.marks == [("waiting", "2")]
+    end_turn()
     wait_idle(room)
     assert chan.marks == [("waiting", "2"), ("unwait", "2")] and not room.waited
     assert [ids for _, ids in chan.replies] == [["1"], ["2"], ["3"]]
@@ -366,7 +367,7 @@ def test_the_owner_s_fold_into_a_person_s_turn_alone_says_what_that_turn_cannot_
         assert fold.sent.split("\n\n")[0].endswith("]") and fold.sent.endswith("\n\nthe follow-up")
 
 
-def test_a_session_made_for_others_takes_nothing_in_not_even_the_owner_s(env):  # noqa: F811
+def test_a_session_made_for_others_takes_nothing_in_not_even_the_owner_s(env, end_turn):  # noqa: F811
     """T12: a person's turn running on a session made for whom the room answered then: once the room answers others, the
     owner's message waits for its own turn too, never written into that session."""
     make, ledger, _ = env
@@ -380,6 +381,7 @@ def test_a_session_made_for_others_takes_nothing_in_not_even_the_owner_s(env):  
     room.conf["privacy"] = "family"                    # who the room answers changed under the running turn
     assert sent_by(room, ledger, "4", "owner", "and the owner's next line") == "queued"
     room.conf.pop("privacy")
+    end_turn()
     wait_idle(room)
     room.rp.close()
 

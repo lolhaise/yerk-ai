@@ -1,6 +1,6 @@
 """Checks how yerkd reports on itself: the status socket and the card, the watchdog beat and its stall
 rows, the morning diff. /proc and systemd are faked where it matters; the stall is a real event loop held
-for 3 s in a test daemon on a temp state folder with no channel adapter attached. Layer 7, run 1."""
+past its limit in a test daemon on a temp state folder with no channel adapter attached. Layer 7, run 1."""
 import asyncio
 import json
 import logging
@@ -940,36 +940,43 @@ def test_the_beat_says_ready_and_beats_through_systemds_socket_only_with_a_watch
     shutil.rmtree(folder)
 
 
-def test_a_loop_held_3_s_stops_the_beat_and_leaves_a_stall_row_a_dump_and_a_red_line(tmp_path):
+def test_a_loop_held_past_the_limit_stops_the_beat_and_leaves_a_stall_row_a_dump_and_a_red_line(tmp_path):
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)                        # a test daemon: no channel adapter attached
     sent = []
     y.beat.send = lambda m: sent.append((time.monotonic(), m)) or True
     y.beat.watchdog = True
+    assert (y.beat.limit, y.beat.every) == (2.0, 1.0)
+    y.beat.limit, y.beat.every = 1.0, 0.3                       # shorter here
     held = {}
+
+    async def beats_since(t):
+        end = time.monotonic() + 20
+        while not any(m == "WATCHDOG=1" and at > t for at, m in sent):
+            assert time.monotonic() < end, "no beat while the loop answers"
+            await asyncio.sleep(0.02)
 
     async def go():
         ticker = asyncio.create_task(y.beat.tick())
-        await asyncio.sleep(1.5)
+        await beats_since(0)
         held["from"] = time.monotonic()
-        time.sleep(3)                                           # the loop held on purpose
+        time.sleep(1.8)                                         # the loop held on purpose
         held["to"] = time.monotonic()
-        await asyncio.sleep(1.6)
+        await beats_since(held["to"])                           # its row is written before the beat after it
         ticker.cancel()
     asyncio.run(go())
     rows = y.ledger.stalls(0)
-    assert len(rows) == 1 and 2.0 < rows[0]["seconds"] <= 3.5 and rows[0]["doing"].endswith(" in go"), rows
+    assert len(rows) == 1 and 1.0 < rows[0]["seconds"] <= held["to"] - held["from"] + 0.5 and rows[0]["doing"].endswith(" in go"), rows
     dump = Path(rows[0]["dump"])
     assert dump.parent == tmp_path / "stalls" and not dump.resolve().is_relative_to(y.memory.root.resolve())
     text = dump.read_text()
-    assert "still running" in text and "time.sleep(3)" in text and "asyncio tasks:" in text and "\n  yerkd " in text
+    assert "still running" in text and "time.sleep(1.8)" in text and "asyncio tasks:" in text and "\n  yerkd " in text
     assert time.mktime(time.strptime(dump.stem, "%Y%m%d-%H%M%S")) <= rows[0]["began"] + 1
     beats = [t for t, m in sent if m == "WATCHDOG=1"]
     assert sent[0][1] == "READY=1" and len(beats) >= 2
     assert not [t for t in beats if held["from"] + 0.5 < t < held["to"]]          # no beat while the loop was held
     lines = status.card(status.collect(EXAMPLE_PRIVATE, tmp_path, y.accounts, y.cooldowns, y.ledger, units=set,
                                        timers=Timers({})))
-    assert lines[-1].startswith(f"{words.NOT_DONE} stalls today: 1, longest 2.") or \
-        lines[-1].startswith(f"{words.NOT_DONE} stalls today: 1, longest 3.")
+    assert lines[-1].startswith(f"{words.NOT_DONE} stalls today: 1, longest {words.secs(rows[0]['seconds'])}")
 
 
 def test_dumps_never_land_in_the_memory_tree():

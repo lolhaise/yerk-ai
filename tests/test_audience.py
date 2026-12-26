@@ -267,7 +267,7 @@ def joined(y, *ids):
     y.joined("her-room", [{"id": str(i), "name": f"p{i}", "day": "Jan 1", "by": "m:1"} for i in ids])
 
 
-def test_a_person_added_by_the_people_tool_meets_a_new_session_idle_or_after_the_running_turn_never_folded_in(tmp_path, monkeypatch):
+def test_a_person_added_by_the_people_tool_meets_a_new_session_idle_or_after_the_running_turn_never_folded_in(tmp_path, monkeypatch, end_turn):
     y, room, state = her_room(tmp_path, monkeypatch)
     _, got = say(room, y.ledger, "1", f"hello {CANARY}")
     wait_idle(room)
@@ -286,6 +286,7 @@ def test_a_person_added_by_the_people_tool_meets_a_new_session_idle_or_after_the
     joined(y, 41, 51)
     late, got = say(room, y.ledger, "4", "and one more", sender="person")
     assert got == "queued"                                # a person's line joins a person's turn: never folded into a session made for others
+    end_turn()
     wait_idle(room)
     assert said.sent == "SLOW a long one" and room.rp.session_id not in (first, second)
     assert late.sent == f"{AUDIENCE_RECAP}\n\nand one more" and "and one more" not in room.channel.replies[-2]
@@ -379,13 +380,13 @@ def test_the_retry_after_a_change_between_runs_carries_nothing_the_control(room_
     wait_idle(room)
     assert CANARY in room.last_reply
     conf.update(FAMILY)                           # between runs: the run's top (D7)
-    msg, got = say(room, ledger, "2", "SLOW EMPTY_TWICE go on")
+    msg, got = say(room, ledger, "2", "EMPTY_TWICE go on")
     assert got == "started"
     wait_idle(room)
     assert row(tmp_path, "r")["audience"] == audience("r", conf) and CANARY not in msg.sent
 
 
-def test_a_restart_after_a_change_inside_the_run_starts_fresh_and_the_retry_carries_no_last_reply(room_env, tmp_path, monkeypatch):
+def test_a_restart_after_a_change_inside_the_run_starts_fresh_and_the_retry_carries_no_last_reply(room_env, tmp_path, monkeypatch, end_turn):
     monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
     make_room, ledger = room_env
     conf: dict = {}
@@ -398,13 +399,14 @@ def test_a_restart_after_a_change_inside_the_run_starts_fresh_and_the_retry_carr
     assert got == "started"
     until(lambda: room.reading)
     conf.update(FAMILY)                           # the people tool during the owner's own turn
+    end_turn()
     wait_idle(room)
     r, after = row(tmp_path, "r"), said(tmp_path, "go on")[1:]      # what each process was given after the change
     assert r["session_id"] != first and r["audience"] == audience("r", conf) and len(after) == 2
     assert after[0] == after[1] == msg.sent == f"{AUDIENCE_RECAP}\n\nSLOW EMPTY_TWICE go on"   # the retry's line too
 
 
-def test_a_tail_waiting_is_never_given_to_a_session_started_after_a_change_inside_the_run(room_env, tmp_path, monkeypatch):
+def test_a_tail_waiting_is_never_given_to_a_session_started_after_a_change_inside_the_run(room_env, tmp_path, monkeypatch, end_turn):
     monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
     make_room, ledger = room_env
     conf: dict = {}
@@ -417,6 +419,7 @@ def test_a_tail_waiting_is_never_given_to_a_session_started_after_a_change_insid
     until(lambda: room.reading)
     assert SUMMARY in msg.sent
     conf.update(FAMILY)
+    end_turn()
     wait_idle(room)
     after = said(tmp_path, "go on")[1:]
     assert row(tmp_path, "r")["audience"] == audience("r", conf) and len(after) == 2
@@ -424,7 +427,7 @@ def test_a_tail_waiting_is_never_given_to_a_session_started_after_a_change_insid
     assert not any((folder / name).exists() for name in CARRY)
 
 
-def test_a_hop_after_a_change_inside_the_run_gives_the_next_accounts_session_no_tail(tmp_path, monkeypatch):
+def test_a_hop_after_a_change_inside_the_run_gives_the_next_accounts_session_no_tail(tmp_path, monkeypatch, end_turn):
     monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
     monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(tmp_path / "argv.jsonl"))
     monkeypatch.setenv("FAKE_CLAUDE_STDIN", str(tmp_path / "said.jsonl"))
@@ -441,6 +444,7 @@ def test_a_hop_after_a_change_inside_the_run_gives_the_next_accounts_session_no_
     assert got == "started"
     until(lambda: room.reading)
     conf.update(FAMILY)
+    end_turn()
     wait_idle(room)
     r = row(tmp_path, "r")
     if room.rp:
@@ -516,12 +520,12 @@ def test_a_change_after_the_pass_check_inside_the_fresh_retrys_start_gives_its_s
     first = room.rp.session_id
     assert CANARY in room.last_reply and row(tmp_path, "r")["audience"] == OWNER_AUDIENCE
     hit = inside_start(monkeypatch, conf, FAMILY)
-    msg, got = say(room, ledger, "2", "SLOW EMPTY_TWICE go on")     # empty twice: resumed, then the fresh retry's RESUME_RECAP
+    msg, got = say(room, ledger, "2", "EMPTY_TWICE go on")          # empty twice: resumed, then the fresh retry's RESUME_RECAP
     assert got == "started"
     wait_idle(room)
     r = row(tmp_path, "r")
     assert hit and r["session_id"] != first and r["audience"] == audience("r", conf)
-    assert said(tmp_path, "go on")[2:] == [msg.sent] and msg.sent == f"{AUDIENCE_RECAP}\n\nSLOW EMPTY_TWICE go on"
+    assert said(tmp_path, "go on")[2:] == [msg.sent] and msg.sent == f"{AUDIENCE_RECAP}\n\nEMPTY_TWICE go on"
 
 
 def test_a_change_inside_the_start_of_a_run_begun_on_new_gives_its_session_no_last_reply(room_env, tmp_path, monkeypatch):
@@ -730,10 +734,10 @@ def asked_compaction_adds(room_env, tmp_path, monkeypatch, renew=False):
 def test_a_reply_kept_from_before_a_person_added_inside_an_asked_compactions_start_rides_no_retry_of_theirs(
         room_env, tmp_path, monkeypatch):
     room, ledger = asked_compaction_adds(room_env, tmp_path, monkeypatch)
-    msg, got = say(room, ledger, "2", "SLOW EMPTY_TWICE go on")       # empty twice: the fresh retry's RESUME_RECAP
+    msg, got = say(room, ledger, "2", "EMPTY_TWICE go on")            # empty twice: the fresh retry's RESUME_RECAP
     assert got == "started"
     wait_idle(room)
-    assert msg.sent == f"{AUDIENCE_RECAP}\n\nSLOW EMPTY_TWICE go on" and CANARY not in json.dumps(said(tmp_path, "go on"))
+    assert msg.sent == f"{AUDIENCE_RECAP}\n\nEMPTY_TWICE go on" and CANARY not in json.dumps(said(tmp_path, "go on"))
 
 
 def test_a_reply_kept_from_before_a_person_added_inside_an_asked_compactions_start_rides_no_new_line_of_theirs(

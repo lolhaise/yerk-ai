@@ -12,8 +12,8 @@ from yerk_ai import words
 from yerk_ai.ledger import Ledger
 from yerk_ai.texting import check, writer
 from yerk_ai.texting.people import Sheet
-from test_texting_link import A1
-from test_texting_writer import SHEET, answer, calls, deciding, setup as writer_setup
+from test_texting_link import A1, until
+from test_texting_writer import SHEET, answer, calls, deciding, passes, setup as writer_setup
 
 HIS, SAID = {"g-own"}, {1: "he moved"}
 KNOWN = check.keys(Sheet(open=("dating",), knows=(("He moved last week", "his order"),)))
@@ -247,13 +247,13 @@ def test_the_loop_checks_each_decided_reply_or_tapback_once_and_never_a_none_or_
     def states() -> list[tuple[str, str]]:
         return [tuple(x) for x in led.db.execute("SELECT decision, state FROM texting ORDER BY id").fetchall()]
 
+    looks = passes(monkeypatch, led)
+
     async def go() -> None:
         task = asyncio.ensure_future(check.Check({}, w).run())
-        for _ in range(200):
-            if states()[2:] == [("reply", "release-ready"), ("react", "release-ready")]:
-                break
-            await asyncio.sleep(0.05)
-        await asyncio.sleep(2.3)                                # one more pass: nothing is checked twice
+        await until(lambda: states()[2:] == [("reply", "release-ready"), ("react", "release-ready")] and not w.later, 20)
+        n = len(looks)
+        await until(lambda: len(looks) > n + 1 and not w.later, 20)     # one more whole pass: nothing is checked twice
         task.cancel()
     asyncio.run(go())
     assert states() == [("none", "decided"), ("held", "decided"), ("reply", "release-ready"), ("react", "release-ready")]

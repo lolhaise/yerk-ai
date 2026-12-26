@@ -725,9 +725,11 @@ def test_the_pin_maps_the_keyword_tables_and_keeps_every_lock_the_process_holds(
     assert pin.fd == -1 and pin.addr == 0
 
 
-# 16. a writer pass that changed chunks has the pin map their pages at its next tick (5 s), not at the next 10-minute
+# 16. a writer pass that changed chunks has the pin map their pages at its next tick (5 s, short here), not at the next 10-minute
 # pass, so a page-cache drop in between never leaves the newest lines cold (cold read of PR 80, E4)
-def test_a_pass_asked_for_after_a_write_runs_at_the_pins_next_tick(tmp_path):
+def test_a_pass_asked_for_after_a_write_runs_at_the_pins_next_tick(tmp_path, monkeypatch):
+    assert (memindex.PIN_LOOK, memindex.PIN_EVERY) == (5.0, 600.0)
+    monkeypatch.setattr(memindex, "PIN_LOOK", 0.05)
     s = tree(tmp_path, key=False)
     idx = memindex.Index(s.index_db, s.scope)
     idx.sync()

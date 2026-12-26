@@ -207,7 +207,7 @@ def test_only_the_owner_is_answered_and_only_in_a_room(y):
     assert asked == [] and not room.busy
 
 
-def test_model_and_effort_land_between_turns_through_the_settings_tool(y, tmp_path):
+def test_model_and_effort_land_between_turns_through_the_settings_tool(y, tmp_path, end_turn):
     dc, room, chan = wire(y)
     say(y, room, "1", "SLOW hello")
     wait(lambda: room.reading)
@@ -216,6 +216,7 @@ def test_model_and_effort_land_between_turns_through_the_settings_tool(y, tmp_pa
     assert said[0][0] == "message" and said[0][2] and said[0][1].startswith(f"{words.DONE} next reply: Sonnet 5.6")
     assert slash(dc, "effort", effort="low")[0][1] == f"{words.DONE} next reply: Sonnet 5.6, low thinking"
     assert room.rp is first and first.alive()                # never inside the running turn
+    end_turn()
     wait(lambda: not room.busy)
     assert room.rp is None and chan.replies == ["echo: SLOW hello"]
     say(y, room, "2", "and now?")
@@ -227,7 +228,7 @@ def test_model_and_effort_land_between_turns_through_the_settings_tool(y, tmp_pa
     room.rp.close()
 
 
-def test_model_puts_the_room_on_an_account_between_turns_through_the_settings_tool(y, tmp_path):
+def test_model_puts_the_room_on_an_account_between_turns_through_the_settings_tool(y, tmp_path, end_turn):
     y.accounts.append(Account("two", tmp_path / "cfg2"))
     dc, room, chan = wire(y)
     say(y, room, "1", "SLOW hello")
@@ -240,6 +241,7 @@ def test_model_puts_the_room_on_an_account_between_turns_through_the_settings_to
     assert slash(dc, "model", account="two") == [
         ("message", f"{words.DONE} next reply: Fable 5.1, default thinking, on account two\n{words.CARRIED}", True)]
     assert room.rp is first and first.alive()                # never inside the running turn
+    end_turn()
     wait(lambda: not room.busy)
     say(y, room, "2", "and now?")
     wait(lambda: not room.busy)

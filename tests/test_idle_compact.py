@@ -162,7 +162,7 @@ def test_the_reaper_compacts_a_room_idle_near_its_window_once_and_the_next_messa
     room.rp.close()
 
 
-def test_no_idle_compaction_while_a_turn_runs_or_a_message_waits_and_one_once_they_are_answered(y, tmp_path):
+def test_no_idle_compaction_while_a_turn_runs_or_a_message_waits_and_one_once_they_are_answered(y, tmp_path, end_turn):
     room = y.add_room(ROOM, chan := Chan())
     say(y, room, "1", "CONTEXT:200000 hello")
     wait_idle(room)
@@ -171,7 +171,8 @@ def test_no_idle_compaction_while_a_turn_runs_or_a_message_waits_and_one_once_th
     say(y, room, "3", "and one more", alone=True)           # and a message waiting behind it
     assert room.busy and room.queue
     reap(y)
-    assert compactions(tmp_path) == 0
+    assert compactions(tmp_path) == 0 and room.fork is None   # and no copy on its way
+    end_turn()
     wait_idle(room)
     assert chan.replies[-2:] == ["echo: SLOW a long job", "echo: and one more"]
     reap(y, room, IDLE)
@@ -273,7 +274,7 @@ def test_a_message_sent_during_a_held_compaction_is_answered_right_after_it_and_
     room.rp.close()
 
 
-def test_a_message_during_a_quiet_rooms_copy_runs_at_once_and_the_copy_is_taken_as_its_turn_ends(y, tmp_path, gate, caplog):
+def test_a_message_during_a_quiet_rooms_copy_runs_at_once_and_the_copy_is_taken_as_its_turn_ends(y, tmp_path, gate, caplog, end_turn):
     """Seen live in a busy room: a message 66 s into the idle compaction waited 84 s under the card."""
     room = y.add_room(ROOM, chan := Cards())
     say(y, room, "1", "CONTEXT:200000 hello")
@@ -286,6 +287,7 @@ def test_a_message_during_a_quiet_rooms_copy_runs_at_once_and_the_copy_is_taken_
         until(lambda: room.reading)                          # its turn, on the live session
         gate.set()
         until(lambda: room.ready is not None)                # compacted while that turn runs: taken as it ends
+        end_turn()
         wait_idle(room)
     assert chan.replies[1] == "echo: CONTEXT:21000 SLOW meanwhile" and room.rp.session_id == bound(tmp_path) != live
     assert not any(words.COMPACTING in text for _, text in chan.cards) and not any("waited up to" in m for m in caplog.messages)
@@ -428,12 +430,13 @@ def test_a_turn_that_ends_near_claude_codes_line_compacts_then_once_and_the_next
     room.rp.close()
 
 
-def test_a_message_waiting_when_the_turn_ends_runs_first_and_one_sent_during_the_compaction_has_its_card_at_once(y, tmp_path, monkeypatch):
+def test_a_message_waiting_when_the_turn_ends_runs_first_and_one_sent_during_the_compaction_has_its_card_at_once(y, tmp_path, monkeypatch, end_turn):
     monkeypatch.setenv("FAKE_CLAUDE_COMPACT_SLOW", "1.5")
     room = y.add_room(ROOM, chan := Cards())
     say(y, room, "1", "SLOW CONTEXT:205000 a long job")
     say(y, room, "2", "and one more", alone=True)           # waiting when the turn ends: it runs at once, nothing added
     assert room.busy and room.queue
+    end_turn()
     started(tmp_path)
     assert [r["outcome"] for r in y.ledger.rows(2)] == ["ok", "ok"] and compactions(tmp_path) == 1   # both answered first
     at = len(chan.cards)
@@ -571,7 +574,7 @@ def test_a_copy_has_its_own_id_from_the_moment_the_room_holds_it(y, tmp_path, mo
     room.rp.close()
 
 
-def test_nine_quick_turns_keep_one_copy_which_the_room_takes_at_a_turns_end_its_tail_given_once_and_nothing_waits(y, tmp_path, gate, caplog):
+def test_nine_quick_turns_keep_one_copy_which_the_room_takes_at_a_turns_end_its_tail_given_once_and_nothing_waits(y, tmp_path, gate, caplog, end_turn):
     """Nine minutes of a busy room, replayed: nine turns ended in the copy's band (874,665 to 915,021 of
     a 1,000,000 window), each message sent within a minute of the last answer, while a copy's compaction takes about two
     minutes. Every copy was dropped and the tenth turn's end compacted the live session with the room held. Here exactly
@@ -590,6 +593,7 @@ def test_nine_quick_turns_keep_one_copy_which_the_room_takes_at_a_turns_end_its_
                 gate.set()
                 until(lambda: room.ready is not None)         # compacted while the turn runs: held for its end
                 live = room.rp.session_id
+                end_turn()
             else:
                 taken = gate.is_set() and room.fork is None and room.ready is None
                 say(y, room, str(i), f"CONTEXT:{24000 + i if taken else n} turn {i}")
@@ -616,7 +620,7 @@ def test_nine_quick_turns_keep_one_copy_which_the_room_takes_at_a_turns_end_its_
     assert "4 turn(s) overtook it" in row["note"] and "tail" in row["note"]
 
 
-def test_a_copy_that_compacts_while_a_turn_runs_is_taken_as_it_ends_before_the_message_waiting_runs(y, tmp_path, gate, caplog):
+def test_a_copy_that_compacts_while_a_turn_runs_is_taken_as_it_ends_before_the_message_waiting_runs(y, tmp_path, gate, caplog, end_turn):
     """Item 2: the copy's compaction ends while a turn is being answered and a message waits behind it; the turn ends on
     the live session, then the room takes the copy in one step, then the waiting message runs on the copy, the exchange
     it overtook in front of it. The swap makes no model call: only the copy's /compact was ever sent."""
@@ -632,6 +636,7 @@ def test_a_copy_that_compacts_while_a_turn_runs_is_taken_as_it_ends_before_the_m
         gate.set()
         until(lambda: room.ready is not None)
         assert room.rp.session_id == live
+        end_turn()
         wait_idle(room)
     assert chan.replies[1] == "echo: CONTEXT:196000 SLOW still here" and room.rp.session_id == copy == bound(tmp_path)
     last = echoed(chan, 2)
@@ -727,7 +732,7 @@ def test_a_daemon_restart_with_a_copy_in_flight_loses_the_copy_and_nothing_else(
     room.rp.close()
 
 
-def test_a_taken_copys_tail_waits_through_a_restart_and_rides_the_next_message_once(y, tmp_path, gate, caplog):
+def test_a_taken_copys_tail_waits_through_a_restart_and_rides_the_next_message_once(y, tmp_path, gate, caplog, end_turn):
     """The room takes a copy at a turn's end with nothing waiting, so the tail waits in the room's folder. The daemon restarts
     before the next message, as an idle room's process closes: the room resumes the copy, the next message carries the tail
     once and the one after it nothing."""
@@ -741,6 +746,7 @@ def test_a_taken_copys_tail_waits_through_a_restart_and_rides_the_next_message_o
         until(lambda: room.reading)
         gate.set()
         until(lambda: room.ready is not None)
+        end_turn()
         wait_idle(room)
     kept = tmp_path / "rooms" / ROOM / "copy-tail"
     assert room.rp.session_id == copy == bound(tmp_path) and kept.exists()
@@ -759,7 +765,7 @@ def test_a_taken_copys_tail_waits_through_a_restart_and_rides_the_next_message_o
     room.rp.close()
 
 
-def test_a_taken_copys_first_message_carries_its_tail_then_the_recall_pack_then_its_text_and_the_next_none(y, tmp_path, gate):
+def test_a_taken_copys_first_message_carries_its_tail_then_the_recall_pack_then_its_text_and_the_next_none(y, tmp_path, gate, end_turn):
     """A copy of a session on a start without a pack, adopted: its first message is the tail, then the recall pack built at
     its write, then the message's own text; the one after it carries neither."""
     band(y)
@@ -772,6 +778,7 @@ def test_a_taken_copys_first_message_carries_its_tail_then_the_recall_pack_then_
     until(lambda: room.reading)
     gate.set()
     until(lambda: room.ready is not None)
+    end_turn()
     wait_idle(room)
     assert room.rp.session_id == copy == bound(tmp_path)
     say(y, room, "3", "CONTEXT:21000 after the copy")
@@ -825,7 +832,7 @@ def test_the_status_row_says_a_copys_seconds_while_it_compacts_or_waits_for_the_
     assert copy_row(y, tmp_path) is None
 
 
-def test_the_room_keeps_its_copys_start_from_fork_off_to_the_take_and_the_row_reads_it(y, tmp_path, gate, caplog):
+def test_the_room_keeps_its_copys_start_from_fork_off_to_the_take_and_the_row_reads_it(y, tmp_path, gate, caplog, end_turn):
     """The start is set as a copy starts (_fork_off) and cleared as the room takes it, whether at once or held for the turn
     that ran while it compacted; the row follows it to null."""
     band(y)
@@ -846,8 +853,9 @@ def test_the_room_keeps_its_copys_start_from_fork_off_to_the_take_and_the_row_re
         say(y, room, "3", "CONTEXT:196000 SLOW still here")  # a turn runs while it compacts
         until(lambda: room.reading)
         gate.set()
-        until(lambda: room.ready is not None or room.rp is fork)
+        until(lambda: room.ready is not None)
         assert room.forked is None                           # held for the turn's end, its start in `ready`
+        end_turn()
         wait_idle(room)
     assert room.rp is fork and room.ready is None and room.forked is None and copy_row(y, tmp_path) is None
 

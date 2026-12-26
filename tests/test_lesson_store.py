@@ -108,10 +108,21 @@ def test_a_cite_walks_through_tombstones_and_an_old_store_cite_to_the_live_lesso
     assert got["ok"] and got["moved"].startswith("rules-topics.md:4 is rules/book-the-hall.md now") and HALL.split(".")[0] in got["text"]
 
 
+def filled(m, n):
+    """The store with `n` lessons as `n` filings leave it: the first filed, each other its file and its index line with a number of its own.
+    A filing reads the whole store before it writes, so 185 of them took six seconds."""
+    assert memory.rule(m, "example-room", "m0", "job number 0", DATES)["ok"]
+    index, first = m.root / memory.RULES, m.root / "rules" / "job-number-0.md"
+    text, line = first.read_text(), index.read_text().splitlines()[-1]
+    assert text.count("job number 0") == 1 and line == "- job number 0 (rules/job-number-0.md)"
+    for i in range(1, n):
+        first.with_name(f"job-number-{i}.md").write_text(text.replace("job number 0", f"job number {i}"))
+    index.write_text(index.read_text() + "".join(f"- job number {i} (rules/job-number-{i}.md)\n" for i in range(1, n)))
+
+
 def test_an_index_near_code_memorys_limits_is_filed_and_the_filing_says_to_shorten_it(tmp_path):
     m, log = store(tmp_path)
-    for i in range(185):
-        memory.rule(m, "example-room", f"m{i}", f"job number {i}", DATES)
+    filled(m, 185)
     r = memory.rule(m, "example-room", "m-last", "one more job", DATES)
     assert r["ok"] and (m.root / "rules" / "one-more-job.md").is_file()        # a reminder, never a refusal
     assert "191 lines of 200" in r["index"] and "merging lessons" in r["index"] and "docs/claude/code-memory.md" in r["index"]
@@ -125,8 +136,8 @@ def test_an_uncapped_installs_index_near_its_limits_is_a_measurement_never_a_fil
     m, log = store(tmp_path)
     (tmp_path / "yerkd.toml").write_text("[limits]\nuncapped = true\n")
     m = dataclasses.replace(m, private=tmp_path)
-    for i in range(186):
-        r = memory.rule(m, "example-room", f"m{i}", f"job number {i}", DATES)
+    filled(m, 185)
+    r = memory.rule(m, "example-room", "m185", "job number 185", DATES)
     assert r["ok"] and len((m.root / memory.RULES).read_text().splitlines()) == 191 and "index" not in r    # no word to merge or retire
     found = shape.store(m, budgets()["shape"])
     sized = [x for x in shape.store_findings(found, budgets()["shape"], whole=True) if x.startswith(shape.SIZED)]

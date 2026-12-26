@@ -56,6 +56,7 @@ GRACE = 30.0                           # a change younger than this is pending, 
 FTS_TABLES = ("chunks_fts_data", "chunks_fts_idx", "chunks_fts_docsize", "chunks_fts_config")   # what one MATCH reads
 PIN_TABLES = (*FTS_TABLES, "meta", "chunks")   # and what the keyword rank joins: the rows it ranks, the chunk count
 PIN_EVERY = 600.0                      # seconds between pin passes: pages written since the last one are mapped then
+PIN_LOOK = 5.0                         # seconds between its looks at whether one is due sooner
 
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER,
@@ -721,7 +722,7 @@ class Pin:
                 last = time.monotonic()
                 if self.mode == "off":
                     return
-            self.stop.wait(5.0)
+            self.stop.wait(PIN_LOOK)
 
     def start(self) -> None:
         self.thread = threading.Thread(target=self.run, name="yerk-index-pin", daemon=True)

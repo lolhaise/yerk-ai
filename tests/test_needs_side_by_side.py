@@ -477,11 +477,13 @@ def test_a_need_that_takes_the_line_while_it_is_paused_is_told_once_with_its_own
 # D11: the test slots
 @pytest.fixture
 def waiter():
-    """Starts the waiter on a command, in a group of its own: each still running as the test ends, or fails, ends with it."""
+    """Starts the waiter on a command, in a group of its own: each still running as the test ends, or fails, ends with it. It looks for a
+    free slot each 0.1 s, where a need's worker looks each 5."""
     groups: list[subprocess.Popen] = []
+    quick = "import sys\nfrom yerk_ai import hold\nhold.SLOT_LOOK = 0.1\nsys.exit(hold.main(sys.argv[1:]))"
 
     def start(d: Path, *more: str, command: list[str], wait: str = "1") -> subprocess.Popen:
-        groups.append(subprocess.Popen([sys.executable, "-P", "-m", "yerk_ai.hold", "--slots", str(d), "--of", "3", "--wait", wait, *more, "--",
+        groups.append(subprocess.Popen([sys.executable, "-P", "-c", quick, "--slots", str(d), "--of", "3", "--wait", wait, *more, "--",
                                         *command], env={**os.environ, "PYTHONPATH": str(REPO)}, start_new_session=True))
         return groups[-1]
     yield start
@@ -519,7 +521,7 @@ def test_the_waiter_takes_a_test_slot_two_road_commands_at_once_the_kept_one_in_
     clock = iter([0.0, 0.0, 30.0, 61.0])                 # its start, the hold's read, a look with 30 s left, past --wait
     assert hold.main(["--slots", str(d), "--of", "3", "--wait", "1", "--", sys.executable, "-c",
                       f"open({str(tmp_path / 'never')!r}, 'w')"], sleep=looks.append, clock=lambda: next(clock)) == hold.WAITED
-    assert not (tmp_path / "never").exists() and looks == [hold.SLOT_LOOK]
+    assert not (tmp_path / "never").exists() and looks == [hold.SLOT_LOOK] == [5.0]
     assert capsys.readouterr().out == words.HOLD_NO_SLOT.format(span=words.span(60), code=hold.WAITED) + "\n"
     go.touch()                                           # the road ones end: the third runs
     assert all(p.wait(timeout=30) == 0 for p in road) and third.wait(timeout=30) == 0 and (tmp_path / "ran-3").exists()
