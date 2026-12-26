@@ -18,12 +18,15 @@ FLAGS = re.compile(r"^-[fvrRdI]+$|^--(?:force|verbose|recursive|dir)$")
 TRASHERS = ("trash", "trash-put")      # trash-cli's own: a plain delete in a room, which moves it to its own trash (gates.moved)
 WRAPPERS = frozenset({"sudo", "env", "command", "builtin", "exec", "nohup", "setsid", "time", "nice"})
 TAKES = frozenset({"-u", "-g", "-n", "-C", "-D", "-p", "-r", "-t", "-U", "-h", "--user", "--group"})  # an option and its value
+SPLITS = re.compile(r"&&|\|\||[;|&\n]")      # what stands between two simple commands
 STAT_S = 2.0               # the lstat bound: a hook past its own timeout renders no decision at all
 
 
 def strip_heredocs(c: str) -> str:
     """Heredoc bodies removed, every header line kept: a redirect target lives in the header,
     the body is data."""
+    if "<<" not in str(c):
+        return str(c)
     keep, term = [], None
     for line in str(c).split("\n"):
         if term is not None:
@@ -44,21 +47,17 @@ def quoted_spans(c: str) -> list[tuple[int, int]]:
 def segments(command: str) -> list[str]:
     """The simple commands of a command line, split on ; && || | & and newlines outside quotes,
     heredoc bodies dropped first."""
-    text = strip_heredocs(command)
-    spans = quoted_spans(text)
-    out, start, i = [], 0, 0
-    while i < len(text):
-        if any(a <= i < b for a, b in spans):
-            i += 1
-            continue
-        two = text[i:i + 2]
-        step = 2 if two in ("&&", "||") else 1 if text[i] in ";|&\n" else 0
-        if step:
-            out.append(text[start:i])
-            i += step
-            start = i
-            continue
-        i += 1
+    return parted(strip_heredocs(command))
+
+
+def parted(text: str) -> list[str]:
+    """segments of a line whose heredoc bodies are out already."""
+    out, start, at = [], 0, 0
+    for a, b in [*quoted_spans(text), (len(text), len(text))]:     # what stands before each quoted span, then after the last
+        for m in SPLITS.finditer(text, at, a):
+            out.append(text[start:m.start()])
+            start = m.end()
+        at = b
     out.append(text[start:])
     return [s.strip() for s in out if s.strip()]
 

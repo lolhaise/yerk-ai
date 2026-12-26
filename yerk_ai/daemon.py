@@ -4611,6 +4611,7 @@ class Yerkd:
         """The time now in the room's own zone: the clock note's reading (pre_tool), replaced in tests."""
         return datetime.now(ZoneInfo(str(self.room_confs.get(name, {}).get("timezone") or "UTC")))
 
+    @gates.one_call()
     def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any],
                  looked: str = "") -> tuple[dict[str, Any], str, str, int, Path | None]:
         """The PreToolUse gates in order: hardline, trash, restart, people-files, approval. (answer, line for the room, the line in its place

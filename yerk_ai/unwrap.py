@@ -16,6 +16,7 @@ import itertools
 import os
 import re
 from contextvars import ContextVar
+from dataclasses import dataclass
 
 # One argument with its quotes removed, and whether the shell would still
 # expand part of it ($x, `x`, $(x)) before the program sees it.
@@ -46,39 +47,49 @@ class _Unreadable(Exception):
     """The text cannot be read for certain: an open quote, too deep, or a command known only at run time."""
 
 
-# One read's own settings (a thread's, a task's): whether a command behind xargs keeps the words written after it; and the list
-# its redirects' targets go in, None when nobody asks for them (written).
-_WHOLE: ContextVar[bool] = ContextVar("yerk_unwrap_whole", default=False)
-_INTO: ContextVar[list[str] | None] = ContextVar("yerk_unwrap_into", default=None)
+# One read's own list (a thread's, a task's) that its redirects' targets go in, a nested shell's too (read).
+_INTO: ContextVar[list[str]] = ContextVar("yerk_unwrap_into")
 _WRITES = {">", ">>", ">|", "&>", "&>>", "<>", ">&"}     # the redirects that open a file to write it
 _HANDLE = re.compile(r"\d+-?|-")     # what `>&` copies or closes: a file descriptor, no file
+
+
+class _Handed(list[str]):
+    """A command behind xargs, which hands it more words at run time."""
+
+
+@dataclass
+class Read:
+    """A text as one read of it gives it: `into`, the target of every redirect that writes a file (written), and its commands (argvs)."""
+    commands: list[tuple[list[str], bool]]     # each as argv, and whether it stands behind xargs
+    into: list[str]
+
+    def argvs(self, whole: bool = False) -> list[list[str]]:
+        """The commands as unwrap gives them."""
+        return [argv if whole or not handed else argv[:1] for argv, handed in self.commands]
+
+
+def read(command: str, depth: int = 4) -> Read | None:
+    """The text read once, for all that is asked of it (unwrap, written); None when it cannot be read."""
+    token = _INTO.set([])
+    try:
+        return Read([(list(argv), isinstance(argv, _Handed)) for argv in _parse(command, depth)], _INTO.get())
+    except _Unreadable:
+        return None
+    finally:
+        _INTO.reset(token)
 
 
 def unwrap(command: str, depth: int = 4, whole: bool = False) -> list[list[str]] | None:
     """The simple commands the text would run, each as argv, with wrappers peeled: the strings a nested shell, eval, $(...) and backquotes run
     are read again by the same rules, up to `depth` levels; a heredoc body is data. Behind xargs a command keeps only its program, or with
     `whole` the words written after it too (the approval rules'), never where a delete points. None when the text cannot be read."""
-    token = _WHOLE.set(whole)
-    try:
-        return _parse(command, depth)
-    except _Unreadable:
-        return None
-    finally:
-        _WHOLE.reset(token)
+    return None if (got := read(command, depth)) is None else got.argvs(whole)
 
 
 def written(command: str, depth: int = 4) -> list[str] | None:
     """The target of every redirect of the text that writes a file, as typed with its quotes removed, a nested shell's too, read by
     unwrap's own rules: a `>` inside a quoted word or a heredoc body is none. None when the text cannot be read."""
-    out: list[str] = []
-    token = _INTO.set(out)
-    try:
-        _parse(command, depth)
-        return out
-    except _Unreadable:
-        return None
-    finally:
-        _INTO.reset(token)
+    return None if (got := read(command, depth)) is None else got.into
 
 
 def delete_targets(argv: list[str], cwd: str) -> list[str] | None:
@@ -202,8 +213,8 @@ def _scan(text: str, i: int, depth: int, out: list[list[str]], nested: bool) -> 
         if redirect.startswith("<<") and redirect != "<<<":
             heredocs.append((word[0], redirect == "<<-"))
         if redirect:
-            if redirect in _WRITES and (into := _INTO.get()) is not None and not (redirect == ">&" and _HANDLE.fullmatch(word[0])):
-                into.append(word[0])
+            if redirect in _WRITES and not (redirect == ">&" and _HANDLE.fullmatch(word[0])):
+                _INTO.get().append(word[0])
             redirect = ""  # the word was where the redirection points, not an argument
         else:
             words.append(word)
@@ -313,7 +324,7 @@ def _peel(argv: list[_Word], depth: int) -> list[list[str]]:
             if i + before >= len(argv):
                 return [[w for w, _ in argv]]  # nothing wrapped: the wrapper itself runs
             if name == "xargs":
-                return [found if _WHOLE.get() else found[:1] for found in _peel(argv[i:], depth)]
+                return [_Handed(found) for found in _peel(argv[i:], depth)]
             argv = argv[i + before:]
         else:
             break

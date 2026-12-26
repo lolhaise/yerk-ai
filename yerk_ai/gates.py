@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import fnmatch
+import functools
 import itertools
 import json
 import os
@@ -23,6 +24,7 @@ import shutil
 import stat
 import sys
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -46,6 +48,7 @@ GATE_FILES = ("worker.json", "settings.json", "mcp.json")       # a worker's own
 ALWAYS = ("problem",)          # the one Yerk AI tool every worker has: it writes to its own folder and needs no secret
 WRITERS = frozenset({"mv", "tee", "truncate", "dd", "rm", "unlink", "touch", "chmod", "chown", "shred"})   # change what they name
 COPIERS = frozenset({"cp", "install", "rsync", "ln", "mv"})         # write where they land (landed), read the rest
+CHANGERS = COPIERS | WRITERS | {"mkdir", "rmdir", "sed", "perl"}    # those that can change a file by a word of theirs (Line.writes)
 INTERPRETERS = ("python", "node", "perl", "ruby")                   # run the code among their words (-c, -e)
 REDIRECT = re.compile(r"(?:&>>?|>>?|>\|)\s*([^\s'\"<>|;&=()]+)")     # a redirect's target, a nested shell's too
 WRITES_IN_CODE = re.compile(r"""['"][wax]b?\+?['"]|['"]r\+b?['"]|\.write|write_text|write_bytes|writeFile|appendFile"""
@@ -197,24 +200,112 @@ class Verdict:
 
 def mask(segment: str) -> str:
     """Quoted text blanked, quote marks kept: what is left is what the shell treats as syntax."""
-    spans = shellguard.quoted_spans(segment)
-    return "".join(" " if any(a < i < b - 1 for a, b in spans) else ch for i, ch in enumerate(segment))
+    out, at = list[str](), 0
+    for a, b in shellguard.quoted_spans(segment):
+        out += [segment[at:a + 1], " " * (b - a - 2), segment[b - 1]]
+        at = b
+    return "".join([*out, segment[at:]])
+
+
+class Line:
+    """One shell line, each reading of it made once, for whichever gates ask (line_of): of its text alone, never of the disk or where it runs."""
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    @functools.cached_property
+    def bare(self) -> str:                                  # its heredoc bodies out
+        return shellguard.strip_heredocs(self.text)
+
+    @functools.cached_property
+    def parts(self) -> list[tuple[str, list[str], str]]:    # as written (shell)
+        return [(seg, argv := shellguard.argv_of(seg), shlex.join(argv) if argv else "") for seg in shellguard.parted(self.bare)]
+
+    @functools.cached_property
+    def read(self) -> unwrap.Read | None:                   # as a shell would run it (unwrap); None: it cannot be read for certain
+        return unwrap.read(self.text)
+
+    @functools.cached_property
+    def real(self) -> list[list[str]]:                      # ... each command of it whole, none when it cannot be read
+        return [argv for argv in self.read.argvs(whole=True) if argv] if self.read else []
+
+    @functools.cached_property
+    def runs(self) -> list[str]:                            # ... and as one line each (runs)
+        return [shlex.join([os.path.basename(argv[0]), *argv[1:]]) for argv in self.real]
+
+    @functools.cached_property
+    def into(self) -> tuple[list[str], list[str]]:          # its redirects' targets: those of what runs, and any in the text, a quoted one's too
+        return self.read.into if self.read else [], [m[1] for m in REDIRECT.finditer(self.bare)]
+
+    @functools.cached_property
+    def sets(self) -> tuple[dict[str, list[str]], dict[str, list[str]]]:      # its loops' names and its own, each with what it stands for
+        loops = {m[1]: re.sub("[\"']", "", m[2]).split() or [""] for m in _LOOPS.finditer(self.text)}
+        return loops, {m[1]: [m[3]] for m in _SETS.finditer(self.text)} | loops
+
+    @functools.cached_property
+    def writes(self) -> bool:
+        """Whether it could write a file by anything the readers of a write go by (restart_hit, own_gate_hit, people_hit): a redirect, a program
+        that can change what its words name, or one that runs code. False, and none of them has to look at the disk."""
+        return any(self.into) or any((name := os.path.basename(argv[0])) in CHANGERS or name.startswith(INTERPRETERS) for argv in self.real)
+
+
+@dataclass
+class Call:
+    """What the gates have read for the call being judged (one_call)."""
+    lines: dict[str, Line] = field(default_factory=dict)    # its shell line, by its text
+    ends: dict[str, str] = field(default_factory=dict)      # a path -> where it leads (leads)
+    links: dict[str, bool] = field(default_factory=dict)    # a path, each folder on its way too -> whether it is a link itself
+
+
+_CALL: ContextVar[Call | None] = ContextVar("yerk_gates_call", default=None)
+
+
+@contextlib.contextmanager
+def one_call() -> Iterator[None]:
+    """One call judged in here: its line is read once and a path is looked up on disk once, however many gates ask (line_of, leads). Nothing of it is
+    kept past its end: what a path leads to can change by the next call, and a line holds a person's words."""
+    token = _CALL.set(Call())
+    try:
+        yield
+    finally:
+        _CALL.reset(token)
+
+
+def line_of(command: str) -> Line:
+    """`command` read: once a call (one_call), anew outside of one."""
+    if (call := _CALL.get()) is None:
+        return Line(command)
+    return call.lines.get(command) or call.lines.setdefault(command, Line(command))
+
+
+def leads(path: str) -> str:
+    """os.path.realpath of `path`, once a call (one_call), and each folder on its way looked at once: a whole path with no link in it leads to itself."""
+    if (call := _CALL.get()) is None:
+        return os.path.realpath(path)
+    if (end := call.ends.get(path)) is None:
+        end = path if os.path.isabs(path) and path[:2] != "//" and os.path.normpath(path) == path else ""
+        for at in itertools.accumulate(path.split(os.sep)[1:], lambda up, name: f"{up}{os.sep}{name}", initial="") if end else ():
+            if at and at not in call.links:
+                try:
+                    call.links[at] = stat.S_ISLNK(os.lstat(at).st_mode)
+                except OSError:                             # not there: no link, as realpath has it
+                    call.links[at] = False
+            if at and call.links[at]:
+                end = ""
+                break
+        call.ends[path] = end = end or os.path.realpath(path)
+    return end
 
 
 def shell(command: str) -> list[tuple[str, list[str], str]]:
     """(segment, argv, normalized) for every simple command of a command line."""
-    out = []
-    for seg in shellguard.segments(command):
-        argv = shellguard.argv_of(seg)
-        out.append((seg, argv, shlex.join(argv) if argv else ""))
-    return out
+    return line_of(command).parts
 
 
 def runs(command: str) -> list[str]:
     """Every simple command the text would really run, one line each, read as the delete rules read it (unwrap): wrappers peeled, the strings
     a nested shell, eval, $(...) and backquotes run read again, and the program by its name alone (`/usr/bin/git` is `git`), so a held command
     is held in any of those shapes. [] when the text cannot be read for certain: check_shell has refused that command already."""
-    return [shlex.join([os.path.basename(argv[0]), *argv[1:]]) for argv in unwrap.unwrap(command, whole=True) or [] if argv]
+    return line_of(command).runs
 
 
 def restarts(argv: list[str]) -> bool:
@@ -250,15 +341,15 @@ def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = 
     delete, and its own `trash`, moved into the work folder's trash (moved), never the trash command. `outside`, an owner room's
     without the delete-outside rule: why one path out there never goes ("" when it may: Yerkd.trash_refusal), asked of each before
     anything moves; a plain delete of those it lets go is moved into the same trash, and one in any other shape is refused."""
-    parts = shell(command)
-    whole = mask(shellguard.strip_heredocs(command))           # a redirect or a fork bomb spans separators
-    real: list[tuple[str, list[str], str]] = [(command, [], line) for line in runs(command)]   # behind a wrapper, in a nested shell
-    for seg, argv, norm in [("", [], ""), *parts, *real]:
+    line = line_of(command)
+    parts, whole = line.parts, mask(line.bare)                 # a redirect or a fork bomb spans separators
+    said = {norm for _, _, norm in parts}                      # as written, then what stands behind a wrapper or in a nested shell
+    for seg, norm in [("", ""), *((seg, norm) for seg, _, norm in parts), *((command, x) for x in line.runs if x not in said)]:
         what = hardline(norm) if seg else hardline(whole, anchored=False)
         if what:
             return Verdict("hardline", "deny", f"Refused: this is {what}, which never runs here, with or without "
                                                "approval. Do not try another way.", detail=f"{what}: {(seg or command)[:200]}")
-    cmds = unwrap.unwrap(command)
+    cmds = line.read.argvs() if line.read else None
     if cmds is None:
         return Verdict("trash", "deny", "Refused: this command could not be read for certain (an open quote, a command "
                                         "built at run time, or nesting too deep). Run it plainly.",
@@ -366,8 +457,8 @@ def shown(command: str, cwd: str, names: Iterable[str], lost: str = "") -> tuple
     """One shell line as the three readers of a write (restart_hit, own_gate_hit, people_hit) read it: (each command it would really run, as its
     program's name, its words and those as typed; each redirect's target; each folder it may stand in: `cwd`, where each cd goes, and `lost` once one
     goes where the text does not say). A word is as the shell writes it out, a pattern with each of `names`, the files a reader guards, there now."""
-    loops = {m[1]: re.sub("[\"']", "", m[2]).split() or [""] for m in _LOOPS.finditer(command)}
-    vals = {m[1]: [m[3]] for m in _SETS.finditer(command)} | loops
+    line = line_of(command)
+    loops, vals = line.sets[0], dict(line.sets[1])
     at, cmds = [cwd], list[tuple[str, list[str], list[str]]]()
 
     def out(w: str, deep: int = 0) -> Iterator[str]:
@@ -383,7 +474,7 @@ def shown(command: str, cwd: str, names: Iterable[str], lost: str = "") -> tuple
 
     def said(given: Iterable[str]) -> list[str]:
         return [x for w in given for x in itertools.islice(out(w), 500)]
-    for argv in filter(None, unwrap.unwrap(command, whole=True) or []):
+    for argv in line.real:
         name, used = os.path.basename(argv[0]), [n for n in loops if any(re.search(rf"\$\{{?{n}\b", a) for a in argv)]
         for turn in itertools.islice(itertools.product(*(sorted(said(loops[n]), key=lambda v: os.path.basename(v) not in names) for n in used)), 200):
             vals.update({n: [v] for n, v in zip(used, turn)})
@@ -402,8 +493,8 @@ def shown(command: str, cwd: str, names: Iterable[str], lost: str = "") -> tuple
                 args += said(["{}"])
             cmds.append((name, args, argv[1:]))
         vals.update(loops)
-    code = said(m[1] for m in REDIRECT.finditer(shellguard.strip_heredocs(command)))
-    return cmds, [*said(unwrap.written(command) or []), *(w for w in code if os.path.isabs(plain_path(w)) or os.path.basename(w) in names)], at
+    into, code = map(said, line.into)
+    return cmds, [*into, *(w for w in code if os.path.isabs(plain_path(w)) or os.path.basename(w) in names)], at
 
 
 def landed(name: str, args: list[str], typed: list[str], at: list[str], mine: Callable[[str], str], names: Iterable[str], home: str = "") -> str:
@@ -440,24 +531,31 @@ def landed(name: str, args: list[str], typed: list[str], at: list[str], mine: Ca
 def named_in(word: str, at: Iterable[str], files: set[str]) -> str:
     """The name of the one of `files` a word is, as written or where its links lead, read from each folder of `at`; "" for none."""
     word = plain_path(word)
-    return next((q.name for a in ([""] if os.path.isabs(word) else at) if str(q := Path(a, word)) in files
-                 or os.path.normpath(q) in files or str(q.resolve()) in files), "")
+    return next((q.name for a in ([""] if os.path.isabs(word) else at) if (said := str(q := Path(a, word))) in files
+                 or os.path.normpath(said) in files or leads(said) in files), "")
+
+
+def placed(folder: Path, names: Iterable[str]) -> set[str]:
+    """Each file of `names` in `folder`, by its path as written and by where that leads (named_in's `files`)."""
+    return {q for n in names for q in (str(folder / n), leads(str(folder / n)))}
 
 
 def restart_hit(tool: str, ti: dict[str, Any], private: Path, cwd: str = "") -> str | None:
     """Would this call restart yerkd, or write a file it reads only at start? -> what, else None. A shell command's write is
     read as own_gate_hit reads one; a relative word it writes is read against the private folder too, wherever it stands."""
-    targets = {str((private / f).resolve()) for f in RESTART_FILES} | {str(private / f) for f in RESTART_FILES}
     if tool in WRITE_TOOLS:
-        hit = named_in(str(ti.get("file_path") or ti.get("notebook_path") or ""), [cwd], targets)
+        hit = named_in(str(ti.get("file_path") or ti.get("notebook_path") or ""), [cwd], placed(private, RESTART_FILES))
         return f"a write to {hit}" if hit else None
     if tool != "Bash":
         return None
-    command = str(ti.get("command") or "")
-    if any(restarts(argv) for argv in unwrap.unwrap(command, whole=True) or []) or any(RESTART_BASH.search(x) for x in runs(command)):
+    line = line_of(command := str(ti.get("command") or ""))
+    if any(restarts(argv) for argv in line.real) or any(RESTART_BASH.search(x) for x in line.runs):
         return "a restart of yerkd"       # what would really run: behind a wrapper, in a nested shell, by its full path
-    if any(RESTART_BASH.search(norm) for _, _, norm in shell(command)):
+    if any(RESTART_BASH.search(norm) for _, _, norm in line.parts):
         return "a restart of yerkd"
+    if not line.writes:
+        return None
+    targets = placed(private, RESTART_FILES)
     cmds, into, at = shown(command, cwd, RESTART_FILES, str(private))
 
     def start_file(word: str) -> str:
@@ -530,15 +628,16 @@ def own_gate_hit(tool: str, ti: dict[str, Any], folder: Path, cwd: str) -> str |
     """Would this call of a worker's write one of its own gate files (GATE_FILES in its folder)? -> the file's name, else None. The worker gate
     reads worker.json on every call, so a worker that rewrote it would set its own rules. A shell command counts when a write to the file is evident
     in its text (shown, landed); reading or naming it is free. The unit binds the same files read-only: that is the wall, this its plain line."""
-    mine, at = {str(p) for f in GATE_FILES for p in (folder / f, (folder / f).resolve())}, [cwd]
+    command = str(ti.get("command") or "")
+    if tool not in WRITE_TOOLS and (tool != "Bash" or not line_of(command).writes):
+        return None
+    mine, at = placed(folder, GATE_FILES), [cwd]
 
     def gate_file(word: str) -> str:
         return named_in(word, (*at, str(folder)), mine)
     if tool in WRITE_TOOLS:
         return gate_file(str(ti.get("file_path") or ti.get("notebook_path") or "")) or None
-    if tool != "Bash":
-        return None
-    cmds, into, at = shown(str(ti.get("command") or ""), cwd, GATE_FILES, str(folder))
+    cmds, into, at = shown(command, cwd, GATE_FILES, str(folder))
     if hit := next((n for w in into if (n := gate_file(w))), ""):
         return hit
     for name, args, typed in cmds:
@@ -557,24 +656,29 @@ def people_hit(tool: str, ti: dict[str, Any], protected: dict[str, list[str]], c
     """Would this call write a room with people's own files (`protected`: each such room's paths by its name), which only Yerk's own tools
     change? -> that room's name, else None. Read as own_gate_hit reads a worker's gate file. A word is theirs when it is one of the paths or
     lies under one, as written or where its links lead. One of `own`, the calling room's, is never a hit. Reading any of it is free."""
+    command = str(ti.get("command") or "")
+    if tool not in WRITE_TOOLS and (tool != "Bash" or not line_of(command).writes):
+        return None
+
     def forms(path: str) -> tuple[str, str]:
-        return os.path.normpath(path), os.path.realpath(path)
-    theirs = [(room, q) for room, paths in protected.items() for p in paths for q in forms(p)]
-    mine, at = [q for p in own for q in forms(p)], [cwd]
+        return os.path.normpath(path), leads(path)
+    theirs = dict[str, tuple[int, str]]()                   # each path of theirs in both forms: its place in the order, and its room
+    for room, q in ((room, q) for room, paths in protected.items() for p in paths for q in forms(p)):
+        theirs.setdefault(q, (len(theirs), room))           # one two rooms share is the first's
+    mine, at = {q for p in own for q in forms(p)}, [cwd]
+    most = max(map(len, (*theirs, *mine)), default=0)
 
     def whose(word: str) -> str:
         word = plain_path(word)
         for q in (q for a in (at[:1] if os.path.isabs(word) else at) for q in forms(os.path.join(a, word))) if word else ():
-            if not any(q == m or q.startswith(m + os.sep) for m in mine) and (
-                    room := next((r for r, t in theirs if q == t or q.startswith(t + os.sep)), "")):
+            over = [q, *(q[:m.start()] for m in re.finditer(os.sep, q[:most + 1]))]        # itself, and each folder over it no longer than theirs
+            if mine.isdisjoint(over) and (room := min((theirs[x] for x in over if x in theirs), default=(0, ""))[1]):
                 return room
         return ""
     if tool in WRITE_TOOLS:
         return whose(str(ti.get("file_path") or ti.get("notebook_path") or "")) or None
-    if tool != "Bash":
-        return None
-    names = {os.path.basename(q) for _, q in theirs}
-    cmds, into, at = shown(str(ti.get("command") or ""), cwd, names)
+    names = {os.path.basename(q) for q in theirs}
+    cmds, into, at = shown(command, cwd, names)
     for name, args, typed in cmds:
         words = [a for a in args if not a.startswith("-")]
         if name in COPIERS and (room := landed(name, args, typed, at, whose, names)):
@@ -632,7 +736,7 @@ def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
     if (line := as_shell(tool, ti))[0] != tool and (timed := external_hit(*line, room, s, rooms, theirs)):
         return timed[0], f"{timed[1]}, on a timer", timed[2]
     parts = shell(str(ti.get("command") or "")) if tool == "Bash" else []
-    read = [norm for _, _, norm in parts] + (runs(str(ti.get("command") or "")) if tool == "Bash" else [])   # as written, then as it would run
+    read = list(dict.fromkeys([norm for _, _, norm in parts] + (runs(str(ti.get("command") or "")) if tool == "Bash" else [])))   # as written, then as it would run
     for name, rule in s.external.items():
         if not re.search(rule.get("tool", r"^$"), tool):
             continue
@@ -731,6 +835,7 @@ def is_go(prompt: str, sender: str, s: Settings) -> bool:
     return sender in s.approvers and bool(s.go_ahead) and bool(GO_MARKS.fullmatch(text)) and bool(GO_AHEAD.fullmatch(said))
 
 
+@one_call()
 def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) -> dict[str, Any]:
     """A worker's PreToolUse (workers.py writes the hook): the room's gates on what it would run, with deletes held to the worker's own folder or
     its ground. A worker has nobody to say the word, so what a room's gate holds is refused here: an external action, a write to Yerk AI's config,
