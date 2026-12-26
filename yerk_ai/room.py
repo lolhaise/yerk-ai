@@ -365,8 +365,8 @@ class Room:
         self.ask_from = 0.0                       # the size from which the running turn is asked (_ask_from)
         self.rest: Inbound | None = None          # what goes on with it, its row written, until its reply is out (_rest)
         self.ask_next: Callable[[str, Inbound], None] | None = None   # that message's way to the head of the line (the daemon's workers)
-        self.exited = threading.Event()           # clear while reap_idle or respec closes the process: _start waits for it,
-        self.exited.set()                         # since the closing process holds its session's lock until it is gone
+        self.exited = threading.Event()           # clear while a process is being closed (reap_idle, respec, a turn that failed): _start
+        self.exited.set()                         # waits for it, since the closing process holds its session's lock until it is gone
         self.cite: Callable[[str, float], str] | None = None   # a message's day-log cite (the daemon's), for a long tail
         self.told: Callable[[str, str], None] | None = None   # a line for the machine room (the daemon's alerted), each process's
         self.stopping: threading.Event | None = None   # set while yerkd itself stops (the daemon's), each process's: its end is a cut
@@ -1677,12 +1677,17 @@ class Room:
         except Exception as e:
             log.exception("room %s: turn crashed", self.name)
             with self.lock:
-                self.busy = self.reading = False
+                self.reading = False              # held (`busy`) to its end: what comes in as it is said waits, and never meets its process
             if batch and not self.closing:        # said in the room, its rows closed (disk-full drill c: a card left at
                 with contextlib.suppress(Exception):   # "working on it" for good); when the ledger or the channel is what
                     from .channels.discord import DeliveryFailed     # failed, the rows stay open for the next start; a reply
                     why = "undelivered" if isinstance(e, DeliveryFailed) else None   # Discord never took is said so (imported
                     self._end(batch, words.why(why, "crashed"), "crashed")         # here: discord.py imports this module)
+            with self.lock:
+                self.last_active = time.time()
+                self.busy = run = bool(self.queue) and not self.closing
+            if run:
+                threading.Thread(target=self._run, name=f"room-{self.name}", daemon=True).start()
 
     def _on_event(self, turn: Turn, ev: dict[str, Any]) -> None:
         """The card from the stream: narration, thinking line, tool rows; the result's replays, for the fold rule and the
@@ -2009,14 +2014,18 @@ class Room:
             self._then(m, "failed", notice_ids, 0)
         with self.lock:
             old, self.rp, self.inflight, self.folds, self.took, self.carried = self.rp, None, [], [], {}, []
+            if old:
+                self.exited.clear()               # the next start waits until it is over, as after an idle close
             self.pending.clear()
             self.queue.extendleft(reversed([replace(m, after=True) for m in resend if m not in own]))
             if self.midturn_of and self.midturn_of == self.turn_key:
                 self._drop_fork("the turn the copy was made in ended unanswered")
-        self._no_rest("the turn it goes on from ended unanswered")
-        self._unwait(resend)                      # one never written (/stop as it started): its notice stands, the mark goes
-        if old:
-            old.close()
+        try:
+            self._no_rest("the turn it goes on from ended unanswered")
+            self._unwait(resend)                  # one never written (/stop as it started): its notice stands, the mark goes
+        finally:
+            if old:
+                self._closed(old)
 
     def _off_model(self, f: Failure | None) -> str:
         """A turn that failed because its model was not found, on the model of the room's override: the

@@ -907,12 +907,15 @@ def test_what_a_turn_left_is_not_gone_on_with_once_the_room_answers_others(long,
 
 
 def test_a_turn_whose_reply_never_went_out_or_that_failed_brings_nothing_on(long, monkeypatch):
-    """What those have today stands, and the line in them is no message of anybody's to run again."""
+    """What those have today stands, and the line in them is no message of anybody's to run again. The next turn starts right behind the one whose
+    reply was lost, and its process takes its time to end."""
     class Lost(Talk):
         def reply(self, room, text, inbound, card=None, key=None):
             if text.startswith("did"):
                 raise DeliveryFailed("fake")
             return super().reply(room, text, inbound, card, key)
+    close = RoomProcess.close
+    monkeypatch.setattr(RoomProcess, "close", lambda self, *a, **k: time.sleep(0.15) or close(self, *a, **k))
     room = room_in(long, chan=(chan := Lost()))
     say(long, room, "1", "CONTEXT:490000 hello")
     wait_idle(room)
@@ -935,6 +938,45 @@ def test_a_turn_whose_reply_never_went_out_or_that_failed_brings_nothing_on(long
     look(long)
     assert rest(long) == ["abandoned"] and not room.queue and not room.busy
     assert written(long, HANDS_OVER) == 2 and written(long, GOES_ON) == 0
+
+
+@pytest.mark.parametrize("moment", ["as its notice goes out", "as its process ends"])
+def test_a_message_right_behind_a_reply_that_never_went_out_is_answered_and_nothing_starts_before_that_process_is_over(long, monkeypatch, moment):
+    """The room read free while the failed turn still held it (2026-12-26): what came in then was written to a process about to be closed, or could
+    not take the session that process still held (SessionBusy), and failed too."""
+    asked, early, shut, close, start = [], [], [], RoomProcess.close, RoomProcess.start
+
+    def right_behind(at):
+        if at == moment and not asked:
+            asked.append(say(long, room, "2", "and this?"))
+
+    class Lost(Talk):
+        def reply(self, room, text, inbound, card=None, key=None):
+            if inbound == ["1"]:
+                raise DeliveryFailed("fake")
+            return super().reply(room, text, inbound, card, key)
+
+        def notice(self, *a, **k):
+            right_behind("as its notice goes out")
+            return super().notice(*a, **k)
+
+    def ends(self, *a, **k):
+        shut.append(room.exited.is_set())                     # a start that comes from anywhere waits for it, as after an idle close
+        right_behind("as its process ends")
+        time.sleep(0.15)                                      # the process takes its time
+        return close(self, *a, **k)
+
+    def starts(self, *a, **k):
+        early.extend(p.session_id for p in room.procs if p is not self and not p.over())
+        return start(self, *a, **k)
+    monkeypatch.setattr(RoomProcess, "close", ends)
+    monkeypatch.setattr(RoomProcess, "start", starts)
+    room = room_in(long, chan=(chan := Lost()))
+    say(long, room, "1", "hello")
+    until(lambda: asked and state(long, "2") in ("answered", "failed"))
+    wait_idle(room)
+    assert (state(long, "1"), state(long, "2"), early) == ("failed", "answered", []) and chan.replies[-1] == "echo: and this?"
+    assert shut == [False] and room.exited.is_set() and room.rp.alive()
 
 
 def test_what_a_turn_left_outlives_a_restart_waiting_or_cut_and_starts_ahead_of_the_line(long, tmp_path, paced, gate):
