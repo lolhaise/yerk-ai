@@ -567,7 +567,11 @@ def test_a_copy_has_its_own_id_from_the_moment_the_room_holds_it(y, tmp_path, mo
     wait_idle(room)
     live, copy, proc = room.rp.session_id, room.fork.session_id, room.fork.proc
     up.set()
-    until(lambda: room.fork is None and compactions(tmp_path) == 1)
+
+    def over():
+        with room.lock:                                       # the take is one step under it: read between its halves, the room
+            return room.fork is None and compactions(tmp_path) == 1      # has neither a copy nor the session the copy becomes
+    until(over)
     assert proc is None and copy and copy != live and room.rp.session_id == copy == bound(tmp_path)      # read before its start, its own to the end
     argv = json.loads((tmp_path / "argv.jsonl").read_text().splitlines()[-1])["argv"]
     assert "--fork-session" in argv and argv[argv.index("--session-id") + 1] == copy

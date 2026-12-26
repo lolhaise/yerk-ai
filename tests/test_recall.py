@@ -396,8 +396,11 @@ def test_a_rebuild_whose_new_file_was_removed_leaves_the_live_index_as_it_was(tm
 def test_a_rebuild_beside_a_running_index_ends_and_starts_no_second_one(tmp_path, monkeypatch):
     s = tree(tmp_path)
     s.index_status.parent.mkdir(parents=True, exist_ok=True)
-    other, plain = (subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", w]) for w in ("memindex", "other"))
+    other, plain = (subprocess.Popen([sys.executable, "-c", "import time; print(flush=True); time.sleep(60)", w], stdout=subprocess.PIPE)
+                    for w in ("memindex", "other"))
     try:
+        for p in (other, plain):
+            assert p.stdout.readline() == b"\n"            # it runs: as it is started its command line reads empty for an instant
         for pid, want in ((other.pid, True), (os.getpid(), False), (plain.pid, False), (2**22 + 5, False)):     # itself, no index, gone
             s.index_status.write_text(json.dumps({"pid": pid}))
             assert memindex.served(s.index_status) is want
@@ -417,6 +420,7 @@ def test_a_rebuild_beside_a_running_index_ends_and_starts_no_second_one(tmp_path
         for p in (other, plain):
             p.kill()
             p.wait()
+            p.stdout.close()
 
 
 # 5. rail run 2: code decides when the room's memory is searched, and the on-hit budget bends per hit (decision 42)
