@@ -603,7 +603,7 @@ def test_a_tail_stranded_by_a_change_inside_its_sessions_start_goes_and_the_next
 BOTH = {"privacy": "family", "people": [11, 22]}
 
 
-def crossing(room_env, tmp_path, monkeypatch, start, inside, then, at=1, reap=True):
+def crossing(room_env, tmp_path, monkeypatch, end_turn, start, inside, then, at=1, reap=True):
     """The room answering `start`, its first message answered (CANARY in its reply); `inside` made in place at the `at`th
     start of the next run, before its spec is read; `then` the room's next two messages, the second folded in during the
     session made inside that start, `start` again right after. Returns the sends, the replies and that session's audience."""
@@ -639,8 +639,9 @@ def crossing(room_env, tmp_path, monkeypatch, start, inside, then, at=1, reap=Tr
     assert say(room, ledger, "2", then[0])[1] == "started"
     until(lambda: room.reading and room.rp is not None and room.rp.session_id != first)
     made = room.rp.spec.audience                  # the session made inside that start
-    assert say(room, ledger, "3", then[1])[1] == "folded"       # during its turn (CHATTY: about 2 s), before the change back
+    assert say(room, ledger, "3", then[1])[1] == "folded"       # during its turn (CHATTY), before the change back
     conf.update(start)                            # the change back, as join_added makes it: in place
+    end_turn()
     wait_idle(room)
     assert made == audience("r", inside) != audience("r", start) and len(calls) >= at
     crossed = [(ra, aud) for ra, rt in replies for aud, _, text in sends if aud != ra and rt.strip().split("\n")[0][:160] in text]
@@ -651,28 +652,28 @@ def crossing(room_env, tmp_path, monkeypatch, start, inside, then, at=1, reap=Tr
 
 
 def test_a_person_added_inside_the_empty_replys_resume_and_dropped_in_its_turn_leaves_the_retry_no_reply_of_theirs(
-        room_env, tmp_path, monkeypatch):
+        room_env, tmp_path, monkeypatch, end_turn):
     (tmp_path / "mark.empty-2").touch()           # EMPTY_TWICE empties once: the retry's own turn answers
-    sends, _ = crossing(room_env, tmp_path, monkeypatch, FAMILY, BOTH, ("EMPTY_ONCE CHATTY go on", "EMPTY_TWICE more"),
+    sends, _ = crossing(room_env, tmp_path, monkeypatch, end_turn, FAMILY, BOTH, ("EMPTY_ONCE CHATTY go on", "EMPTY_TWICE more"),
                         at=2, reap=False)         # the run's first start resumes the room's own session, the add in the resume's
     assert sends[-1] == (audience("r", FAMILY), audience("r", FAMILY), f"{AUDIENCE_RECAP}\n\nEMPTY_TWICE more")
 
 
 def test_a_person_added_inside_the_first_start_and_dropped_in_its_turn_leaves_the_retry_after_the_resume_no_reply_of_theirs(
-        room_env, tmp_path, monkeypatch):
-    sends, _ = crossing(room_env, tmp_path, monkeypatch, FAMILY, BOTH, ("CHATTY go on", "EMPTY_TWICE more"))
+        room_env, tmp_path, monkeypatch, end_turn):
+    sends, _ = crossing(room_env, tmp_path, monkeypatch, end_turn, FAMILY, BOTH, ("CHATTY go on", "EMPTY_TWICE more"))
     assert [t for a, _, t in sends if a == audience("r", FAMILY)][-1].endswith("\n\nEMPTY_TWICE more")
 
 
 def test_a_person_added_inside_the_first_start_and_dropped_in_its_turn_is_written_nothing_of_the_room_after(
-        room_env, tmp_path, monkeypatch):
-    sends, replies = crossing(room_env, tmp_path, monkeypatch, FAMILY, BOTH, ("CHATTY go on", "TOO_LONG_ONCE more"))
+        room_env, tmp_path, monkeypatch, end_turn):
+    sends, replies = crossing(room_env, tmp_path, monkeypatch, end_turn, FAMILY, BOTH, ("CHATTY go on", "TOO_LONG_ONCE more"))
     assert replies[-1] == (audience("r", FAMILY), f"echo: {AUDIENCE_RECAP}\n\nTOO_LONG_ONCE more")
 
 
 def test_a_person_dropped_inside_the_first_start_and_back_in_its_turn_leaves_the_retry_no_reply_said_without_them(
-        room_env, tmp_path, monkeypatch):
-    sends, _ = crossing(room_env, tmp_path, monkeypatch, BOTH, FAMILY, ("CHATTY go on", "EMPTY_TWICE more"))
+        room_env, tmp_path, monkeypatch, end_turn):
+    sends, _ = crossing(room_env, tmp_path, monkeypatch, end_turn, BOTH, FAMILY, ("CHATTY go on", "EMPTY_TWICE more"))
     assert [t for a, _, t in sends if a == audience("r", BOTH)][-1].endswith("\n\nEMPTY_TWICE more")
 
 

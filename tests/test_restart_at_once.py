@@ -887,7 +887,7 @@ def test_the_waiting_record_keeps_when_each_room_first_asked_and_drops_it_with_t
 
 
 # T8
-def test_the_card_says_the_turn_is_picked_up_again_until_the_model_s_first_words(env):  # noqa: F811
+def test_the_card_says_the_turn_is_picked_up_again_until_the_model_s_first_words(env, end_turn):  # noqa: F811
     """T8: the card of a turn taken up again opens with that line and keeps it until the model says something; the next turn's, and
     one a crash left, open as ever. A card opened so that no row names is still known as Yerk's own after the next restart."""
     make, ledger, tmp = env
@@ -901,6 +901,9 @@ def test_the_card_says_the_turn_is_picked_up_again_until_the_model_s_first_words
     up = f"{words.WORKING} picked up again after a restart"
     ch.past = [Msg(ch, 1, up, author=99)]                              # posted by the process before, never written down
     asyncio.run(d.recover(ROOM_CH, room))
+    until(lambda: chan.cards and chan.cards[-1] != up)                 # its first words, the turn still running
+    assert room.busy
+    end_turn()
     wait_idle(room)
     assert chan.cards[0] == up and not any("picked up" in c for c in chan.cards if "echo" in c) and "echo" in chan.cards[-1]
     assert ch.past[0].deleted

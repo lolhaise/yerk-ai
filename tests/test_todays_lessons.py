@@ -12,14 +12,14 @@ import time
 from pathlib import Path
 
 import pytest
-from test_room_freshen import DAY, FAKE, ROOM, ROWS, Chan, folder, forks, moves, once, record, say, settled, until, wait_idle
+from test_room_freshen import DAY, FAKE, ROOM, ROWS, Chan, folder, forks, gate, moves, once, record, say, settled, until, wait_idle  # noqa: F401
 
 from yerk_ai import cli, context, doctor, lessons, memory, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE, OWNER_AUDIENCE, audience, budgets, load_toml, rooms
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import SessionTable
-from yerk_ai.room import AUDIENCE_RECAP
+from yerk_ai.room import AUDIENCE_RECAP, TAIL_HEAD
 
 QUIET = "example-quiet"                                    # another room of the example layer's
 BODY = "Since the first count is often wrong, count again from the other end, and write both counts down before the tray goes in. "
@@ -89,11 +89,12 @@ def talking(inst, chan=None, y=None):
     return room
 
 
-def compacts(inst, room, mid, text="a turn in the band", y=None):
-    """A turn that ends in the room's own copy band: its copy compacts and is taken, nothing asked for."""
+def compacts(inst, room, mid, text="a turn in the band", y=None, meanwhile=lambda: None):
+    """A turn that ends in the room's own copy band: its copy compacts and is taken, nothing asked for. `meanwhile`: done once that turn is asked."""
     y, n = y or inst.y, len([r for r in (y or inst.y).ledger.rows(50) if str(r["note"] or "").startswith("copy ")])
     room.window, room.precompact_within = 1_000_000, 1.0
     say(y, room, mid, f"{text} CONTEXT:30000")
+    meanwhile()
     until(lambda: len([r for r in y.ledger.rows(50) if str(r["note"] or "").startswith("copy ")]) > n)
     settled(room)
     until(room.exited.is_set)
@@ -197,10 +198,16 @@ def test_a_room_that_went_back_keeps_its_old_start_until_it_is_asked_again_or_ne
     assert "back" not in record(inst.state)
 
 
-def test_the_two_roads_hand_the_next_turn_the_same_but_for_the_start(env, monkeypatch):
+def test_the_two_roads_hand_the_next_turn_the_same_but_for_the_start(env, monkeypatch, gate):  # noqa: F811
     """The same room, played once through a compaction that keeps its start and once through one that takes today's: the session's
     transcript, the message with its tail, its pack and the text that waited, and the account and audience are the same."""
     hands = []
+
+    def overtaken():                                                   # the copy still compacts: this is answered on the live session, and is its tail
+        until(lambda: room.fork is not None)
+        say(inst.y, room, "3", "said while it compacted")
+        wait_idle(room)
+        gate.set()
     for road, key in (("kept", "freshen = false"), ("today's", "")):
         (tmp := env / road.replace("'", "")).mkdir()
         monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(tmp / "argv.jsonl"))
@@ -208,9 +215,10 @@ def test_the_two_roads_hand_the_next_turn_the_same_but_for_the_start(env, monkey
         room = talking(inst, chan := Chan())
         room.pack = lambda: "[recall pack] a made-up commitment"
         inst.change(range(8))
-        compacts(inst, room, "2", "said before the copy compacts")
+        gate.clear()
+        compacts(inst, room, "2", "said before the copy compacts", meanwhile=overtaken)
         assert len(moves(inst.y)) == (road != "kept")
-        say(inst.y, room, "3", "and the room goes on")
+        say(inst.y, room, "4", "and the room goes on")
         wait_idle(room)
         row = SessionTable(inst.state / "sessions.json").get(ROOM)
         ids = {bound_of(inst.state): "ID", str(tmp): "TMP"}
@@ -218,11 +226,14 @@ def test_the_two_roads_hand_the_next_turn_the_same_but_for_the_start(env, monkey
         flat = json.dumps([{k: v for k, v in r.items() if k not in ("uuid", "timestamp", "cwd")} for r in rows])
         for k, v in ids.items():
             flat = flat.replace(k, v)
-        hands.append({"rows": flat, "message": chan.replies[-1], "account": row["account"], "audience": row["audience"],
+        flat, message = (re.sub(r"\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\]", "[then]", x) for x in (flat, chan.replies[-1]))       # the tail's times
+        hands.append({"rows": flat, "message": message, "account": row["account"], "audience": row["audience"],
                       "resumed": room.rp.session_id == bound_of(inst.state), "start": start_of(inst)})
         room.rp.close()
     kept, today = hands
-    assert "isCompactSummary" in kept["rows"] and "[recall pack] a made-up commitment" in kept["message"]
+    assert "isCompactSummary" in kept["rows"] and kept["message"] == (
+        f"echo: {TAIL_HEAD}\n\n[then] owner: said while it compacted\n[then] the room: echo: said while it compacted\n\n"
+        "[recall pack] a made-up commitment\n\nand the room goes on")
     assert {k: v for k, v in kept.items() if k != "start"} == {k: v for k, v in today.items() if k != "start"}
     assert "job 3 the old way" in kept["start"] and "job 3 the new way" in today["start"] and "the old way" not in today["start"].split("job-7.md")[0]
 

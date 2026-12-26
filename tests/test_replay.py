@@ -758,14 +758,14 @@ WALLED: dict[tuple[str, ...], Future] = {}
 
 
 def wall(hid: Path, handed: list | None = None):
-    """A stand-in for the wall that does hide: the asker as a child to which nothing at or under `hid` is there, asked once for the same version, calls and
-    facts. `handed`: what each asking was given of the box, and every file in the run's folder then."""
+    """A stand-in for the wall that does hide: the asker as a child to which nothing at or under `hid` is there, asked once for the same version, settings,
+    calls and facts. `handed`: what each asking was given of the box, and every file in the run's folder then."""
     def go(argv, **k):
-        tree, record, facts = (Path(argv[argv.index(x) + 1]) for x in ("--tree", "--record", "--facts"))
+        tree, settings, record, facts = (Path(argv[argv.index(x) + 1]) for x in ("--tree", "--settings", "--record", "--facts"))
         there = json.loads(facts.read_text()).get("there")
         if handed is not None:
             handed.append((tree.name, there, {str(p.relative_to(k["cwd"])): (stat.S_IMODE(p.stat().st_mode), p.read_text()) for p in Path(k["cwd"]).rglob("*.json*")}))
-        got = WALLED.setdefault((str(tree), str(hid), record.read_text(), json.dumps(there)), mine := Future())
+        got = WALLED.setdefault((str(tree), str(hid), record.read_text(), json.dumps(there), *((settings / f).read_text() for f in replay.SETTINGS)), mine := Future())
         if got is mine:
             mine.set_result(deploy.plain([argv[0], "-B", "-c", HIDING, str(hid), *argv[2:]], **k))
         return got.result()
@@ -806,6 +806,30 @@ def test_what_the_wall_hid_of_a_folder_a_line_names_is_asked_of_the_box_and_is_n
     # two versions that differ on those folders alone, only one of them looking: told as with no wall, and believed
     r = i.run(blind, base, go=wall(hid))
     assert kinds(r) == [(replay.NOW_STOPS, "room", "Bash", "go", "restart deny", "the code", {"own": 2})] and r["alike"] == 2 and r["why"] == []
+
+
+def test_a_link_that_leads_nowhere_is_there_for_the_replay_as_it_is_for_the_gate(tmp_path, base):
+    """The gate looks for a guarded name with lexists, which finds such a link: a copy of its folder writes it, and is refused."""
+    (i, hid), handed, said = hiding(tmp_path, ("Bash", {"command": "true", "description": "x"})), [], []
+    (hid / "dead").mkdir()
+    (link := hid / "dead" / "yerkd.toml").symlink_to(hid / "nowhere")
+    i.calls("own", ("Bash", {"command": f"cp -r {hid / 'dead'}/. {i.private}/", "description": "x"}))
+    r = i.run(base, base, go=lambda argv, **k: said.append(wall(hid, handed)(argv, **k)) or said[-1])
+    assert r["why"] == r["kinds"] == [] and r["again"] == {"calls": 1, "paths": 1}
+    assert [replay.key(replay.answered(p.stdout).calls[0]) for p in said[-2:]] == [("restart", "deny", "")] * 2           # what each answered, told of it
+    assert [there for _, there, _ in handed if there] == [{f"{link.parent}/./{link.name}": [stat.S_IFLNK, 0]}] * 2 and replay.kinds(str(link)) == [stat.S_IFLNK, 0]
+
+
+def test_the_new_code_on_todays_settings_is_asked_again_on_those_and_says_what_a_difference_comes_of(tmp_path, base):
+    """Code and settings both moved: a third version tells the two apart, the new code on the settings as they are. Its second asking is on those too, else
+    a call the new settings alone would hold reads as the new code's doing."""
+    i, hid = hiding(tmp_path, ("Bash", {"command": f"cp -r {tmp_path / 'hid' / 'made'}/. /nowhere/else/", "description": "x"}))
+    (moved := tmp_path / "moved").mkdir()
+    today = (i.private / "yerkd.toml").read_text() if (i.private / "yerkd.toml").is_file() else ""
+    (moved / "yerkd.toml").write_text(today + '\n[gates.external.quarry]\ntool = "^Bash$"\ncommand = "^cp"\nwhat = "a dig"\n')
+    r = i.run(base, base, settings=moved, go=wall(hid))
+    assert [k for k in kinds(r) if k[1] == "room"] == [(replay.NOW_STOPS, "room", "Bash", "go", "approval hold quarry", "the settings", {"own": 1})]
+    assert r["again"] == {"calls": 1, "paths": 1} and r["why"] == [] and "the new code on today's settings" in r["says"]
 
 
 def test_with_no_time_left_to_ask_again_the_first_answers_stand_and_what_they_lacked_is_a_reason(tmp_path, base):
@@ -867,6 +891,14 @@ def test_the_second_asking_asks_the_calls_that_looked_alone_puts_each_answer_in_
     assert len(told) == replay.ROUNDS and list(now["new"].says["missing"]) == [f"/a/{replay.ROUNDS}/mcp.json"]
     before = {"old": asked(missing={"/a": 1}), "new": asked(missing={"/a": 1})}                   # an asker from before this names no path to ask of
     assert replay.again(before, lambda *a: pytest.fail("asked"), lambda p: [1, 1]) == (before, {"calls": 0, "paths": 0})
+
+
+def test_a_made_up_calls_answer_is_the_one_it_gave_told_what_the_box_has():
+    """Each asking asks every made-up call too: the first time it could not see what the wall hides, so the second answer stands."""
+    first, second = {("login", "own"): {**replay.PASS, "tool": "Bash"}}, {("login", "own"): {**replay.PASS, "gate": "approval", "decision": "hold", "rule": "login", "tool": "Bash"}}
+    got = {"new": asked({0: GO}, missing={"/a/rooms.toml": 1}, where={"/a/rooms.toml": [0]}, asks=["/a/rooms.toml"])._replace(made=first)}
+    now, _ = replay.again(got, lambda lines, there: {"new": asked()._replace(made=second)}, lambda p: [1, 1])
+    assert now["new"].made == second
 
 
 def test_a_list_older_than_seven_days_and_a_killed_runs_folder_go_at_the_next_run(tmp_path, base):

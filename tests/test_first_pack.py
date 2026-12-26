@@ -6,6 +6,7 @@ room and name here is the example layer's or made up; the stand-in engine (fake_
 import asyncio
 import json
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -471,11 +472,16 @@ def test_a_start_that_fails_after_the_start_was_kept_leaves_the_session_owed(y, 
             raise engine.SessionBusy(lock.path.stem)
         return real(lock)
     monkeypatch.setattr(engine.SessionLock, "acquire", acquire)
+    # The failed turn's end takes its time here, and the room is held until it is over (Room._run). Alone, this test's was the first to load the Discord
+    # adapter, and the turn begun meanwhile lost its process to it; behind a test that had loaded it that end was over at once, and the test passed.
+    notice, ending, ends = chan.notice, threading.Event(), threading.Event()
+    monkeypatch.setattr(chan, "notice", lambda *a, **k: (ending.set(), ends.wait(20), notice(*a, **k))[2])
     say(y, room, "2", "two")
-    wait_idle(room)
+    assert ending.wait(20)
     owed = tmp_path / "rooms" / ROOM / "pack-owed"
     assert len(calls) == 1 and json.loads(owed.read_text())["session_id"] == sid == bound(tmp_path)
-    say(y, room, "3", "three")
+    assert say(y, room, "3", "three") == "queued"
+    ends.set()
     wait_idle(room)
     assert chan.replies[-1] == f"echo: {PACK}\n\nthree" and not owed.exists()
     room.rp.close()

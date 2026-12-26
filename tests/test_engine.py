@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -340,14 +341,16 @@ def test_a_hook_error_keeps_the_same_flag_words_with_claude_codes_mark_or_withou
     assert turn.outcome == "ok" and turn.flags == ["hook_error:Stop hook error occurred"]
 
 
-def test_a_turn_ends_on_silence_never_on_length(make):
+def test_a_turn_ends_on_silence_never_on_length(make, end_turn):
     """A working turn was once cut at 15 minutes, and the owner wanted no such limit on a turn that
     is still working. The timeout is a silence window: a turn still streaming runs past it; a silent one ends."""
     with make() as rp:
         rp.start()
         assert rp.ask("hi", timeout=20).outcome == "ok"     # the process up: the 1 s window is the turn's alone
+        began = time.monotonic()
+        threading.Timer(1.3, end_turn).start()              # the turn talks on past the window, never quiet that long
         talking = rp.ask("CHATTY measure every roof", timeout=1.0)
-        assert talking.outcome == "ok" and "CHATTY" in talking.text      # about 2 s long, never 1 s quiet
+        assert talking.outcome == "ok" and "CHATTY" in talking.text and time.monotonic() - began > 1.0
         silent = rp.ask("HANG", timeout=1.0)
         assert silent.outcome == "timeout"
         rp.end_now()                       # the fake sleeps 60 s: no 15 s close() grace in teardown
