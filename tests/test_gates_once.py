@@ -168,3 +168,10 @@ def test_a_line_passed_over_as_one_that_can_write_nothing_is_one_no_reader_would
     said = [desk(x) for x in asked]
     monkeypatch.setattr(gates.Line, "writes", True)
     assert [x for x, a in zip(asked, said) if desk(x) != a] == [] and len({a[:40] for a in said}) > 5
+
+
+@pytest.mark.parametrize("line", ["make note TO='a > {yerkd}'", "make note TO=\"a >> {yerkd}\"", "watch -n 5 \"date > {gate}\""])
+def test_a_line_whose_only_write_stands_in_quoted_words_is_not_passed_over(line, desk):
+    """make and watch are handed words that are no shell line to a reader, so the `>` in them is all that says a file is written (Line.into's second half)."""
+    said = desk(line.format(yerkd=desk.private / "yerkd.toml", gate=desk.folder / "worker.json"))
+    assert "a write to yerkd.toml" in said if "yerkd" in line else said.startswith("Refused: worker.json is this worker's own gate file")

@@ -302,6 +302,7 @@ class SessionLock:
     def __init__(self, path: Path):
         self.path = path
         self.fd: int | None = None
+        self.giving = threading.Lock()            # held while it is let go of (release)
 
     def acquire(self) -> "SessionLock":
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
@@ -316,10 +317,12 @@ class SessionLock:
         return self
 
     def release(self) -> None:
-        if self.fd is not None:
-            fcntl.flock(self.fd, fcntl.LOCK_UN)
-            os.close(self.fd)
-            self.fd = None
+        """Let go of, once however many close its process at the same moment: a number closed a second time can be another file's by then."""
+        with self.giving:
+            if self.fd is not None:
+                fcntl.flock(self.fd, fcntl.LOCK_UN)
+                os.close(self.fd)
+                self.fd = None
 
 
 def visible(e: dict[str, Any]) -> bool:

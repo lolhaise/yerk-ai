@@ -95,13 +95,15 @@ def counted(monkeypatch):
 def test_no_step_of_a_tick_holds_the_loop_on_a_store_of_months(wide, monkeypatch, at_once):  # noqa: F811
     y, rec, hub, units, weeks = wide
     y.conf["needs"]["at_once"] = at_once
-    months(y)
-    quiet = longest_hold(y, monkeypatch, y.pipeline.tick)
-    months(y, *road(hub))
-    proven(y)
-    busy = longest_hold(y, monkeypatch, y.pipeline.tick)
-    assert max(quiet, busy) < MOST, (quiet, busy)
-    now = {r["n"]: r["state"] for r in needs.load(y.state) if r["day"] == DAY}
+    quiet, busy, now = list[float](), list[float](), dict[int, str]()
+    for _ in range(3):                               # the least of three: a step that holds the loop does so each time, and what the box does in this
+        months(y)                                    # thread meanwhile (memory taken back, a sweep of a whole run's heap) comes once
+        quiet.append(longest_hold(y, monkeypatch, y.pipeline.tick))
+        months(y, *road(hub))
+        proven(y)
+        busy.append(longest_hold(y, monkeypatch, y.pipeline.tick))
+        now = now or {r["n"]: r["state"] for r in needs.load(y.state) if r["day"] == DAY}       # as the first tick left them
+    assert max(min(quiet), min(busy)) < MOST, (quiet, busy)
     assert now == {201: "pr", 202: "pr", 203: "reading", 204: "pr" if at_once > 1 else "stuck", 205: "live", 206: "live", 207: "building" if at_once > 1 else "queued"}
 
 

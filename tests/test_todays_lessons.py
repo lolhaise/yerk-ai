@@ -440,6 +440,9 @@ def test_the_doctor_leaves_out_a_room_nobody_has_written_in_for_14_days(env):
     assert finding(inst) == []
     inst.y.ledger.inbound_add("m-9", ROOM, "console", "owner", 9)                              # and a word there brings it back
     assert finding(inst) == named
+    with inst.y.ledger.lock, inst.y.ledger.db:
+        inst.y.ledger.db.execute("DELETE FROM inbound WHERE room = ?", (ROOM,))
+    assert finding(inst) == []                                                                 # nor is one nobody ever wrote in
 
 
 def test_the_command_says_how_many_changed_lessons_the_room_is_owed(env, monkeypatch, capsys):
