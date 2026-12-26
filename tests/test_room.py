@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from fake_channel import Guarded
 from yerk_ai import words
 from yerk_ai.accounts import Account, Cooldowns
 from yerk_ai.config import override, table
@@ -19,7 +20,7 @@ from yerk_ai.room import HARNESS, REFUSAL_RECAP, RESUME_RECAP, Inbound, Room, co
 FAKE = Path(__file__).with_name("fake_claude.py")
 
 
-class Chan:
+class Chan(Guarded):
     def __init__(self):
         self.cards, self.replies, self.notices, self.silent_ones = [], [], [], []
         self.done = threading.Event()

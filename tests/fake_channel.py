@@ -2,14 +2,54 @@
 replies go to stdout as JSON lines and the progress card to stderr. It is the console channel yerkd had until shrink-1, kept here."""
 from __future__ import annotations
 
+import functools
+import inspect
 import json
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+
+from yerk_ai import words
+from yerk_ai.room import OtherAudience
+
+POSTS = ("reply", "notice", "silent", "send_text", "send_file", "send_voice", "notify", "edit_post")
 
 
-class ConsoleChannel:
+def compared(post: Callable[..., Any]) -> Callable[..., Any]:
+    """`post`, a stand-in's own, behind the comparison its caller handed over under the post's key (post_check; an edit's own `fits`), as Discord's
+    adapter makes it right before a send: a difference raises OtherAudience, and a notice goes out as the line in its place. A notice that takes no
+    key is not handed one."""
+    takes = inspect.signature(post).parameters
+
+    @functools.wraps(post)
+    def asked(self: Any, room: str, *a: Any, **k: Any) -> Any:
+        fits = k.pop("fits", None) if post.__name__ == "edit_post" else vars(self).setdefault("checks", {}).pop((room, k.get("key")), None)
+        other = fits is not None and not fits()
+        if post.__name__ != "notify":
+            if other:
+                raise OtherAudience()
+            return post(self, room, *a, **k)
+        if other:
+            k.get("withheld", lambda: None)()
+            a = (k.get("in_place") or f"{words.NOT_DONE} {words.POST_OTHERS}",)
+        return post(self, room, *a, **{n: v for n, v in k.items() if n in takes})
+    return asked
+
+
+class Guarded:
+    """What every channel has: `post_check`, the comparison of who a room answers now with who the words were made for. A stand-in with this as its
+    base posts through it, whatever its own posts keep."""
+    def __init_subclass__(cls, **kw: Any) -> None:
+        super().__init_subclass__(**kw)
+        for name in set(POSTS) & set(vars(cls)):
+            setattr(cls, name, compared(vars(cls)[name]))
+
+    def post_check(self, room: str, key: str, fits: Callable[[], bool]) -> None:
+        vars(self).setdefault("checks", {})[(room, key)] = fits
+
+
+class ConsoleChannel(Guarded):
     """A room on the terminal: replies on stdout as JSON lines, the card on stderr."""
 
     def __init__(self) -> None:

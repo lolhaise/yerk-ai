@@ -870,7 +870,6 @@ WATCH_FROM_AUTO_CAPTIONS = ("the transcript is the video's auto-generated captio
 WATCH_NO_CAPTIONS = "no captions on that page, so its sound was transcribed"
 WATCH_CAPTIONS_FAILED = "its captions could not be read ({why}), so its sound was transcribed"
 # a Discord message's link (the adapter's pull): why no video came from it, and the note on the rest it carries
-WATCH_NO_DISCORD = "this room is not on Discord, so no Discord message can be read for it"
 WATCH_NOT_ITS_CHANNEL = ("that message is outside the channels this room reads: watch takes a Discord message in this room's own "
                          "channel or the one it watches, and an owner's room one anywhere in its own server")
 WATCH_NO_MESSAGE = "that message is gone from Discord, or its link is cut short"
@@ -2577,7 +2576,6 @@ SAVED_NOTHING = "nothing is saved yet; the owner saves a card with /card and a l
 # a room that is the owner's alone; each refusal says why, and the answer names what was offered by name and part, never a value
 SAVED_NOT_ROOM = "not shown: only a room asks for a saved secret, in a turn of the owner's own"
 SAVED_SHARED = "not shown: this room is not the owner's alone, so it never asks for a saved secret"
-SAVED_NO_DISCORD = "not shown: this room is not on Discord, so no button reaches the owner from it"
 SAVED_TURN = "not shown: {why}; only a turn of the owner's own messages, typed in Discord, shows a saved secret"
 SAVED_WHY = {"person": "someone else's message is in this turn", "test-webhook": "a test webhook's message is in this turn",
              "yerk": "Yerk's own message is in this turn, from a job, a note or a worker's report",

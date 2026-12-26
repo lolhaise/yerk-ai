@@ -20,6 +20,7 @@ from test_jobs import ENV, FakeSystemd, Rec, manager, ran, watch, watching, writ
 from test_people import install
 from test_workers import ended, setup  # noqa: F401  (setup: a fixture)
 
+from fake_channel import Guarded
 from yerk_ai import jobs
 from yerk_ai import room as roommod
 from yerk_ai import words
@@ -69,6 +70,9 @@ def make(tmp_path, monkeypatch):
 class Chan:
     def __init__(self):
         self.replies = []
+
+    def post_check(self, room, key, fits):                # taken and never made: what a run does by itself is under test here, with no post's
+        pass                                              # own comparison behind it to hide a run that no longer does it
 
     def open_card(self, room, text, kind="turn"):
         pass
@@ -2558,7 +2562,7 @@ def test_a_watchs_finding_across_an_owner_rooms_switch_to_family_is_held_its_out
     assert run["delivery"] == words.JOB_HELD and WATCH_WORD in (Path(run["folder"]) / "stdout").read_text()
 
 
-class Said:
+class Said(Guarded):
     def __init__(self):
         self.lines = []
 

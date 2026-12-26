@@ -209,7 +209,7 @@ class Fits:
 class CardText(str):
     """A card's text and its own comparison (`fits`: Room._card_fits for a turn's card, a worker's for its card; None: the
     harness's words alone) as one value, from the call that hands it over to the edit that shows it (DiscordChannel._edit),
-    which makes that comparison right before the edit and never another text's. A channel with no guard reads the text."""
+    which makes that comparison right before the edit and never another text's."""
     fits: Callable[[], bool] | None = None
 
     @classmethod
@@ -260,6 +260,8 @@ def asks(m: Inbound) -> bool:
 
 
 class Channel(Protocol):
+    """A room's channel. Every one has `post_check`, and whoever posts a session's words asks it first: one without posts none of them."""
+    def post_check(self, room: str, key: str, fits: Callable[[], bool]) -> None: ...   # its next post under `key` meets this comparison
     def open_card(self, room: str, text: str) -> None: ...   # post the turn's card
     def progress(self, room: str, text: str) -> None: ...            # edit the room's card (a CardText: its comparison with it)
     def reply(self, room: str, text: str, inbound: list[str],          # card off (or kept with `card`), reply on
@@ -1829,9 +1831,8 @@ class Room:
     def _guard(self, key: str, fits: Callable[[], bool] | None = None) -> None:
         """Before a post of the running session's words under `key` (its reply; with `fits`, a post of its card): the comparison handed to the
         channel, which makes it on its own loop right before each send (DiscordChannel.post_check), where join_added changes who the room answers,
-        so the two never interleave; a difference posts nothing of the session's (OtherAudience). A channel with no guard posts as it did."""
-        if (check := getattr(self.channel, "post_check", None)) is not None:
-            check(self.name, key, fits or self.fits(self.rp.spec.audience if self.rp else ""))
+        so the two never interleave; a difference posts nothing of the session's (OtherAudience)."""
+        self.channel.post_check(self.name, key, fits or self.fits(self.rp.spec.audience if self.rp else ""))
 
     def _turn(self, batch: list[Inbound]) -> None:
         with self.lock:

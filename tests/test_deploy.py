@@ -1256,7 +1256,7 @@ def test_a_text_in_a_watched_chat_is_never_a_dead_turn_nor_a_turn_a_restart_cut(
 
 def test_a_job_failure_alerts_the_machine_room_before_the_ops_room(tmp_path):
     said = []
-    ch = SimpleNamespace(notify=lambda room, line: asyncio.sleep(0, [said.append(room) or "m1"]))
+    ch = SimpleNamespace(notify=lambda room, line, key: asyncio.sleep(0, [said.append(room) or "m1"]), post_check=lambda room, key, fits: None)
     confs = {"work": {}, "ops": {}, "machine": {"role": "machine"}}
     j = jobs.Jobs(tmp_path, tmp_path, Ledger(tmp_path / "l.sqlite"), {"ops_room": "ops"}, {}, {n: ch for n in confs},
                   confs, {}, SimpleNamespace(hooks=[], launches=[], answering=lambda room: audience(room, confs.get(room, {}))))   # who each answers

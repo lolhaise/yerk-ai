@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from fake_channel import Guarded
 from yerk_ai import cli, context, retention, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
@@ -33,7 +34,7 @@ OLD = "a start built long ago, its recall pack in it\n"
 NOW, LATER, COPYING = (f"{words.FRESHEN_OWED.format(n=0, s='s')}\n{x}" for x in (words.FRESHEN_NOW, words.FRESHEN_LATER, words.FRESHEN_COPYING))
 
 
-class Chan:
+class Chan(Guarded):
     def __init__(self):
         self.replies = []
 

@@ -374,11 +374,11 @@ def test_a_start_and_a_look_that_meet_close_and_tell_each_cut_run_once(setup, tm
     runs = [started(setup.ledger, n, 9000) for n in ("one", "two")]
     real, met = ops.notify, []
 
-    async def notify(room, text):                                     # the minute's look comes by while the start tells the first of the two
+    async def notify(room, text, **kw):                               # the minute's look comes by while the start tells the first of the two
         if not met:
             met.append(1)
             await j.reconcile()
-        return await real(room, text)
+        return await real(room, text, **kw)
     ops.notify = notify
     asyncio.run(j.reattach())
     assert sorted(ops.notified) == [("ops", f"{W.NOT_DONE} job {n} failed: it was killed") for n in ("one", "two")]

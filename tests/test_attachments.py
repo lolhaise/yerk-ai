@@ -145,8 +145,6 @@ def test_each_miss_is_said_in_words_and_nothing_is_saved(tmp_path):
     assert ask(y, link(NEAR, 1)) == {"ok": False, "error": words.WATCH_NOT_READABLE}
     assert asyncio.run(y.tool_attachments("no-such-room", "901", "")) == {"ok": False, "error": words.ATTACH_NO_ROOM.format(room="no-such-room")}
     assert not (work / "inbox").exists()
-    y.add_room("example-room", ConsoleChannel())
-    assert ask(y, "901") == {"ok": False, "error": words.WATCH_NO_DISCORD}
 
 
 @pytest.mark.parametrize("said", [words.ATTACH_NO_ROOM, words.ATTACH_NOTHING, words.ATTACH_NOT_MESSAGE, words.ATTACH_NOT_POSTED,

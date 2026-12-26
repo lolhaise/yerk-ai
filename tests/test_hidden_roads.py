@@ -23,6 +23,7 @@ from types import SimpleNamespace
 import mcp.types as types
 import pytest
 
+from fake_channel import Guarded
 from yerk_ai import curate, hidden, hooks, jobs, mcp_server, memory, workers
 from yerk_ai.accounts import Account, Cooldowns
 from yerk_ai.config import PACKAGE, budgets, table
@@ -140,7 +141,7 @@ def make_room(tmp_path, monkeypatch, chan):
     return room, ledger
 
 
-class Chan:
+class Chan(Guarded):
     def __init__(self):
         self.replies = []
 

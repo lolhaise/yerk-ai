@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from fake_channel import Guarded
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
@@ -23,7 +24,7 @@ ORIGIN, COPY = "aaaaaaaa-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-
 PACK = "[recall pack] Filed items, newest first:\n- a line filed for the pin"
 
 
-class Chan:
+class Chan(Guarded):
     def __init__(self):
         self.replies = []
 

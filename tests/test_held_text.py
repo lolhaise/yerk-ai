@@ -11,7 +11,7 @@ from pathlib import Path
 
 from test_gates import Rec, posted
 from yerk_ai import gates, texts, words
-from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.config import EXAMPLE_PRIVATE, audience
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import SessionTable
 from yerk_ai.texting import holds
@@ -75,7 +75,7 @@ def hold(state: Path, ti: dict, people: bool = False) -> tuple[Yerkd, RecFiles]:
         y.room_confs["example-room"] = {**y.room_confs["example-room"], "privacy": "family", "people": [31]}
     ch = RecFiles()
     y.add_room("example-room", ch)
-    SessionTable(state / "sessions.json").bind("example-room", "sid-g", "one")
+    SessionTable(state / "sessions.json").bind("example-room", "sid-g", "one", audience=audience("example-room", y.room_confs["example-room"]))
 
     async def go() -> None:
         await y.hook({"session_id": "sid-g", "hook_event_name": "PreToolUse", "tool_name": "mcp__yerk__send", "tool_input": ti})

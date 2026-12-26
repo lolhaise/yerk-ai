@@ -1838,8 +1838,7 @@ class Jobs:
             log.warning("jobs: no channel for room %r; nothing posted", room)
             return []
         try:
-            if (check := getattr(ch, "post_check", None)) is not None:
-                check(room, key, Fits(made, lambda: self.reaches(made, room)))
+            ch.post_check(room, key, Fits(made, lambda: self.reaches(made, room)))
             return list(await ch.send_text(room, text, key=key))
         except OtherAudience:
             log.warning("job %s: its %s not posted in %s: %s", run["job"], what, room, words.POST_OTHERS)
@@ -1899,15 +1898,12 @@ class Jobs:
         target = self.alert_room(str(run.get("room") or room))
         if self._channel(made_of(rows[0]), target, what, name)[0]:
             return False
-        if (edit := getattr(ch := self._channel(made_of(run), target, what, name)[1], "edit_post", None)) is None:
+        if (edit := getattr(self._channel(made_of(run), target, what, name)[1], "edit_post", None)) is None:
             return False
         mid = str(rows[0]["message_ids"]).split(",")[0]
         try:                                      # both gates again, on the channel's loop right before the edit (edit_post)
-            if getattr(ch, "post_check", None) is not None:
-                await edit(target, mid, text, fits=Fits(made_of(run), lambda: self.reaches(made_of(rows[0]), target)
-                                                        and self.reaches(made_of(run), target)))
-            else:
-                await edit(target, mid, text)
+            await edit(target, mid, text, fits=Fits(made_of(run), lambda: self.reaches(made_of(rows[0]), target)
+                                                    and self.reaches(made_of(run), target)))
         except Exception as e:
             log.warning("jobs: the alert post of %s could not be edited (%s); posted anew", name, e)
             return False
@@ -1964,12 +1960,9 @@ class Jobs:
             log.warning("jobs: no room to alert (%r); %s", target, line)
             return []
         try:
-            if (check := getattr(ch, "post_check", None)) is not None:   # compared right before its send: NOT_DONE POST_OTHERS
-                made, k = made_of(run), key or f"a{uuid.uuid4().hex[:12]}"    # in its place, which names no job
-                check(target, k, Fits(made, lambda: self.reaches(made, target)))
-                ids = list(await ch.notify(target, line[:most], key=k))
-            else:
-                ids = list(await ch.notify(target, line[:most]))
+            made, k = made_of(run), key or f"a{uuid.uuid4().hex[:12]}"    # compared right before its send: NOT_DONE POST_OTHERS
+            ch.post_check(target, k, Fits(made, lambda: self.reaches(made, target)))    # in its place, which names no job
+            ids = list(await ch.notify(target, line[:most], key=k))
         except Exception:
             if key:
                 raise

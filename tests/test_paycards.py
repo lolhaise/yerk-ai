@@ -17,7 +17,7 @@ from test_slash import FAKE, OWNER, ROOM_CH, STRANGER, It, wire
 from yerk_ai import doctor, gates, paycards, words
 from yerk_ai.accounts import Account
 from yerk_ai.channels.discord import commands
-from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.config import EXAMPLE_PRIVATE, audience
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import SessionTable
 from yerk_ai.room import Inbound
@@ -149,7 +149,7 @@ def holding(state, people=False):
     assert paycards.save(y.private, "everyday", NUMBER, "08/29", "123")["ok"]
     ch = Rec()
     room = y.add_room("example-room", ch)
-    SessionTable(state / "sessions.json").bind("example-room", "sid-g", "one")
+    SessionTable(state / "sessions.json").bind("example-room", "sid-g", "one", audience=audience("example-room", y.room_confs["example-room"]))
     return y, room, ch
 
 

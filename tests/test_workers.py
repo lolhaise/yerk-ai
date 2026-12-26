@@ -20,6 +20,7 @@ from types import SimpleNamespace as NS
 import pytest
 from test_room import until
 
+from fake_channel import Guarded
 import yerk_ai.channels.discord as dmod
 from yerk_ai import cli, gates, mcp_server, workers
 from yerk_ai import words as W
@@ -84,7 +85,7 @@ class Units(workers.Systemd):
         return set(self.procs)
 
 
-class Chan:
+class Chan(Guarded):
     """A room's channel (the room thread's calls) and the worker cards (the loop's), recorded."""
 
     def __init__(self):

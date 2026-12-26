@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from fake_channel import Guarded
 from yerk_ai import status, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
@@ -30,7 +31,7 @@ LET_GO = ("under All user messages list only the messages sent since the last su
           "let go of what is finished", "Aim for about 4,000 words in all.")     # what that says a summary leaves out, and its length
 
 
-class Chan:
+class Chan(Guarded):
     def __init__(self):
         self.replies = []
 

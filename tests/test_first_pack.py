@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from fake_channel import Guarded
 from yerk_ai import cli, context, hooks, morning
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, rooms
@@ -27,7 +28,7 @@ OLD_TEXT = "[from /example/persona.md]\nAn example persona.\n\n[recall pack] Fil
 OLD_JSONS = ({"rules": "", "built": 1763300000.0}, {"rules": "", "built": 1763300000.0, "sizes": {"persona": 40, "recall_pack": 60}})
 
 
-class Chan:
+class Chan(Guarded):
     def __init__(self):
         self.replies = []
 
