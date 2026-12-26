@@ -13,5 +13,7 @@
   file, and a file that could not be read counted as an empty one: the next `/effort` wrote it over with the effort alone. Now
   such a change is refused, in words, and nothing is written over it. Yerk goes on with `rooms.toml` alone meanwhile, so no one
   you took out of a room comes back.
+- A room runs four short checks with no card at once. Several started together while another worker waited for its account all
+  ran, however many; now the fifth is refused.
 
 **Upgrading:** nothing to do.
