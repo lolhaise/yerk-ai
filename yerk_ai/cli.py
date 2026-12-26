@@ -1103,8 +1103,8 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--channel", help="the channel id, when rooms.toml has none yet")
     s.add_argument("--webhook", default="yerk-test-sender")
     r = sub.add_parser("room", help="act on a running yerkd's room (close, compact; stop: its running turn ends now and for good, as "
-                       "/stop; new: its next message starts a fresh session, as /new; freshen: its next copy moves to a fresh "
-                       "session seeded with its summary, --back undoes it), add one (a Discord chat moved in), print the "
+                       "/stop; new: its next message starts a fresh session, as /new; freshen: its next compaction puts it on "
+                       "today's start, saying how many changed lessons it is owed, --back undoes it), add one (a Discord chat moved in), print the "
                        "address of its live page (page), or erase the person in a sealed room (erase: everything Yerk keeps of "
                        "them, the room left standing as new; a dry run that prints counts until --go names the room again)")
     r.add_argument("action", choices=["close", "compact", "stop", "new", "freshen", "add", "page", "erase"])

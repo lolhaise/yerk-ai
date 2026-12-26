@@ -154,7 +154,7 @@ def holding(y, room, tmp_path, monkeypatch, what):
         work = room.compact_now
     elif what == "take-back":                                   # a move that stands, back to the session the room is on
         (tmp_path / "rooms" / ROOM / "moved.json").write_text(json.dumps({
-            "from": room.rp.session_id, "to": "made-up-session", "at": time.time(), "from_audience": audience(ROOM, room.conf)}))
+            "from": "an-older-session", "to": room.rp.session_id, "at": time.time(), "from_audience": audience(ROOM, room.conf)}))
         held(monkeypatch, SessionTable, "bind", inside, go)
         work = room.back
     else:                                                       # the idle compaction of a room with no process alive

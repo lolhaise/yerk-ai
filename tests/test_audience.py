@@ -215,15 +215,12 @@ def test_a_room_whose_privacy_changes_starts_a_new_session_with_the_audience_lin
     assert got == "started"
     wait_idle(room)
     first, folder = room.rp.session_id, tmp_path / "rooms" / "r"
-    (folder / "starts").mkdir(exist_ok=True)             # where a seed given is kept, as a room with a start file has it
     assert CANARY in room.last_reply
-    room.renew()                                          # /new's recap, its last reply in it; then a move's seed, a copy's
-    assert CANARY in (folder / "fresh-next").read_text()  # tail, the one kept for a way back and an ask to move
-    for name, rec in (("seed.json", {"from": first, "copy": "c-1", "summary": CANARY, "last_reply": CANARY, "tail": CANARY, "made": time.time()}),
-                      ("copy-tail", {"session_id": first, "text": CANARY}), ("back-tail", {"session_id": first, "text": CANARY}),
-                      ("freshen", {"asked": time.time(), "tries": 0, "last": 0})):
+    room.renew()                                          # /new's recap, its last reply in it; then a copy's tail and an ask to move
+    assert CANARY in (folder / "fresh-next").read_text()
+    for name, rec in (("copy-tail", {"session_id": first, "text": CANARY}), ("freshen", {"asked": time.time(), "tries": 0, "last": 0})):
         (folder / name).write_text(json.dumps(rec))
-    assert all((folder / n).is_file() for n in CARRY) and set(CARRY) == {"seed.json", "copy-tail", "back-tail", "fresh-next", "freshen"}
+    assert all((folder / n).is_file() for n in CARRY) and set(CARRY) == {"copy-tail", "fresh-next", "freshen"}
     conf.update(FAMILY)
     msg, got = say(room, ledger, "2", "and now?", sender="person")
     assert got == "started"
@@ -357,7 +354,7 @@ def test_a_person_dropped_starts_a_new_session_as_one_added_does(room_env, tmp_p
 
 # F1: who the room answers changes during the owner's own turn (the people tool: join_added changes the conf the Room reads
 # in place), and a process starts again inside that run: nothing the earlier session carried reaches the new one.
-SUMMARY = "tinderwick-4419"                       # made up: a move's summary, written while the room answered the owner
+SUMMARY = "tinderwick-4419"                       # made up: what was said while a copy compacted, the room answering the owner
 
 
 def said(tmp_path, end):
@@ -365,12 +362,10 @@ def said(tmp_path, end):
     return [t for t in map(json.loads, (tmp_path / "said.jsonl").read_text().splitlines()) if t.endswith(end)]
 
 
-def seeded(tmp_path, room, **extra):
-    """A move's seed waiting for a fresh session, as _move writes it (seed.json), its summary and last reply SUMMARY."""
+def tailed(tmp_path, room):
+    """The room's session as a copy just taken: what was said meanwhile (SUMMARY) waits for its first message, as _take writes it."""
     folder = tmp_path / "rooms" / room.name
-    (folder / "starts").mkdir(exist_ok=True)
-    (folder / "seed.json").write_text(json.dumps({"from": room.rp.session_id, "copy": "c-1", "copy_transcript": "", "summary": SUMMARY,
-                                                  "last_reply": SUMMARY, "tail": "", "made": time.time(), **extra}))
+    (folder / "copy-tail").write_text(json.dumps({"session_id": room.rp.session_id, "text": SUMMARY}))
     return folder
 
 
@@ -408,15 +403,15 @@ def test_a_restart_after_a_change_inside_the_run_starts_fresh_and_the_retry_carr
     assert after[0] == after[1] == msg.sent == f"{AUDIENCE_RECAP}\n\nSLOW EMPTY_TWICE go on"   # the retry's line too
 
 
-def test_a_seed_waiting_is_never_given_to_a_session_started_after_a_change_inside_the_run(room_env, tmp_path, monkeypatch):
+def test_a_tail_waiting_is_never_given_to_a_session_started_after_a_change_inside_the_run(room_env, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
     make_room, ledger = room_env
     conf: dict = {}
     room = make_room(conf)
     say(room, ledger, "1", "hello")
     wait_idle(room)
-    folder = seeded(tmp_path, room)
-    msg, got = say(room, ledger, "2", "SLOW EMPTY_TWICE go on")     # its run starts fresh with the seed (owner era: given)
+    folder = tailed(tmp_path, room)
+    msg, got = say(room, ledger, "2", "SLOW EMPTY_TWICE go on")     # its run begins with the tail (owner era: given)
     assert got == "started"
     until(lambda: room.reading)
     assert SUMMARY in msg.sent
@@ -428,7 +423,7 @@ def test_a_seed_waiting_is_never_given_to_a_session_started_after_a_change_insid
     assert not any((folder / name).exists() for name in CARRY)
 
 
-def test_a_hop_after_a_change_inside_the_run_gives_the_next_accounts_session_no_seed(tmp_path, monkeypatch):
+def test_a_hop_after_a_change_inside_the_run_gives_the_next_accounts_session_no_tail(tmp_path, monkeypatch):
     monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
     monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(tmp_path / "argv.jsonl"))
     monkeypatch.setenv("FAKE_CLAUDE_STDIN", str(tmp_path / "said.jsonl"))
@@ -439,7 +434,7 @@ def test_a_hop_after_a_change_inside_the_run_gives_the_next_accounts_session_no_
                 ledger, FailureTable.load(table("failures.toml")), Cooldowns(tmp_path / "cooldowns.json"))
     say(room, ledger, "1", "hello")
     wait_idle(room)
-    seeded(tmp_path, room)
+    tailed(tmp_path, room)
     monkeypatch.setenv("FAKE_CLAUDE_FAIL_DIRS", str(tmp_path / "cfg1"))   # account one at its limit from its next process
     msg, got = say(room, ledger, "2", "SLOW go on")
     assert got == "started"
@@ -451,21 +446,6 @@ def test_a_hop_after_a_change_inside_the_run_gives_the_next_accounts_session_no_
         room.rp.close()
     assert r["account"] == "two" and r["audience"] == audience("r", conf) and "--session-id" in starts(tmp_path)[-1]
     assert msg.sent == f"{AUDIENCE_RECAP}\n\nSLOW go on" and SUMMARY not in said(tmp_path, "go on")[-1]
-
-
-def test_a_seed_is_named_and_given_only_while_the_room_answers_who_it_was_moved_under(room_env, tmp_path):
-    make_room, ledger = room_env
-    conf: dict = {}
-    room = make_room(conf)
-    say(room, ledger, "1", "hello")
-    wait_idle(room)
-    sid = room.rp.session_id
-    folder = seeded(tmp_path, room, audience=OWNER_AUDIENCE, to=sid)
-    assert room._seed_due() is not None           # the owner's room: owed to its session
-    conf.update(FAMILY)
-    assert room._seed_due() is None               # owed to that session no more once the room answers others
-    room._seed_to("s-new")                        # nor named to a session started now
-    assert json.loads((folder / "seed.json").read_text())["to"] == sid
 
 
 def test_the_fresh_retry_line_carries_the_last_reply_only_while_the_room_answers_who_the_run_began_on(room_env):
@@ -508,14 +488,14 @@ def test_an_audience_written_for_another_session_is_read_as_none_fresh_once_in_a
 # spec's, fixed at its start), never for a reading of the conf at another moment: a change can land after the pass's check
 # and before the start reads the spec (the old process's close, the wait for it), as the people tool changes it in place.
 
-def inside_start(monkeypatch, conf, before, after=None):
-    """At the room's next fresh start (Room._start, fresh): its conf changed in place as join_added changes it, by `before`
-    once the pass's check passed and the spec is not read yet, then by `after` once the process started, nothing written to
-    it yet. The list it returns holds True once that start ran."""
+def inside_start(monkeypatch, conf, before, after=None, resumed=False):
+    """At the room's next fresh start (Room._start, fresh), or with `resumed` its next of either kind, as a copy that goes on, on
+    today's start, has: its conf changed in place as join_added changes it, by `before` once the pass's check passed and the spec is
+    not read yet, then by `after` once the process started, nothing written to it yet. The list it returns holds True once that start ran."""
     real, hit = Room._start, []
 
     def start(self, account, fresh=False):
-        if not fresh or hit:
+        if not (fresh or resumed) or hit:
             return real(self, account, fresh=fresh)
         hit.append(True)
         conf.update(before)
@@ -562,7 +542,7 @@ def test_a_change_inside_the_start_of_a_run_begun_on_new_gives_its_session_no_la
     assert not (tmp_path / "rooms" / "r" / "fresh-next").exists()
 
 
-def test_a_seed_is_given_only_to_a_session_made_for_who_it_was_moved_under_whoever_the_room_answers_at_the_write(
+def test_a_tail_is_given_only_to_the_session_it_was_kept_for_whoever_the_room_answers_at_the_write(
         room_env, tmp_path, monkeypatch):
     make_room, ledger = room_env
     conf: dict = dict(FAMILY)
@@ -570,8 +550,9 @@ def test_a_seed_is_given_only_to_a_session_made_for_who_it_was_moved_under_whoev
     say(room, ledger, "1", "hello")
     wait_idle(room)
     first = room.rp.session_id
-    folder = seeded(tmp_path, room, audience=audience("r", conf))   # moved while the room answered 11 alone: theirs
-    hit = inside_start(monkeypatch, conf, {"people": [11, 22]}, after={"people": [11]})   # 22 added, then dropped
+    folder = tailed(tmp_path, room)               # taken while the room answered 11 alone: theirs
+    room.rp.close()
+    hit = inside_start(monkeypatch, conf, {"people": [11, 22]}, after={"people": [11]}, resumed=True)   # 22 added, then dropped
     sends = recording(monkeypatch, conf)
     msg, got = say(room, ledger, "2", "go on")
     assert got == "started"
@@ -579,19 +560,20 @@ def test_a_seed_is_given_only_to_a_session_made_for_who_it_was_moved_under_whoev
     r, minted = row(tmp_path, "r"), [a[a.index("--session-id") + 1] for a in starts(tmp_path) if "--session-id" in a]
     assert hit and r["session_id"] == minted[-1] != first and len(minted) == 3 and r["audience"] == audience("r", FAMILY)
     assert said(tmp_path, "go on") == [msg.sent] and msg.sent == "go on"     # the session made for 11 alone, bare: the one
-    assert sends == [(r["audience"], r["audience"], "go on")]                # made for 11 and 22 given nothing, no seed
-    assert not (folder / "seed.json").exists()    # taken with the change's drops (CARRY), as the pass's check's: it names no session
+    assert sends == [(r["audience"], r["audience"], "go on")]                # made for 11 and 22 given nothing, no tail
+    assert not (folder / "copy-tail").exists()    # taken with the change's drops (CARRY), as the pass's check's
 
 
-def test_a_seed_stranded_by_a_change_inside_its_fresh_start_goes_and_the_next_two_messages_resume_one_session(
+def test_a_tail_stranded_by_a_change_inside_its_sessions_start_goes_and_the_next_two_messages_resume_one_session(
         room_env, tmp_path, monkeypatch):
     make_room, ledger = room_env
     conf: dict = {}
     room = make_room(conf)
     say(room, ledger, "1", "hello")
     wait_idle(room)
-    folder = seeded(tmp_path, room)               # moved while the room answered the owner (none on file: from before audiences)
-    hit = inside_start(monkeypatch, conf, FAMILY)  # inside the seed's own fresh start: neither named nor given
+    folder = tailed(tmp_path, room)               # taken while the room answered the owner
+    room.rp.close()
+    hit = inside_start(monkeypatch, conf, FAMILY, resumed=True)  # inside its session's own start: never given
     msg, got = say(room, ledger, "2", "go on")
     assert got == "started"
     wait_idle(room)
@@ -600,8 +582,8 @@ def test_a_seed_stranded_by_a_change_inside_its_fresh_start_goes_and_the_next_tw
     for mid in ("3", "4"):
         say(room, ledger, mid, "and again")
         wait_idle(room)
-        assert row(tmp_path, "r")["session_id"] == second and not (folder / "seed.json").exists()
-    assert not any("--session-id" in a for a in starts(tmp_path)[n:])   # no fresh start made due by the seed
+        assert row(tmp_path, "r")["session_id"] == second and not (folder / "copy-tail").exists()
+    assert not any("--session-id" in a for a in starts(tmp_path)[n:])   # no fresh start more
 
 
 # Two changes inside one pass: a person added inside a start (the engine makes a session for the room with them) and dropped

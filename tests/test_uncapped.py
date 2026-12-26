@@ -129,7 +129,8 @@ def test_capped_is_mains_assembly_byte_for_byte_with_the_switch_absent_or_false(
     and on people-cost-2-2026-12-15, its two mechanics lines its only change; and on unhobble-tools-2026-12-17, its mechanics
     lines its only change; and on pilot/mechanics-recap-scope, its mechanics line its only change; and on clock-ahead-2026-12-20,
     its mechanics line its only change; and on harness-mends-2026-12-23, its mechanics line and the "..." its four cut lines of the
-    room's own end with its only changes): the start file,
+    room's own end with its only changes; and on todays-lessons-2026-12-25, its only change the room's look on file after the
+    compaction, rules-seen.json, which holds the start's texts alone: what changed since is owed that session again): the start file,
     both messages,
     the compaction, every assembled.jsonl row, the topic rules told and every log line, the same with [limits] absent and
     false."""

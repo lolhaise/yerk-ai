@@ -136,7 +136,7 @@ def test_one_live_process_per_session(make):
 
 
 @pytest.mark.parametrize("fork", [False, True], ids=["its own", "a copy"])
-@pytest.mark.parametrize("ask", ["end_now", "close", "discard", "retire"])
+@pytest.mark.parametrize("ask", ["end_now", "close", "discard"])
 def test_a_process_whose_end_was_asked_before_its_launch_is_never_launched(make, tmp_path, ask, fork):
     """The ask used to be lost on one with nothing to end yet, which came up after it. Its start raises: no settings written, no log
     line, nothing launched, and its session's lock free again once it is closed."""
