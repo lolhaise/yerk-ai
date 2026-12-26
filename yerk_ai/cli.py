@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, context, lessons, memory, taste
-from .config import EXAMPLE_PRIVATE, budgets, flag, private_dir, rooms, state_dir, uncapped
+from .config import EXAMPLE_PRIVATE, budgets, flag, private_dir, rooms, state_dir, uncapped, write_private
 
 
 def cmd_map(a: argparse.Namespace) -> int:
@@ -77,7 +77,6 @@ def cmd_setup_room(a: argparse.Namespace) -> int:
     """The test room's webhook: found or made with the bot's token; its URL goes to a 0600 file
     in the private folder and is never printed. The channel comes from rooms.toml when it has one."""
     import asyncio
-    import os
     from .channels.discord import setup_room
     from .config import load_toml
     priv = private_dir(a.private)
@@ -88,9 +87,7 @@ def cmd_setup_room(a: argparse.Namespace) -> int:
     token = (priv / d["token_file"]).read_text().strip()
     out = asyncio.run(setup_room(token, int(d["guild"]), a.room, a.webhook, channel_id))
     path = priv / "secrets" / "discord-test-webhook.url"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(out.pop("webhook_url") + "\n")
+    write_private(path, out.pop("webhook_url") + "\n")
     print(json.dumps({**out, "webhook_url_file": str(path)}, default=str))
     return 0
 
@@ -283,7 +280,7 @@ def cmd_calls(a: argparse.Namespace) -> int:
     conf = load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}
     s, confs, led = memory.settings(priv, state, dict(conf.get("memory", {}))), rooms(priv), Ledger(state / "ledger.sqlite")
     kept = {str((priv / str(v)).resolve()) for c in confs.values() for k in ("persona", "rulebook", "voice") if (v := c.get(k))}
-    kept |= {str((s.root / f).resolve()) for f in (memory.RULES, memory.OVERFLOW, memory.TOPIC_RULES)}
+    kept |= {str((s.root / f).resolve()) for f in (memory.RULES, memory.TOPIC_RULES)}
     got: dict[str, Any] = memory.read(s, a.source, lines=1) if a.source.rpartition(":")[2].isdigit() else {"ok": False, "error": "give the line as path:line"}
     if not (c := led.call_row(a.id) or {}):
         got = {"ok": False, "error": f"no call {a.id}"}
@@ -539,7 +536,7 @@ def cmd_status(a: argparse.Namespace) -> int:
         units: set[str] | None = workers.Systemd().running()
     except (OSError, subprocess.SubprocessError):
         units = None                          # no systemd here: the ledger alone, unchecked
-    lines = workers.status_lines(Ledger(state / "ledger.sqlite"), units, full=True)
+    lines = workers.status_lines(Ledger(state / "ledger.sqlite"), units)
     for line in lines or [words.NONE_RUNNING]:
         print(line)
     from . import jobs

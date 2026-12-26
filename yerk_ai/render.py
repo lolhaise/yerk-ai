@@ -42,7 +42,7 @@ import time
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from . import nolink, words
+from . import nolink, programs, words
 
 RENDER_TIMEOUT = 120         # seconds one conversion may take before LibreOffice is killed
 ONE = threading.Lock()       # one conversion at a time across rooms; a caller waits its turn, never fails for it
@@ -118,15 +118,10 @@ def converted(exe: str, doc: Path, state: Path, d: nolink.Folder) -> float:
            "XDG_DATA_HOME": os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")}
     start, t0 = time.time(), time.monotonic()
     try:
-        with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                              env=env, start_new_session=True) as p:
-            try:
-                _, err = p.communicate(timeout=RENDER_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(p.pid, signal.SIGKILL)      # the whole group: soffice.bin and its helpers, not the launcher only
-                p.wait()
-                raise Failed(words.RENDER_TIMED_OUT.format(name=doc.name, seconds=RENDER_TIMEOUT))
+        try:
+            err = programs.run(argv, RENDER_TIMEOUT, text=True, env=env).stderr
+        except subprocess.TimeoutExpired:
+            raise Failed(words.RENDER_TIMED_OUT.format(name=doc.name, seconds=RENDER_TIMEOUT))
         pdf = out / f"{doc.stem}.pdf"
         if not pdf.is_file() or pdf.is_symlink() or pdf.stat().st_mtime < start:     # nothing of an older run is this call's
             said = next((x.strip() for x in reversed(err.splitlines()) if x.strip()), "")
@@ -222,15 +217,11 @@ def compile_tex(prog: str, tex: Path, doc: Path, state: Path, d: nolink.Folder) 
         argv = cmd + ["latexmk", "-norc", TEX[prog], "-interaction=nonstopmode", "-halt-on-error", "-file-line-error",
                       "-no-shell-escape", f"-outdir={build}", doc.name]
         t0 = time.monotonic()
-        with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                              errors="replace", env={"PATH": os.defpath}, start_new_session=True, pass_fds=(d.fd,)) as p:
-            try:
-                said, _ = p.communicate(timeout=RENDER_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(p.pid, signal.SIGKILL)      # bwrap's group; the sandbox's PID namespace dies with it
-                p.wait()
-                raise Failed(words.RENDER_TEX_TIMED_OUT.format(name=doc.name, seconds=RENDER_TIMEOUT))
+        try:                                              # past its time bwrap's group goes, the sandbox's PID namespace with it
+            p = programs.run(argv, RENDER_TIMEOUT, stderr=subprocess.STDOUT, text=True, errors="replace", env={"PATH": os.defpath}, pass_fds=(d.fd,))
+        except subprocess.TimeoutExpired:
+            raise Failed(words.RENDER_TEX_TIMED_OUT.format(name=doc.name, seconds=RENDER_TIMEOUT))
+        said = p.stdout
         if said.startswith("bwrap:"):                     # the sandbox would not start, or found no latexmk in it: nothing ran
             raise Failed(words.RENDER_NO_LATEX if "execvp" in said else words.RENDER_NO_TEX_BOX)
         pdf = build / f"{doc.stem}.pdf"

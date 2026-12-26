@@ -73,7 +73,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Iterable
 from urllib.parse import urlencode, urlsplit
 
-from .. import nolink, words
+from .. import nolink, programs, words
 from ..config import audience, read_secret, write_private
 from ..ledger import OPEN, Ledger
 from ..room import Inbound, Room
@@ -334,17 +334,13 @@ def run_tests(code: str, tests: str, seconds: int = RUN_SECONDS, python: str = s
         if (box := sandbox(python, d)) is None:
             return {"ok": False, "ran": 0, "passed": 0, "tests": [], "error": words.PAGE_NO_SANDBOX, "line": 0, "output": "", "seconds": 0}
         start = time.monotonic()
-        p = subprocess.Popen(box + ["-I", str(here / "run.py"), d, str(seconds), str(RUN_MEMORY)], cwd=d, start_new_session=True,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env={"PATH": os.defpath, "HOME": d})
         try:
-            printed, _ = p.communicate(timeout=seconds)
+            p = programs.run([*box, "-I", str(here / "run.py"), d, str(seconds), str(RUN_MEMORY)], seconds, cwd=d, stderr=subprocess.STDOUT,
+                             env={"PATH": os.defpath, "HOME": d})
         except subprocess.TimeoutExpired:
-            with contextlib.suppress(OSError):
-                os.killpg(p.pid, signal.SIGKILL)
-            p.communicate()
             return {"ok": False, "ran": 0, "passed": 0, "tests": [], "error": words.PAGE_RAN_PAST.format(n=seconds), "line": 0,
                     "output": "", "seconds": round(time.monotonic() - start, 2)}
-        took, printed_text = round(time.monotonic() - start, 2), printed.decode(errors="replace")[-OUTPUT_MAX:]
+        took, printed_text = round(time.monotonic() - start, 2), p.stdout.decode(errors="replace")[-OUTPUT_MAX:]
         try:
             out = json.loads((here / "result.json").read_text())
         except (OSError, ValueError):

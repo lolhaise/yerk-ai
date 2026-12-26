@@ -2,18 +2,16 @@
 left where no room gets it. Its triggers are its job's words and what its own words name, or the words it was filed to load on
 (`triggers`), each weighted by its rarity among the rules as recall weighs a word, a picked one as a word only it says; it
 rides in the per-message rules part beside the news, best first and under that part's
-budget, each once per session and again after a compaction, in the rooms its [rooms: ...] names or in every room. yerkd
-moves rules-overflow.md's rules into it once; curate proposes `topic`, `gate` and a promotion from it. Every value here is
-a placeholder (decision 22)."""
+budget, each once per session and again after a compaction, in the rooms its [rooms: ...] names or in every room. curate
+proposes `topic`, `gate` and a promotion from it. Every value here is a placeholder (decision 22)."""
 import asyncio
 import json
-import logging
 import shutil
 from datetime import datetime, timezone
 
 import pytest
 
-from yerk_ai import context, curate, lessons, mcp_server, memory, words
+from yerk_ai import context, curate, mcp_server, memory, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 
 from fake_channel import ConsoleChannel
@@ -111,58 +109,8 @@ def test_a_rule_filed_where_its_words_are_that_rooms_own_is_kept_to_it_and_other
         f"- write a widget memo: Open a widget memo on its order number, since the buyer files by it. [rooms: {A},{FAMILY}] ({A}, ")
 
 
-def test_the_overflow_moves_to_the_topic_rules_once_with_its_backup_and_one_log_line(tmp_path, caplog):
-    y = daemon(tmp_path)
-    held, old = y.memory.root / memory.OVERFLOW, "- write a widget memo: Open it on the order date. (example-room, 2026-10-20 09:00:00-04:00) [m:m-6]"
-    held.parent.mkdir(parents=True, exist_ok=True)
-    held.write_text(f"# Rules held: past the rules file's cap, in no room\n\n{old}\n{HALL}\n{WIDGET}\n")
-    before = held.read_bytes()
-    with caplog.at_level(logging.INFO, logger="yerk.memory"):
-        line = y.move_held()
-    assert line == f"{words.DONE} 3 rules moved to rules-topics.md\nfrom rules-overflow.md, once\neach loads when its topic comes up"
-    tier = (y.memory.root / memory.TOPIC_RULES).read_text().splitlines()
-    assert tier == [*memory.TOPIC_HEAD, memory.mark(old, "tree/rules-topics.md:5"), HALL, WIDGET]     # one live line a job
-    assert not held.exists() and held.with_name("rules-overflow.md.moved").read_bytes() == before
-    assert [r.getMessage() for r in caplog.records if r.name == "yerk.memory"] == [
-        "rules: 3 rule(s) moved from rules-overflow.md to rules-topics.md, each loading when its topic comes up; the old file kept as "
-        "rules-overflow.md.moved"]
-    assert y.move_held() == "" and (y.memory.root / memory.TOPIC_RULES).read_text().splitlines() == tier     # once
-    held.write_bytes(before)                     # a start cut off between the write and the rename: nothing moves twice
-    assert y.move_held() == line and (y.memory.root / memory.TOPIC_RULES).read_text().splitlines() == tier
-
-
-def test_a_start_on_a_converted_store_moves_no_held_rule_logs_why_and_posts_no_machine_room_line(tmp_path, caplog):
-    y = daemon(tmp_path)
-    held = y.memory.root / memory.OVERFLOW
-    (y.memory.root / lessons.DIR).mkdir(parents=True, exist_ok=True)            # a converted store
-    held.write_text(f"# Rules held: past the rules file's cap, in no room\n\n{HALL}\n")
-    with caplog.at_level(logging.INFO, logger="yerk.daemon"):
-        assert y.move_held() == ""
-    said = [r.getMessage() for r in caplog.records if r.name == "yerk.daemon"]
-    assert said == [f"rules: nothing moved: the store is converted ({lessons.DIR}/ is there) and reads no {memory.TOPIC_RULES}, "
-                    f"so {memory.OVERFLOW} stays as it is"]
-    assert held.read_text().endswith(f"{HALL}\n") and not (y.memory.root / memory.TOPIC_RULES).exists()
-
-
-def test_a_rooms_mark_typed_on_a_held_rule_is_kept_through_the_move(tmp_path):
-    """The owner's word on a held rule whose words are every room's (cold read: a work room's rule kept out of a family room): a
-    [rooms: ...] mark typed on its line in rules-overflow.md before yerkd's first start is the scope the move gives it, put before
-    its trailer, where `scoped` would make it every room's; a line with no mark still gets `scoped`'s."""
-    y = daemon(tmp_path)
-    fill(y, 3000)
-    held = y.memory.root / memory.OVERFLOW
-    held.write_text(f"# Rules held: past the rules file's cap, in no room\n\n{WIDGET} [rooms: {A}]\n{HALL}\n")     # typed after its trailer
-    assert memory.scoped(WIDGET, A, context.books(y.private, y.room_confs), [WIDGET, HALL]) == []           # its words: every room's
-    assert y.move_held()
-    assert (y.memory.root / memory.TOPIC_RULES).read_text().splitlines() == [*memory.TOPIC_HEAD, memory.placed(WIDGET, [A]), HALL]
-    for room, sid in ((A, "sid-a"), (FAMILY, "sid-f")):
-        start(y, room, sid)
-    assert memory.placed(WIDGET, [A]) in said(y, "sid-a", "draft the widget memo")
-    assert context.TOPICAL not in said(y, "sid-f", "draft the widget memo")           # her room reads A's rulebook, and still not
-
-
 def test_a_person_room_never_reads_the_topic_rules_file_whole(tmp_path):
-    """rules-topics.md is private, as rules-overflow.md was: the owner's rooms read it whole; a person's room (the family room) is
+    """rules-topics.md is private: the owner's rooms read it whole; a person's room (the family room) is
     refused it by read_memory, recall drops its lines for her (memory.allowed_text, the filter every recall hit passes), and in her
     messages only a topic rule for every room, or one kept to her room, ever rides."""
     y = daemon(tmp_path)
@@ -315,7 +263,7 @@ def tiers(tree):  # noqa: F811
                         for i, x in enumerate(sent)))
     (s.root / "rules.md").write_text((s.root / "rules.md").read_text() + f"{HALLR}\n{NOTE}\n")
     (s.root / memory.TOPIC_RULES).write_text("\n".join([*memory.TOPIC_HEAD, TILL, SHOP]) + "\n")
-    (rooms := state / "rooms" / "example-room").mkdir(parents=True)
+    rooms = state / "rooms" / "example-room"
     (rooms / "assembled.jsonl").write_text("".join(json.dumps({"t": NOW - 3600 * k, "event": "message", "session_id": f"s{k}", "topic_rules": rode})
                                                    + "\n" for k, rode in ((1, ["close the till", "open the shop"]), (2, ["open the shop", "close the till"]), (3, []))))
     return priv, state, s

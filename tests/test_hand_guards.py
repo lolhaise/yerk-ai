@@ -1,4 +1,4 @@
-"""Checks three guards of the hand-off (handoff.run, Yerkd.handed) on their own, each one a test whose break turns it red: the
+"""Checks three guards of the hand-off (handoff.RUN, Yerkd.handed) on their own, each one a test whose break turns it red: the
 wait's end kills the hand command's whole process group (M9), the command runs in a session of its own (M10), and `handed`
 holds an answer for a session made for another audience at the hand itself (M14), before the room's own guard at delivery.
 Every value here is a placeholder (decision 22)."""
@@ -13,6 +13,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from helpers import hand
 from test_ask import ANSWER, ASKED, handing
 
 from yerk_ai import handoff, words
@@ -45,7 +46,7 @@ def test_m9_the_waits_end_kills_the_commands_whole_group_so_a_child_holding_none
         "time.sleep(20)\n")
     kept = tmp_path / "pid"
     try:
-        assert handoff.run([sys.executable, str(spawns), str(kept)], ASKED, tmp_path / "asks", wait=2.0) == {
+        assert hand([sys.executable, str(spawns), str(kept)], ASKED, tmp_path / "asks", wait=2.0) == {
             "ok": False, "late": True, "error": ""}
         assert ended(int(kept.read_text()))
     finally:
@@ -57,7 +58,7 @@ def test_m10_the_hand_command_runs_in_a_session_of_its_own_never_the_daemons(tmp
     """The command leads a session of its own (its session's id, its group's and its own pid are one), never the session of
     the daemon that runs it (this test's), so the kill at the wait's end reaches its group and nothing of the daemon's."""
     (says := tmp_path / "says.py").write_text("import os\nprint(os.getsid(0), os.getpgid(0), os.getpid())\n")
-    r = handoff.run([sys.executable, str(says)], ASKED, tmp_path / "asks")
+    r = hand([sys.executable, str(says)], ASKED, tmp_path / "asks")
     assert r["ok"] and len(ids := [int(x) for x in r["answer"].split()]) == 3
     assert ids[0] == ids[1] == ids[2] and ids[0] != os.getsid(0)
 

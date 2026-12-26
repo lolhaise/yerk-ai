@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from yerk_ai import words
+from yerk_ai.config import write_private
 from yerk_ai.logins import NAME                     # the browser plug-in's name rule for a kept file (hands' LOGIN_NAME)
 
 EXPIRY = re.compile(r"(0?[1-9]|1[0-2])\s*/\s*(?:20)?(\d{2})")
@@ -49,21 +50,25 @@ def path(private: Path, name: str) -> Path:
     return private / "secrets" / f"{name}.card"
 
 
+def on_file(private: Path, name: str) -> dict[str, Any]:
+    """The card `name` as its file holds it, the name read as the plug-in reads one (trimmed, lower case, .card off); {} when no
+    plain NAME.card is there or it does not read, a link never followed."""
+    n = name.strip().lower().removesuffix(".card")
+    p = path(private, n)
+    try:
+        if not NAME.fullmatch(n) or p.is_symlink() or not p.is_file():
+            return {}
+        with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8") as f:
+            kept = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return kept if isinstance(kept, dict) else {}
+
+
 def numbers(private: Path) -> tuple[str, ...]:
-    """The saved cards' numbers, for a look by value: only a plain NAME.card of the shape save writes; a link, a file that
-    cannot be read or one of another shape is skipped. Never logged, never in an answer."""
-    out = set[str]()
-    for p in sorted((private / "secrets").glob("*.card")):
-        try:
-            if not NAME.fullmatch(p.stem) or p.is_symlink() or not p.is_file():
-                continue
-            with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8") as f:
-                kept = json.load(f)
-        except (OSError, ValueError):
-            continue
-        if isinstance(kept, dict) and isinstance(n := kept.get("number"), str) and digits(n) and luhn(n):
-            out.add(n)
-    return tuple(sorted(out))
+    """The saved cards' numbers, for a look by value: only of the shape save writes. Never logged, never in an answer."""
+    kept = (on_file(private, p.stem).get("number") for p in (private / "secrets").glob("*.card"))
+    return tuple(sorted({n for n in kept if isinstance(n, str) and digits(n) and luhn(n)}))
 
 
 def shown(private: Path) -> tuple[str, ...]:
@@ -92,16 +97,7 @@ def plain(v: object) -> bool:
 def said(private: Path, name: str) -> str:
     """The card a pay names, as the hold says it: its brand and last four off the saved file by its name (the plug-in's
     rule: trimmed, lower case, .card off), never more of it; "" when no plain NAME.card of the shape save writes is there."""
-    n = name.strip().lower().removesuffix(".card")
-    p = path(private, n)
-    try:
-        if not NAME.fullmatch(n) or p.is_symlink() or not p.is_file():
-            return ""
-        with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8") as f:
-            kept = json.load(f)
-    except (OSError, ValueError):
-        return ""
-    num = kept.get("number") if isinstance(kept, dict) else None
+    num = on_file(private, name).get("number")
     return f"{brand(num)} ending {num[-4:]}" if isinstance(num, str) and is_number(num) and digits(num) else ""
 
 
@@ -109,16 +105,8 @@ def parts(private: Path, name: str) -> dict[str, str] | None:
     """A saved card's parts in the order save writes them, for the owner's eyes alone (Yerkd.saved_parts: the owner's tap on a
     `saved` offer or /saved, never a room), off its file by its name as said() reads it; None when no plain NAME.card of that
     shape is there."""
-    n = name.strip().lower().removesuffix(".card")
-    p = path(private, n)
-    try:
-        if not NAME.fullmatch(n) or p.is_symlink() or not p.is_file():
-            return None
-        with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8") as f:
-            kept = json.load(f)
-    except (OSError, ValueError):
-        return None
-    return {k: kept[k] for k in PARTS} if isinstance(kept, dict) and all(isinstance(kept.get(k), str) for k in PARTS) else None
+    kept = on_file(private, name)
+    return {k: kept[k] for k in PARTS} if all(isinstance(kept.get(k), str) for k in PARTS) else None
 
 
 def preview(private: Path, tool: str, ti: dict[str, Any]) -> str:
@@ -159,15 +147,12 @@ def save(private: Path, name: str, number: str, expiry: str, cvc: str, holder: s
         return {"ok": False, "line": words.CARD_LONG}
     folder = private / "secrets"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    file, tmp = path(private, name), folder / f".{name}.card.tmp"
+    file = path(private, name)
     if file.is_symlink() or (file.exists() and not file.is_file()):
         return {"ok": False, "line": words.CARD_LINK.format(name=name)}
     again = file.exists()
     body = json.dumps({"number": number, "expiry": f"{exp[1].zfill(2)}/{exp[2]}", "cvc": cvc.strip(), "holder": holder.strip(),
                        "postal": postal.strip(), "saved": date.today().isoformat()})
-    tmp.unlink(missing_ok=True)
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as f:
-        f.write(body + "\n")
-    os.replace(tmp, file)                            # whole or not at all, never a half-written card
+    write_private(file, body + "\n")                 # whole or not at all, never a half-written card
     said = {"name": name, "brand": brand(number), "last4": number[-4:]}
     return {"ok": True, "again": again, **said, "line": (words.CARD_REPLACED if again else words.CARD_SAVED).format(**said)}

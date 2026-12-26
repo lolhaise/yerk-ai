@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from helpers import Driven
 from test_idle_compact import COMPACT, IDLE, band, compactions, compacts, echoed, reap, say, until, wait_idle
 
 from yerk_ai import words
@@ -40,7 +41,7 @@ def make(tmp_path, monkeypatch):
     def _make(model="claude-fable-5-2", fast=True, settings=None, account="one"):
         spec = RoomSpec(room="r1", model=model, cwd=tmp_path, tools=["Read"], settings=dict(settings or SETTINGS))
         spec.fast = fast                       # set as an attribute: the same test runs on main, where RoomSpec has no field
-        return RoomProcess(spec, Account(account, tmp_path / f"cfg-{account}"), tmp_path, ledger=ledger, failures=failures)
+        return Driven(spec, Account(account, tmp_path / f"cfg-{account}"), tmp_path, ledger=ledger, failures=failures)
     return _make
 
 
@@ -194,7 +195,7 @@ def test_an_opus_room_with_the_setting_planted_gets_no_key_and_no_fast_line(y, t
     (tmp_path / "rooms" / ROOM).mkdir(parents=True, exist_ok=True)
     (tmp_path / "rooms" / ROOM / "override.json").write_text(json.dumps({"model": "claude-opus-5-5", "fast": True}))
     spec = y.spec_for(ROOM)
-    rp = RoomProcess(spec, Account("one", tmp_path / "cfg1"), tmp_path)
+    rp = Driven(spec, Account("one", tmp_path / "cfg1"), tmp_path)
     assert spec.model == "claude-opus-5-5" and "fastMode" not in rp.launch_settings()
     assert fast(y, "on") == {"ok": False, "line": words.FAST_ONLY.format(model="Opus 5.5")}
 

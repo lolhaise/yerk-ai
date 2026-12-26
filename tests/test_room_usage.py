@@ -25,6 +25,7 @@ from yerk_ai.ledger import Ledger
 from yerk_ai.workers import run_use
 
 from fake_channel import ConsoleChannel
+from helpers import Driven
 
 EXAMPLE_PRIVATE = Path(__file__).resolve().parents[1] / "examples" / "private"
 FAKE = Path(__file__).with_name("fake_claude.py")
@@ -48,7 +49,7 @@ def turn(ev: dict[str, Any] | None) -> Turn:
 
 
 def process(tmp_path: Path, ledger: Ledger | None = None) -> RoomProcess:
-    return RoomProcess(RoomSpec(room="example-room", model="fake-model", cwd=tmp_path), _account(tmp_path), tmp_path, ledger=ledger)
+    return Driven(RoomSpec(room="example-room", model="fake-model", cwd=tmp_path), _account(tmp_path), tmp_path, ledger=ledger)
 
 
 def _account(tmp_path: Path) -> Account:
@@ -86,7 +87,7 @@ def test_start_measures_a_fresh_session_from_nothing_a_resumed_one_from_its_newe
     led = Ledger(tmp_path / "ledger.sqlite")
 
     def make() -> RoomProcess:
-        return RoomProcess(RoomSpec(room="example-room", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"),
+        return Driven(RoomSpec(room="example-room", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"),
                            tmp_path, ledger=led)
     with make() as rp:
         sid = rp.start()
@@ -109,7 +110,7 @@ def test_a_crash_s_zeroed_total_is_never_where_the_next_resume_is_measured_from(
     led = Ledger(tmp_path / "ledger.sqlite")
 
     def make() -> RoomProcess:
-        return RoomProcess(RoomSpec(room="example-room", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"),
+        return Driven(RoomSpec(room="example-room", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"),
                            tmp_path, ledger=led)
 
     def run(rp: RoomProcess, ev: dict[str, Any]) -> None:
@@ -292,7 +293,7 @@ def asked(tmp_path: Path, monkeypatch: Any, *texts: str) -> tuple[list[Turn], Le
     monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(tmp_path / "argv.jsonl"))
     monkeypatch.setenv("FAKE_CLAUDE_MARK", str(tmp_path / "mark"))
     led = Ledger(tmp_path / "ledger.sqlite")
-    with RoomProcess(RoomSpec(room="example-room", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path,
+    with Driven(RoomSpec(room="example-room", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path,
                      ledger=led) as rp:
         rp.start()
         return [rp.ask(t) for t in texts], led

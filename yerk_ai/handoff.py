@@ -14,12 +14,12 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 from typing import Any
 
 from . import words
 from .channels import page
+from .config import kept_json, write_private
 
 FILE = "assistant.json"      # beside an add-on's server script: {"hand": ["program", "word", ...]}
 WAIT = 900.0                 # seconds the command runs at most: a step takes the assistant a while
@@ -73,8 +73,7 @@ def files(folder: Path, mid: str) -> tuple[Path, Path, Path]:
 
 def write(path: Path, text: str) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-        f.write(text)
+    write_private(path, text)
 
 
 def begin(cmd: list[str], folder: Path, mid: str, note: str, kept: dict[str, Any], wait: float = WAIT) -> list[str]:
@@ -87,11 +86,7 @@ def begin(cmd: list[str], folder: Path, mid: str, note: str, kept: dict[str, Any
 
 
 def kept(folder: Path, mid: str) -> dict[str, Any]:
-    try:
-        got = json.loads(files(folder, mid)[2].read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return got if isinstance(got, dict) else {}
+    return dict(kept_json(files(folder, mid)[2]))
 
 
 def read(folder: Path, mid: str) -> dict[str, Any] | None:
@@ -118,17 +113,6 @@ def end(folder: Path, mid: str) -> None:
     for f in files(folder, mid):
         with contextlib.suppress(OSError):
             f.unlink()
-
-
-def run(cmd: list[str], text: str, folder: Path, wait: float = WAIT) -> dict[str, Any]:
-    """`text` handed over and waited for here: the unit's own steps (RUN) as a child of this process, read as the room's turn
-    reads them, every file of it removed after; the check's road to what a hand gives (read)."""
-    mid = f"ask-run-{os.getpid()}-{time.time_ns()}"
-    try:
-        subprocess.run(begin(cmd, folder, mid, text, {}, wait), stdin=subprocess.DEVNULL, check=False)
-        return read(folder, mid) or {"ok": False, "error": words.HAND_BROKE}
-    finally:
-        end(folder, mid)
 
 
 class Units:

@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import IO, Any, Iterator
 
 from . import words
-from .config import REPO, load_toml
+from .config import REPO, load_toml, write_private
 
 MANIFEST, KEEP, STALE = "MANIFEST.json", 7, 36 * 3600.0       # a newest backup older than STALE is the doctor's finding
 LINE = ("backup: {path}, {n:,} files, {size:,} bytes, {seconds:.1f} s, read back in {read_back:.1f} s; the last {keep} kept, "
@@ -219,14 +219,8 @@ def record(state: Path, ok: bool, why: str = "", **run: Any) -> None:
     with no path): whole (written beside and renamed), 0600. A state folder that does not take it leaves the run as it was."""
     got = {"at": time.time(), "ok": ok, "archive": "", "files": 0, "bytes": 0, "seconds": 0.0, "read_back": 0.0, **run,
            "why": words.no_paths(why)}
-    tmp = state / f".backup.json.{os.getpid()}"
     with suppress(OSError):
-        tmp.unlink(missing_ok=True)
-        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
-            json.dump(got, f)
-        os.replace(tmp, state / "backup.json")
-    with suppress(OSError):
-        tmp.unlink(missing_ok=True)
+        write_private(state / "backup.json", json.dumps(got))
 
 
 def last(state: Path) -> dict[str, Any] | None:

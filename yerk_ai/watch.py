@@ -27,7 +27,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import stat
 import subprocess
 import threading
@@ -36,7 +35,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import SplitResult, parse_qs, urlsplit
 
-from . import captions, motion, nolink, transcribe, words
+from . import captions, motion, nolink, programs, transcribe, words
 
 FOLDER = "videos"            # under a room's work folder: a folder a post
 WATCH_TIMEOUT = 300          # seconds one download may take before yt-dlp is killed with its process group
@@ -135,13 +134,6 @@ def held(root: Path, name: str, home: Path | None = None) -> nolink.Folder:
         raise Failed(words.WATCH_LINKED.format(name=next((p.name for p in (root, root / name) if p.is_symlink()), name))) from None
 
 
-def regular(folder: nolink.Folder, name: str) -> bool:
-    try:
-        return stat.S_ISREG(os.stat(name, dir_fd=folder.fd, follow_symlinks=False).st_mode)
-    except FileNotFoundError:
-        return False
-
-
 def folder_for(root: Path, url: str, home: Path | None = None) -> nolink.Folder:
     """The post's folder, made 0700, holding its link and held open from the room's own folder (held): slug(url), or that
     with 10 hex of the link's sha1 after it when another post's link is there already. A room's shell writes in its work
@@ -149,13 +141,13 @@ def folder_for(root: Path, url: str, home: Path | None = None) -> nolink.Folder:
     a link inside the folder is removed, and the folder swapped for a link after this leaves every write in the one held."""
     d = held(root, slug(url), home)
     try:
-        if regular(d, SOURCE) and post(d.read(SOURCE)) != post(url):
+        if d.is_file(SOURCE) and post(d.read(SOURCE)) != post(url):
             d.close()
             d = held(root, f"{d.real.name}-{hashlib.sha1(url.encode()).hexdigest()[:10]}", home)
         for x in os.listdir(d.fd):
             if stat.S_ISLNK(os.stat(x, dir_fd=d.fd, follow_symlinks=False).st_mode):
                 os.unlink(x, dir_fd=d.fd)
-        if not regular(d, SOURCE):
+        if not d.is_file(SOURCE):
             d.write(SOURCE, url + "\n")
     except BaseException:
         d.close()
@@ -175,25 +167,19 @@ def last(text: str) -> str:
 
 
 def pull(exe: str, url: str, folder: Path) -> tuple[Path, float]:
-    """One yt-dlp run into `folder`: the file it saved and the seconds it took, else Failed. Popen and not subprocess.run,
-    since run kills only yt-dlp at its timeout, never the ffmpeg it started to join the picture and the sound."""
+    """One yt-dlp run into `folder`: the file it saved and the seconds it took, else Failed."""
     argv = [exe, "--no-playlist", "--no-warnings", "--no-progress", "--restrict-filenames", "--max-filesize", CAP, "-f", FORMAT,
             "--merge-output-format", "mp4", "-o", str(folder / "video.%(ext)s"), "--print", "after_move:filepath", "--no-simulate", url]
     env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"), "HOME": os.environ.get("HOME", str(Path.home()))}
     t0 = time.monotonic()
-    with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
-                          start_new_session=True) as p:
-        try:
-            out, err = p.communicate(timeout=WATCH_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(p.pid, signal.SIGKILL)          # the whole group: yt-dlp and the ffmpeg it runs
-            p.wait()
-            raise Failed(words.WATCH_TIMED_OUT.format(seconds=WATCH_TIMEOUT))
-    said = Path(last(out) or ".")                         # the path --print gave, else the newest video.* there
+    try:
+        p = programs.run(argv, WATCH_TIMEOUT, text=True, env=env)
+    except subprocess.TimeoutExpired:
+        raise Failed(words.WATCH_TIMED_OUT.format(seconds=WATCH_TIMEOUT))
+    said = Path(last(p.stdout) or ".")                         # the path --print gave, else the newest video.* there
     got = said if said.parent == folder and said.is_file() and not said.is_symlink() else saved(folder)
     if p.returncode or got is None:
-        why = re.split(r"\s+Use --|; please report this issue", last(err).removeprefix("ERROR: "), maxsplit=1)[0]   # its advice
+        why = re.split(r"\s+Use --|; please report this issue", last(p.stderr).removeprefix("ERROR: "), maxsplit=1)[0]   # its advice
         if why and shut(url, why):                        # its first sentence: the rest is advice on cookies flags
             raise Shut(words.no_paths(re.split(r"(?<=[a-z])\.\s", why, maxsplit=1)[0].rstrip("."))[:300])
         raise Failed(words.WATCH_FAILED.format(why=words.no_paths(why)[:300]) if why else words.WATCH_NOTHING)    # on its flags
@@ -219,10 +205,9 @@ def probe(video: Path) -> tuple[float, bool, bool]:
 
 
 def stills(video: Path, seconds: float, n: int, at: nolink.Folder, tmp: nolink.Folder) -> tuple[list[dict[str, str]], str]:
-    """`n` still pictures spread evenly through the video, at seconds * (i + 0.5) / n, in the held folder `at`, the ones an
-    earlier call left there removed first: each a JPEG at most 1280 wide, named by its number and its time, cut by ffmpeg
-    into the run's own folder `tmp` and made new in `at` through the two fds (nolink: a link at its name replaced, never
-    written through); and the note for any that did not come. The video is read through its open file, never its name."""
+    """`n` still pictures spread evenly through the video in the held folder `at`, the ones an earlier call left there removed
+    first: each a JPEG at most 1280 wide, named by its number and its time, cut by ffmpeg into the run's own folder `tmp`; and the
+    note for any that did not come."""
     if not (exe := shutil.which("ffmpeg")):
         raise Failed(words.WATCH_NO_FFMPEG)
     for old in fnmatch.filter(os.listdir(at.fd), "frame-*.jpg"):
@@ -239,7 +224,8 @@ def stills(video: Path, seconds: float, n: int, at: nolink.Folder, tmp: nolink.F
                 said = last(p.stderr)
             except subprocess.TimeoutExpired:
                 said = words.WATCH_SLOW.format(seconds=FRAME_TIMEOUT)
-            if regular(tmp, name):
+            if tmp.is_file(name):
+                # made new through the two folders held: a link at its name replaced, never written through
                 out.append({"at": f"{int(t) // 60}m{int(t) % 60:02d}s", "file": str(at.path / at.take(tmp, name))})
             else:
                 why = words.no_paths(said)[:160] or words.WATCH_NO_WHY
@@ -251,7 +237,7 @@ def heard(video: Path, hear: Hear, at: nolink.Folder) -> tuple[str, str, str]:
     note when there is none: the file beside the video in its held folder `at` when it is there, else transcribe.run's,
     which writes it there; read O_NOFOLLOW through the folder's fd, so a link put at its name is never read through."""
     name = f"{video.stem}.transcript.txt"
-    if not regular(at, name):
+    if not at.is_file(name):
         r = hear(video, at)
         if not r.get("ok"):
             return "", "", words.WATCH_NO_TRANSCRIPT.format(why=r.get("error") or words.WATCH_NO_WHY)
@@ -316,7 +302,7 @@ def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, hol
             mine = POSTS.setdefault(d.real, threading.Lock())
         with mine, nolink.scratch(home or root.parent, SCRATCH) as t:      # the tools write there; each output then made new in d
             folder, kept = d.proc(), "video.transcript.txt"            # each name's kind read through the fd, never a link's
-            if not regular(d, kept) and (exe := shutil.which("yt-dlp")):
+            if not d.is_file(kept) and (exe := shutil.which("yt-dlp")):
                 info, said = captioned(exe, url, saved(folder) or folder / "video.mp4", t.real)
             with ONE:
                 reused = (video := saved(folder)) is not None
@@ -327,7 +313,7 @@ def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, hol
                         got, took = pull(exe, url, t.real)
                         video = folder / d.take(t, got.name)
                     except Failed as e:
-                        if not regular(d, kept):
+                        if not d.is_file(kept):
                             raise
                         text, file, _ = heard(folder / "video.mp4", hear, d)     # the file is there, so nothing is paid
                         return {"ok": True, "slug": d.real.name, "folder": str(folder), "title": str(info.get("title") or ""),
@@ -336,7 +322,7 @@ def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, hol
                                 "note": "; ".join(x for x in (str(e), said) if x)}, took
             seconds, sound, picture = probe(video)
             shots, lost = stills(video, seconds, n, d, t) if picture else ([], words.WATCH_NO_PICTURE)
-            text, file, why = heard(video, hear, d) if sound or regular(d, kept) else ("", "", words.WATCH_NO_SOUND)
+            text, file, why = heard(video, hear, d) if sound or d.is_file(kept) else ("", "", words.WATCH_NO_SOUND)
             moved, unseen = see(video, seconds, text, d, t) if see and picture else ({}, "")      # after the transcript: it goes with it
     except Shut as e:
         return {"ok": False, "error": str(e), "shut": True}, took
@@ -369,7 +355,7 @@ def run_file(video: Path, frames: int, root: Path, hear: Hear, home: Path | None
             src = v.path / video.name                   # through the hold: its /proc path, the name opened O_NOFOLLOW in it
             seconds, sound, picture = probe(src)
             shots, lost = d.named(stills(src, seconds, n, d, t)) if picture else ([], words.WATCH_NO_PICTURE)
-            kept = regular(v, f"{video.stem}.transcript.txt")
+            kept = v.is_file(f"{video.stem}.transcript.txt")
             text, file, why = v.named(heard(src, hear, v)) if sound or kept else ("", "", words.WATCH_NO_SOUND)
             moved, unseen = v.named(see(src, seconds, text, v, t)) if see and picture else ({}, "")    # beside the file, as its transcript
     except Failed as e:

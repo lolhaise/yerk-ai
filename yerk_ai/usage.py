@@ -42,7 +42,7 @@ from zoneinfo import ZoneInfo
 
 from . import words
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env
-from .config import write_private
+from .config import kept_json, write_private
 from .engine import claude_bin
 
 FILE = "usage.json"
@@ -235,10 +235,7 @@ def back(cooldowns: Cooldowns, got: dict[str, dict[str, Any]]) -> list[tuple[str
 
 def last(state: Path) -> dict[str, dict[str, Any]]:
     """Each account's last live reading in <state>/usage.json whatever its age, the file read whole, asking nothing."""
-    try:
-        return {k: v for k, v in json.loads((state / FILE).read_text()).items() if isinstance(v, dict)}
-    except (OSError, ValueError, AttributeError):
-        return {}
+    return {k: v for k, v in kept_json(state / FILE).items() if isinstance(v, dict)}
 
 
 def room_use(rows: list[dict[str, Any]], room: str, days: float, since: float, until: float, first: float | None,

@@ -208,12 +208,6 @@ def no_reason(root: Path) -> dict[str, tuple[str, str]]:
     return {k: (d, c) for k, (d, c, what) in listed(root).items() if "reason" in what}
 
 
-def no_exception(root: Path) -> dict[str, tuple[str, str]]:
-    """slug -> (day, the old cite) of each lesson NO_REASON lists for its exception: its absolute carried as the owner wrote it, since its
-    rule gives none and no exception is ever added to a rule of the owner's."""
-    return {k: (d, c) for k, (d, c, what) in listed(root).items() if "exception" in what}
-
-
 def listed_for(root: Path, key: str) -> dict[str, tuple[str, str]]:
     """slug -> (day, the old cite) of each lesson NO_REASON lists as lacking MISSING[key]: the owner's quote kept whole ("whole"), their own
     sentence kept ("own"), an example kept as its words ("uncited"), an exception ("no_exception"), their words kept whole past the

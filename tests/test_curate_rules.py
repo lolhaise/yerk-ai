@@ -41,7 +41,7 @@ def caps(monkeypatch, rules):
 @pytest.fixture
 def tree(tmp_path, monkeypatch):
     """The example layer as one owner room and a machine room, a rules file with two rules on one job, two that disagree
-    and one past 600 characters, a rule held in OVERFLOW, a rulebook with a superseded line and a lost day-log cite, and
+    and one past 600 characters, a topic rule the week's sessions carried, a rulebook with a superseded line and a lost day-log cite, and
     the week's evidence: a shadow bounce, a rated reply and a `yerk` line."""
     priv, state = tmp_path / "private", tmp_path / "state"
     shutil.copytree(EXAMPLE_PRIVATE, priv)
@@ -55,10 +55,12 @@ def tree(tmp_path, monkeypatch):
     (priv / "yerkd.toml").write_text('[memory]\ntimezone = "UTC"\n')
     (priv / "rulebook.md").write_text("\n".join(BOOK))
     (priv / "memory" / "rules.md").write_text("\n".join(RULES))
-    (priv / "memory" / "rules-overflow.md").write_text(f"# Rules held: past the rules file's cap, in no room\n\n{HELD}\n")
+    (priv / "memory" / "rules-topics.md").write_text("\n".join([*memory.TOPIC_HEAD, HELD]) + "\n")
     (priv / "taste.jsonl").write_text(json.dumps({"ts": "2026-10-21T08:30:00", "verdict": "pos", "signal": "greet a guest by name, that was good",
                                                   "reply_id": "r1", "reply": "Hello Ada", "room": "example-room"}) + "\n")
-    state.mkdir()
+    (state / "rooms" / "example-room").mkdir(parents=True)        # HELD rode in the week's one session
+    (state / "rooms" / "example-room" / "assembled.jsonl").write_text(json.dumps(
+        {"t": NOW - 3600, "event": "message", "session_id": "s1", "topic_rules": ["close the shop"]}) + "\n")
     Ledger(state / "ledger.sqlite").shadow(t=NOW - 3600, room="example-room", session_id="s1", turn="t1", rule="photo", detail="sent as a file", reply_chars=80)
     caps(monkeypatch, 12500)
     return priv, state, memory.settings(priv, state, {"timezone": "UTC"})
@@ -79,7 +81,7 @@ def kinds(props):
 
 def test_the_proposals_are_a_numbered_file_of_before_after_why_and_evidence_and_no_rule_file_changes(tree, monkeypatch):
     priv, state, s = tree
-    files = [s.root / "rules.md", s.root / "rules-overflow.md", priv / "rulebook.md"]
+    files = [s.root / "rules.md", s.root / "rules-topics.md", priv / "rulebook.md"]
     before = {p: p.read_bytes() for p in files}
     assert len(RULES[9]) > 600
     squeeze(monkeypatch, priv, state, s)
@@ -103,7 +105,7 @@ def test_the_proposals_are_a_numbered_file_of_before_after_why_and_evidence_and_
     assert stat.S_IMODE(page.stat().st_mode) == 0o600 and text.startswith("---\nclass: private\n---\n# Rule proposals, 2026-10-21")
     assert all(f"## {q['n']}. {q['kind']}: " in text for q in props)
     assert text.count("\nBEFORE\n") == text.count("\nAFTER\n") == text.count("\nWHY: ") == text.count("\nEVIDENCE: ") == len(props)
-    assert f"memory/rules.md, appended: {HELD}" in text and "memory/rules-overflow.md:3: (blank)" in text
+    assert f"memory/rules.md, appended: {HELD}" in text and "memory/rules-topics.md:3: (blank)" in text
     assert "memory/rules.md: " in text and "characters now" in text and "with every proposal applied" in text
     assert {p: p.read_bytes() for p in files} == before
 
@@ -124,13 +126,13 @@ def test_an_apply_that_would_take_a_file_past_its_line_is_refused_whole(tree, mo
     priv, state, s = tree
     squeeze(monkeypatch, priv, state, s)
     by = kinds(curate.rules(priv, state, s, False, NOW, post=lambda p: {"ok": True})["proposals"])
-    files = [s.root / "rules.md", s.root / "rules-overflow.md"]
+    files = [s.root / "rules.md", s.root / "rules-topics.md"]
     before = {p: p.read_bytes() for p in files}
     with pytest.raises(RuntimeError, match="past its line"):
         curate.apply(priv, state, DAY, str(by["promote"]["n"]), now=NOW)                    # its needs not applied
     assert {p: p.read_bytes() for p in files} == before and not (priv / "backups").exists()
     curate.apply(priv, state, DAY, ",".join(str(n) for n in [*by["promote"]["needs"], by["promote"]["n"]]), now=NOW)
-    assert HELD in (s.root / "rules.md").read_text() and HELD not in (s.root / "rules-overflow.md").read_text()
+    assert HELD in (s.root / "rules.md").read_text() and HELD not in (s.root / "rules-topics.md").read_text()
     with pytest.raises(RuntimeError, match="changed since it was proposed"):
         curate.apply(priv, state, DAY, str(by["merge"]["n"]), now=NOW)                      # applied already
 
@@ -173,7 +175,7 @@ def test_the_card_goes_to_the_machine_room_once_a_day_never_dry_and_never_with_n
     assert len(sent) == 1 and sent[0]["machine"]["room"] == "example-ops" and sent[0]["machine"]["key"] == f"curate-rules-{DAY}"
     (s.root / "rules.md").write_text("\n".join(RULES[:6]) + "\n")
     (priv / "rulebook.md").write_text("\n".join(BOOK[:4]) + "\n")
-    (s.root / "rules-overflow.md").unlink()
+    (s.root / "rules-topics.md").unlink()
     r = curate.rules(priv, state, s, False, NOW + 86400, post)
     assert r["proposals"] == [] and r["card"] == [] and len(sent) == 1
     with pytest.raises(RuntimeError, match="no proposals of 2026-10-21 on file; the newest are of 2026-10-22"):
@@ -182,7 +184,7 @@ def test_the_card_goes_to_the_machine_room_once_a_day_never_dry_and_never_with_n
 
 def test_the_nightly_run_proposes_after_the_promotion_and_its_dry_run_writes_nothing(tree, capsys):
     priv, state, s = tree
-    files = [s.root / "rules.md", s.root / "rules-overflow.md", priv / "rulebook.md"]
+    files = [s.root / "rules.md", s.root / "rules-topics.md", priv / "rulebook.md"]
     before = {p: p.read_bytes() for p in files}
     r = curate.run(priv, state, dry=True, now=NOW, model=lambda p, t: "")
     assert r["rules"][0].startswith(words.WORKING) and not (s.root / "rules-proposals").exists() and not (state / curate.PROPOSED).exists()
@@ -344,10 +346,11 @@ GONE = [lesson("sign-a-card", "sign a card", "End a card with a sign-off.", "Sin
 @pytest.fixture
 def converted(tree):
     """The curate fixture's store converted the way a filing writes a lesson (lessons.put): rules/ made, a lesson a file,
-    rules.md the index, the overflow file still there; two jobs that open with the same words, one job of two lessons, one
+    rules.md the index, the topic rules' file gone; two jobs that open with the same words, one job of two lessons, one
     lesson past 600 characters, one with a lost day-log cite, one a gate holds, one whose only gate is in its example; then
     two retired, one deleted with its tombstone and one whose retire was cut off after its tombstone, its file still there."""
     priv, state, s = tree
+    (s.root / memory.TOPIC_RULES).unlink()
     for x in STORE + GONE:
         lessons.put(s.root, x)
     lessons.drop(s.root, "sign-a-card", DAY)
@@ -369,7 +372,7 @@ def test_a_converted_stores_index_is_no_rule_file_so_two_jobs_of_the_same_words_
     index = (s.root / "rules.md").read_text()
     assert "- greet a guest (rules/greet-a-guest.md, rules/greet-a-guest-2.md)\n" in index and "- greet a guest at the door (" in index
     props, sizes, _ = curate.propose(priv, state, s, NOW)
-    book, store = str((priv / "rulebook.md").resolve()), {str((s.root / n).resolve()) for n in ("rules.md", "rules-topics.md", "rules-overflow.md")}
+    book, store = str((priv / "rulebook.md").resolve()), {str((s.root / n).resolve()) for n in ("rules.md", "rules-topics.md")}
     assert props and not [e for q in props for e in q["edits"] if e[0] in store]
     assert {e[0] for q in props if q["kind"] != "gate" for e in q["edits"]} == {book}      # merge, cut, condense: the rulebook's
     assert {q["kind"] for q in props} == {"cut", "gate"} and not (s.root / "rules-topics.md").exists()

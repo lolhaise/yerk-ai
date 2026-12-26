@@ -64,7 +64,7 @@ def test_a_note_goes_in_the_channel_the_owner_names_under_the_assistants_mention
 
     async def run():
         dc.loop = asyncio.get_running_loop()
-        r = await dc.ask(ROOM, f"  {NOTE}  ", channel="#garden club")
+        r = await dc.note(ROOM, f"  {NOTE}  ", "#garden club")
         same = [(await dc.elsewhere(ROOM, g))[:3:2] for g in ("Garden-Club", f"https://discord.com/channels/1/{GARDEN}/902",
                                                                 f"<#{GARDEN}>", f" {GARDEN} ")]
         return r, same
@@ -95,7 +95,7 @@ def test_each_channel_a_note_cannot_go_to_is_said_in_words_and_nothing_is_posted
 
     async def said(given):
         with pytest.raises(watch.Failed) as e:
-            await dc.ask(ROOM, NOTE, channel=given)
+            await dc.note(ROOM, NOTE, given)
         return str(e.value)
 
     async def run():
@@ -278,7 +278,7 @@ def test_a_post_of_an_ask_or_a_note_lost_on_the_way_back_goes_once_more_under_th
 
     async def run():
         dc.loop = asyncio.get_running_loop()
-        return await dc.ask(ROOM, NOTE, channel=where)
+        return await (dc.note(ROOM, NOTE, where) if where else dc.ask(ROOM, NOTE))
     r = asyncio.run(run())
     first, again = ch.nonces
     assert first and first.encode() == again.encode() and len(ch.sent) == 1 and r["message"] == str(ch.sent[0].id), (ch.nonces, r)

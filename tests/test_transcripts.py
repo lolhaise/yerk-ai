@@ -27,6 +27,7 @@ from yerk_ai.room import Inbound
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
+from helpers import folder_for
 
 FFMPEG = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
 PROFILE = "https://www.tiktok.com/@placeholder.maker"
@@ -122,7 +123,7 @@ def test_a_profile_run_reads_captions_free_glues_the_rest_into_one_heard_chunk_a
     monkeypatch.setattr(transcripts, "hear", hear)
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     videos = transcripts.listing(PROFILE)["videos"]
     r = transcripts.run(PROFILE, videos, folder, key, tmp_path / "none.key", lambda e, usd, note: rows.append((e, usd, note)))
     assert r["ok"] and (r["captions"], r["heard"], r["failed"], r["speed"]) == (1, 2, [], 1.0) and len(sent) == 1
@@ -184,7 +185,7 @@ def test_the_speed_check_keeps_its_paid_1x_reading_and_the_rest_go_at_the_fastes
     monkeypatch.setattr(transcripts, "hear", hear)
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     videos = transcripts.listing(PROFILE)["videos"]
     r = transcripts.run(PROFILE, videos, folder, key, tmp_path / "none.key", lambda e, usd, note: rows.append(note))
     tried, kept = list(says), f"{speed:g}x"              # 2x first; 1.5x only when 2x does not hold
@@ -268,7 +269,7 @@ def test_two_calls_with_a_file_of_links_at_once_start_one_run_and_a_file_that_do
 
 def test_a_stopping_daemon_ends_the_run_with_nothing_more_pulled(tmp_path, monkeypatch):
     bin_ = fake_ytdlp(tmp_path, monkeypatch)
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     videos = transcripts.listing(PROFILE)["videos"]
     runs, stop = (bin_ / "runs.jsonl").read_text().count("\n"), threading.Event()
     stop.set()
@@ -288,7 +289,7 @@ def test_a_video_whose_sound_comes_in_pieces_fails_in_words_with_nothing_written
     home = tmp_path / "home"                        # the daemon's own working folder: no program of the run may write in it
     home.mkdir()
     monkeypatch.chdir(home)
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     sent, left = [], []
 
     def hear(name, secret, mp3, n):                 # heard once every pull has ended: the run's own folder holds none of theirs
@@ -333,7 +334,7 @@ def test_no_program_of_the_module_starts_without_a_working_folder_of_its_own(tmp
     transcripts.pause.cache_clear()                     # the silence made in this run, not kept from an earlier one
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
     assert r["ok"] and (r["captions"], r["heard"], r["failed"]) == (1, 2, [])
     sites = {"--flat-playlist": "listing", "--no-playlist": "page", "--write-subs": "captions", "-o - --no-part": "sound",
@@ -360,7 +361,7 @@ def test_only_a_web_address_reaches_yt_dlp_and_always_after_a_double_dash(tmp_pa
     assert [args[-2:] for _, args in calls(bin_)] == [["--", PROFILE], ["--", tab.format("videos")], ["--", tab.format("shorts")]]
     assert not any(a in ("None", "--exec=placeholder") for _, args in calls(bin_) for a in args)
     one = [{"id": "7", "url": VIDEO.format(n=7), "title": "", "seconds": None}]
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "links-placeholder")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "links-placeholder")
     transcripts.run(PROFILE, one, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
     assert calls(bin_)[-1][1][-2:] == ["--", VIDEO.format(n=7)] and calls(bin_)[-1][1][0] == "-J"
 
@@ -386,7 +387,7 @@ def test_a_pull_cut_short_fails_its_video_alone_and_its_neighbours_are_heard(tmp
         {"start": 0.2, "end": 0.8, "text": "first said"}, {"start": 2.4, "end": 3.0, "text": "second said"}])
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
     assert r["failed"] == [(VIDEO.format(n=2), "placeholder connection reset")] and (r["heard"], sent) == (2, [1])
     assert "first said" in (folder / "1.txt").read_text() and "second said" in (folder / "3.txt").read_text()
@@ -433,7 +434,7 @@ def test_a_run_stops_hearing_before_a_request_would_book_past_the_line_it_was_le
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [{"start": 0.2, "end": 0.8, "text": "said"}])
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key",
                         lambda e, usd, note: rows.append((usd, note)), None, transcripts.transcribe.GATE_USD)
     line = ("not heard: the run stopped at the US$1 a call spends without the owner's yes; the files written stay, and the same call "
@@ -457,7 +458,7 @@ def test_a_slower_check_that_would_pass_the_line_is_not_heard_and_neither_is_any
     monkeypatch.setattr(transcripts, "hear", hear)
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None, None, 1.5)
     assert (sent, r["heard"], r["speed"], r["usd"]) == ([(1, "1x"), (1, "2x")], 1, 1.0, pytest.approx(1.2))     # 1x and 2x only
     assert r["check"].endswith(f", then the first chunk's 1.5x check was not heard ({words.TRANSCRIPTS_AT_LINE})")
@@ -473,7 +474,7 @@ def test_a_2x_check_refused_at_the_line_is_the_whole_check_line_and_no_slower_ch
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [{"start": 0.2, "end": 0.8, "text": "said"}])
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None, None, 1.0)
     assert (sent, r["heard"], r["speed"], r["usd"]) == ([1], 1, 1.0, pytest.approx(0.6))     # 1x alone: 2x would book US$1.20
     assert r["check"] == words.TRANSCRIPTS_CHECK_FAILED.format(speed="2", why=words.TRANSCRIPTS_AT_LINE)     # no 1.5x clause after it
@@ -494,7 +495,7 @@ def test_a_chunk_is_full_at_the_fastest_speeds_length_never_the_slowest(tmp_path
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [{"start": 0.2, "end": 0.8, "text": "said"}])
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
     assert (sent, r["heard"], r["speed"]) == ([1, 1], 3, 2.0)       # one chunk of all three, heard at 1x and at 2x: no chunk 2
 
@@ -508,7 +509,7 @@ def test_one_long_clip_never_takes_its_neighbours_down(tmp_path, monkeypatch, se
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [{"start": 0.2, "end": 0.8, "text": "said"}])
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
     big = "its sound alone is more than one request to the engine may carry (past 0.02 MB), so it was not heard"     # at 20,000
     assert r["failed"] == [(VIDEO.format(n=n), big) for n in failed] and r["heard"] == 3 - len(failed) and sorted(sent) == chunks
@@ -529,7 +530,7 @@ def test_a_request_not_heard_gives_back_the_dollars_it_held_against_the_line(tmp
     monkeypatch.setattr(transcripts, "hear", hear)
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None, None, line)
     assert (r["heard"], r["usd"]) == (heard, usd) and ("placeholder engine" in r["check"]) == fails
 
@@ -576,7 +577,7 @@ def test_with_a_deepinfra_key_beside_groqs_the_run_hears_on_deepinfra_and_books_
         {"start": 0.2, "end": 0.8, "text": "a placeholder line"}])
     for e in ("deepinfra", "groq"):
         (tmp_path / f"{e}.key").write_text(f"placeholder-{e}-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, tmp_path / "groq.key", tmp_path / "none.key",
                         lambda e, usd, note: rows.append((e, usd)), deepinfra_key=tmp_path / "deepinfra.key")
     [(name, secret, size)] = heard                       # three one-second clips glued into one chunk, heard once
@@ -629,7 +630,7 @@ def test_the_speed_checks_every_request_goes_to_deepinfra_booked_at_its_price_an
     monkeypatch.setattr(transcripts, "hear", hear)
     for e in ("deepinfra", "groq"):
         (tmp_path / f"{e}.key").write_text(f"placeholder-{e}-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     videos = transcripts.listing(PROFILE)["videos"]
     r = transcripts.run(PROFILE, videos, folder, tmp_path / "groq.key", tmp_path / "none.key",
                         lambda e, usd, note: rows.append((note, e, usd)), deepinfra_key=tmp_path / "deepinfra.key")
@@ -662,7 +663,7 @@ def test_a_paced_or_signed_in_run_hears_the_whole_check_first_and_a_wall_after_i
     (cookies := tmp_path / "youtube.cookies").write_text("# Netscape HTTP Cookie File\n")
     cookies.chmod(0o600)
     tube = [{"id": str(n), "url": f"https://youtu.be/{n}", "title": "", "seconds": 1.0} for n in range(1, 5)]
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "youtube-placeholder")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "youtube-placeholder")
     r = transcripts.run("https://www.youtube.com/@placeholder", tube, folder, key, tmp_path / "none.key", lambda *a: None, None, float("inf"),
                         {"youtube": cookies} if signed else None)
     assert sent == [(1, "1x"), (1, "2x"), (1, "1.5x"), (2, "1.5x")]      # the check whole before chunk 2, which goes at what it chose
@@ -737,7 +738,7 @@ def booked(tmp_path, monkeypatch, engine, videos, clips, sent=None, runs=None):
     (key := tmp_path / f"{engine}.key").write_text("placeholder-key\n")
     keys = {e: key if e == engine else tmp_path / "none.key" for e in ("deepinfra", "groq", "openai")}
     rows: list[float] = []
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, videos, folder, keys["groq"], keys["openai"], lambda e, usd, note: rows.append(usd), deepinfra_key=keys["deepinfra"])
     assert r["ok"] and r["engine"] == engine and r["speed"] == 1.0
     (runs if runs is not None else []).append(r)
@@ -836,7 +837,7 @@ def test_once_a_request_is_refused_at_the_line_no_later_smaller_one_of_the_run_i
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [{"start": 0.2, "end": 0.8, "text": "said"}])
     key = tmp_path / "openai.key"
     key.write_text("placeholder-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     line = 0.1 * (6.156 + 2.6)                           # the check would pass it, the next chunk alone would not
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, tmp_path / "none.key", key, lambda *a: None, None, line)
     assert (sent, r["heard"], [why for _, why in r["failed"]]) == ([1], 1, [words.TRANSCRIPTS_AT_LINE] * 2)
@@ -909,7 +910,7 @@ def test_the_first_bot_check_stops_the_run_and_the_same_call_later_pulls_only_th
     bot = "ERROR: [tiktok] 3: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies for the authentication."
     bin_ = fake_ytdlp(tmp_path, monkeypatch, n=6, captioned=tuple("123456"), said={"3": bot})
     monkeypatch.setattr(transcripts, "PULLS", 1)        # one pull at a time, in the list's order
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     videos = transcripts.listing(PROFILE)["videos"]
     listed = len(calls(bin_))
     r = transcripts.run(PROFILE, videos, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
@@ -936,7 +937,7 @@ def test_youtubes_own_rate_limit_answer_stops_the_run_like_its_bot_check(tmp_pat
     monkeypatch.setattr(transcripts, "PULLS", 1)
     monkeypatch.setattr(transcripts, "PACED", {"youtu": transcripts.Pace(1, 0.0)})     # YouTube's pace, without its 15 s
     tube = [{"id": str(n), "url": f"https://youtu.be/{n}", "title": "", "seconds": 1.0} for n in range(1, 7)]
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "youtube-placeholder")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "youtube-placeholder")
     r = transcripts.run("https://www.youtube.com/@placeholder", tube, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
     assert [args[-1] for _, args in calls(bin_) if "--no-playlist" in args] == [f"https://youtu.be/{n}" for n in (1, 2, 3)]
     assert (r["captions"], r["failed"], r["left"], r["wall"]) == (2, [], 4, "Video unavailable. This content isn't available, try again later.")
@@ -948,7 +949,7 @@ def test_a_pull_waiting_for_a_read_when_the_bot_check_comes_is_never_pulled(tmp_
     bot = "ERROR: [tiktok] {n}: Sign in to confirm you're not a bot."
     bin_ = fake_ytdlp(tmp_path, monkeypatch, n=2, captioned=("1", "2"), said={n: bot.format(n=n) for n in ("1", "2")})
     monkeypatch.setattr(transcripts, "PULLING", threading.BoundedSemaphore(1))
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     videos = transcripts.listing(PROFILE)["videos"]
     listed = len(calls(bin_))
     r = transcripts.run(PROFILE, videos, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
@@ -964,7 +965,7 @@ def test_captions_refused_at_the_bot_check_stop_the_run_and_are_never_paid_for_a
     monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: sent.append(n) or [])
     key = tmp_path / "groq.key"
     key.write_text("placeholder-key\n")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
     assert (r["captions"], r["heard"], r["failed"], r["left"], r["usd"], sent) == (1, 0, [], 2, 0.0, [])
     assert r["wall"] == "Unable to download video subtitles for 'eng-US': HTTP Error 429: Too Many Requests"

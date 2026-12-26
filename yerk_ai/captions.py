@@ -10,16 +10,14 @@ daemon's PATH, run as watch.pull runs it; the json3 file and the -J answer are d
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import re
-import signal
 import subprocess
 from pathlib import Path
 from typing import Any
 
-from . import transcribe, watch, words
+from . import programs, transcribe, watch, words
 from .config import write_private
 
 PROBE_TIMEOUT = 60           # seconds -J, or the one track's download, may take before yt-dlp is killed with its group
@@ -32,16 +30,11 @@ def ytdlp(argv: list[str]) -> tuple[int, str, str]:
     """One yt-dlp run as watch.pull runs one, in a clean environment and a process group of its own, killed with its group
     past PROBE_TIMEOUT: its exit code, what it printed and what it said."""
     env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"), "HOME": os.environ.get("HOME", str(Path.home()))}
-    with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
-                          errors="replace", env=env, start_new_session=True) as p:
-        try:
-            out, err = p.communicate(timeout=PROBE_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(p.pid, signal.SIGKILL)
-            p.wait()
-            raise watch.Failed(words.WATCH_SLOW.format(seconds=PROBE_TIMEOUT))
-    return p.returncode, out, err
+    try:
+        p = programs.run(argv, PROBE_TIMEOUT, encoding="utf-8", errors="replace", env=env)
+    except subprocess.TimeoutExpired:
+        raise watch.Failed(words.WATCH_SLOW.format(seconds=PROBE_TIMEOUT))
+    return p.returncode, p.stdout, p.stderr
 
 
 def said(err: str) -> str:

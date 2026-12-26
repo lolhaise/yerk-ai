@@ -313,8 +313,8 @@ def test_a_failed_step_names_the_installer_s_own_error_line_never_a_stack_frame(
 def test_on_and_off_on_the_fake_example_layer_are_refused_and_write_nothing(tmp_path, capsys):
     before = (EXAMPLE_PRIVATE / "rooms.toml").read_bytes()
     run = stand_in()
-    assert setup.on(EXAMPLE_PRIVATE, tmp_path / "state", run=run) == 2 and run.ran == []
-    assert setup.off(EXAMPLE_PRIVATE, tmp_path / "state") == 2
+    assert setup.switch("browser", True, EXAMPLE_PRIVATE, tmp_path / "state", run=run) == 2 and run.ran == []
+    assert setup.switch("browser", False, EXAMPLE_PRIVATE, tmp_path / "state") == 2
     assert cli.main(["setup", "on", "browser", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path / "state"), "--dry-run"]) == 2
     assert capsys.readouterr().out.splitlines() == [f"{words.NOT_DONE} {words.NO_LAYER}"] * 3
     assert cli.main(["setup", "probe", "browser", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path / "state")]) == 2

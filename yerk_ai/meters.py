@@ -7,7 +7,6 @@ config folder (tests/test_scrub.py greps the package for any read under one)."""
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from pathlib import Path
@@ -15,6 +14,7 @@ from typing import Any
 
 from . import words
 from .accounts import Account
+from .config import kept_json, write_private
 
 WINDOWS = ("five_hour", "seven_day")
 
@@ -26,10 +26,7 @@ class Meters:
         self.path, self.lock = path, threading.Lock()
 
     def load(self) -> dict[str, Any]:
-        try:
-            return dict(json.loads(self.path.read_text()))
-        except (OSError, ValueError):
-            return {}
+        return dict(kept_json(self.path))
 
     def seen(self, account: str, windows: dict[str, Any]) -> None:
         """A rate_limit_event's unifiedWindows (utilization 0 to 1, resetsAt epoch seconds)."""
@@ -41,9 +38,7 @@ class Meters:
         with self.lock:
             data = self.load()
             data[account] = row
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data))
-            os.replace(tmp, self.path)
+            write_private(self.path, json.dumps(data))
 
     def reading(self, account: Account) -> dict[str, Any]:
         """The last stream reading for the account, else why there is none."""

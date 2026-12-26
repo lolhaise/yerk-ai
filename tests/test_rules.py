@@ -175,7 +175,7 @@ def test_a_filing_that_fits_is_filed_whole_with_its_example(tmp_path):
     r = rule(y, A, "Answer the example question first, since it was asked." + EX, "example new")
     assert "stripped" not in r and "held" not in r and size(y) <= cap
     assert path.read_text().splitlines()[-1].startswith(f"- example new: Answer the example question first, since it was asked.{EX} ({A}, ")
-    assert path.read_text().count("<example>") == 2 and not (y.memory.root / memory.OVERFLOW).exists() and fitted(y) == []
+    assert path.read_text().count("<example>") == 2 and fitted(y) == []
 
 
 def test_a_filing_past_the_cap_loses_its_own_example_first_and_older_rules_keep_theirs(tmp_path):
@@ -219,7 +219,7 @@ def test_a_rule_with_no_room_even_with_no_examples_is_filed_as_a_topic_rule_and_
                  "triggers": ["last", "job", "example"], "rooms": [], "next": words.FILED_NEXT.format(clause=words.TOPIC_CLAUSE.format(triggers=on))}
     assert r["next"].endswith("(the rule loads when last, job or example come up, since the shared rules file is full).")
     tier = y.memory.root / memory.TOPIC_RULES
-    assert path.read_bytes() == before and tier.stat().st_mode & 0o777 == 0o600 and not (y.memory.root / memory.OVERFLOW).exists()
+    assert path.read_bytes() == before and tier.stat().st_mode & 0o777 == 0o600
     assert tier.read_text().splitlines()[-1].startswith(f"- example job last: Example job last is done the example way, since it works.{EX} ({A}, ")
     posts = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
     notice = (f"{words.DONE} filed as a topic rule: loads when\nlast, job or example come up\n\"example job last\"\nfrom {A}\nfor every room\n"

@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any
 
 from .. import texts
+from ..config import write_private
 from .people import load
 
 PUT, REFUSED, DOWN, MAYBE = "put", "refused", "down", "may have gone"   # what a hand-off came to
@@ -57,8 +57,7 @@ class Dry:
         if not listed(self.file, str(job.get("to") or "")):
             return REFUSED
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with os.fdopen(os.open(self.folder / f"{name}.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-            f.write(json.dumps(job))
+        write_private(self.folder / f"{name}.json", json.dumps(job))
         return PUT
 
 

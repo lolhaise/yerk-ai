@@ -34,7 +34,6 @@ NAMED = re.compile(r"\d{4}-\d{2}-\d{2}")       # a day anywhere in a file's name
 OLD = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) (.+?) IN:")
 BURST = 120.0               # seconds from a burst's first text to its last
 OLD_BEFORE = 900.0          # an old agent's OUT counts from this long before the owner's line up to its own minute
-SCORES = ("agree", "more", "less", "asks", "tapback", "auto", "open")
 
 
 @dataclass
@@ -152,7 +151,7 @@ def mark(lines: list[Line], log: list[tuple[datetime, str, set[str]]], first: st
 
 
 def score(c: Cut, decision: str, parts: list[str]) -> str:
-    """One word a cut (SCORES): what the decision would have done beside what went."""
+    """One word a cut (agree, more, less, asks, tapback, auto or open): what the decision would have done beside what went."""
     if decision == "react":
         return "tapback"
     if decision == "held" and not parts:

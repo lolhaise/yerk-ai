@@ -65,7 +65,7 @@ from typing import Any
 
 from . import nolink, rehearse, status, words, workers
 from .accounts import load_accounts
-from .config import load_toml, write_private
+from .config import kept_json, load_toml, write_private
 from .engine import project_dir
 from .gates import BIN
 from .hooks import rolled
@@ -609,11 +609,7 @@ def line(state: Path, now: float) -> tuple[str, str] | None:
     """The morning diff's (finding key, line) for a sweep inside the last day: its failure, else what left by kind (DELETED's said deleted), then
     the rooms its scratch left with their top folders and files, each the biggest first, SHOWN top folders and the count
     of the rest (a sweep kept before that says its kinds alone); None when it moved nothing."""
-    try:
-        r = json.loads((state / LAST).read_text())
-    except (OSError, ValueError):
-        return None
-    if now - float(r["at"]) > DAY or not (r.get("error") or r["kinds"]):
+    if not (r := kept_json(state / LAST)) or now - float(r["at"]) > DAY or not (r.get("error") or r["kinds"]):
         return None
     if r.get("error"):
         return "retention failed", words.line(f"{words.NOT_DONE} {words.SWEEP_FAILED.format(why=r['why'])}")

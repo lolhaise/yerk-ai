@@ -29,7 +29,6 @@ import imaplib
 import os
 import re
 import secrets
-import ssl
 import time
 from base64 import b32encode
 from collections.abc import Awaitable, Callable
@@ -43,10 +42,10 @@ from pathlib import Path
 from typing import Any
 
 from . import emails, sources, words
-from .mailwatch import ARRIVED, DAY, DOWN, UID, Down, Refused, arrival
+from .mailwatch import ARRIVED, DAY, DOWN, UID, Down, Refused, arrival, mailbox
 
 IMAP, NOW = imaplib.IMAP4_SSL, time.time     # the way in to the mailbox and the clock; the tests put stand-ins here
-WAIT, EVERY, LONGEST = 30.0, 10.0, 120    # seconds a step waits on the server; between looks while none has come; the most a call waits
+EVERY, LONGEST = 10.0, 120                # seconds between looks while none has come; the most a call waits
 MINUTES, MOST_MINUTES = 15, 1440          # how far back a call reads unless it asks; the most it may ask (a day)
 SHOWN, TEXT, LINKS, BODY = 5, 3000, 12, 200_000   # mails an answer gives, newest first; characters of a mail's text; its links; bytes read
 URL = 800                                         # characters of a link; one longer is cut there and says so, since a cut one opens nothing
@@ -150,24 +149,8 @@ def body(h: Message, partial: bytes) -> tuple[str, list[dict[str, str]]]:
 def look(c: dict[str, Any], pw: str, mine: str, since: float) -> list[dict[str, Any]]:
     """One connection, read only: the mail delivered to `mine` that arrived since `since`, in INBOX and the spam box (its \\Junk
     flag), newest first, SHOWN at most, each its arrival, sender, subject, text and links; Refused or Down when it could not."""
-    try:
-        conn = IMAP(str(c.get("host") or "imap.gmail.com"), 993, ssl_context=ssl.create_default_context(), timeout=WAIT)
-    except TimeoutError:
-        raise Down("time") from None
-    except OSError:
-        raise Down("away") from None
     found: list[dict[str, Any]] = []
-    try:
-        try:
-            conn.login(str(c["user"]), pw)
-        except (imaplib.IMAP4.abort, OSError):
-            raise
-        except (imaplib.IMAP4.error, UnicodeError):    # its text is a server line, never said
-            raise Refused from None
-        if (r := conn.list())[0] != "OK":
-            raise Down("step")
-        flagged = [m for b in r[1] if isinstance(b, bytes) and (m := re.match(rb"\(([^)]*)\) \S+ (.+)", b))]
-        spam = next((m.group(2).decode() for m in flagged if b"\\Junk" in m.group(1).split()), "")
+    with mailbox(IMAP, c, pw) as (conn, spam):
         for box in ("INBOX", spam):
             if not box:
                 continue
@@ -195,15 +178,6 @@ def look(c: dict[str, Any], pw: str, mine: str, since: float) -> list[dict[str, 
                 text, links = body(h, next((d[1] for d in got if b"BODY[TEXT]" in d[0]), b""))
                 found.append({"t": t, "from": parseaddr(str(h.get("From") or ""))[1][:200], "subject": sources.dec(h.get("Subject"))[:300],
                               "text": text, "links": links, "box": "spam" if box == spam else "inbox"})
-    except (Down, Refused):
-        raise
-    except TimeoutError:
-        raise Down("time") from None
-    except Exception:            # imaplib's errors, a line that dropped, an answer it cannot read: its text is never said
-        raise Down("step") from None
-    finally:
-        with contextlib.suppress(Exception):
-            conn.logout()
     return sorted(found, key=lambda m: m["t"], reverse=True)[:SHOWN]
 
 

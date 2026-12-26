@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from . import deletes, emails, hidden, texts, words
+from .config import kept_json
 from .ledger import Ledger
 
 log = logging.getLogger("yerk.cuts")
@@ -75,10 +76,7 @@ def told(r: dict[str, Any], gates: list[dict[str, Any]]) -> bool:
 
 def its_own(w: dict[str, Any]) -> bool:
     """A worker the room started, never one the needs pipeline started in it (its worker.json names the need)."""
-    try:
-        return "need" not in json.loads((Path(str(w["staging"])) / "worker.json").read_text())
-    except (OSError, ValueError, TypeError):
-        return True
+    return "need" not in kept_json(Path(str(w["staging"])) / "worker.json")
 
 
 def line(room: str, did: dict[str, list[dict[str, Any]]], files: list[dict[str, Any]], ago: float) -> str:

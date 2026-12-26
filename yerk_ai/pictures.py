@@ -25,7 +25,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import stat
 import struct
 import subprocess
@@ -34,7 +33,7 @@ from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any, BinaryIO, Callable
 
-from . import nolink, words
+from . import nolink, programs, words
 from .config import write_private
 from .context import attachments_dir
 from .memindex import SEEN, SEEN_HEAD, SKIP_DIRS
@@ -205,22 +204,16 @@ def lend(prompt: str, model: str, own: Path, into: nolink.Folder, source: nolink
         out = f"picture-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{os.urandom(3).hex()}.png"
         argv += ["--output", str(t.real / out), "--json"]
         try:
-            p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                 cwd=t.real, start_new_session=True)
+            p = programs.run(argv, SECONDS, text=True, cwd=t.real)
         except OSError:
             return got | {"error": words.PICTURE_NO_TOOL.format(program=Path(argv[0]).name)}
-        try:
-            said, err = p.communicate(timeout=SECONDS)
         except subprocess.TimeoutExpired:
-            with contextlib.suppress(OSError):
-                os.killpg(p.pid, signal.SIGKILL)
-            p.communicate()
             return got | {"error": words.PICTURE_SLOW.format(seconds=round(SECONDS))}
-        env = envelope(said)
+        env = envelope(p.stdout)
         ran = str(env.get("model") or "")                 # provider/model as it ran, its provider named once
         got["model"] = ran if "/" in ran else "/".join(x for x in (str(env.get("provider") or ""), ran) if x) or model
         if p.returncode or env.get("ok") is not True:
-            return got | {"error": failed(env, err, p.returncode)}
+            return got | {"error": failed(env, p.stderr, p.returncode)}
         got["usd"] = price(env)
         for o in env.get("outputs") or []:
             at = Path(str(o.get("path") or "")) if isinstance(o, dict) else Path()

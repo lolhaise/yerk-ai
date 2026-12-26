@@ -53,7 +53,7 @@ import re
 import shutil
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
@@ -168,6 +168,16 @@ def gone(path: Path) -> None:
     retention.opened(path)
     with contextlib.suppress(FileNotFoundError):      # gone meanwhile: a run may take its folder with it (jobs.cleared)
         shutil.rmtree(path)
+
+
+def swept(paths: Iterable[Path], go: bool) -> int:
+    """How many files stand at `paths` (count), each path taken away once counted with `go` (gone)."""
+    n = 0
+    for p in paths:
+        n += count(p)
+        if go:
+            gone(p)
+    return n
 
 
 @contextlib.contextmanager
@@ -323,30 +333,18 @@ def folder(c: Case, go: bool) -> int:
                 elif go:
                     p.unlink()
             continue
-        n += count(p)
-        if go:
-            gone(p)
+        n += swept([p], go)
     return n
 
 
 def moved(c: Case, go: bool) -> int:
     """The files a moved chat brought into the room's layer; the folder stays, since the room's block may name it."""
-    n, d = 0, context.attachments_dir(c.private, c.room, c.conf)
-    for e in sorted(os.scandir(d), key=lambda e: e.name) if d.is_dir() and not d.is_symlink() else []:
-        n += count(p := Path(e.path))
-        if go:
-            gone(p)
-    return n
+    d = context.attachments_dir(c.private, c.room, c.conf)
+    return swept([d / x for x in sorted(os.listdir(d))] if d.is_dir() and not d.is_symlink() else [], go)
 
 
 def logs(c: Case, go: bool) -> int:
-    n = 0
-    for p in sorted((c.state / "logs").glob(f"{c.room}.*")):
-        if c.log.fullmatch(p.name):
-            n += count(p)
-            if go:
-                gone(p)
-    return n
+    return swept([p for p in sorted((c.state / "logs").glob(f"{c.room}.*")) if c.log.fullmatch(p.name)], go)
 
 
 def sessions(c: Case) -> set[str]:
@@ -387,11 +385,7 @@ def transcripts(c: Case, go: bool) -> int:
         n += stands(p)
         if go:
             gone(p)
-    for d in (p / c.project for p in c.projects):
-        n += count(d)
-        if go:
-            gone(d)
-    return n
+    return n + swept((p / c.project for p in c.projects), go)
 
 
 def ran(c: Case) -> list[tuple[str, int, Path]]:
@@ -515,12 +509,8 @@ def rows_out(z: Path, room: str, go: bool) -> int:
 def trash(c: Case, go: bool) -> int:
     """What the nightly sweep moved of the room's own into <state>/trash (retention.run's names), and its rows in a trashed table.
     A worker's and a job run's copies there go with their folder (places)."""
-    n = 0
-    for p in [*binned(c, f"rooms/{c.room}"), *binned(c, f"projects/{c.project}"),
-              *(p for day in days(c) for p in sorted((day / "logs").glob(f"{c.room}.*")) if c.log.fullmatch(p.name))]:
-        n += count(p)
-        if go:
-            gone(p)
+    n = swept([*binned(c, f"rooms/{c.room}"), *binned(c, f"projects/{c.project}"),
+               *(p for day in days(c) for p in sorted((day / "logs").glob(f"{c.room}.*")) if c.log.fullmatch(p.name))], go)
     return n + sum(rows_out(z, c.room, go) for day in days(c) for z in sorted((day / "ledger").glob("*.jsonl.gz")))
 
 
@@ -572,11 +562,7 @@ def mended(c: Case, go: bool) -> int:
     brought = f"{context.attachments_dir(c.private, c.room, c.conf).name}."
     mine = [p for d in (day / "doctor" for day in days(c)) if d.is_dir() for p in sorted(d.iterdir()) if whole.fullmatch(LATER.sub("", p.name))]
     mine += [p for d in asides(c) for p in sorted(d.iterdir()) if p.name.startswith(brought)]
-    n = 0
-    for p in dict.fromkeys([*mine, *uploaded(c)]):
-        n += count(p)
-        if go:
-            gone(p)
+    n = swept(dict.fromkeys([*mine, *uploaded(c)]), go)
     for p in (p for d in asides(c) for p in sorted(d.iterdir())):
         if p.name.startswith(f"{c.m.daily.name}.") and p.is_file() and memory.is_daylog(LATER.sub("", p.name.removeprefix(f"{c.m.daily.name}."))):
             n += cut(c, p, go)
@@ -648,13 +634,8 @@ def rehearsed(c: Case, go: bool) -> int:
 def page(c: Case, go: bool) -> int:
     """The key of the room's live page, so an address the last person held opens nothing of the next one's, and the words of its
     messages kept until their turn ended (channels/page.py, said_file)."""
-    n, at, said = 0, c.state / "secrets" / "pages", re.compile(rf"page-{re.escape(c.room)}-\d+\.said")
-    for p in sorted(at.iterdir()) if at.is_dir() else []:
-        if p.name == f"{c.room}.secret" or said.fullmatch(p.name):
-            n += count(p)
-            if go:
-                gone(p)
-    return n
+    at, said = c.state / "secrets" / "pages", re.compile(rf"page-{re.escape(c.room)}-\d+\.said")
+    return swept([p for p in sorted(at.iterdir()) if p.name == f"{c.room}.secret" or said.fullmatch(p.name)] if at.is_dir() else [], go)
 
 
 def filed(c: Case, go: bool) -> int:

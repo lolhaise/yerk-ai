@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, words
-from .config import DOCS_PAGES, REPO, flag, load_toml, write_private
+from .config import DOCS_PAGES, REPO, flag, kept_json, load_toml, write_private
 
 REFRESH_DAYS, MAX_BYTES, TIMEOUT, STAMP = 1, 4_000_000, 30, "refresh.json"     # daily since 2026-11-09: the shape's sentences are read from them
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -122,10 +122,7 @@ def kept(path: Path) -> dict[str, str]:
 
 
 def load(state: Path) -> dict[str, Any]:
-    try:
-        return dict(json.loads((root(state) / STAMP).read_text()))
-    except (OSError, ValueError, TypeError):
-        return {}
+    return dict(kept_json(root(state) / STAMP))
 
 
 def due(state: Path, conf: dict[str, Any], now: float) -> bool:

@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import words
-from .config import write_private
+from .config import kept_json, write_private
 from .sources import body_of
 from .texts import same
 
@@ -218,11 +218,8 @@ def write_copy(state: Path, host: str, messages: list[dict[str, Any]], at: float
 
 def read_copy(state: Path) -> dict[str, Any] | None:
     """The last copy, or None when there is none yet or it cannot be read."""
-    try:
-        got = json.loads(path(state).read_text())
-    except (OSError, ValueError):
-        return None
-    return got if isinstance(got, dict) and isinstance(got.get("messages"), list) else None
+    got = kept_json(path(state))
+    return got if isinstance(got.get("messages"), list) else None
 
 
 def kept(messages: list[dict[str, Any]], who: str = "", since: float = 0.0, until: float = 0.0) -> list[dict[str, Any]]:

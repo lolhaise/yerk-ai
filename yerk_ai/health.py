@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env
-from .config import write_private
+from .config import kept_json, write_private
 from .engine import Turn, claude_bin
 from .ledger import Ledger
 from .lifted.classify import FailureTable
@@ -87,10 +87,7 @@ def check(accounts: list[Account], failures: FailureTable, ledger: Ledger, coold
           model: str = "haiku", timeout: float = 120, meters: Meters | None = None) -> list[dict[str, Any]]:
     """Run the health call on each account; returns the ledger rows written."""
     pins_path = state / "identities.json"
-    try:
-        pins: dict[str, str] = json.loads(pins_path.read_text())
-    except (OSError, ValueError):
-        pins = {}
+    pins: dict[str, str] = kept_json(pins_path)
     rows = []
     for a in accounts:
         env = account_env(a)

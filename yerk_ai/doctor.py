@@ -22,7 +22,7 @@ from . import addons, backup, cgroups, deploy, docs, emails, files, gates, hooks
 from . import shape as rule_shape                      # the check named "rule shape"; "layout" is the private folder's
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
-from .config import REPO, ROOM_KEYS, budgets, filled, flag, load_toml, room_defaults, room_id, rooms, uncapped, write_private
+from .config import REPO, ROOM_KEYS, budgets, filled, flag, kept_json, load_toml, room_defaults, room_id, rooms, uncapped, write_private
 from .context import NONE, TOPICAL, attachments_dir, carries, chars, layer_dir, moved as way_back, owed, session_start
 from .engine import SessionTable
 from .ledger import Ledger
@@ -479,10 +479,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
         if r["status"] not in ("fresh", "pending") and not (r["status"] == "scope-changed" and last.get("scope") == said["scope"]):
             found.append(f"{RED if r['status'] == 'failure' else ORANGE} memory index: {r['status']}"
                          f"{', still on the roots before a room came or went' * (r['status'] == 'scope-changed')}; {INDEX}")
-        try:
-            built = float(json.loads(m.mentions.read_text())["built"])
-        except (OSError, ValueError, KeyError):
-            built = 0.0
+        built = float(kept_json(m.mentions).get("built") or 0)
         src = Builder(m.mentions, m.roots_for_mentions, m.curated, m.mentions_exclude)
         if max((t / 1e9 for p, (_, t) in m.scope.files().items() if src.is_source(Path(p))), default=0.0) > built + memindex.GRACE:
             found.append(f"{ORANGE} mention index: older than a fact file; {INDEX}")
@@ -619,9 +616,6 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
         never = [memory.topic(y) for x, y in tier if chars(x) + 1 > most - chars(TOPICAL) or (sc := memory.scope(y)) is not None and not sc & on_file]
         found.extend([f"{words.WORKING} {lesson_files.DIR + '/' if lesson_files.converted(m.root) else memory.TOPIC_RULES}: {len(never)} topic rule{'s' * (len(never) != 1)} never load, first \"{never[0]}\": "
                       f"longer than the per-message rules part's {most:,} or kept to no room in rooms.toml; shorten it or fix its [rooms: ...]"] if never else [])
-        held = memory.live_rules(m.root / memory.OVERFLOW)
-        found.extend([f"{words.WORKING} {memory.OVERFLOW}: {len(held)} rule{'s' * (len(held) != 1)} in no room yet; yerkd moves "
-                      f"{'them' if len(held) != 1 else 'it'} to {memory.TOPIC_RULES} at its next start"] if held else [])
 
     def starts() -> None:           # a room owed more than a message tells it: a correction that never reached it (2026-12-25)
         most, table = carries(budgets(conf)), SessionTable(state / "sessions.json").load()
@@ -763,10 +757,7 @@ def lessons(private: Path, state: Path, m: memory.Settings, now: float, dry: boo
 
 
 def load(state: Path) -> dict[str, Any]:
-    try:
-        return dict(json.loads((state / LAST).read_text()))
-    except (OSError, ValueError, TypeError):
-        return {}
+    return dict(kept_json(state / LAST))
 
 
 def save(state: Path, now: float, repaired: list[str], full: dict[str, Any] | None = None) -> None:

@@ -127,7 +127,7 @@ from . import cuts, hold, logins, memory, nolink, words
 from .walls import WALL, room_browser  # noqa: F401  (moved: walls.py)
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
-from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, TOLD_COST, audience, clamped_window, owner_alone, room_settings, uncapped, write_private
+from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, TOLD_COST, audience, clamped_window, kept_json, owner_alone, room_settings, uncapped, write_private
 from .context import layer_dir
 from .engine import CRASHED, Turn, answers, claude_bin, count_of, total_of
 from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
@@ -839,10 +839,7 @@ class Systemd:
     def _server(self) -> list[tuple[Path, str]]:
         """What a worker's own memory server reads to reach the daemon (jobs.post_control): yerkd.json and the worker secret
         it names, read-only; nothing when the daemon has not written it."""
-        try:
-            named = json.loads((self.state / "yerkd.json").read_text()).get("worker_secret_file") if self.state else ""
-        except (OSError, ValueError, AttributeError):
-            return []
+        named = kept_json(self.state / "yerkd.json").get("worker_secret_file") if self.state else ""
         return [(self.state / "yerkd.json", "ro"), (Path(named), "ro")] if self.state and named else []
 
     def _roots(self, spec: dict[str, Any] | None = None) -> list[Path]:
@@ -913,11 +910,7 @@ class Systemd:
     @staticmethod
     def _spec(folder: Path) -> dict[str, Any]:
         """The spec Workers.start wrote before the launch; {} when there is none or it is not one."""
-        try:
-            spec = json.loads((folder / "worker.json").read_text())
-        except (OSError, ValueError):
-            return {}
-        return spec if isinstance(spec, dict) else {}
+        return dict(kept_json(folder / "worker.json"))
 
     def start(self, unit: str, argv: list[str], env: dict[str, str], cwd: Path, out: Path, err: Path, cap: float, post: list[str]) -> None:
         """systemd-run for one worker: argv the unit's main process, or for a worker the home is hidden from (hides) the child of
@@ -1245,9 +1238,7 @@ def post(folder: Path) -> int:
         rec["oom_kill"] = n
     if n and (rec["result"], rec["code"], rec["status"]) == ("exit-code", "exited", "137") and Systemd._spec(folder).get("hidden"):
         rec.update(result="signal", code="killed", status="KILL")
-    tmp = folder / f"{EXIT}.tmp"
-    tmp.write_text(json.dumps(rec))
-    os.replace(tmp, folder / EXIT)
+    write_private(folder / EXIT, json.dumps(rec))
     return 0
 
 
@@ -1351,14 +1342,10 @@ def mount(folder: Path) -> Path | None:
 
 
 def ground(folder: Path) -> Path:
-    """Where the worker whose record is `folder` stands: the folder its worker.json names as `ground`, else `folder`. The daemon writes
-    that file and every unit has it read-only, so it is the one word on it: [workers] scratch is read at a start and for no worker
-    already made, so with it taken out again those on that disk are still followed, read and swept. Asked of a record, never of a
-    ground: a worker.json in there would be the worker's own. Read here, not through the launcher's class, as started_for reads it."""
-    try:
-        at = json.loads((folder / "worker.json").read_text()).get("ground")
-    except (OSError, ValueError, AttributeError):        # none, or no table: it stands in its record
-        return folder
+    """Where the worker whose record is `folder` stands: the `ground` its worker.json names, else `folder`, whatever [workers]
+    scratch says now, so those already on that disk are still followed. Asked of a record, never of a ground: a worker.json in
+    there would be the worker's own. Read here, not through the launcher's class, as started_for reads it."""
+    at = kept_json(folder / "worker.json").get("ground")   # none, or no table: it stands in its record
     return Path(at) if isinstance(at, str) and os.path.isabs(at) else folder
 
 
@@ -1849,11 +1836,7 @@ def relay_line(row: dict[str, Any]) -> str:
 def spec_of(row: dict[str, Any]) -> dict[str, Any]:
     """A worker's worker.json (in its folder: `staging`, else its report's); {} when there is none or it is not one. Read
     here, not through the launcher's class, which a test or a stand-in daemon replaces."""
-    try:
-        spec = json.loads((Path(str(row.get("staging") or Path(str(row["report"])).parent)) / "worker.json").read_text())
-    except (OSError, ValueError):
-        return {}
-    return spec if isinstance(spec, dict) else {}
+    return dict(kept_json(Path(str(row.get("staging") or Path(str(row["report"])).parent)) / "worker.json"))
 
 
 def started_for(row: dict[str, Any]) -> str:
@@ -3379,10 +3362,9 @@ def report(ledger: Ledger, wid: str, limit: int = 6000) -> dict[str, Any]:
             "account": row["account"], "model": row["model"], "worktrees": trees, "branches": [branch(Path(t), record=record) for t in trees]}
 
 
-def status_lines(ledger: Ledger, units: set[str] | None, now: float | None = None, full: bool = False) -> list[str]:
-    """`yerk status`: every worker the ledger has running, state first with its time against the cap,
-    and any disagreement with the unit list (None: the unit list could not be read). `full`: the
-    developer detail (room, account, unit names)."""
+def status_lines(ledger: Ledger, units: set[str] | None, now: float | None = None) -> list[str]:
+    """`yerk status --full`: every worker the ledger has running, its room, account, unit and time against the cap, and any
+    disagreement with the unit list (None: the unit list could not be read)."""
     now = time.time() if now is None else now
     rows = ledger.workers(running=True)
     out, waiting = [], []
@@ -3390,23 +3372,15 @@ def status_lines(ledger: Ledger, units: set[str] | None, now: float | None = Non
     for r in sorted((r for r in rows if r.get("waiting")), key=lambda r: float(r.get("queued") or 0)):
         line[r["account"]] = line.get(r["account"], 0) + 1
         waiting.append(f"worker {r['id']}: room {r['room']}, waiting for account {r['account']}, "
-                   f"{words.nth(line[r['account']])} in line, {took(now - float(r['queued'] or now))} so far" if full else
-                   words.line(f"{words.WORKING} {words.WORKER.format(id=r['id'])}: "
-                              + words.IN_LINE_SHORT.format(nth=words.nth(line[r['account']]))))
+                       f"{words.nth(line[r['account']])} in line, {took(now - float(r['queued'] or now))} so far")
     rows = [r for r in rows if not r.get("waiting")]
     for r in rows:
         gone = units is not None and r["unit"] not in units
-        if full:
-            out.append(f"worker {r['id']}: room {r['room']}, account {r['account']}, {took(now - r['started'])} of "
-                       f"{r['cap'] / 60:g} min, unit {r['unit']}" + (", NO UNIT RUNNING" if gone else ""))
-        else:
-            out.append(words.line(f"{words.NOT_DONE if gone else words.WORKING} {words.WORKER.format(id=r['id'])}: "
-                                  + (words.GONE if gone else words.of_cap(now - r["started"], r["cap"]))))
-    for u in sorted((units or set()) - {r["unit"] for r in rows}):
-        out.append(f"unit {u}: running, NOT IN THE LEDGER" if full else
-                   words.line(f"{words.NOT_DONE} {words.STRAY.format(id=u.removeprefix(UNIT))}"))
+        out.append(f"worker {r['id']}: room {r['room']}, account {r['account']}, {took(now - r['started'])} of "
+                   f"{r['cap'] / 60:g} min, unit {r['unit']}" + (", NO UNIT RUNNING" if gone else ""))
+    out += [f"unit {u}: running, NOT IN THE LEDGER" for u in sorted((units or set()) - {r["unit"] for r in rows})]
     out += waiting                                   # the line for each account, after the running ones
-    return out or [words.NONE_RUNNING if full else f"{words.NOTHING} {words.NONE_RUNNING}"]
+    return out or [words.NONE_RUNNING]
 
 
 def main(argv: list[str] | None = None) -> int:

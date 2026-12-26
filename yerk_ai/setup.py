@@ -30,7 +30,7 @@ from typing import Any, Callable, NamedTuple
 
 from . import abilities, addons, deploy, status, words
 from .accounts import load_accounts
-from .config import EXAMPLE_PRIVATE, REPO, flag, load_toml, rooms, table, write_private
+from .config import EXAMPLE_PRIVATE, REPO, flag, kept_json, load_toml, rooms, table, write_private
 from .engine import claude_bin
 
 WEB = REPO / "plugins" / "web"
@@ -201,9 +201,6 @@ def with_allow(text: str, tools: list[str]) -> str:
 def on(private: Path, state: Path, dry: bool = False, run: addons.Run = subprocess.run, say: Say = print) -> int:
     """`yerk setup on browser [--dry-run]`: 0 on (or, dry, it would be), 1 a step failed (rooms.toml as it was), 2 refused."""
     W = words
-    if private.resolve() == EXAMPLE_PRIVATE.resolve():
-        say(f"{W.NOT_DONE} {W.NO_LAYER}")
-        return 2
     path = private / "rooms.toml"
     try:
         text = path.read_text()
@@ -289,9 +286,6 @@ def off(private: Path, state: Path, dry: bool = False, say: Say = print) -> int:
     """`yerk setup off browser [--dry-run]`: the marked block and its allow lines out of rooms.toml, nothing else touched;
     0 off (or, dry, it would be), 2 refused."""
     W = words
-    if private.resolve() == EXAMPLE_PRIVATE.resolve():
-        say(f"{W.NOT_DONE} {W.NO_LAYER}")
-        return 2
     path = private / "rooms.toml"
     text = path.read_text()
     if addons.BEGIN.format(name=NAME) not in text:
@@ -654,11 +648,7 @@ def own_list(private: Path, say: Say = print) -> int:
 def journal(folder: Path) -> dict[str, Any]:
     """setup.json: each entry's files its on wrote, by path under the private folder, and the config files its on made where
     none was (`made`, which off takes out whole again); never a value."""
-    try:
-        d = json.loads((folder / JOURNAL).read_text())
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) else {}
+    return dict(kept_json(folder / JOURNAL))
 
 
 def keep_journal(folder: Path, d: dict[str, Any]) -> None:
@@ -887,28 +877,22 @@ def turn_on(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: 
         say(f"{W.NOT_DONE} " + W.SETUP_START.format(name=name, to="on", file="the files", check=W.SETUP_CHECKS[refused[0]], why=refused[1]))
         return 2
     rel = [str(p.resolve().relative_to(private.resolve())) for _, p in make]      # under secrets/, as the check above holds
-    if dry:
-        for (a, p), r in zip(make, rel):
-            say(W.step(W.SETUP_DO, "key", True, file=r))
-        for step, said in steps:
-            say(W.step(W.SETUP_DO, step, True, **said))
-        if job:
-            say(W.step(W.SETUP_DO, "sync", True))
-        say(f"{W.PLAIN} {W.SETUP_DRY}")
-        return 0
     written: list[str] = []
     try:
         for (a, p), r in zip(make, rel):
-            p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            write_private(p, values[str(a["field"])] + "\n", 0o600)
-            written.append(r)
-            say(W.step(W.SETUP_DO, "key", False, file=r))
+            if not dry:
+                p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                write_private(p, values[str(a["field"])] + "\n", 0o600)
+                written.append(r)
+            say(W.step(W.SETUP_DO, "key", dry, file=r))
         for step, said in steps:
-            put(private, (file := {"allow": "rooms.toml", "yerkd": "yerkd.toml", "job": "jobs.toml"}[step]), new[file])
-            say(W.step(W.SETUP_DO, step, False, **said))
+            if not dry:
+                put(private, (file := {"allow": "rooms.toml", "yerkd": "yerkd.toml", "job": "jobs.toml"}[step]), new[file])
+            say(W.step(W.SETUP_DO, step, dry, **said))
         if job:
-            sync(private, folder)
-            say(W.step(W.SETUP_DO, "sync", False))
+            if not dry:
+                sync(private, folder)
+            say(W.step(W.SETUP_DO, "sync", dry))
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         for f in FILES:
             if texts(private)[f] != before[f]:
@@ -920,6 +904,9 @@ def turn_on(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: 
                 sync(private, folder)
         say(f"{W.NOT_DONE} " + W.SETUP_FAILED.format(step=name, said=W.no_paths(str(e)) or type(e).__name__))
         return 1
+    if dry:
+        say(f"{W.PLAIN} {W.SETUP_DRY}")
+        return 0
     made = [f for f in FILES if before[f] is None and (private / f).is_file()]     # off takes each out whole again
     if written or made:
         j = journal(folder)
@@ -1066,11 +1053,8 @@ def switch(name: str, to: bool, private: Path, folder: Path, *, dry: bool = Fals
 def waits(folder: Path) -> dict[str, Any]:
     """setup-restart.json: the unit a waiting restart restarts, the changes it takes back if yerkd gives no status after, and
     `asked`, each room that asked for one of them and when."""
-    try:
-        d = json.loads((folder / WAITS).read_text())
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) and isinstance(d.get("changes"), list) else {}
+    d = kept_json(folder / WAITS)
+    return d if isinstance(d.get("changes"), list) else {}
 
 
 def keep_waits(folder: Path, d: dict[str, Any]) -> None:
@@ -1088,11 +1072,7 @@ def told(folder: Path, changes: list[dict[str, Any]], line: str) -> None:
 
 
 def told_lines(folder: Path) -> list[dict[str, str]]:
-    try:
-        d = json.loads((folder / TOLD).read_text())
-    except (OSError, ValueError):
-        return []
-    return [x for x in d if isinstance(x, dict) and isinstance(x.get("room"), str) and isinstance(x.get("line"), str)] if isinstance(d, list) else []
+    return [x for x in kept_json(folder / TOLD, list) if isinstance(x, dict) and isinstance(x.get("room"), str) and isinstance(x.get("line"), str)]
 
 
 def begin(argv: list[str]) -> subprocess.CompletedProcess[str]:

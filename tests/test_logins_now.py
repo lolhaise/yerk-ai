@@ -18,8 +18,9 @@ from yerk_ai import engine, logins, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
-from yerk_ai.engine import RoomProcess, RoomSpec
+from yerk_ai.engine import RoomSpec
 from fake_channel import ConsoleChannel
+from helpers import Driven, ask
 
 FAKE = Path(__file__).with_name("fake_claude.py")
 OWNER, ROOM = "example-room", "person-room"
@@ -82,7 +83,7 @@ def test_the_wall_a_made_login_types_in_the_same_sitting_its_browser_started_aga
     room = y.rooms[ROOM]
     room._start(y.accounts[0])
     rp, turn = room.rp, []
-    running = threading.Thread(target=lambda: turn.append(rp.ask("KEEP_ALIVE fill the sign-up form", timeout=20)))
+    running = threading.Thread(target=lambda: turn.append(ask(rp, "KEEP_ALIVE fill the sign-up form", timeout=20)))
     running.start()
     until(lambda: rp.keep_alive > 0)                                 # mid-turn: the turn is streaming
     made = make(y)
@@ -190,7 +191,7 @@ def test_a_reconnect_is_answered_between_turns_and_mid_turn_and_two_asks_at_once
     cfg = tmp_path / "mcp.json"
     cfg.write_text(json.dumps({"mcpServers": {"browser": {"command": "npx", "args": []}}}))
     spec = RoomSpec(room="r1", model="m", cwd=tmp_path, tools=["Read"], mcp_config=cfg)
-    with RoomProcess(spec, Account("one", tmp_path / "cfg"), tmp_path) as rp:
+    with Driven(spec, Account("one", tmp_path / "cfg"), tmp_path) as rp:
         rp.start()
         assert rp.reconnect("browser") == "" and rp.reconnect("nowhere") == words.RESTART_REFUSED     # its own words in the log
         turn = []
@@ -248,7 +249,7 @@ def test_an_ask_waits_while_another_holds_the_process(tmp_path, monkeypatch):
     cfg = tmp_path / "mcp.json"
     cfg.write_text(json.dumps({"mcpServers": {"browser": {"command": "npx", "args": []}}}))
     spec = RoomSpec(room="r1", model="m", cwd=tmp_path, tools=["Read"], mcp_config=cfg)
-    with RoomProcess(spec, Account("one", tmp_path / "cfg"), tmp_path) as rp:
+    with Driven(spec, Account("one", tmp_path / "cfg"), tmp_path) as rp:
         rp.start()
         got: list[str] = []
         with rp._ask_lock:                                           # another ask has the process

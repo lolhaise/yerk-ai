@@ -30,7 +30,7 @@ from typing import Any, Callable
 
 from . import context, docs, doctor, due, hidden, lessons, memindex, memory, mentions, needs, retention, shape, taste, words
 from .accounts import account_env, load_accounts
-from .config import budgets, flag, load_toml, rooms, write_private
+from .config import budgets, flag, kept_json, load_toml, rooms, write_private
 from .engine import claude_bin
 
 LAST, RUN, PROMPTS = "curate.json", "curate-run.json", Path(__file__).with_name("curate.md")   # RUN: this run, its lines on trial
@@ -366,9 +366,7 @@ def unheld(b: dict[str, Any] | None) -> str:
 def undo(s: memory.Settings, state: Path, backup: Path) -> list[str]:
     """The lines on trial of a run that never reached its bench's verdict (killed, or failed mid-landing), blanked, never
     cut, so a line memory.remember filed since keeps its number; refused while that run is still alive."""
-    try:
-        d = json.loads((state / RUN).read_text())
-    except (OSError, ValueError):
+    if not (d := kept_json(state / RUN)):
         return []
     pid = int(d.get("pid") or 0)
     with suppress(OSError):                              # another process's run, still alive: never touch its lines
@@ -518,10 +516,7 @@ def line(state: Path, now: float) -> tuple[str, str]:
             os.kill(int(r["pid"]), 0)
             return "", words.line(f"{words.WORKING} " + words.CURATE_RUNNING.format(at=at))
         return "curate cut off", words.line(f"{words.NOT_DONE} " + words.CURATE_CUT.format(at=at, n=len(r.get("lines", []))))
-    try:
-        d = json.loads((state / LAST).read_text())
-    except (OSError, ValueError):
-        d = {}
+    d = kept_json(state / LAST)
     if now - float(d.get("at", 0)) > doctor.DAY:
         return "unknown curate", words.line(f"{words.NOT_DONE} " + words.UNKNOWN.format(what="curate", why=words.NO_RUN))
     read = [*d.get("found", []), *d.get("corrections", []), *d.get("checked", [])]
@@ -557,8 +552,8 @@ SPAN, HELD, EXM, QM = re.compile(r"\"[^\"]*\"|“[^”]*”"), re.compile("[\x00
 
 def rule_files(private: Path, s: memory.Settings) -> dict[Path, tuple[str, int]]:
     """Each line-per-rule file a room loads, once (the rules file, each rulebook), its kind and its line in budgets.toml;
-    then TOPIC_RULES, loaded on demand with no line (there or not), and OVERFLOW until yerkd moves it, in no room. A converted
-    store's own files (kept_off) are none: its index holds no rule, and a lesson is read whole by the gates alone."""
+    then TOPIC_RULES, loaded on demand with no line (there or not). A converted store's own files (kept_off) are none: its
+    index holds no rule, and a lesson is read whole by the gates alone."""
     caps, out = budgets()["session_start"]["appended"], dict[Path, tuple[str, int]]()
     for room in rooms(private).values():
         for k, p in shape.files(private, room, s.root / memory.RULES):
@@ -567,20 +562,17 @@ def rule_files(private: Path, s: memory.Settings) -> dict[Path, tuple[str, int]]
     if lessons.converted(s.root):
         return out
     out[(s.root / memory.TOPIC_RULES).resolve()] = ("topics", 0)
-    if (o := s.root / memory.OVERFLOW).is_file():
-        out[o.resolve()] = ("overflow", 0)
     return out
 
 
 def kept_off(s: memory.Settings, f: str) -> str:
-    """What `f` is when a converted store keeps it (its index, the topic rules or overflow it replaced, a lesson under rules/),
+    """What `f` is when a converted store keeps it (its index, the topic rules it replaced, a lesson under rules/),
     a file no proposal is read from or applied to; "" for any other file and on a store not converted."""
     if not lessons.converted(s.root):
         return ""
     p = Path(f).resolve()
     return "a lesson" if p.is_relative_to(lessons.folder(s.root).resolve()) else {(s.root / n).resolve(): w for n, w in (
-        (memory.RULES, "the index of the lessons"), (memory.TOPIC_RULES, "the topic rules the lessons replaced"),
-        (memory.OVERFLOW, "the overflow the lessons replaced"))}.get(p, "")
+        (memory.RULES, "the index of the lessons"), (memory.TOPIC_RULES, "the topic rules the lessons replaced"))}.get(p, "")
 
 
 def gated(said: str) -> str:
@@ -777,13 +769,13 @@ def same(private: Path, s: memory.Settings, confs: dict[str, dict[str, Any]], jo
     return [{**{k: rows[i][k] for k in ("cite", "text", "kind", "path", "line")}, "shares": "; ".join(why)} for i, why in sorted(hits.items())]
 
 
-def settled(older: list[str] | None) -> dict[str, tuple[str, str]]:
+def settled(older: list[str] | None, verdicts: str = "superseded|kept") -> dict[str, tuple[str, str]]:
     """`remember`'s `older`, each `cite | superseded: why` or `cite | kept: why`, as cite -> (verdict, why); one with no
     reason of two words or more settles nothing."""
     out = {}
     for x in older or []:
         c, _, v = str(x).partition("|")
-        if (m := re.match(r"\s*(superseded|kept)\b[\s:,;.-]*(.*)", v, re.I | re.S)) and c.strip() and len(m[2].split()) > 1:
+        if (m := re.match(rf"\s*({verdicts})\b[\s:,;.-]*(.*)", v, re.I | re.S)) and c.strip() and len(m[2].split()) > 1:
             out[c.strip()] = (m[1].lower(), " ".join(m[2].split())[:200])
     return out
 
@@ -791,12 +783,7 @@ def settled(older: list[str] | None) -> dict[str, tuple[str, str]]:
 def dropped(older: list[str] | None) -> dict[str, str]:
     """`older`'s `daily/D.md:N | dropped: why` lines, an example of a replaced lesson's old words let go (memory.tried), cite -> why;
     one with no reason of two words or more drops nothing, as settled reads a verdict."""
-    out = {}
-    for x in older or []:
-        c, _, v = str(x).partition("|")
-        if (m := re.match(r"\s*dropped\b[\s:,;.-]*(.*)", v, re.I | re.S)) and c.strip() and len(m[1].split()) > 1:
-            out[c.strip()] = " ".join(m[1].split())[:200]
-    return out
+    return {c: why for c, (_, why) in settled(older, "dropped").items()}
 
 
 def trailer(*xs: str) -> str:
@@ -967,9 +954,9 @@ def propose(private: Path, state: Path, s: memory.Settings, now: float) -> tuple
         edited(after, edits, s)
         n, line = evidence(" ".join(str(e[2] or e[3]) for e in edits), *ev)
         out.append({"kind": kind, "label": label, "edits": edits, "why": why, "rows": n, "evidence": line, "saved": sum(
-            size(rows, f) - size(after, f) for f in dict.fromkeys(e[0] for e in edits) if files[Path(f)][1])})   # OVERFLOW: in no room
+            size(rows, f) - size(after, f) for f in dict.fromkeys(e[0] for e in edits) if files[Path(f)][1])})   # the topic rules: in no session start
     for p, (kind, _) in files.items():
-        if kind in ("overflow", "topics"):           # in no session start: nothing to save there
+        if kind == "topics":                         # in no session start: nothing to save there
             continue
         f, used = str(p), set[int]()
         live = [(i, x) for i, x in enumerate(rows[f], 1) if x.startswith("- ") and mentions.OLD not in x]
@@ -1002,7 +989,7 @@ def propose(private: Path, state: Path, s: memory.Settings, now: float) -> tuple
             if len(y := condensed(x, over)) < len(x):
                 add("condense", short(x), [[f, i, x, y]], why_condensed(x, y, n, cap, name[f]))
     tier, r = str((s.root / memory.TOPIC_RULES).resolve()), next((p for p, (k, _) in files.items() if k == "rules"), None)
-    corpus = [x for p, (k, _) in files.items() if k in ("rules", "topics", "overflow") for x in rows[str(p)] if x.startswith("- ") and mentions.OLD not in x]
+    corpus = [x for p, (k, _) in files.items() if k in ("rules", "topics") for x in rows[str(p)] if x.startswith("- ") and mentions.OLD not in x]
     weights, books, taken = memory.rarities(corpus), context.books(private, rooms(private)), {(e[0], e[1]) for q in out for e in q["edits"]}
     msgs, live = asked(s, [datetime.fromtimestamp(now - k * 86400, s.tz).date().isoformat() for k in range(7)]), list[tuple[int, str]]()
     if r:                                            # topic rules: an always-on rule whose evidence is one topic (rules-on-demand)
@@ -1022,8 +1009,8 @@ def propose(private: Path, state: Path, s: memory.Settings, now: float) -> tuple
         add("topic", short(x), [[str(r), i, x, ""], [tier, 0, "", memory.placed(x, kept)]], f"one topic: the message{'s' * (len(filed) > 1)} it "
             f"was filed from name{'s' * (len(filed) == 1)} it ({words.either(memory.cue(x, corpus))}), it says no every-reply topic, and "
             f"{per[x]} of the week's {len(msgs)} messages named it; on demand it loads on those, " + (f"in {', '.join(kept)} only" if kept else "in every room"))
-    for p, (kind, _) in files.items():               # gates: a rule a code check could hold on a reply, named, never built
-        for i, x in enumerate(rows[str(p)], 1) if kind != "overflow" else []:
+    for p in files:                                  # gates: a rule a code check could hold on a reply, named, never built
+        for i, x in enumerate(rows[str(p)], 1):
             said = memory.EXAMPLE.sub("", TRAILER.sub("", x)) if x.startswith("- ") and mentions.OLD not in x else ""
             if why := gated(said):
                 add("gate", short(x), [[str(p), i, x, x]], why)
@@ -1046,20 +1033,20 @@ def propose(private: Path, state: Path, s: memory.Settings, now: float) -> tuple
     for n, q in enumerate(out, 1):
         q["n"] = n
     sessions, rode = rides(state, list(rooms(private)), now - WEEK)
-    for held, kind in [(p, k) for p, (k, _) in files.items() if k in ("overflow", "topics")]:   # promotions: it fits now
+    for held in [p for p, (k, _) in files.items() if k == "topics"]:   # promotions: it fits now
         if r is None:
             break
         f, cap, mine = str(r), files[r][1], [q for q in out if q["kind"] != "gate" and all(e[0] == str(r) for e in q["edits"])]
         for j, h in enumerate(rows[str(held)], 1):
-            if not h.startswith("- ") or mentions.OLD in h or kind == "topics" and (memory.scope(h) or 2 * rode.get(memory.topic(h), 0) <= sessions):
+            if not h.startswith("- ") or mentions.OLD in h or memory.scope(h) or 2 * rode.get(memory.topic(h), 0) <= sessions:
                 continue                             # a topic rule: every room's, and it rode in most of the week's sessions
             marks = [[f, k, x, None] for k, x in enumerate(rows[f], 1) if x.startswith(f"- {memory.topic(h)}: ") and mentions.OLD not in x]
             for y, need in [(y, mine[:k]) for y in dict.fromkeys((h, memory.EXAMPLE.sub("", h))) for k in range(len(mine) + 1)]:
                 t = {k: list(v) for k, v in rows.items()}       # as held, with the fewest of the rest in; then examples out
                 edited(t, [e for q in need for e in q["edits"]] + [[f, 0, "", y], *marks], s)
                 if size(t, f) <= cap - memory.HEADROOM:
-                    add("promote", short(h), [[f, 0, "", y], *marks, [str(held), j, h, ""]], (f"held in {memory.OVERFLOW}" if kind == "overflow"
-                        else f"it rode in {rode[memory.topic(h)]} of the week's {sessions} sessions") + f"; it fits "
+                    add("promote", short(h), [[f, 0, "", y], *marks, [str(held), j, h, ""]],
+                        f"it rode in {rode[memory.topic(h)]} of the week's {sessions} sessions; it fits "
                         f"{memory.RULES} under its line" + (" with its examples out" if y != h else "") +
                         (f" once {', '.join(str(q['n']) for q in need)} are applied" if need else ""))
                     out[-1] |= {"n": len(out), "needs": [q["n"] for q in need]}
@@ -1111,10 +1098,7 @@ def spans(ns: list[int]) -> str:
 def rules_lines(state: Path, now: float) -> list[tuple[str, str]]:
     """The morning diff's rule proposals of the last day (the nightly `yerk curate --rules` job, or curate's own phase): a head,
     each kind's numbers and how to apply them, so the owner names them to `--apply`; one line at none, nothing past a day."""
-    try:
-        d = dict(json.loads((state / PROPOSED).read_text()))
-    except (OSError, ValueError, TypeError):
-        return []
+    d = kept_json(state / PROPOSED)
     if now - float(d.get("at", 0)) > doctor.DAY:
         return []
     props, day, by = list(d.get("proposals", [])), str(d.get("date", "")), dict[str, list[int]]()
@@ -1147,10 +1131,7 @@ def rules(private: Path, state: Path, s: memory.Settings, dry: bool, now: float,
     `reuse` (curate's own phase): the day's proposals on file (an earlier `yerk curate --rules` of that day) stand as they
     are, so the numbers its card showed are the numbers `--apply` takes; they are built only when none of the day are on file."""
     day = datetime.fromtimestamp(now, s.tz).date().isoformat()
-    try:
-        built = dict(json.loads((state / PROPOSED).read_text())) if reuse else {}
-    except (OSError, ValueError, TypeError):
-        built = {}
+    built = kept_json(state / PROPOSED) if reuse else {}
     if built.get("date") == day:
         props = list(built.get("proposals", []))
         out: dict[str, Any] = {"day": day, "proposals": props, "sizes": [], "card": card(day, props), "file": ""}
@@ -1164,10 +1145,7 @@ def rules(private: Path, state: Path, s: memory.Settings, dry: bool, now: float,
                 out["file"] = str(write_private(folder / f"{day}.md", page(day, props, sizes, name) + needs.part(state, day)))
     if dry:
         return out
-    try:
-        old = dict(json.loads((state / PROPOSED).read_text()))
-    except (OSError, ValueError, TypeError):
-        old = {}
+    old = kept_json(state / PROPOSED)
     said = str(old.get("said", ""))
     if out["card"] and said != day and say(private, state, day, out["card"], post):
         said = day
@@ -1215,10 +1193,7 @@ def apply(private: Path, state: Path, day: str, which: str, now: float | None = 
     conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
     s = memory.settings(private, state, dict(conf.get("memory", {})))
     backup = private / "backups" / f"curate-{datetime.fromtimestamp(now, s.tz).date().isoformat()}"
-    try:
-        rec = dict(json.loads((state / PROPOSED).read_text()))
-    except (OSError, ValueError, TypeError):
-        rec = {}
+    rec = kept_json(state / PROPOSED)
     if rec.get("date") != day:
         raise RuntimeError(f"no proposals of {day} on file" + (f"; the newest are of {rec['date']}" if rec.get("date") else ""))
     done = undo(s, state, backup)                        # a run or an apply cut off: put back first; refused while one runs

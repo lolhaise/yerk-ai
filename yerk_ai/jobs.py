@@ -70,7 +70,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import cuts, jobrun, usage, words
 from .accounts import Account
-from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, toml_value, write_private
+from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, kept_json, toml_value, write_private
 from .config import rooms as read_rooms
 from .engine import answers
 from .jobrun import cleared, run_script
@@ -616,9 +616,7 @@ class Systemd:
 
     def write(self, unit: str, text: str) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
-        tmp = self.path(unit).with_suffix(self.path(unit).suffix + ".tmp")
-        tmp.write_text(text)
-        os.replace(tmp, self.path(unit))
+        write_private(self.path(unit), text, 0o644)
 
     def remove(self, unit: str) -> None:
         for p in ([self.path(unit), self.stamps / f"stamp-{unit}"] if unit.endswith(".timer") else [self.path(unit)]):
@@ -891,11 +889,8 @@ def stamped(state: Path, name: str, room: str, gen: str | None = None) -> str:
     """The audience job `name` was set for in `room` in the name's taking now (taken); "" when none is kept for that room (set
     by hand, or in a taking that ended) or the stamp's taking is another. `gen`: the stamp of that taking instead ("": one
     written before stamps kept their taking, read by the first start's pass alone, Jobs.stamp_all)."""
-    try:
-        d = json.loads((state / "jobs" / name / MADE).read_text())
-    except (OSError, ValueError):
-        return ""
-    if not isinstance(d, dict) or d.get("room") != room:
+    d = kept_json(state / "jobs" / name / MADE)
+    if d.get("room") != room:
         return ""
     if not (want := taken(state, name) if gen is None else gen) and gen is None:       # no taking now: no stamp is its
         return ""
@@ -927,20 +922,12 @@ def fingerprint(job: Job) -> str:
 
 def held(state: Path, name: str) -> str:
     """The fingerprint the taking of job `name` holds (take); "" when none is kept (no taking, or one from before takings held it)."""
-    try:
-        d = json.loads((state / "jobs" / name / TAKEN).read_text())
-    except (OSError, ValueError):
-        return ""
-    return str(d.get("job") or "") if isinstance(d, dict) else ""
+    return str(kept_json(state / "jobs" / name / TAKEN).get("job") or "")
 
 
 def taken(state: Path, name: str) -> str:
     """The generation of the taking of job `name` the jobs file holds now; "" when none is kept (or its taking ended)."""
-    try:
-        d = json.loads((state / "jobs" / name / TAKEN).read_text())
-    except (OSError, ValueError):
-        return ""
-    return str(d.get("generation") or "") if isinstance(d, dict) else ""
+    return str(kept_json(state / "jobs" / name / TAKEN).get("generation") or "")
 
 
 def end(state: Path, name: str) -> bool:

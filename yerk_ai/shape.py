@@ -743,7 +743,7 @@ def store(m: Settings, limits: dict[str, Any], docs: Path | None = None, read: A
     of the six parts (parts, the owner's words out by owned), as [cite, slug, its filed line, job, {part: words}, {part: its
     fix beside the owner's words} (fixes)], for its room."""
     found, counted, seen, alone = list[tuple[str, list[str]]](), list[str](), dict[Path, str](), list[str]()   # seen: each day log read once
-    listed, named, unlifted, open_ = lessons.no_reason(m.root), list[str](), list[str](), lessons.no_exception(m.root)
+    listed, named, unlifted, open_ = lessons.no_reason(m.root), list[str](), list[str](), lessons.listed_for(m.root, "no_exception")
     held, keeps, to_keep = lessons.kept(m.root), dict[str, list[str]](kept=[], changed=[]), list[tuple[str, list[str]]]()
     kept = {k: lessons.listed_for(m.root, k) for k in ("whole", "own", "uncited", "long")}    # the owner's words carried as they wrote them
     apart: dict[str, list[str]] = {k: [] for k in kept}

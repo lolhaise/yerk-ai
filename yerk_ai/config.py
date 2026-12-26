@@ -59,6 +59,16 @@ def load_toml(path: Path) -> dict[str, Any]:
     return tomllib.loads(path.read_text())
 
 
+def kept_json(path: Path, kind: type = dict) -> Any:
+    """What a JSON file Yerk AI keeps for itself holds: its table, or its rows with `kind` list; an empty one when there is no
+    file, it does not read, or it holds something else. Never for a file whose loss has to be told (it reads as an empty one)."""
+    try:
+        got = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return kind()
+    return got if isinstance(got, kind) else kind()
+
+
 def toml_value(v: Any) -> str:
     """One value as TOML writes it: true or false, a number, a string (a DEL escaped, a lone surrogate as ?), or a list."""
     if isinstance(v, list):
@@ -795,10 +805,7 @@ def models(conf: dict[str, Any]) -> dict[str, str]:
 def override(state: Path, name: str) -> dict[str, Any]:
     """A room's override: the settings tool's file under the state folder (the daemon's own, never the
     room's; `settings.json` beside it is Claude Code's), {} when there is none."""
-    try:
-        return dict(json.loads((state / "rooms" / name / "override.json").read_text()))
-    except (OSError, ValueError, TypeError):
-        return {}
+    return dict(kept_json(state / "rooms" / name / "override.json"))
 
 
 _OVERRIDES = threading.Lock()

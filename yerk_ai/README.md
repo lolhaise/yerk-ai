@@ -60,6 +60,7 @@ The program itself: the Python package behind the `yerk`, `yerkd`, `yerk-index` 
 - `mcp_server.py`: Yerk AI's own MCP server: the 38 tools every room gets beyond Claude Code's own (setup, new_room, usage, ask, config and turn_down the owner rooms' alone), on this machine only; picture only in a room whose pictures switch is on.
 - `mailcodes.py`: The codes tool: the codes and links a site mails a room's person, forwarded by their own filter to the room's own address on a mailbox kept for the codes, so no room reads anyone's inbox.
 - `pictures.py`: Makes pictures sent to a room findable later (their words and what they show), zooms in on part of one, and lends the box's own image tool (OpenClaw) to make or edit one.
+- `programs.py`: Runs a program in a process group of its own, so at its time limit everything it started ends with it.
 - `render.py`: The render tool: turns a document in a room's folders into a PDF beside it and counts its pages.
 - `science.py`: The rooms' data-science Python: one environment yerkd builds with uv at the versions `science.txt` pins, first on every shell room's PATH.
 - `science.txt`: Those pins: numpy, pandas, SciPy, scikit-learn, matplotlib and what they need, one version each.

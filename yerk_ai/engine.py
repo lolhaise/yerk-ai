@@ -31,13 +31,12 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import TracebackType
 from typing import IO, Any, Callable
 
 from . import hidden, words
 from .accounts import Account, account_env
 from .cgroups import Groups, into
-from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, write_private
+from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, kept_json, write_private
 from .ledger import Ledger
 from .lifted.classify import Failure, FailureTable
 from .transcribe import is_audio
@@ -218,38 +217,16 @@ class SessionTable:
     def __init__(self, path: Path):
         self.path = path
 
-    def _read(self) -> dict[str, dict[str, Any]]:
-        try:
-            return dict(json.loads(self.path.read_text()))
-        except (OSError, ValueError):
-            return {}
-
     def load(self) -> dict[str, dict[str, Any]]:
-        """The rows; a table that still holds plain tokens is rewritten with their hashes, once."""
-        data = self._read()
-        if not any(isinstance(r, dict) and "token" in r for r in data.values()):
-            return data
-        try:
-            return self._write(None, {})
-        except OSError:                          # a reader that cannot write still finds rooms by the hash
-            return hashed(data)
+        return dict(kept_json(self.path))
 
     def get(self, room: str) -> dict[str, Any] | None:
         return self.load().get(room)
 
-    def by_token(self, token: str) -> str | None:
-        """The room whose live process holds `token`, or None (an unbound call): the caller's value is
-        hashed and each row's hash compared in constant time, like the install's secret (cold read F7)."""
-        if not token:
-            return None
-        want = token_hash(token).encode()
-        return next((room for room, row in self.load().items()
-                     if hmac.compare_digest(str(row.get("token_sha256") or "").encode(), want)), None)
-
     def session_of_token(self, token: str) -> dict[str, str] | None:
         """The session whose live process holds `token`, as its row gives it in one read: {room, session_id, audience}, the
         audience that session was made for (made_for: "" for a row from before audiences), or None (an unbound call). The
-        caller's value is hashed and each row's hash compared in constant time, as by_token does (cold read F7)."""
+        caller's value is hashed and each row's hash compared in constant time, like the install's secret (cold read F7)."""
         if not token:
             return None
         want = token_hash(token).encode()
@@ -277,22 +254,22 @@ class SessionTable:
     def drop(self, room: str) -> bool:
         """A room's row out of the table under the lock (`yerk room erase`): its next start binds a new session and no token
         or transcript of the old one is on file. True when it had one."""
-        had = room in self._read()
+        had = room in self.load()
         if had:
             self._write(room, {}, drop=True)
         return had
 
-    def _write(self, room: str | None, fields: dict[str, Any], drop: bool = False) -> dict[str, dict[str, Any]]:
-        """Under the lock: the table read again, `fields` set on `room`'s row (None: no change; `drop`: the row out), every
-        plain token hashed, the whole table written."""
+    def _write(self, room: str, fields: dict[str, Any], drop: bool = False) -> dict[str, dict[str, Any]]:
+        """Under the lock: the table read again, `fields` set on `room`'s row (`drop`: the row out), every plain token
+        hashed, the whole table written."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
-            data = self._read()
+            data = self.load()
             if drop:
-                data.pop(str(room), None)
-            elif room is not None:
+                data.pop(room, None)
+            else:
                 data[room] = {**dict(data.get(room) or {}), **fields}
             data = hashed(data)
             write_private(self.path, json.dumps(data, indent=1))
@@ -470,10 +447,7 @@ def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: di
         texts = seen.read_text(errors="replace") if seen.is_file() else ""
     else:
         text = built.read_text(errors="replace")
-        try:
-            told = dict(json.loads((room_dir / "rules-seen.json").read_text()).get("start", {}))
-        except (OSError, ValueError, AttributeError, TypeError):
-            told = {}
+        told = kept_json(room_dir / "rules-seen.json").get("start") or {}
         texts = json.dumps({**told, BUILT: time.time(), **({SIZES: sizes} if sizes is not None else {})})
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     if built.read_text(errors="replace") != text:
@@ -791,9 +765,6 @@ class RoomProcess:
             self.record(turn)
         return turn
 
-    def ask(self, text: str, timeout: float = 600.0) -> Turn:
-        return self.read_turn(self.send(text), timeout)
-
     def spend(self, turn: Turn) -> float | None:
         """The turn's own dollars at API list prices: its result's total_cost_usd, in stream-json input the running total of the process plus what a
         resume restored (Claude Code's cost tracking page, 2026-12-10: subagents and side calls in it, an estimate from its own price table), less the
@@ -1053,9 +1024,3 @@ class RoomProcess:
                 self._log.close()
                 self._log = None
         return rc
-
-    def __enter__(self) -> "RoomProcess":
-        return self
-
-    def __exit__(self, et: type[BaseException] | None, ev: BaseException | None, tb: TracebackType | None) -> None:
-        self.close()

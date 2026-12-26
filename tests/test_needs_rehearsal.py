@@ -109,7 +109,7 @@ def test_a_change_on_the_list_is_read_cold_rehearsed_and_held_with_the_run_ahead
     day, sha = read_cold(y, hub, tmp_path)
     r = row(y, day)
     assert (r["state"], r["worker"], r["rehearsal"]["command"]) == ("rehearsing", "", ["yerk", "retention"]) and units.argv == []    # the tick starts it
-    assert "rehearsing" in needs.FLIGHT and "rehearsing" in needs.ROAD and y.pipeline.flight() == [r] == y.pipeline.road()
+    assert "rehearsing" in needs.FLIGHT and "rehearsing" in needs.ROAD and y.pipeline.flight() == [r]
     assert needs.said(r) == "rehearsing PR 7, yerk retention, from the first tick with no hold, no deploy and no other rehearsal"
     tick(y)
     run = row(y, day)["rehearsal"]

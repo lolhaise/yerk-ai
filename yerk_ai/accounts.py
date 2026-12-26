@@ -205,9 +205,7 @@ class Cooldowns:
         except OSError:
             return
         if m != self.mtime:
-            raw = json.loads(self.path.read_text() or "{}")
-            # a Layer 1 file kept {account: {until, repeats}}
-            self.data = {k: ({"legacy": v} if "until" in v else v) for k, v in raw.items()}
+            self.data = json.loads(self.path.read_text() or "{}")
             self.mtime = m
 
     def until(self, name: str, now: float | None = None, model: str = "") -> float | None:

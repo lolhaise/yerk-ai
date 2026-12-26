@@ -8,10 +8,11 @@ from pathlib import Path
 
 import pytest
 
+from helpers import Driven
 from yerk_ai import mcp_server
 from yerk_ai.accounts import Account
 from yerk_ai.config import table
-from yerk_ai.engine import STREAM_FLAGS, RoomProcess, RoomSpec, SessionBusy, SessionLock, Turn, project_dir
+from yerk_ai.engine import STREAM_FLAGS, RoomSpec, SessionBusy, SessionLock, Turn, project_dir
 from yerk_ai.ledger import Ledger
 from yerk_ai.lifted.classify import FailureTable
 
@@ -28,7 +29,7 @@ def make(tmp_path, monkeypatch):
 
     def _make(room="r1"):
         spec = RoomSpec(room=room, model="m", cwd=tmp_path, tools=["Read", "Grep"])
-        return RoomProcess(spec, Account("one", tmp_path / "cfg"), tmp_path, ledger=ledger, failures=failures)
+        return Driven(spec, Account("one", tmp_path / "cfg"), tmp_path, ledger=ledger, failures=failures)
     return _make
 
 
@@ -78,7 +79,7 @@ def test_a_plug_in_server_sees_none_of_the_daemons_environment(tmp_path, monkeyp
     cfg = mcp_server.room_config("http://127.0.0.1:1/mcp", "r1", tmp_path / "m.json", "t",
                                  {"rec": {"type": "stdio", "command": sys.executable, "args": [str(server)]}})
     spec = RoomSpec(room="r1", model="claude-fable-5-1", cwd=tmp_path, tools=["Read"], mcp_config=cfg)
-    with RoomProcess(spec, Account("one", tmp_path / "cfg", token_file=tmp_path / "t.token"), tmp_path,
+    with Driven(spec, Account("one", tmp_path / "cfg", token_file=tmp_path / "t.token"), tmp_path,
                      ledger=Ledger(tmp_path / "l.sqlite"), failures=FailureTable.load(table("failures.toml"))) as rp:
         rp.start()
         rp.ask("hi", timeout=90)
@@ -257,10 +258,10 @@ def test_two_rooms_binding_together_both_keep_their_rows(tmp_path):
     rows = t.load()
     assert sorted(rows) == sorted(f"room-{i}" for i in range(12)) and "token" not in rows["room-3"]
     assert rows["room-3"]["token_sha256"] == token_hash("tok-3") and "tok-" not in (tmp_path / "sessions.json").read_text()
-    assert t.by_token("tok-7") == "room-7" and t.by_token("") is None and t.by_token("nope") is None
-    assert t.by_token("tok-8 ") is None and t.by_token("tok-") is None and t.by_token("tok-70") is None   # one byte off
+    assert t.session_of_token("tok-7")["room"] == "room-7" and t.session_of_token("") is None and t.session_of_token("nope") is None
+    assert all(t.session_of_token(x) is None for x in ("tok-8 ", "tok-", "tok-70"))   # one byte off
     import inspect
-    assert "hmac.compare_digest" in inspect.getsource(SessionTable.by_token)     # constant time (cold read F7)
+    assert "hmac.compare_digest" in inspect.getsource(SessionTable.session_of_token)     # constant time (cold read F7)
     assert t.by_session("sid-2") == "room-2" and not list(tmp_path.glob(".sessions.json.*.tmp"))
     assert oct((tmp_path / "sessions.json").stat().st_mode & 0o777) == "0o600"
     t.update("room-1", transcript="/x/one.jsonl")
@@ -270,28 +271,16 @@ def test_two_rooms_binding_together_both_keep_their_rows(tmp_path):
     assert t.get("room-1")["transcript"] == ""
 
 
-def test_the_table_keeps_token_hashes_and_converts_a_table_with_plain_tokens(tmp_path):
-    """sessions.json from before the hashes: the rooms are found by their tokens, the file is rewritten
-    with hashes on load, and no plain token is written again, even one handed to update."""
-    from yerk_ai.engine import SessionTable, token_hash
+def test_the_table_keeps_token_hashes_alone_even_of_a_token_handed_to_update(tmp_path):
+    """No plain token is written in sessions.json, by a bind or by one handed to update: each is hashed first."""
+    from yerk_ai.engine import SessionTable
     path = tmp_path / "sessions.json"
-    old = {"room-a": {"session_id": "s-a", "account": "one", "token": "tok-a"}, "room-b": {"session_id": "s-b", "token": "tok-b"}}
-    path.write_text(json.dumps(old))
-    path.parent.chmod(0o500)                                          # a reader that cannot write still finds them
-    try:
-        assert SessionTable(path).by_token("tok-a") == "room-a" and json.loads(path.read_text()) == old
-    finally:
-        path.parent.chmod(0o700)
     t = SessionTable(path)
-    assert t.by_token("tok-b") == "room-b" and t.by_token("tok-c") is None and t.by_token("tok-a ") is None
-    text = path.read_text()
-    assert "tok-a" not in text and "tok-b" not in text and '"token"' not in text
-    assert t.get("room-a") == {"session_id": "s-a", "account": "one", "token_sha256": token_hash("tok-a")}
-    assert oct(path.stat().st_mode & 0o777) == "0o600"
     t.bind("room-c", "s-c", "one", "tok-c")
     t.update("room-c", token="tok-planted")
-    assert "tok-c" not in path.read_text() and "tok-planted" not in path.read_text()
-    assert t.by_token("tok-planted") == "room-c" and t.by_token("tok-c") is None
+    assert "tok-c" not in path.read_text() and "tok-planted" not in path.read_text() and '"token"' not in path.read_text()
+    assert t.session_of_token("tok-planted")["room"] == "room-c" and t.session_of_token("tok-c") is None
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
 
 
 def test_a_hop_resumes_by_the_transcripts_path_when_the_folders_are_not_shared(make, tmp_path, monkeypatch):
@@ -309,13 +298,13 @@ def test_a_hop_resumes_by_the_transcripts_path_when_the_folders_are_not_shared(m
     y.learn_transcript("r1", {"hook_event_name": "Stop", "session_id": sid, "transcript_path": str(transcript)})
     assert SessionTable(tmp_path / "sessions.json").get("r1")["transcript"] == str(transcript)
     spec = RoomSpec(room="r1", model="m", cwd=tmp_path, tools=["Read"])
-    other = RoomProcess(spec, Account("two", tmp_path / "cfg2"), tmp_path, ledger=make().ledger)
+    other = Driven(spec, Account("two", tmp_path / "cfg2"), tmp_path, ledger=make().ledger)
     with other:
         assert other.start() == sid                                   # the same session, continued
         assert other.ask("two", timeout=20).outcome == "ok"
     argv = records(tmp_path)[-1]["argv"]
     assert argv[argv.index("--resume") + 1] == str(transcript) and records(tmp_path)[-1]["config_dir"] == str(tmp_path / "cfg2")
-    same = RoomProcess(spec, Account("two", tmp_path / "cfg2"), tmp_path, ledger=make().ledger)
+    same = Driven(spec, Account("two", tmp_path / "cfg2"), tmp_path, ledger=make().ledger)
     with same:                                                        # bound to two now, its transcript still in one's folder:
         same.start()                                                  # by path again, since two's id search never reaches it
     assert records(tmp_path)[-1]["argv"][records(tmp_path)[-1]["argv"].index("--resume") + 1] == str(transcript)

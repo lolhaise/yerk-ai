@@ -3,6 +3,7 @@ under rules/, its front matter first with its class, then its one-line summary, 
 files; a lesson replaced in place and a retired one's tombstone; the index at a session start, each body where a topic rule loaded, every body on
 an uncapped install; a session from before a conversion told nothing about it. Every value here is a placeholder."""
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from yerk_ai import context, lessons, memory
@@ -47,7 +48,8 @@ def test_the_index_is_a_line_a_job_its_lessons_files_no_summary_read_back_in_its
     m, log = store(tmp_path)
     memory.rule(m, "example-room", "m1", "book the hall", HALL, log=log)
     memory.rule(m, "example-room", "m2", "dates", DATES, log=log)
-    memory.rule_lesson(m, "example-room", "m3", "book the hall", HALL.replace("week", "month"), log, (), slug="book-the-hall-2")
+    first = next(x for x in lessons.store(m.root) if x.job == "book the hall")            # a second lesson of the job, as a conversion makes
+    lessons.put(m.root, replace(first, slug="book-the-hall-2", summary=first.summary.replace("week", "month"), body=first.body.replace("week", "month")))
     assert (m.root / memory.RULES).read_text().splitlines()[-2:] == [          # a second lesson of a job goes on its job's line
         "- book the hall (rules/book-the-hall.md, rules/book-the-hall-2.md)", "- dates (rules/dates.md)"]
     assert [x.slug for x in lessons.store(m.root)] == ["book-the-hall", "book-the-hall-2", "dates"]
@@ -140,14 +142,6 @@ def test_a_final_restating_a_lessons_cite_is_a_filing_report():
     assert words.FILING_REPORT.search("Kept, rules.md:115.") and not words.FILING_REPORT.search("The rules/ folder holds the hall's.")
     assert words.FILING_REPORT.search("The hall is booked, and the rule is rules/book-the-hall.md.")   # a filing's own cite, bare
     assert not words.FILING_REPORT.search("rules.md is long") and not words.FILING_REPORT.search("rules-topics.md holds two.")
-
-
-def test_a_converted_store_moves_no_held_rules_and_says_why(tmp_path):
-    m, log = store(tmp_path)
-    (m.root / memory.OVERFLOW).write_text("- dates: Take a date from a file. (example-room, 2026-01-02 09:00:00+00:00) [m:1]\n")
-    n, why = memory.move_held(m, {})
-    assert n == 0 and why.startswith("nothing moved: the store is converted") and (m.root / memory.OVERFLOW).is_file()
-    assert not (m.root / memory.TOPIC_RULES).exists()
 
 
 def test_an_unconverted_store_keeps_its_one_line_rules(tmp_path):
@@ -890,7 +884,7 @@ def test_r1_no_exception_is_added_and_a_never_whose_rule_gives_none_is_listed_no
     assert any(d["kind"] == conversion.UNLIFTED for d in ledger["done"]) and not [p for p in asked if p.startswith("The gate refused")]
     conversion.apply(EXAMPLE_PRIVATE, tmp_path / "state", m, path)              # passed by the apply for that finding alone
     assert (m.root / lessons.NO_REASON).read_text() == f"example-ledger\t{rec['day']}\ttree/rules.md:9\tan exception\n"
-    assert lessons.no_exception(m.root) == {"example-ledger": (rec["day"], "tree/rules.md:9")} and lessons.no_reason(m.root) == {}
+    assert lessons.listed_for(m.root, "no_exception") == {"example-ledger": (rec["day"], "tree/rules.md:9")} and lessons.no_reason(m.root) == {}
 
 
 def test_r1_a_lesson_missing_an_exception_its_rule_gives_or_an_absolute_the_rule_lacks_still_counts(tmp_path):
@@ -1313,7 +1307,7 @@ def test_s7_the_apply_works_each_excuse_out_again_from_the_rules_words_and_refus
     assert tried(lambda r: r.update({"no_exception": {}})) == "example-ledger no longer passes the gate: run the dry run again; nothing applied"
     assert not lessons.converted(m.root)
     conversion.apply(EXAMPLE_PRIVATE, tmp_path / "state", m, path)                # the file as the dry run wrote it
-    assert lessons.no_exception(m.root) == {"example-ledger": (rec["day"], "tree/rules.md:9")}
+    assert lessons.listed_for(m.root, "no_exception") == {"example-ledger": (rec["day"], "tree/rules.md:9")}
 
 
 def test_findings_never_send_a_listed_nevers_exception_finding_and_send_its_lessons_other_findings(tmp_path):

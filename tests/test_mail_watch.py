@@ -714,8 +714,9 @@ def test_what_the_room_typed_is_shown_only_when_it_is_an_address_and_a_receipts_
 
 def test_a_temp_file_a_killed_run_left_does_not_stop_the_next_runs_write(w):
     put(7, A1, irt=w.sent())
-    (w.watch / ".mail-watch.json.tmp").write_text("{")                              # killed between its write and its rename
-    assert w.run() == (0, line(answer(7, "May 6 22:50")), "") and os.listdir(w.watch) == ["mail-watch.json"]
+    (left := w.watch / f".mail-watch.json.{os.getpid()}.0.tmp").write_text("{")      # killed between its write and its rename
+    assert w.run() == (0, line(answer(7, "May 6 22:50")), "") and sorted(os.listdir(w.watch)) == [left.name, "mail-watch.json"]
+    assert w.run(now=NOW + 60) == (0, "", "")                                       # and what it wrote is read: the mail is told once
 
 
 def test_a_state_file_it_cannot_write_exits_1_tells_nothing_and_the_next_run_tells_the_mail(w, monkeypatch):
@@ -724,7 +725,7 @@ def test_a_state_file_it_cannot_write_exits_1_tells_nothing_and_the_next_run_tel
     def full(*a):
         raise PermissionError(13, "Permission denied")
     with monkeypatch.context() as m:
-        m.setattr(mailwatch, "save", full)
+        m.setattr(mailwatch, "write_private", full)
         assert w.run() == (1, "", "mail-watch: mail-watch.json could not be written in the watch's folder, so nothing is told this run\n")
     assert not (w.watch / "mail-watch.json").exists() and w.run(now=NOW + 60) == (0, line(answer(7, "May 6 22:50")), "")
 

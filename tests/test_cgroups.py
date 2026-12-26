@@ -22,11 +22,12 @@ from pathlib import Path
 import pytest
 
 from fake_channel import ConsoleChannel
+from helpers import Driven, ask
 from yerk_ai import cgroups, context, doctor, hidden, hooks, retention, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, rooms
 from yerk_ai.daemon import Yerkd
-from yerk_ai.engine import RoomProcess, RoomSpec, SessionTable
+from yerk_ai.engine import RoomSpec, SessionTable
 
 FAKE = Path(__file__).with_name("fake_claude.py")
 ROOM, OTHER = "example-room", "example-quiet"
@@ -87,7 +88,7 @@ def daemon(tmp_path, table=""):
 
 
 def process(tmp_path, groups, room=ROOM):
-    return RoomProcess(RoomSpec(room=room, model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path / "state",
+    return Driven(RoomSpec(room=room, model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path / "state",
                        groups=groups)
 
 
@@ -111,7 +112,7 @@ def test_t1_yerkds_start_readies_its_units_group_and_a_rooms_claude_code_is_in_i
     until(lambda: first.is_file() and len(first.read_text().split()) == 2)
     assert first.read_text().split() == [pid, pid]
     assert numbers(group) == {"memory.high": str(200 << 20), "memory.max": str(300 << 20), "memory.swap.max": str(50 << 20)}
-    assert room.rp.ask("the plan for the week", 20).text == "echo: the plan for the week"      # started through it, it answers as ever
+    assert ask(room.rp, "the plan for the week", 20).text == "echo: the plan for the week"      # started through it, it answers as ever
     assert sorted(p.name for p in unit.glob("*/")) == [cgroups.DAEMON, f"room-{ROOM}"]
     room.shutdown()
     until(lambda: not group.exists())
@@ -202,7 +203,7 @@ def test_t2_a_yerkd_handed_no_group_starts_its_rooms_as_before_writes_nothing_an
     try:
         room._start(y.accounts[0], fresh=True)
         assert y.groups.unit is None and room.rp.proc.args == room.rp.argv()             # Claude Code itself, through no shell
-        assert room.rp.ask("the plan for the week", 20).text == "echo: the plan for the week"
+        assert ask(room.rp, "the plan for the week", 20).text == "echo: the plan for the week"
     finally:
         room.shutdown()
     y.groups.sweep()

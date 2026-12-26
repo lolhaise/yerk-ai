@@ -187,8 +187,7 @@ def test_start_writes_the_unit_and_the_ledger_row_and_posts_the_card_then_comple
         assert text.splitlines()[1:4] == [f"{W.WORKING} plan", f"{W.WAITING} build", f"{W.WAITING} write up"]
         assert text.splitlines()[-2:] == [f"-# worker {wid}, under 1 min of 65", "-# account one"]   # 2 accounts, phone width
         assert "<t:" not in text and all(W.width(x) <= W.PHONE for x in text.splitlines())
-        assert workers.status_lines(s.ledger, s.units.running())[0] == f"{W.WORKING} worker {wid}: under 1 min of 65"
-        assert workers.status_lines(s.ledger, s.units.running(), full=True)[0].startswith(f"worker {wid}: room r, account one")
+        assert workers.status_lines(s.ledger, s.units.running())[0].startswith(f"worker {wid}: room r, account one")
         return wid, await ended(s.ledger, wid)
     wid, row = asyncio.run(go())
     assert (row["exit"], row["exit_detail"], row["result"]) == ("done", "success, exited 0", "All three done")
@@ -265,7 +264,7 @@ def test_a_death_a_timeout_and_a_stop_each_settle_as_such(setup):
     assert heads[held["id"]] == f"{W.NOT_DONE} worker stopped by the owner"
     assert all(W.width(x) <= W.PHONE for _, t, _, _ in s.chan.settled for x in t.splitlines())
     assert all(r["relay"] == "waiting" for r in (died, slow, held))       # a Busy room: the cards carry them
-    assert workers.status_lines(s.ledger, set()) == [f"{W.NOTHING} workers: none running"]   # nothing still running
+    assert workers.status_lines(s.ledger, set()) == [W.NONE_RUNNING]   # nothing still running
 
 
 def test_a_restart_reattaches_from_the_ledger_and_completion_still_relays(setup):
@@ -795,7 +794,7 @@ def test_a_relay_left_open_by_a_crash_is_ledgered_as_what_happened(setup):
     assert (s.ledger.inbound_get("relay-bbb222")["state"], s.ledger.inbound_get("relay-bbb222")["attempts"]) == ("received", 1)
     (msg,) = w.waiting["r"]
     assert (msg.id, msg.attempt) == ("relay-bbb222", 1) and msg.text.endswith("\n" + W.RELAY_AGAIN)
-    assert workers.status_lines(s.ledger, s.units.running()) == [f"{W.NOTHING} workers: none running"]
+    assert workers.status_lines(s.ledger, s.units.running()) == [W.NONE_RUNNING] == ["workers: none running"]
 
 
 def test_a_first_telling_reads_to_the_letter_as_before_whole_in_part_and_uncapped(tmp_path):
@@ -1115,26 +1114,19 @@ def test_status_lists_the_running_workers_exactly_as_the_ledger_has_them(setup):
         w = s.make({"r": Busy()})
         w.begin(asyncio.get_running_loop())
         ids = [(await w.start("r", "FAKE sleep=30", cap_minutes=c))["id"] for c in (5, 65)]
-        lines = workers.status_lines(s.ledger, s.units.running(), now=time.time())
+        full = workers.status_lines(s.ledger, s.units.running(), now=time.time())
         rows = s.ledger.workers(running=True)
-        assert [x.split(":")[0] for x in lines] == [f"{W.WORKING} worker {r['id']}" for r in rows] == [
-            f"{W.WORKING} worker {i}" for i in ids]
-        assert lines[0].endswith("under 1 min of 5") and lines[1].endswith("under 1 min of 65")
-        assert all(W.width(x) <= W.PHONE for x in lines)
-        full = workers.status_lines(s.ledger, s.units.running(), now=time.time(), full=True)
+        assert [x.split(":")[0] for x in full] == [f"worker {r['id']}" for r in rows] == [f"worker {i}" for i in ids]
         assert "of 5 min, unit yerk-worker-" in full[0] and "of 65 min" in full[1]
         assert not any("NO UNIT" in x or "NOT IN" in x for x in full)
         drift = workers.status_lines(s.ledger, {f"yerk-worker-{ids[0]}", "yerk-worker-stray1"})
-        assert drift[1] == f"{W.NOT_DONE} worker {ids[1]}: gone, no result"
-        assert drift[2] == f"{W.NOT_DONE} unknown worker stray1 running"
-        drift = workers.status_lines(s.ledger, {f"yerk-worker-{ids[0]}", "yerk-worker-stray1"}, full=True)
         assert drift[1].endswith("NO UNIT RUNNING") and drift[2] == "unit yerk-worker-stray1: running, NOT IN THE LEDGER"
         for i in ids:
             await w.stop(i)
         return [await ended(s.ledger, i) for i in ids]
     rows = asyncio.run(go())
     assert [r["exit"] for r in rows] == ["stopped", "stopped"]
-    assert workers.status_lines(s.ledger, set()) == [f"{W.NOTHING} workers: none running"]
+    assert workers.status_lines(s.ledger, set()) == [W.NONE_RUNNING]
     env = {**os.environ, "YERK_STATE": str(s.tmp)}
     out = subprocess.run([sys.executable, "-m", "yerk_ai.cli", "worker", "list", "--json"], capture_output=True,
                          text=True, cwd=ROOT, env=env, timeout=60)
@@ -1279,11 +1271,8 @@ def test_one_heavy_worker_per_account_the_next_waits_in_line_then_starts(setup):
         key, text, _ = [c for c in s.chan.cards if c[0] == f"worker:{second['id']}"][0]
         assert text.splitlines()[:2] == [f"{W.WORKING} worker waiting for an account",
                                          f"{W.WAITING} 1st in line for account one"]
-        lines = workers.status_lines(s.ledger, s.units.running())
-        assert f"{W.WORKING} worker {second['id']}: waiting, 1st in line" in lines
-        assert all(W.width(x) <= W.PHONE for x in lines) and lines[-1].endswith("1st in line")
-        full = workers.status_lines(s.ledger, s.units.running(), full=True)
-        assert any(x.startswith(f"worker {second['id']}: room r, waiting for account one, 1st in line") for x in full)
+        full = workers.status_lines(s.ledger, s.units.running())
+        assert full[-1].startswith(f"worker {second['id']}: room r, waiting for account one, 1st in line")
         a = await ended(s.ledger, first["id"], relay=False)
         b = await ended(s.ledger, second["id"], relay=False)
         return a, b

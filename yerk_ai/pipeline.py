@@ -88,7 +88,7 @@ from typing import Any
 
 from . import github, hold, jobs, needs, rehearse, words, workers
 from .accounts import Account
-from .config import REPO, flag, write_private
+from .config import REPO, flag, kept_json, write_private
 
 log = logging.getLogger("yerk.needs")
 EVERY, NO_PR, READ_CAP = 120.0, 20 * 60.0, 30.0       # the watch's tick; no PR this long after the build; a reader's and a fixer's minutes
@@ -213,11 +213,8 @@ def refusal(raw: str, why: str, form: str = words.NEED_HOLD_REFUSED) -> str:
 def resume(state: Path, need: str = "") -> bool:
     """The land line's pause released (`yerk needs resume`; `yerk needs done` for the need whose deploy failed, `need` its
     "DAY N"): `pause` gone from KEPT, the rest of the record as it is. True when a pause was there and is gone."""
-    try:
-        k = json.loads((state / KEPT).read_text())
-    except (OSError, ValueError):
-        return False
-    if not isinstance(k, dict) or not k.get("pause") or need and k.get("pause") != need:
+    k = kept_json(state / KEPT)
+    if not k.get("pause") or need and k.get("pause") != need:
         return False
     k.pop("pause")
     write_private(state / KEPT, json.dumps(k))
@@ -271,8 +268,9 @@ class Pipeline:
         return flag(self.conf().get("auto"), bool(github.token(self.y.private)))
 
     def flight(self, starting: bool = False, but: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        """The needs on the road; a merged one only when it has a merge time (one merged before the pipeline is done); for
-        starting a new need, one stuck waiting on its checks too (`waiting`); never `but`, the need that asks."""
+        """The needs on the road (needs.ROAD), each in one of [needs] at_once's slots; a merged one only when it has a merge time (one
+        merged before the pipeline is done); for starting a new need, one stuck waiting on its checks too (`waiting`); never
+        `but`, the need that asks."""
         return [r for r in needs.load(self.y.state) if (r.get("state") in needs.ROAD and (r.get("state") != "merged" or r.get("merged_at"))
                 or starting and waiting(r)) and (but is None or (r["day"], r["n"]) != (but["day"], but["n"]))]
 
@@ -287,18 +285,12 @@ class Pipeline:
     def wide(self) -> bool:
         return self.at_once() > 1
 
-    def road(self, but: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-        """The needs on the road (needs.ROAD; a merged one only with its merge time), never `but`: each takes one of [needs]
-        at_once's slots. A need queued, held, stuck (waiting on its checks too), live or filed takes none."""
-        return [r for r in needs.load(self.y.state) if r.get("state") in needs.ROAD and (r.get("state") != "merged" or r.get("merged_at"))
-                and (but is None or (r["day"], r["n"]) != (but["day"], but["n"]))]
-
     def full(self, but: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """What keeps a start back, [] when none does: at at_once 1 every need in flight and one waiting on its checks
         (`flight`); above it the road, once it holds at_once needs."""
         if not self.wide():
             return self.flight(starting=True, but=but)
-        return on if len(on := self.road(but)) >= self.at_once() else []
+        return on if len(on := self.flight(but=but)) >= self.at_once() else []
 
     def key(self, r: dict[str, Any]) -> tuple[bool, str, int]:
         """The order of the queue and the land line: a need of a room in [needs] first before any other, then by day and number."""
@@ -635,7 +627,7 @@ class Pipeline:
         if not self.auto():
             return
         tried: set[tuple[str, int]] = set()
-        while not self.held() and len(self.road()) < self.at_once():
+        while not self.held() and len(self.flight()) < self.at_once():
             q = sorted((r for r in needs.load(self.y.state) if r.get("state") == "queued" and (str(r["day"]), int(r["n"])) not in tried), key=self.key)
             if not q:
                 return
@@ -846,7 +838,7 @@ class Pipeline:
         repo = await asyncio.to_thread(github.slug, REPO, str(self.conf().get("repo") or "")) if tok else ""
         took = False
         for r in sorted(needs.load(self.y.state), key=lambda r: (str(r["day"]), int(r["n"]))) if tok and repo else ():
-            if self.wide() and len(self.road()) >= self.at_once():
+            if self.wide() and len(self.flight()) >= self.at_once():
                 break
             if r.get("state") == "stuck" and r.get("pr") and r.get("head") and await self.late(r, tok, repo):
                 if not self.wide():

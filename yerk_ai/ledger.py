@@ -835,20 +835,13 @@ class Ledger:
         r = self._select("SELECT max(received) AS t FROM inbound WHERE room = ? AND sender != 'yerk' AND state IS NOT ?", (room, ASIDE))
         return float(r[0]["t"]) if r and r[0]["t"] is not None else None
 
-    def last_said(self, room: str) -> float | None:
-        """The room's own last post (a reply, a notice, a file, a card kept): a card's progress and a post that failed are not."""
-        r = self._select("SELECT max(sent) AS t FROM outbound WHERE room = ? AND message_id IS NOT NULL AND kind NOT IN "
-                         "('progress', 'progress-edit')", (room,))
-        return float(r[0]["t"]) if r and r[0]["t"] is not None else None
-
     # health
     def health(self, **row: Any) -> int:
         known(row, HEALTH, "health")
         return self._insert("health", {"at": time.time(), **row})
 
-    def health_last(self, account: str, source: str | None = None) -> dict[str, Any] | None:
-        return self._first(f"SELECT * FROM health WHERE account = ?{'' if source is None else ' AND source = ?'} ORDER BY id DESC "
-                           "LIMIT 1", (account,) if source is None else (account, source))
+    def health_last(self, account: str) -> dict[str, Any] | None:
+        return self._first("SELECT * FROM health WHERE account = ? ORDER BY id DESC LIMIT 1", (account,))
 
     # workers (workers.py)
     def worker_add(self, **row: Any) -> None:

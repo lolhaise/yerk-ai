@@ -23,7 +23,7 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from .accounts import load_accounts
-from .config import BUILT, REPO, SIZES, STARTS, audience, flag, joined, owner_alone, people, uncapped, write_private
+from .config import BUILT, REPO, SIZES, STARTS, audience, flag, joined, kept_json, owner_alone, people, uncapped, write_private
 from .lifted.clock import clock_line, room_voice
 from .lifted.sizemap import fmt, split_sections
 from .lifted.trim import truncate
@@ -271,23 +271,12 @@ def room_budgets(private: Path, state: Path) -> dict[str, Any]:
     return addons.with_lines(read_budgets(yerkd), state)
 
 
-def first_pack_text(private: Path, state: Path, room: str) -> str:
-    """Room `room`'s first-message pack as text, built now from the private and state folders as the daemon builds it at a
-    first message's write (packs, first_pack), less the ids of a turn in flight, which only a running daemon has. Reads only."""
-    from .config import rooms
-    conf, b = rooms(private)[room], room_budgets(private, state)
-    return first_pack(private, conf, b, *packs(private, state, room, conf=conf, budgets=b)).text
-
-
 def packless(kept: Path) -> bool:
     """Whether the kept start `kept` (<room>/starts/<id>.md) is one without a recall pack, by its .json alone: it holds SIZES
     and SIZES has no PACK key. Every other one is an old start (no .json, one with no SIZES, or SIZES naming the pack), its
     session given the pack in its start as before. The one answer to it: nothing else decides it."""
-    try:
-        meta = json.loads(kept.with_suffix(".json").read_text())
-    except (OSError, ValueError):
-        return False
-    return isinstance(meta, dict) and isinstance(meta.get(SIZES), dict) and PACK not in meta[SIZES]
+    meta = kept_json(kept.with_suffix(".json"))
+    return isinstance(meta.get(SIZES), dict) and PACK not in meta[SIZES]
 
 
 def kept_pack(state: Path, room: str, sid: str) -> str:
@@ -373,8 +362,8 @@ def carried(transcript: Path | None, text: str) -> bool:
 
 
 def pack_table(private: Path, state: Path, room: str) -> dict[str, Any]:
-    """What `yerk map`'s first-message table holds for `room`: the pack as built now (first_pack_text's), its size, its line,
-    its status (ok, empty, OVER sent trimmed, uncapped past its line) and its sources. Reads only."""
+    """What `yerk map`'s first-message table holds for `room`: the pack as built now, its size, its line, its
+    status (ok, empty, OVER sent trimmed, uncapped past its line) and its sources. Reads only."""
     from .config import rooms
     conf, b = rooms(private)[room], room_budgets(private, state)
     p = first_pack(private, conf, b, *packs(private, state, room, conf=conf, budgets=b))
@@ -524,10 +513,7 @@ def said_of(now: dict[str, tuple[str, Path]], rows: list[tuple[str, str, str]]) 
 def began_texts(start: Path) -> dict[str, str]:
     """The texts a session's kept start `start` was built from (engine.kept_start's .json), never when it was built or its sizes,
     which news does not tell; {} for one kept before them."""
-    try:
-        return {k: v for k, v in dict(json.loads(start.with_suffix(".json").read_text())).items() if k not in (BUILT, SIZES)}
-    except (OSError, ValueError, TypeError):
-        return {}
+    return {k: v for k, v in kept_json(start.with_suffix(".json")).items() if k not in (BUILT, SIZES)}
 
 
 def owed(room_dir: Path, sid: str, private: Path, room: dict[str, Any], rules: Path, name: str) -> tuple[int, int]:
@@ -1001,10 +987,7 @@ def kept(state: Path, room: str) -> dict[str, Any]:
         text = (folder / f"{sid}.md").read_text(errors="replace")
     except (OSError, ValueError, AttributeError):
         return {}
-    try:
-        meta = dict(json.loads((folder / f"{sid}.json").read_text()))
-    except (OSError, ValueError, TypeError):
-        meta = {}
+    meta = kept_json(folder / f"{sid}.json")
     built = float(meta[BUILT]) if isinstance(meta.get(BUILT), (int, float)) else None
     upto = None
     if built is None:

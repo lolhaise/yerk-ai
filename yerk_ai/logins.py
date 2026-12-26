@@ -59,6 +59,7 @@ from pathlib import Path
 from typing import Any
 
 from yerk_ai import words
+from yerk_ai.config import write_private
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")      # the browser plug-in's name rule for a kept file (hands' LOGIN_NAME)
 HOST = re.compile(r"(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
@@ -335,20 +336,8 @@ def again(private: Path, room: str, alone: Callable[[], int | None]) -> tuple[bo
         if rest and out and not out[-1].endswith((b"\n", b"\r")):
             out[-1] += b"\n"                             # a last line with no end gets one before a login's line after it
         if (after := b"".join(out + rest)) != before:
-            swap(file.parent, after)
+            write_private(file.parent / ENV, after)
         return after != before, [n for n, login in theirs if not typed(login, now)]
-
-
-def swap(folder: Path, data: bytes) -> None:
-    """The browser.env in `folder` written whole, 0600, under a temporary name of its own moved over the one there."""
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".browser.", suffix=".env.tmp")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.replace(tmp, folder / ENV)
-    except BaseException:
-        os.unlink(tmp)
-        raise
 
 
 def browser(private: Path, room: str, alone: Callable[[], int | None] | None = None) -> int:
@@ -362,7 +351,7 @@ def browser(private: Path, room: str, alone: Callable[[], int | None] | None = N
     keys, now = PARTS[1:], alone() if alone is not None else None
     lines = [f"{env(n, k)}={dotenv(login[k])}" for n, login in kept(private, room)
              if typed(login, now) and all(dotenv(login[x]) for x in keys) for k in keys]
-    swap(folders(private, room), "".join(x + "\n" for x in lines).encode())
+    write_private(folders(private, room) / ENV, "".join(x + "\n" for x in lines).encode())
     return len(lines) // len(keys)
 
 

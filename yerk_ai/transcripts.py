@@ -43,7 +43,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from . import captions, nolink, signin, transcribe, watch, words
+from . import captions, nolink, programs, signin, transcribe, watch, words
 from .config import write_private
 
 FOLDER = "transcripts"       # under a room's work folder: a folder a profile
@@ -109,16 +109,11 @@ def run_quiet(argv: list[str], timeout: float, cwd: str | Path, stdin: Any = sub
     """A program run as watch runs yt-dlp, under NICE: a clean environment, a process group of its own killed whole past
     `timeout`, in `cwd`, a folder of the caller's own; its exit code, what it printed and what it said."""
     nice, env = low()
-    with subprocess.Popen([*nice, *argv], stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
-                          errors="replace", env=env, start_new_session=True, cwd=cwd) as p:
-        try:
-            out, err = p.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(p.pid, signal.SIGKILL)
-            p.wait()
-            raise watch.Failed(words.WATCH_SLOW.format(seconds=timeout))
-    return p.returncode, out, err
+    try:
+        p = programs.run([*nice, *argv], timeout, stdin=stdin, encoding="utf-8", errors="replace", env=env, cwd=cwd)
+    except subprocess.TimeoutExpired:
+        raise watch.Failed(words.WATCH_SLOW.format(seconds=timeout))
+    return p.returncode, p.stdout, p.stderr
 
 
 def entries(page: dict[str, Any]) -> list[dict[str, Any]]:
@@ -190,13 +185,6 @@ def from_file(p: Path, most: int = MOST, at: nolink.Folder | None = None) -> dic
         return {"ok": False, "error": words.TRANSCRIPTS_FILE_NO_LINKS.format(name=p.name)}
     return {"ok": True, "name": re.sub(r"[^A-Za-z0-9_-]", "", p.stem)[:watch.SLUG] or "links", "videos": [
         {"id": watch.slug(x), "url": x, "title": "", "seconds": None} for x in dict.fromkeys(given)][:max(1, most)]}
-
-
-def folder_for(root: Path, name: str) -> Path:
-    """The profile's folder, 0700, made as watch.held makes one (a link in its way stops the run, in its words); the
-    daemon's tool holds it open for the whole run (watch.held) and gives the run its /proc path."""
-    with watch.held(root, name):
-        return root / name
 
 
 def engine(groq_key: Path, openai_key: Path, deepinfra_key: Path | None = None) -> tuple[str, str]:

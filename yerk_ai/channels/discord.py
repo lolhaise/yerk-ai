@@ -76,7 +76,7 @@ from discord.http import handle_message_parameters
 from discord.utils import snowflake_time, time_snowflake
 
 from .. import addons, cuts, files as extracted, nolink, pictures, status, transcribe, watch, words
-from ..config import EFFORTS, audience, owner_alone, room_id, uncapped, write_private
+from ..config import EFFORTS, audience, kept_json, owner_alone, room_id, uncapped, write_private
 from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
@@ -1162,14 +1162,8 @@ class DiscordChannel:
         room, uid = self.rooms.get(int(it.channel_id or 0)), getattr(it.user, "id", None)
         person = (data.get("name") == "login" and room is not None and uid != self.owner          # need 166: their own login,
                   and uid in self.people.get(int(it.channel_id or 0), ()) and not self.daemon.owner(room.name))   # their room's
-        if self.owner is None:                    # yerkd.toml names no owner: no one is, and the line says so
-            await it.response.send_message(f"{words.NOT_DONE} {words.NO_OWNER}", ephemeral=True)
-        elif uid != self.owner and not person:
-            await it.response.send_message(f"{words.NOT_DONE} {words.NOT_OWNER}", ephemeral=True)
-        elif room is None:
-            await it.response.send_message(f"{words.NOT_DONE} {words.NOT_A_ROOM}", ephemeral=True)
-        elif (own := self.names[room.name]) != int(it.channel_id):     # a watched channel: the room answers elsewhere
-            await it.response.send_message(f"{words.NOT_DONE} {words.WATCHED.format(room=room.name, own=own)}", ephemeral=True)
+        if (why := self._refused(it, room, person)) or room is None:
+            await it.response.send_message(f"{words.NOT_DONE} {why}", ephemeral=True)
         elif data.get("name") == "setup":             # the card: in the owner's own room alone (_setup_card)
             await self._setup_card(it, room)
         elif data.get("name") == "btw":               # its answer is a message of the room's, never this command's own
@@ -1757,19 +1751,10 @@ class DiscordChannel:
         self._file(room, str(mid), "yerk", text or words.UNSENT, edited=True)
         return str(mid)
 
-    async def ask(self, room: str, text: str, channel: str = "") -> dict[str, str]:
-        """The `ask` tool's post (Yerkd.tool_ask): `text` in the channel `room` watches, under a mention of the assistant
-        there (_whom), that one mention let through and nothing else pinged, so an assistant that takes a bot's message only
-        when it is mentioned takes it. One post a call, sent once more under its nonce when the connection drops it; its
-        row is the room's own message there (its sender HARNESS), so it opens the room's hold on that channel as the
-        owner's message there does and a restart reads it back as recover reads any open row there: the assistant's first
-        answer after it to settle comes back as a turn of its own (_release), else the line that it had not come within
-        ASK_WAIT. One ask at a time, its slot (asking) taken before the first await after the check, so a second call made
-        at once is refused too. Returns who was asked, the channel and the post's id; a miss is watch.Failed in words, a
-        Discord fault on the way too (the channel's fetch, the read for whom to mention, the post). With `channel`, a note in
-        another of that assistant's own channels instead (note)."""
-        if channel.strip():
-            return await self.note(room, text, channel.strip())
+    async def ask(self, room: str, text: str) -> dict[str, str]:
+        """The `ask` tool's post (Yerkd.tool_ask): `text` in the channel `room` watches, under a mention of the assistant there and nothing else
+        pinged. Its row opens the room's hold on that channel, so that assistant's first answer after it comes back as a turn of its own (_release),
+        else the line that none came within ASK_WAIT. One ask at a time (`asking`). Returns who was asked, the channel and the post's id."""
         r, cid = next((x for x in self.rooms.values() if x.name == room), None), self._watched(room)
         if r is None or cid is None:
             raise watch.Failed(words.ASK_NO_WATCH)
@@ -1936,12 +1921,8 @@ class DiscordChannel:
 
     def offers(self) -> list[dict[str, Any]]:
         """The rows of OFFERS: each live offer of a saved secret, by its token; none with no state folder."""
-        try:
-            rows = json.loads((self.state / "secrets" / OFFERS).read_text()) if self.state else []
-        except (OSError, ValueError):
-            return []
-        return [r for r in rows if isinstance(r, dict) and isinstance(r.get("token"), str) and isinstance(r.get("due"), (int, float))] \
-            if isinstance(rows, list) else []
+        rows = kept_json(self.state / "secrets" / OFFERS, list) if self.state else []
+        return [r for r in rows if isinstance(r, dict) and isinstance(r.get("token"), str) and isinstance(r.get("due"), (int, float))]
 
     def keep_offers(self, rows: list[dict[str, Any]]) -> None:
         """OFFERS written whole or not at all, 0600 in the state's secrets, which no room reads; gone with its last row."""
@@ -1968,20 +1949,12 @@ class DiscordChannel:
         room, token = self.rooms.get(int(it.channel_id or 0)), cid.removeprefix(OFFER_ID)
         rows = self.offers()
         row = next((r for r in rows if r["token"] == token), None)
-        if self.owner is None:
-            why = words.NO_OWNER
-        elif getattr(it.user, "id", None) != self.owner:
-            why = words.NOT_OWNER
-        elif room is None:
-            why = words.NOT_A_ROOM
-        elif (own := self.names[room.name]) != int(it.channel_id):
-            why = words.WATCHED.format(room=room.name, own=own)
-        elif row is not None and row.get("room") != room.name and row.get("room") in self.names:
-            why = words.WATCHED.format(room=row["room"], own=self.names[str(row["room"])])
-        elif row is None or row.get("room") != room.name or row.get("spent") or float(row["due"]) <= self.clock():
-            why = words.SAVED_SPENT
-        else:
-            why = ""
+        why = self._refused(it, room)
+        if not why and room is not None:
+            if row is not None and row.get("room") != room.name and row.get("room") in self.names:
+                why = words.WATCHED.format(room=row["room"], own=self.names[str(row["room"])])
+            elif row is None or row.get("room") != room.name or row.get("spent") or float(row["due"]) <= self.clock():
+                why = words.SAVED_SPENT
         if why:
             self._count(room.name if room else "", "refused", row, why)
             return await it.response.send_message(f"{words.NOT_DONE} {why}", ephemeral=True)
@@ -2009,20 +1982,25 @@ class DiscordChannel:
             self._count(room.name, "refused", row, shown[0] if shown else words.NOT_RUN.replace("\n", "; "))
         await self._end(row, words.SAVED_SHOWN if shown == [""] else words.SAVED_ENDED)
 
-    def _setup_refused(self, it: Any, room: Room | None) -> str:
-        """Why /setup, a tap on its card or its form is refused here, "" for none: a command's refusals in their order (no
-        owner, not the owner, not a room, a watched channel), then a room with people or any room not the owner's alone."""
-        if self.owner is None:
+    def _refused(self, it: Any, room: Room | None, person: bool = False) -> str:
+        """Why a command or a tap is refused, "" for none, in this order: no owner set, not the owner (`person`: one who may
+        here), not a room, a channel the room only watches."""
+        if self.owner is None:                    # yerkd.toml names no owner: no one is, and the line says so
             return words.NO_OWNER
-        if getattr(it.user, "id", None) != self.owner:
+        if getattr(it.user, "id", None) != self.owner and not person:
             return words.NOT_OWNER
         if room is None:
             return words.NOT_A_ROOM
-        if (own := self.names[room.name]) != int(it.channel_id):
+        if (own := self.names[room.name]) != int(it.channel_id):     # the room answers elsewhere
             return words.WATCHED.format(room=room.name, own=own)
-        if self.people.get(int(it.channel_id)) or not self.daemon.owner(room.name):
-            return words.SETUP_PEOPLE
         return ""
+
+    def _setup_refused(self, it: Any, room: Room | None) -> str:
+        """Why /setup, a tap on its card or its form is refused here, "" for none: a command's refusals (_refused), then a room
+        with people or any room not the owner's alone."""
+        if (why := self._refused(it, room)) or room is None:
+            return why
+        return words.SETUP_PEOPLE if self.people.get(int(it.channel_id)) or not self.daemon.owner(room.name) else ""
 
     def _setup_view(self, buttons: list[tuple[str, str]]) -> discord.ui.View:
         """The card's buttons, SETUP_ROW to a row; stopped before it is sent, so the library keeps none of it in its store
@@ -2320,15 +2298,7 @@ class DiscordChannel:
         self.ledger.card_close(mid, "superseded by the next quiet card")
 
     async def _debug_pause(self, point: str) -> None:
-        """A test hook for the crash drill: <state>/debug/pause-delivery holding "before-post 60"
-        or "after-post 60" holds every delivery there for that many seconds. Absent: nothing."""
-        f = self.state / "debug" / "pause-delivery" if self.state else None
-        if f is None or not f.is_file():
-            return
-        if (words := f.read_text().split()) and words[0] == point:
-            secs = float(words[1]) if len(words) > 1 else 60.0
-            log.warning("debug pause at %s for %.0f s", point, secs)
-            await asyncio.sleep(secs)
+        """Nothing, awaited right before and right after a post ("before-post", "after-post"): where a test stops a delivery."""
 
     async def _deliver(self, room: str, key: str, label: bool = False, fits: Callable[[], bool] | None = None) -> list[str]:
         """Post every part of `key` not yet in the room, in order; the caller holds the room's lock. A post that dies on the

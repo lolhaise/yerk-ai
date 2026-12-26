@@ -414,9 +414,7 @@ class Systemd:
         path = home / f"{self.unit}.service"
         path.parent.mkdir(parents=True, exist_ok=True)
         was["file"] = str(path)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(text)
+        write_private(path, text)
         was["stopped"] = True
         self.ctl("stop", self.unit)
         self.ctl("daemon-reload")

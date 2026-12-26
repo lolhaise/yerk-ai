@@ -94,7 +94,7 @@ from . import hidden, memory, nolink, pictures, transcribe, watch, words
 from .accounts import Account, Cooldowns, pick
 from .card import Card
 from .cgroups import Groups
-from .config import OWNER_AUDIENCE, STARTS, audience, change_override, fast_on, flag, override, owner_alone, pinned, room_id, write_private
+from .config import OWNER_AUDIENCE, STARTS, audience, change_override, fast_on, flag, kept_json, override, owner_alone, pinned, room_id, write_private
 from .context import MOVE_KEPT_DAYS, PACK, PACK_KEPT, carried, kept_pack, moved, packless
 from .hooks import record
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Side, Turn, answers, fast_reaches, made_for
@@ -759,10 +759,7 @@ class Room:
                 threading.Thread(target=old.close, name=f"precompact-old-{self.name}", daemon=True).start()
         finally:                                  # a row or a thread that failed costs its turn, never the room: the copy
             if end:                               # still ends and its session's lock is freed
-                try:
-                    rp.close()
-                finally:
-                    self.exited.set()
+                self._closed(rp)
                 log.info("room %s: the copy's process is closed; the next message resumes its session %s", self.name,
                          "with fast mode" if lessons is None else "on today's start")
 
@@ -900,11 +897,9 @@ class Room:
         another session is stale (a fresh start, /new) and goes."""
         assert self.rp
         path, sid = self.state / "rooms" / self.name / "pack-owed", self.rp.session_id
-        try:
-            owed = str(json.loads(path.read_text()).get("session_id") or "")
-        except (OSError, ValueError, AttributeError):
+        if not (owed := kept_json(path)):
             return None
-        if owed != sid:
+        if str(owed.get("session_id") or "") != sid:
             path.unlink(missing_ok=True)
             return None
         if self.pack is None or self.packed is self.rp:
@@ -945,9 +940,7 @@ class Room:
         """The tail a taken copy's first message carries (_take), for session `sid`; a file for another session is stale (a
         fresh start, /new) and goes."""
         path = self.state / "rooms" / self.name / "copy-tail"
-        try:
-            held = json.loads(path.read_text())
-        except (OSError, ValueError):
+        if not (held := kept_json(path)):
             return None
         if str(held.get("session_id")) != sid or not held.get("text"):
             path.unlink(missing_ok=True)
@@ -1356,6 +1349,13 @@ class Room:
             m = self.seen.get(prompt.strip())
             return (m.sender, m.prev_human) if m else ("unknown", self.last_human)
 
+    def _closed(self, rp: RoomProcess) -> None:
+        """`rp` closed, and `exited` set whatever its close raised: a start waits for it (the closing one holds its session's lock)."""
+        try:
+            rp.close()
+        finally:
+            self.exited.set()
+
     def reap_idle(self, now: float | None = None, force: bool = False) -> bool:
         """Close the process after idle_seconds without a turn (at once with `force`, still never
         mid-turn); the session stays bound."""
@@ -1366,10 +1366,7 @@ class Room:
                 return False
             rp, self.rp = self.rp, None
             self.exited.clear()
-        try:
-            rp.close()
-        finally:
-            self.exited.set()
+        self._closed(rp)
         log.info("room %s: idle process closed, session %s kept", self.name, rp.session_id)
         return True
 
@@ -1388,10 +1385,7 @@ class Room:
             if rp:
                 self.exited.clear()
         if rp:
-            try:
-                rp.close()
-            finally:
-                self.exited.set()
+            self._closed(rp)
         return later
 
     def reconnect(self, servers: list[str], why: str) -> str:
@@ -1479,10 +1473,7 @@ class Room:
                 self.exited.clear()
         try:
             if rp:
-                try:
-                    rp.close()
-                finally:
-                    self.exited.set()
+                self._closed(rp)
             self.gone(up, 20)                     # `from`'s own process, when it is still closing: it holds that session's lock
             SessionTable(self.state / "sessions.json").bind(self.name, sid := str(rec["from"]), str(rec.get("from_account") or ""),
                                                             transcript=str(rec.get("from_transcript") or ""), audience=str(rec.get("from_audience") or ""))
@@ -1609,10 +1600,7 @@ class Room:
             if rp:
                 self.exited.clear()
         if rp:
-            try:
-                rp.close()
-            finally:
-                self.exited.set()
+            self._closed(rp)
         log.info("room %s: who it answers changed: the next run starts a new session, nothing of the earlier one carried", self.name)
 
     def aside(self, question: str) -> Side:

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import math
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -23,8 +22,6 @@ from .wire import Handed
 
 if TYPE_CHECKING:
     from .__main__ import Relay
-
-log = logging.getLogger("yerk-relay")
 
 BASE = "/api/v10"
 SLOW = 60.0                                               # seconds a body has to come, and an answer to be taken
