@@ -7,6 +7,7 @@ others; a daemon that goes down in the burst; and what a run's end costs the dae
 Every job, room and sentence is made up."""
 import asyncio
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -111,6 +112,22 @@ def test_every_ending_is_the_whole_ways_by_its_row_its_files_its_posts_and_its_e
         assert sent[:len(sent) // 2] == sent[len(sent) // 2:]
     assert bool(v.rec.sent) == (end in ("a-finding", "no-utf-8", "too-much") and not extra)
     assert bool(v.ops.notified) == (end in ("an-error", "killed", "a-hang"))
+
+
+def test_a_light_runs_row_says_of_its_job_all_the_whole_ways_does_after_a_start_too(setup, tmp_path, way):  # noqa: F811
+    """What the daemon reads of a run's row and nowhere else: who it was made for, its zone, its cap, how its words go, whether its card stays. A note
+    a start left that said "for nobody" would hold a finding back from the very people the job was set for."""
+    v = watching(setup, tmp_path, watch("looks", "true").replace('tz = "UTC"', 'tz = "Asia/Tokyo"\ncap = 3\ncard = true'))
+    way.on(v)
+    jobs.stamp(v.state, "looks", "r", "others", jobs.taken(v.state, "looks"))
+    v.j.stamp_all()                                                                      # the next start: its note, and no run before it
+    assert way.light("looks") == 0
+    light = way.row("looks")
+    (v.state / "jobs/looks" / jobrun.NOTE).unlink()
+    assert way.light("looks") is None and way.whole("looks") == 0
+    its = ("kind", "room", "unit", "made", "deliver", "generation", "cap", "tz", "week_under", "card")
+    assert [light[k] for k in its] == [way.row("looks")[k] for k in its]
+    assert (light["made"], light["tz"], light["cap"], light["card"], light["deliver"]) == ("others", "Asia/Tokyo", 3.0, 1, "tell")
 
 
 def line(v, name):
@@ -387,6 +404,26 @@ def test_a_daemon_that_goes_down_in_the_burst_loses_nothing_a_script_said(setup,
     asyncio.run(again())
     [(_, told)], [(_, posted, _)] = v.asked, v.rec.sent
     assert "what finds said" in told.text and posted.endswith("what posts said") and way.row("posts")["delivery"] == "delivered late"
+
+
+def test_a_release_that_lands_while_a_script_runs_costs_nothing_the_script_found(setup, tmp_path, way, monkeypatch):  # noqa: F811
+    """A light run loads the package only once its script has ended, and a release may have come in between. A name it moved from one file to another,
+    met under the jobs.py that began the run, ended the run there: no end in its row, and what it found told to nobody."""
+    v, code = runner(setup, tmp_path, script("finds", PLAY)), tmp_path / "code" / "yerk_ai"
+    shutil.copytree(REPO / "yerk_ai", code, ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setattr(jobrun, "__file__", str(code / "jobrun.py"))                     # the note stands on the copy, which the release changes
+    way.on(v).play("true")
+    assert way.whole("finds") == 0
+    assert (v.state / "jobs/finds" / jobrun.NOTE).read_text().split("\0")[:5] == jobrun.marks(str(v.priv), str(v.state), "finds")      # the light way
+    way.play('touch "$YERK_STATE/on"; until [ -e "$YERK_STATE/go" ]; do sleep 0.05; done; echo a made-up finding')
+    p = start(v, "finds", PYTHONPATH=str(code.parent))
+    until(lambda: (v.state / "on").exists())
+    for f in ("workers.py", "jobs.py"):
+        (code / f).write_text(re.sub(r"\blast_message\b", "last_message_of", (code / f).read_text()))
+    (v.state / "go").touch()
+    assert p.wait(60) == 1 and (r := way.row("finds"))["ended"] and r["exit"] == "exited 0"           # 1: no daemon is up to take it
+    assert r["result"] == "output" and r["delivery"].startswith(jobs.UNHEARD) and (Path(r["folder"]) / "stdout").read_text() == "a made-up finding\n"
+    assert [x["exit"] for x in v.j.ledger.job_runs(job="finds")] == ["exited 0"] * 2                  # and the script ran once
 
 
 def test_a_check_stopped_by_hand_in_the_middle_of_its_run_has_its_row_closed_as_stopped(setup, tmp_path, way):  # noqa: F811

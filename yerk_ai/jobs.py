@@ -42,8 +42,11 @@ import sys
 
 if __name__ == "__main__":              # a unit's run: the light way first, before the imports below (jobrun)
     from yerk_ai import jobrun
+    given = len(sys.argv)
     if jobrun.light(sys.argv):          # over, and nothing open: the interpreter's own end would be a tenth of such a run
         os._exit(0)
+    if len(sys.argv) > given:           # its script has run, minutes maybe, and a release may have come meanwhile: the end is a fresh interpreter's,
+        os.execv(sys.executable, [*sys.orig_argv[:-2], *sys.argv[1:]])    # which loads that whole, never parts of it under this file
 import asyncio
 import fcntl
 import hashlib
