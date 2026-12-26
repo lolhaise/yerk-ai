@@ -26,7 +26,8 @@ message and a success result echoing the text. Variations:
   first; FAKE_CLAUDE_COMPACT_FAIL=1: Claude Code's failed-compaction status and an error result, no boundary
 - a control request (get_context_usage), its line appended to FAKE_CLAUDE_ASKS: FAKE_CLAUDE_CONTEXT=N answers
   fixtures/context_usage.json (a 2.1.321 answer, its id and picture cut) with totalTokens N, "recorded" as recorded,
-  "silent" never, "exit" ends the process; unset, the error 2.1.321 holds for a process that cannot count. An mcp_reconnect
+  "silent" never, "exit" ends the process, "closed" closes its stdout and stays up until stdin closes (the moment between a process's
+  last line and its end, held open); unset, the error 2.1.321 holds for a process that cannot count. An mcp_reconnect
   is answered as 2.1.321 answers one: success for a server its --mcp-config names, "Server not found: NAME" for any other;
   FAKE_CLAUDE_RECONNECT "fail" gives the error of a server that died at its new start, "silent" no answer
 - a side_question control request (/btw), its line appended to FAKE_CLAUDE_ASKS too, answered as 2.1.354 answers one (probed
@@ -290,6 +291,14 @@ def side(rid, question):
     return out({"type": "control_response", "response": {**ok, "response": {"response": f"side: {question}", "synthetic": False}}})
 
 
+def close_stdout():
+    """The stream ends; the process stays until stdin closes."""
+    os.close(1)
+    while stdin.readline():
+        pass
+    os._exit(0)
+
+
 def control(line, msg):
     if asks := os.environ.get("FAKE_CLAUDE_ASKS"):
         with open(asks, "a") as f:
@@ -312,6 +321,8 @@ def control(line, msg):
     how = os.environ.get("FAKE_CLAUDE_CONTEXT", "")
     if how == "exit":
         sys.exit(0)
+    if how == "closed":
+        close_stdout()
     answer = {"type": "control_response", "response": {"subtype": "error", "request_id": msg.get("request_id"), "error":
               "get_context_usage is not supported in this context (onGetContextUsage callback not registered)"}}
     if how.isdigit() or how == "recorded":
@@ -596,11 +607,8 @@ while True:
         if end[1] == "EXIT":                                # or by that signal sent to itself
             sys.exit(int(end[2]))
         os.kill(os.getpid(), signal.Signals[end[2]])
-    if "CLOSE_STDOUT" in text:                              # the stream ends; the process stays until stdin closes
-        os.close(1)
-        while stdin.readline():
-            pass
-        os._exit(0)
+    if "CLOSE_STDOUT" in text:
+        close_stdout()
     if text.strip().startswith("/fast"):
         fast_command(text)
         continue

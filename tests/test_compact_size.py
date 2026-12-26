@@ -94,7 +94,7 @@ def test_the_overflow_compactions_row_carries_the_answered_size(y, tmp_path, mon
 
 
 @pytest.mark.parametrize("how,why", [("", "answered get_context_usage is not supported"), ("silent", "no answer in 0 s"),
-                                     ("exit", "the process ended")])
+                                     ("exit", "the process ended"), ("closed", "the process ended")])
 def test_no_answer_keeps_todays_numbers_and_the_room_goes_on(y, tmp_path, monkeypatch, caplog, how, why):
     monkeypatch.setenv("FAKE_CLAUDE_CONTEXT", how)
     monkeypatch.setattr(engine, "SIZE_WAIT", 0.4, raising=False)
@@ -102,8 +102,10 @@ def test_no_answer_keeps_todays_numbers_and_the_room_goes_on(y, tmp_path, monkey
     assert room.context == 20000 == y.ledger.rows(1)[0]["context"]          # post_tokens, as today
     said = [m for m in caplog.messages if "did not say the session's size" in m]
     assert len(said) == 1 and why in said[0]
-    if how == "exit":                                         # its end stays in the queue for the next reader
-        assert room.rp.events.queue[-1][1] is None
+    if how in ("exit", "closed"):                             # its end stays in the queue for the next reader
+        until(lambda: room.rp.events.queue and room.rp.events.queue[-1][1] is None)
+    if how == "closed":                                       # its last line read and the process not gone: over all the same
+        assert not room.rp.over() and not room.rp.alive()
     say(y, room, "2", "and now?")
     wait_idle(room)
     assert chan.replies == ["echo: CONTEXT:200000 hello", "echo: and now?"]
