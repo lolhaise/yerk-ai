@@ -1313,6 +1313,10 @@ def preamble(prompt):
 
 HAS = "- You have no room session and no subagents. Of Yerk AI's tools you have mcp__yerk__problem, for a brief or a machine that looks broken, "
 CAP = "Your cap is {} minutes; past it the run is stopped, and a `[clock]` line beside a tool's result says how many have gone."
+CHOICES = ("- If you make something a person will look at or read (a page, a picture, a document, a message; the report itself is none), keep {} as you go: "
+           "each choice somebody will see that the brief does not settle, the ones you made by default included (type, colour, order, wording, what you "
+           "added, what you left out). One line each, the one most likely to be wrong first: what you chose, what else it could have been, and why in a "
+           "few words. The room that started you reads it before it shows your work. Made nothing of that kind: no such file.")
 BOTH = HAS + ("and mcp__yerk__recall and mcp__yerk__read_memory and no other: they read the memory of the room that started you, as the "
               "room does. Where the brief depends on what the owner or the room said, decided or keeps on file, look there first. ") + CAP.format(65)
 
@@ -1329,10 +1333,10 @@ def test_a_worker_given_no_read_only_tool_reads_of_problem_alone_to_the_letter_a
                      ({"cap_minutes": 10}, f"{HAS}and no other. {CAP.format(10)}\n"), ({"cap_minutes": 1440}, f"{HAS}and no other. {CAP.format(1440)}\n")):
         bare = preamble(started(w, "r", "look", **kw)[1]).splitlines(keepends=True)
         given = preamble(started(w, "r", "look", addons=["mcp__abacus__sum"], **kw)[1]).splitlines(keepends=True)
-        assert bare[5] == given[5] == line and set(re.findall(r"mcp__yerk__\w+", "".join(bare + given))) == {"mcp__yerk__problem"}
+        assert bare[6] == given[6] == line and set(re.findall(r"mcp__yerk__\w+", "".join(bare + given))) == {"mcp__yerk__problem"}
         assert "no Yerk AI tools" not in "".join(bare + given)
-        assert given[6].startswith("- You have the room's own mcp__abacus__sum too. A step that needs the owner's word (`confirmed`)")
-        assert bare[6].startswith("- Your tool calls pass Yerk AI's gates") and given[7] == bare[6]
+        assert given[7].startswith("- You have the room's own mcp__abacus__sum too. A step that needs the owner's word (`confirmed`)")
+        assert bare[7].startswith("- Your tool calls pass Yerk AI's gates") and given[8] == bare[7]
 
 
 def test_a_worker_given_both_read_only_tools_is_told_them_by_the_names_its_tool_list_shows_and_what_they_are_for(setup):
@@ -1351,7 +1355,7 @@ def test_a_worker_given_both_read_only_tools_is_told_them_by_the_names_its_tool_
     argv = json.loads((folder / "fake-record.json").read_text())["argv"]
     granted = set(argv[argv.index("--allowedTools") + 1].split(","))
     assert set(re.findall(r"mcp__yerk__\w+", own)) == granted == {"mcp__yerk__problem", "mcp__yerk__recall", "mcp__yerk__read_memory"}
-    assert "no Yerk AI tools" not in own and own.splitlines()[5] == BOTH and row["exit"] == "done"
+    assert "no Yerk AI tools" not in own and own.splitlines()[6] == BOTH and row["exit"] == "done"
     assert json.loads((folder / "worker.json").read_text())["yerk_tools"] == ["recall", "read_memory"]
 
 
@@ -1360,7 +1364,7 @@ def test_a_worker_given_recall_alone_is_told_that_one_in_words_for_one_and_never
     w = s.make({"r": Busy()}, launcher=Record(s.tmp), yerk_tools=["recall"])
     out, prompt = started(w, "r", "look")
     own = preamble(prompt)
-    assert own.splitlines()[5] == (f"{HAS}and mcp__yerk__recall and no other: it reads the memory of the room that started you, as the "
+    assert own.splitlines()[6] == (f"{HAS}and mcp__yerk__recall and no other: it reads the memory of the room that started you, as the "
                                    "room does. Where the brief depends on what the owner or the room said, decided or keeps on file, look "
                                    f"there first. {CAP.format(65)}")
     assert "read_memory" not in own and "they read" not in own
@@ -1381,7 +1385,7 @@ def test_a_setting_naming_tools_a_worker_may_not_get_puts_none_of_them_in_its_pr
         own = preamble(prompt)
         assert set(re.findall(r"mcp__yerk__\w+", own)) == names | {"mcp__yerk__problem"}, own
         assert set(json.loads((Path(out["staging"]) / "worker.json").read_text()).get("yerk_tools", [])) == {n[11:] for n in names}
-    assert own.splitlines()[5] == f"{HAS}and no other. {CAP.format(65)}" and "schedule" in caplog.text
+    assert own.splitlines()[6] == f"{HAS}and no other. {CAP.format(65)}" and "schedule" in caplog.text
 
 
 def test_a_worker_given_both_and_an_add_on_reads_two_lines_each_naming_its_own_tools_and_the_confirmed_sentence_as_before(setup):
@@ -1390,12 +1394,12 @@ def test_a_worker_given_both_and_an_add_on_reads_two_lines_each_naming_its_own_t
     w.room_confs["r"] = COUNTING
     out, prompt = started(w, "r", "look", addons=["mcp__abacus__sum"])
     lines = preamble(prompt).splitlines()
-    assert lines[5] == BOTH and out["addons"] == ["mcp__abacus__sum"]
-    assert preamble(started(w, "r", "look", cap_minutes=1440)[1]).splitlines()[5] == BOTH.replace("65 minutes", "1440 minutes")
-    assert lines[6] == ("- You have the room's own mcp__abacus__sum too. A step that needs the owner's word (`confirmed`) is refused, "
+    assert lines[6] == BOTH and out["addons"] == ["mcp__abacus__sum"]
+    assert preamble(started(w, "r", "look", cap_minutes=1440)[1]).splitlines()[6] == BOTH.replace("65 minutes", "1440 minutes")
+    assert lines[7] == ("- You have the room's own mcp__abacus__sum too. A step that needs the owner's word (`confirmed`) is refused, "
                         "since nobody is here to give it: leave that step ready, and say in your report what waits for the word, for "
                         "the room to do once the owner says it.")
-    assert lines[7].startswith("- Your tool calls pass Yerk AI's gates")
+    assert lines[8].startswith("- Your tool calls pass Yerk AI's gates")
 
 
 def test_a_brief_quoting_the_old_line_or_naming_a_tool_changes_nothing_in_the_preamble_read_alone(setup):
@@ -1409,7 +1413,7 @@ def test_a_brief_quoting_the_old_line_or_naming_a_tool_changes_nothing_in_the_pr
         prompt = started(w, "r", brief)[1]
         own = preamble(prompt)
         assert set(re.findall(r"mcp__yerk__\w+", own)) == names | {"mcp__yerk__problem"} and "no Yerk AI tools" not in own
-        assert own.splitlines()[5].startswith(HAS + ("and mcp__yerk__recall and no other: " if given else "and no other. "))
+        assert own.splitlines()[6].startswith(HAS + ("and mcp__yerk__recall and no other: " if given else "and no other. "))
         assert prompt.endswith(brief.strip() + "\n") and own.count("- You have no room session") == 1
 
 

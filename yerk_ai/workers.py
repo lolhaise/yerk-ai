@@ -61,13 +61,16 @@ SHORT_MOST = 4                                 # and of one room's at once at mo
 # server that sends nothing meanwhile and the ten a room's call to Yerk's has (mcp_server.room_config), and seconds between
 # its looks at the ledger
 WAIT, WAIT_STEP = 240.0, 0.5
-EXIT, TASKS, REPORT, PROBLEMS = "exit.json", "TASKS.md", "REPORT.md", "problems.jsonl"
+EXIT, TASKS, REPORT, CHOICES, PROBLEMS = "exit.json", "TASKS.md", "REPORT.md", "CHOICES.md", "problems.jsonl"
+# what goes from a worker's ground to its record (carry), in this order: a list of choices that will not be copied keeps neither other file from it
+CARRIED = (REPORT, TASKS, CHOICES)
 # a worker's git worktrees in its folder, by the names every need brief gives them (needs.py): `wt`, Yerk's, and
 # `<plug-in>-wt`, a plug-in's; an owner room's Read, Grep and Glob reach them, and the worker's own files too except in a sealed room (Yerkd.worker_reads)
 WORKTREES = ("wt", "*-wt")
 COMMITS = 10                                   # the newest commits the report reads on a worktree's branch (branch)
 TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite"]
 TICK = re.compile(r"^\s*[-*+]\s*\[([ xX])\]\s*(.+?)\s*$")
+CHOICE = re.compile(r"^(?:[-*+•]|\d+[.)])[ \t]+\S", re.M)   # a line of CHOICES that names one: a number or a bullet opens it, no indent, then words
 WORKER_TOOLS = ("recall", "read_memory")       # the Yerk AI tools [workers] yerk_tools may give a worker beside ALWAYS: read-only
 # a problem a worker files (its server's `problem`, a JSON line each in PROBLEMS): its kinds, anything else "other"; the characters
 # kept of its words, after the mask, and the most the mask reads; and, as the daemon reads the file (file_problems), the bytes and
@@ -132,7 +135,7 @@ NAMED, NAMED_END, WILD = re.compile(r"(?<![^\s(\[{<'\"`=])~?/[^\s'\"`()\[\]{}<>]
 CREDENTIAL = re.compile(r"key|token|secret|pass|auth|cookie|credential", re.I)   # an env name or header that hands one over
 TAIL_MOST, TAIL_BLOCK = 8 << 20, 1 << 20       # bytes: the most of a stdout.jsonl read back for its last result event, a read's size
 # bytes the daemon reads of a file in a worker's own folder (own_file), each caller's: TASKS.md for the card's rows, the head of
-# REPORT.md for its first line, exit.json, a worktree's .git pointer; the report's text reads 4 bytes a character it shows
+# REPORT.md for its first line, exit.json, a worktree's .git pointer; the report's text and the choices' read 4 bytes a character they show
 ROWS_MOST, LINE_MOST, EXIT_MOST, POINTER_MOST = 256 << 10, 64 << 10, 64 << 10, 8 << 10
 PUMP_EVERY = 5.0                               # seconds between looks for an idle room with a relay waiting
 TOGETHER_MOST = 30000                          # characters of the reminders and findings told in one turn, at most (Workers.together)
@@ -162,6 +165,12 @@ CLOSED = ("- Nothing in here can write to the owner's private folder ({private}{
           "checkout): write a change to either as a file in your folder, and name it in your report with where it goes, for the room to put in place.")
 CLOSED_GIT = (" Git still makes worktrees, commits and fetches from there, and a line of theirs that packed-refs.lock could not be created means nothing "
               "failed; it writes no config and deletes no branch.")
+# told right after its report's line to every worker but a room with people's (Workers._start): the choices its brief left it, written down for the
+# room that started it, which reads them (choices_of, relay_text) before the owner sees the work; {file}: beside its report
+CHOOSING = ("- If you make something a person will look at or read (a page, a picture, a document, a message; the report itself is none), keep {file} "
+            "as you go: each choice somebody will see that the brief does not settle, the ones you made by default included (type, colour, order, "
+            "wording, what you added, what you left out). One line each, the one most likely to be wrong first: what you chose, what else it could "
+            "have been, and why in a few words. The room that started you reads it before it shows your work. Made nothing of that kind: no such file.\n")
 # git's own setting in an open unit's environment (claude_env). A branch cut from a remote's gets an upstream, which git writes to .git/config: where
 # that is closed, `git worktree add -b NAME DIR origin/main` ended 255 with the branch made and no worktree (a month's builders typed it 137 times)
 NO_UPSTREAM = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "branch.autoSetupMerge", "GIT_CONFIG_VALUE_0": "false"}
@@ -1105,12 +1114,12 @@ def _pump(read: Callable[[int], bytes], write: Callable[[bytes], Any], done: Cal
 
 def post(folder: Path) -> int:
     """ExecStopPost: how the unit ended, as systemd tells it, and how many of its processes the kernel killed for memory
-    (oom_kills), in exit.json. First its report and its tasks are copied from its ground (carry), so its record has its last words
+    (oom_kills), in exit.json. First its report, tasks and choices are copied from its ground (carry), so its record has its last words
     with the daemon down too; a fault there is a line in its log, since with no exit written the worker would be lost."""
     try:
         carry(folder)
     except Exception as e:
-        print(f"its report and its tasks were not copied from its ground ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
+        print(f"its report, tasks or choices were not copied from its ground ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
     rec: dict[str, Any] = {"result": os.environ.get("SERVICE_RESULT", ""), "code": os.environ.get("EXIT_CODE", ""),
                            "status": os.environ.get("EXIT_STATUS", ""), "ended": round(time.time(), 3)}
     if (n := oom_kills()) is not None:
@@ -1247,12 +1256,12 @@ def barred(scratch: Path) -> str:
 
 
 def carry(folder: Path) -> None:
-    """A worker's report and tasks copied from its ground to its record `folder`, where the card, the relay and `worker report`
+    """A worker's report, tasks and choices copied from its ground to its record `folder`, where the card, the relay and `worker report`
     read them: each a regular file (own_file), not empty and changed no earlier than the record's, by ctime, which a rename moves
     too; an empty one in the record always gives way. A copy, since `sed -i` renames a new file over a link."""
     if (at := ground(folder)) == folder:
         return
-    for name in (REPORT, TASKS):
+    for name in CARRIED:
         mine: bytes | None = None
         with contextlib.suppress(FileNotFoundError):     # one taken away between two reads: no file
             for _ in range(CARRIES):  # again while the ground's changed under the copy: a write that lands then has the earlier time
@@ -1437,6 +1446,13 @@ def second_line(path: Path) -> str:
     read's `rehearse:` line (Pipeline.ended). "" when there is none."""
     rows = [x.strip().lstrip("#").strip() for x in (own_file(path.parent, path.name, most=LINE_MOST) or b"").decode(errors="replace").splitlines() if x.strip()]
     return rows[1] if len(rows) > 1 else ""
+
+
+def choices_of(row: dict[str, Any], limit: int = 6000) -> str:
+    """What a worker wrote down that its brief did not settle (CHOICES, beside its report), read as `report` reads the report's own text to show
+    `limit` characters of it; "" with no word in it, and for a room with people's worker, which is asked for none."""
+    text = (own_file(Path(str(row["report"])).parent, CHOICES, most=4 * limit + 4) or b"").decode(errors="replace")
+    return text if re.search(r"\w", text) and not spec_of(row).get("people") else ""
 
 
 def last_message(folder: Path) -> str:
@@ -1658,9 +1674,12 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
 
 # the relay
 def relay_text(row: dict[str, Any], end: dict[str, Any], cap: int, tail: str = "") -> str:
-    """The one harness line the room's session gets: the outcome in plain words, the report's first line and start, and the line
-    the reply ends with; never the path, never the exit (STYLE.md). At most `cap` characters, 0 for the whole report. `tail` (a
-    telling a restart cut, told again: RELAY_AGAIN) ends it inside the cap: the report's part gives way to it."""
+    """The one harness line the room's session gets: the outcome in plain words, the report's first line and start, and the line the reply ends with;
+    never the path, never the exit (STYLE.md). At most `cap` characters, 0 for the whole report. The line on the worker's own choices (choices_of), then
+    `tail` (a telling a restart cut, told again: RELAY_AGAIN), end it inside the cap: the report's part gives way to both."""
+    if said := choices_of(row):
+        n = len(CHOICE.findall(said))
+        tail = "\n" + words.RELAY_CHOICES.format(n=f"{n} " * bool(n), s="s" * (n != 1)) + tail
     _, state = settled_state(row, tasks_of(Path(row["tasks"])), end)
     ran = float(end["finished"]) - float(row["started"])
     head = (f"[worker {row['id']} finished] {state}, {words.of_cap(ran, float(row['cap']))}"
@@ -1889,8 +1908,8 @@ class Workers:
     def _changed(self, d: Path, name: str) -> None:
         if (row := self.live.get(d.name)) is None:
             return
-        if d != Path(row["staging"]):                    # its ground: its report and its tasks go to its record, whose own watch
-            if name in (REPORT, TASKS) and d.name not in self.behind:   # shows them; any other name in there says nothing, an
+        if d != Path(row["staging"]):                    # its ground: what its record has too goes there, whose own watch shows
+            if name in CARRIED and d.name not in self.behind:   # the tasks; any other name in there says nothing, an
                 self.behind.add(d.name)                  # exit.json or a problems.jsonl the worker made least of all
                 self._spawn(self._carry(row))
             return
@@ -1920,7 +1939,7 @@ class Workers:
                 self.watch.drop(p)
 
     async def _carry(self, row: dict[str, Any]) -> None:
-        """A worker's report and tasks from its ground to its record (carry), off the loop, one at a time for each worker; for one
+        """A worker's report, tasks and choices from its ground to its record (carry), off the loop, one at a time for each worker; for one
         with no ground nothing is waited for. An error is one log line and never a card's, a pass's or an end's."""
         wid, d = str(row["id"]), Path(row["staging"])
         if ground(d) == d:
@@ -1930,7 +1949,7 @@ class Workers:
             try:
                 await asyncio.to_thread(carry, d)
             except Exception as e:
-                self._once(f"carry {wid}", "worker %s: its report and its tasks were not copied from its ground (%s: %s)", wid, type(e).__name__, e)
+                self._once(f"carry {wid}", "worker %s: its report, tasks or choices were not copied from its ground (%s: %s)", wid, type(e).__name__, e)
 
     async def _card(self, row: dict[str, Any]) -> None:
         """A running worker's card shown again, what its ground took since in its record first; not one that ended meanwhile."""
@@ -2276,6 +2295,7 @@ class Workers:
             "it is done." + (" The room's card shows these lines as you tick them.\n" if card else "\n")
             + f"- Write your report to {stand / REPORT}. Its first line is the one-line result"
             + ("; the card shows it.\n" if card else ": you have no card in the room's chat, and the room reads the report when you end.\n")
+            + (CHOOSING.format(file=stand / CHOICES) if not people else "")
             + (ON_DISK.format(report=report) if own else "")
             + "- Your last message is the deliverable: end with it, no tool call after it.\n"
             "- You have no room session and no subagents. Of Yerk AI's tools you have mcp__yerk__problem, for a brief or a machine that looks broken, "
@@ -3156,17 +3176,19 @@ def branch(tree: Path, now: float | None = None, record: Path | None = None) -> 
 
 
 def report(ledger: Ledger, wid: str, limit: int = 6000) -> dict[str, Any]:
-    """A worker's report: its path, first line and text (at most `limit` characters), its worktrees (each a folder of its own
-    holding a .git file, read through own_file) and each one's branch as git has it. Its report is its record's; its worktrees are
-    where it stands (ground), named too when that is another folder and still there."""
+    """A worker's report: its path, first line and text (at most `limit` characters), its choices when it wrote any down (choices_of), its
+    worktrees (each a folder of its own holding a .git file, read through own_file) and each one's branch as git has it. Its report is its
+    record's; its worktrees are where it stands (ground), named too when that is another folder and still there."""
     if (row := ledger.worker_get(wid)) is None:
         return {"ok": False, "error": f"no worker {wid!r}"}
     text = (own_file((at := Path(row["report"])).parent, at.name, most=4 * limit + 4) or b"").decode(errors="replace")
+    choices = choices_of(row, limit)
     record = Path(row["staging"]) if row["staging"] else None
     stands = ground(record) if record else None
     trees = [t for t in worktrees(stands) if own_file(stands, Path(t).name, ".git", most=0) is not None] if stands else []
     return {"ok": True, "id": wid, "state": row["exit"] or "running", "report": row["report"], "job": row.get("job") or "",
             "first_line": first_line(Path(row["report"])), "text": text[:limit], "trimmed": len(text) > limit,
+            **({"choices": choices[:limit]} if choices else {}), **({"choices_trimmed": True} if len(choices) > limit else {}),
             "unit": row["unit"], "exit_detail": row["exit_detail"], "staging": row["staging"], **({"ground": str(stands)} if stands and stands != record and stands.is_dir() else {}),
             "account": row["account"], "model": row["model"], "worktrees": trees, "branches": [branch(Path(t), record=record) for t in trees]}
 

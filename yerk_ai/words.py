@@ -248,6 +248,10 @@ BRANCH_UNREAD = "git could not read it: {why}"   # a worktree in a worker's fold
 BRANCH_UNKNOWN = "its repository has no record of it (a hidden worker's is its unit's own, gone with it; its branch is in the repository)"
 RELAY_ASK = ("[tell the room the outcome in your own voice{under}, ending with the line "
              "\"{saved}\"; no file path and no exit code; {where}; do not paste it]")
+# after that ask, when the worker wrote down what its brief did not settle (workers.choices_of): "19 choices", "1 choice", "choices" where none is counted
+RELAY_CHOICES = ("[the worker wrote down {n}choice{s} its brief did not settle: read the list with `worker` report before you show the work, and mend "
+                 "first what goes against what the owner has said they like; tell the owner of one at most, and only when it is the owner's to make; "
+                 "never paste the list]")
 # a relay a daemon restart cut, asked again at the next start (Workers.retell): the line a telling that had begun ends
 # with, and the notes of one that is not asked again
 RELAY_AGAIN = ("[redelivered after a restart: the turn that began to tell this was cut before its reply reached the room; "

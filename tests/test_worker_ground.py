@@ -22,7 +22,7 @@ from test_people_workers import go, people
 from test_retention import DAY, MIB, NOW, box, files, freed, left, project_dir, put, trashed
 from test_trusted_room import layout
 from test_worker_problem import CLEAN, LATE, daemon, until
-from test_workers import Busy, Record, setup  # noqa: F401
+from test_workers import CHOICES, Busy, Record, setup  # noqa: F401
 from test_workers_home import _env, _home, _repo, _walled
 
 from yerk_ai import cli, gates, needs, nolink, retention, walls, words, workers
@@ -105,13 +105,13 @@ def test_an_install_that_does_not_set_it_starts_its_workers_as_it_did_to_the_let
                                  f"ReadOnlyPaths={d.parents[1]}", f"ReadWritePaths={d}"]
     assert sorted(p.name for p in d.iterdir()) == ["BRIEF.md", "PROMPT.md", "TASKS.md", "mcp.json", "settings.json", "worker.json"]
     prompt, spec = (d / "PROMPT.md").read_text(), json.loads((d / "worker.json").read_text())
-    assert prompt.splitlines()[1:6] == [
+    assert prompt.splitlines()[1:7] == [
         f"- Your folder is {d}. Write your files there unless the brief names another place.",
         f"- Keep {d / 'TASKS.md'} as your checklist: one \"- [ ] step\" line per step, ticked \"- [x]\" the moment it is done. The room's card shows these "
         "lines as you tick them.",
-        f"- Write your report to {d / 'REPORT.md'}. Its first line is the one-line result; the card shows it.",
-        "- Your last message is the deliverable: end with it, no tool call after it.", prompt.splitlines()[5]]
-    assert prompt.splitlines()[5].startswith("- You have no room session and no subagents.")
+        f"- Write your report to {d / 'REPORT.md'}. Its first line is the one-line result; the card shows it.", CHOICES.format(d / "CHOICES.md"),
+        "- Your last message is the deliverable: end with it, no tool call after it.", prompt.splitlines()[6]]
+    assert prompt.splitlines()[6].startswith("- You have no room session and no subagents.")
     assert list(spec) == ["id", "room", "account", "model", "effort", "session_id", "claude", "tools", "permission_mode", "prompt", "report", "tasks", "cap",
                           "gate", "audience", "asked", "settings", "mcp_config"]
     assert list(out) == ["ok", "id", "unit", "room", "account", "model", "effort", "staging", "report", "tasks", "cap_minutes", "card"]
@@ -209,11 +209,11 @@ def test_a_worker_stands_on_the_disk_and_its_record_stays_in_the_state_folder(se
     assert sorted(p.name for p in record.iterdir()) == ["BRIEF.md", "PROMPT.md", "TASKS.md", "ground", "mcp.json", "settings.json", "worker.json"]
     assert (record / "ground").is_symlink() and (record / "ground").resolve() == ground
     prompt = (record / "PROMPT.md").read_text()
-    assert prompt.count(str(ground)) == 3 and prompt.splitlines()[1:5] == [
+    assert prompt.count(str(ground)) == 4 and prompt.splitlines()[1:6] == [
         f"- Your folder is {ground}. Write your files there unless the brief names another place.",
         f"- Keep {ground / 'TASKS.md'} as your checklist: one \"- [ ] step\" line per step, ticked \"- [x]\" the moment it is done. The room's card shows these "
         "lines as you tick them.",
-        f"- Write your report to {ground / 'REPORT.md'}. Its first line is the one-line result; the card shows it.",
+        f"- Write your report to {ground / 'REPORT.md'}. Its first line is the one-line result; the card shows it.", CHOICES.format(ground / "CHOICES.md"),
         "- Your folder is on a disk for work that is thrown away: what must outlive it goes in the report, or in a folder of yours holding a file named KEEP. "
         "If a write there says \"No space left on device\", empty a big file of yours with `truncate -s 0 FILE` (a deleted one keeps its space for a day), or "
         f"write the report to {record / 'REPORT.md'} and end."]
@@ -512,7 +512,7 @@ def test_with_no_watch_the_minutes_pass_brings_its_files_and_a_copy_that_fails_i
     wid = asyncio.run(go())
     assert setup.ledger.worker_get(wid)["exit"] == "lost"
     assert [r.getMessage() for r in caplog.records if "not copied" in r.getMessage()] == [
-        f"worker {wid}: its report and its tasks were not copied from its ground (OSError: [Errno 28] No space left on device)"]
+        f"worker {wid}: its report, tasks or choices were not copied from its ground (OSError: [Errno 28] No space left on device)"]
 
 
 def test_a_card_is_not_shown_running_again_when_its_worker_ends_while_its_files_are_copied(setup, tmp_path, monkeypatch):  # noqa: F811
