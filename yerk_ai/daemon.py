@@ -4530,8 +4530,8 @@ class Yerkd:
                     for rule, check, line in self.stop_rules(name, room, sid, active, None if said is None else str(said)):
                         if not (hit := await got if asyncio.iscoroutine(got := check()) else got):
                             continue
-                        reason, *named, found = hit
-                        rule, refused = (*named, True) if named else (rule, False)
+                        reason, found, refused = hit[0], hit[-1], len(hit) == 3
+                        rule = hit[1] if refused else rule
                         self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule=rule, detail=found,
                                            reply_chars=len(str(said)))      # so the morning diff counts every bounce
                         log.info(f"room %s: Stop bounced once: {line}", name, found)
