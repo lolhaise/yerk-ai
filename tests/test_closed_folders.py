@@ -1,7 +1,8 @@
 """What no program in a worker's unit writes (workers.Systemd.closed): the owner's private folder, whole, and the code that runs, Yerk's own
 checkout and each plug-in's, but for what git writes there; so a worker proposes a change to either and its room puts it in place. By one mount on
 each folder and none on a file, so a file swapped outside is there at once and read-only as the old was. A worker whose job is to write in there
-gets the folders its spec names (`writes`) and nothing beside them. One test starts a real unit, and only where a user bus answers outside a worker's own unit. Every name and path here is made up, in a temp folder."""
+gets the folders its spec names (`writes`) and nothing beside them. What a worker is told of it, and `yerk schedule` in its shell. One test starts
+a real unit, and only where a user bus answers outside a worker's own unit. Every name and path here is made up, in a temp folder."""
 from __future__ import annotations
 
 import json
@@ -16,9 +17,11 @@ from pathlib import Path
 
 import pytest
 from test_deploy_wall import no_real_unit
+from test_jobs import FakeSystemd
+from test_workers import Record, setup, started  # noqa: F401  (setup is the workers fixture: fake units, a room)
 
-from yerk_ai import workers
-from yerk_ai.config import EXAMPLE_PRIVATE, REPO, write_private
+from yerk_ai import cli, jobs, words, workers
+from yerk_ai.config import EXAMPLE_PRIVATE, PACKAGE, REPO, write_private
 
 PY = sys.executable
 PLACES = (("private", "rooms.toml"), ("private", "memory/notes.md"), ("live", "code.py"), ("plug", "code.py"))
@@ -110,6 +113,8 @@ if len(sys.argv) > 4:                                      # in the unit: two ar
     (wt / "code.py").write_text("a = 7\n")
     said["git"] += [ran("git", *a, cwd=wt) for a in (("commit", "-qam", "mine"), ("stash", "list"), ("log", "--format=%s", "-2"), ("worktree", "list"))]
     said["free"] = ran("touch", home / "free")[0]
+    ENV.update(XDG_CONFIG_HOME=str(home / "none"), XDG_DATA_HOME=str(home / "none"))     # were it to go on, the timers it syncs are never the machine's own
+    said["schedule"] = ran(sys.executable, "-P", "-m", "yerk_ai.cli", "schedule", "add", "tea", "--when", "*:0/30", "--what", "tea", "--private", home / "private", "--state", state)
 out.write_text(json.dumps(said))
 '''
 
@@ -208,7 +213,7 @@ def test_no_program_in_a_real_open_unit_writes_the_owners_folder_or_the_code_tha
     assert said["mine"][0] == 0 and said["mine"][1] != 0 and (home / "private" / "layer" / "attached" / "b.seen.txt").read_text() == "words\n"
     assert [code for code, _ in said["git"]] == [0] * 6 and said["git"][4][1] == "mine\none", said["git"]
     assert "[mine]" in subprocess.run(["git", "-C", str(home / "live"), "worktree", "list"], capture_output=True, text=True).stdout     # the real list
-    assert said["free"] == 0
+    assert said["free"] == 0 and said["schedule"] == [1, words.JOB_NOT_FROM_HERE] and "\n" not in words.JOB_NOT_FROM_HERE
 
 
 # the unit's own lines, which every machine can read
@@ -308,7 +313,31 @@ def test_the_daemon_hands_its_private_folder_and_its_checkout_to_every_unit(tmp_
     assert (private / "rooms.toml").read_text().startswith(text)
 
 
-# git in its shell
+# what a worker is told, and git in its shell
+def test_a_worker_is_told_what_is_closed_and_the_way_instead_beside_the_text_about_its_folder(setup, monkeypatch):  # noqa: F811
+    s = setup
+    monkeypatch.setenv("HOME", str(s.tmp / "home"))              # a hidden start makes the workers' uv cache in it
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    (private := s.tmp / "private").mkdir()
+
+    def lines(home: str = "open", **kw: object) -> list[str]:
+        w = s.make({"r": object()}, launcher=Record(s.tmp))
+        w.private, w.launcher.home = private, home
+        return started(w, "r", "look", **kw)[1].splitlines()
+    told = (f"- Nothing in here can write to the owner's private folder ({private}) or the code Yerk AI runs from ({PACKAGE.parent}, and each add-on's own "
+            "checkout): write a change to either as a file in your folder, and name it in your report with where it goes, for the room to put in place.")
+    git = (" Git still makes worktrees, commits and fetches from there, and a line of theirs that packed-refs.lock could not be created means nothing "
+           "failed; it writes no config and deletes no branch.")
+    here = lines()
+    assert here[1].startswith("- Your folder is ") and here[2] == told + git and len(told + git) - len(str(private)) - len(str(PACKAGE.parent)) < 480
+    hidden = lines("hidden")
+    assert hidden[2] == told and workers.GIT_WALL.strip() in hidden                      # one whose home is hidden is told git's part by GIT_WALL
+    mine = f"{private}/layer/attached"
+    assert lines(more={"writes": [mine]})[2] == told.replace(f"({private})", f"({private}, but for {mine})") + git
+    w = s.make({"r": object()}, launcher=Record(s.tmp))                                  # no private folder known: nothing said of one
+    assert not any("private folder" in x for x in started(w, "r", "look")[1].splitlines())
+
+
 def test_a_worktree_cut_from_the_remotes_branch_is_made_where_gits_config_is_closed(tmp_path, monkeypatch):
     """`git worktree add -b NAME DIR origin/main`, a builder's own line, has git write the new branch's upstream to .git/config. Closed, the add
     stopped half way, its branch made and no worktree there; an open unit's git is told to set none (workers.NO_UPSTREAM)."""
@@ -332,3 +361,18 @@ def test_a_worktree_cut_from_the_remotes_branch_is_made_where_gits_config_is_clo
     # what a worker's claude, and so its shell, has of it: an open unit's alone
     monkeypatch.setattr(workers, "account_env", lambda account, env: dict(env))
     assert workers.claude_env({}, None).items() >= workers.NO_UPSTREAM.items() and not workers.NO_UPSTREAM.keys() & workers.claude_env({"hidden": True}, None).keys()
+
+
+def test_yerk_schedule_where_the_jobs_file_is_read_only_ends_in_one_line_and_tries_nothing(tmp_path, monkeypatch, capsys):
+    shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
+    was, real, sd = {p: p.read_bytes() for p in private.rglob("*") if p.is_file()}, os.statvfs, FakeSystemd(tmp_path / "units")
+    monkeypatch.setattr(jobs, "Systemd", lambda: sd)            # never the machine's own: a sync takes out every timer its jobs file does not name
+    at = ["--private", str(private), "--state", str(tmp_path / "state")]
+    add = ["schedule", "add", "tea", "--when", "*:0/30", "--what", "tea", "--room", "example-room", *at]
+    monkeypatch.setattr(os, "statvfs", lambda p: os.statvfs_result([*real(p)[:8], real(p).f_flag | os.ST_RDONLY, real(p).f_namemax]))
+    for argv in (add, ["schedule", "remove", "tea", *at]):
+        assert cli.main(argv) == 1 and capsys.readouterr() == ("", words.JOB_NOT_FROM_HERE + "\n")
+    assert cli.main([*add, "--json"]) == 1 and json.loads(capsys.readouterr().out) == {"ok": False, "error": words.JOB_NOT_FROM_HERE}
+    assert {p: p.read_bytes() for p in private.rglob("*") if p.is_file()} == was and not (tmp_path / "state").exists() and sd.calls == []
+    monkeypatch.setattr(os, "statvfs", real)
+    assert not cli._read_only(private) and not cli._read_only(tmp_path / "gone" / "private")     # a folder that is not there is asked where it would be

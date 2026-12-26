@@ -482,6 +482,9 @@ WORKER_HERE_BROWSER = "a worker from this room cannot start: this room's form br
 # an admin room's worker for a room with people runs behind that room's walls (Yerkd.worker_there), so these name the room
 WORKER_THERE_NO_WALLS = "no worker for {room}: it has people and no walls of its own for a worker"
 WORKER_THERE_ASKS = "a worker for {room} runs on that room's own model and takes no account or brief file: start it again without them"
+# `yerk schedule` add or remove where the jobs file is read-only: a worker's shell, whose unit closes the owner's folder (workers.Systemd.closed)
+JOB_NOT_FROM_HERE = ("nothing changed: the jobs file is read-only in a worker's shell, and its room books and takes out a job with its own schedule tool; "
+                     "put the job in your report (its name, when and what)")
 JOB_THERE_ASKS = "an agent job for {room} runs on that room's own model and takes no account: set it again without them"
 # the owner's standing word that an admin room's jobs booked in another room wait for no approve (schedule's `standing`)
 STANDING_ON = "kept: a job booked from here in {room} needs no {word} from now on"

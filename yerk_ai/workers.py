@@ -156,6 +156,12 @@ GIT_WALL = ("- Git works in here: a worktree add, a commit, a merge and a fetch 
 # told with it: RestrictSUIDSGID (WALLS) refuses openat2, which tar 1.35 opens what it unpacks with; Python's tarfile does not use it
 TAR_WALL = ("- tar cannot unpack in here (\"Function not implemented\"): that is your unit's wall and nothing is broken, and "
             "`python3 -m tarfile -e FILE DIR` does it.\n")
+# told beside the text about its folder to every worker but a room with people's (Workers._start): what nothing in its unit writes (Systemd.closed)
+# and the way instead; {but}: its job's own folder in there (its spec's `writes`). To one whose home is open, what git does there too (GIT_WALL)
+CLOSED = ("- Nothing in here can write to the owner's private folder ({private}{but}) or the code Yerk AI runs from ({code}, and each add-on's own "
+          "checkout): write a change to either as a file in your folder, and name it in your report with where it goes, for the room to put in place.")
+CLOSED_GIT = (" Git still makes worktrees, commits and fetches from there, and a line of theirs that packed-refs.lock could not be created means nothing "
+              "failed; it writes no config and deletes no branch.")
 # git's own setting in an open unit's environment (claude_env). A branch cut from a remote's gets an upstream, which git writes to .git/config: where
 # that is closed, `git worktree add -b NAME DIR origin/main` ended 255 with the branch made and no worktree (a month's builders typed it 137 times)
 NO_UPSTREAM = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "branch.autoSetupMerge", "GIT_CONFIG_VALUE_0": "false"}
@@ -2264,6 +2270,8 @@ class Workers:
         prompt.write_text(
             f"You are a Yerk AI worker: a headless Claude Code run with one brief, started from room {room}.\n"
             f"- Your folder is {stand}. Write your files there unless the brief names another place.\n"
+            + (CLOSED.format(private=private, code=PACKAGE.parent, but="".join(f", but for {w}" for w in (more or {}).get("writes") or []))
+               + CLOSED_GIT * (not hide) + "\n" if self.private and not people else "") +
             f"- Keep {stand / TASKS} as your checklist: one \"- [ ] step\" line per step, ticked \"- [x]\" the moment "
             "it is done." + (" The room's card shows these lines as you tick them.\n" if card else "\n")
             + f"- Write your report to {stand / REPORT}. Its first line is the one-line result"

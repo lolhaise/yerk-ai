@@ -7,6 +7,7 @@
 - What worked before works: a worker reads that folder, has a file you change there at once, and builds in a worktree of Yerk's
   checkout. `yerk pictures backfill ROOM --root FOLDER` still writes beside your pictures, in that folder alone. A branch a worker
   cuts from `origin/main` no longer follows it by itself, since that is kept in a file it cannot write now.
+- `yerk schedule add` in a worker's shell says in one line that the room books the job.
 
 **Upgrading:** a job or a brief of yours that has a worker write in the private folder, or in Yerk's checkout, stops at that step: have
 the worker write the file in its own folder and its room put it in place.

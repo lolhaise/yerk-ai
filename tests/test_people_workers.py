@@ -1196,8 +1196,9 @@ def test_w20g_a_people_start_whose_rooms_browser_folder_cannot_be_made_refuses_i
     assert work.read_text() == "not a folder\n"
 
 
-# git's false error in a hidden unit, said before it is met: to a hidden worker of a room that answers the owner alone
-def test_a_hidden_owner_worker_is_told_git_s_lock_error_is_the_wall_and_an_open_one_and_a_people_room_s_are_not(tmp_path, monkeypatch):
+# git's false error where .git is closed, said before it is met: to a hidden worker of a room that answers the owner alone, whole; to an
+# open one, whose unit closes Yerk's checkout and the owner's folder too, in half a sentence; to a people room's never, nor of the owner's folder
+def test_an_owner_worker_is_told_git_s_lock_error_is_the_wall_a_hidden_one_at_length_and_a_people_room_s_is_not(tmp_path, monkeypatch):
     p = people(tmp_path, monkeypatch)
     assert p.units.home == "needs"
     need, = go(p.y.workers.start("work-room", "Build the made-up need.", account="a0", more={"need": "need-7"}))
@@ -1206,7 +1207,9 @@ def test_a_hidden_owner_worker_is_told_git_s_lock_error_is_the_wall_and_an_open_
     said = {k: (Path(o["staging"]) / "PROMPT.md").read_text() for k, o in (("need", need), ("plain", plain), ("theirs", theirs))}
     assert len(workers.GIT_WALL) < 400 and workers.GIT_WALL.startswith("- Git works in here") and "packed-refs.lock" in workers.GIT_WALL
     assert said["need"].count(workers.GIT_WALL) == 1 and said["need"].index(workers.GIT_WALL) < said["need"].index("The brief (also in")
-    assert "packed-refs" not in said["plain"] and "packed-refs" not in said["theirs"]
+    assert said["plain"].count(workers.CLOSED_GIT) == said["plain"].count("packed-refs") == 1 and said["need"].count("packed-refs") == 1
+    assert "packed-refs" not in said["theirs"] and "Nothing in here can write" not in said["theirs"] and all(
+        said[k].count(f"- Nothing in here can write to the owner's private folder ({p.y.private.resolve()}) or the code") == 1 for k in ("need", "plain"))
     tar = ('- tar cannot unpack in here ("Function not implemented"): that is your unit\'s wall and nothing is broken, and '
            "`python3 -m tarfile -e FILE DIR` does it.\n")
     assert said["need"].count(tar) == 1 and f"{workers.GIT_WALL}{tar}" in said["need"] and "tarfile" not in said["plain"] + said["theirs"]

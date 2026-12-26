@@ -365,11 +365,21 @@ def cmd_mail_watch(a: argparse.Namespace) -> int:
     return code
 
 
+def _read_only(at: Path) -> bool:
+    """Is `at`, or the folder it would be in, on a read-only mount, as the private folder is in a worker's shell (workers.Systemd.closed)?"""
+    import os
+    return bool(os.statvfs(next(p for p in (at.absolute(), *at.absolute().parents) if p.exists())).f_flag & os.ST_RDONLY)
+
+
 def cmd_schedule(a: argparse.Namespace) -> int:
     """add, remove, list: the same three actions as the room's `schedule` tool, on the jobs file and
-    the timers, with or without a running daemon. The zone defaults to the room's."""
+    the timers, with or without a running daemon. The zone defaults to the room's. Where the private folder is read-only, a worker's
+    shell, add and remove say so in one line, before anything is tried."""
     from . import jobs, words
     from .config import load_toml, models
+    if a.action != "list" and _read_only(private_dir(a.private)):
+        print(json.dumps({"ok": False, "error": words.JOB_NOT_FROM_HERE}) if a.json else words.JOB_NOT_FROM_HERE, file=sys.stdout if a.json else sys.stderr)
+        return 1
     priv, state = private_dir(a.private), state_dir(a.state)
     conf = load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}
     rs, units, env, path = rooms(priv), jobs.Systemd(), jobs.env_for(priv, state), priv / jobs.FILE
