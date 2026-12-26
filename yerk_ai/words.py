@@ -1779,6 +1779,9 @@ NOT_UNINSTALLED = "not uninstalled: its package {package}; the rest is removed"
 OVERRIDE_UNREAD = ("not changed: {room}'s override.json is there and does not read\n"
                    "it keeps who the room was told to answer, its sites and the owner's standing words, and a change would write over them: "
                    "mend it, or move it away to start over, then ask again")
+# the doctor's line on such a file (doctor.py, `overrides`): a start says it in its log alone, and until someone asks for a change no one hears it
+OVERRIDE_DOCTOR = ("room {room}: its override.json is there and does not read, so what you set there by asking (people, sites, standing words, its model) "
+                   "does not hold; mend rooms/{room}/override.json in the state folder, or move it away to start over, then `systemctl --user restart yerkd`")
 # `yerk setup` (setup.py): check's line a part, ok or missing with the one step that fixes it, then three that never fail it
 SETUP_PARTS = {"private": "the private folder", "claude": "Claude Code", "node": "Node 22.13 or newer", "packages": "the web plug-in's packages",
                "engine": "the browser's engine", "on": "the browser in an owner room", "discord": "Discord", "upgrades": "self-upgrades", "bwrap": "bwrap"}

@@ -22,7 +22,7 @@ from . import addons, backup, cgroups, deploy, docs, emails, files, gates, hooks
 from . import shape as rule_shape                      # the check named "rule shape"; "layout" is the private folder's
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
-from .config import REPO, ROOM_KEYS, budgets, filled, flag, kept_json, load_toml, room_defaults, room_id, rooms, uncapped, write_private
+from .config import REPO, ROOM_KEYS, OverrideUnread, budgets, filled, flag, kept_json, load_toml, override_kept, room_defaults, room_id, rooms, uncapped, write_private
 from .context import NONE, TOPICAL, attachments_dir, carries, chars, layer_dir, moved as way_back, owed, session_start
 from .engine import SessionTable
 from .ledger import Ledger
@@ -508,6 +508,17 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
             return
         found.extend(f"{RED} " + words.BROWSER_FOLDER_DOCTOR.format(room=n) for n in logins.folded(private, persons))
 
+    def overrides() -> None:         # a room's own settings file that does not read: a start says it in the log alone (2026-12-26)
+        try:
+            names = list(rooms(private))
+        except (OSError, ValueError, SystemExit):              # rooms.toml unreadable: layout says why, once
+            return
+        for n in names:
+            try:
+                override_kept(state, n)
+            except OverrideUnread:
+                found.append(f"{ORANGE} " + words.OVERRIDE_DOCTOR.format(room=n))
+
     now_sizes: dict[str, int] = {}
 
     def growth() -> None:
@@ -644,7 +655,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
 
     for what, check in (("layout", layout), ("jobs", lambda: found.extend(job_review(private, state, now))),
                         ("workers' problems", lambda: found.extend(worker_problems(state, now))), ("classes", classes), ("tokens", tokens), ("index", index), ("hooks", hooked),
-                        ("modes", modes), ("secrets", leaks), ("browser files", browsers), ("disk", growth), ("workers' disk", plates), ("memory cap", high), ("rooms' memory", apart), ("backfill", backfill),
+                        ("modes", modes), ("secrets", leaks), ("browser files", browsers), ("rooms' own settings", overrides), ("disk", growth), ("workers' disk", plates), ("memory cap", high), ("rooms' memory", apart), ("backfill", backfill),
                         ("cites", cites), ("code", code), ("rule shape", ruleshape), ("lesson shape", lesson_shape), ("fit", fits), ("rooms' starts", starts),
                         ("moved in", moved), ("backup", backed), ("email name", from_line), ("location", feed),
                         ("timers", timers)):
