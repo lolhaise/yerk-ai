@@ -40,10 +40,11 @@ from . import cuts, hold, logins, memory, nolink, words
 from .walls import WALL, room_browser  # noqa: F401  (moved: walls.py)
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
-from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, TOLD_COST, audience, clamped_window, kept_json, owner_alone, room_settings, uncapped, write_private
+from .config import (EFFORTS, EXAMPLE_PRIVATE, OWNER_AUDIENCE, PACKAGE, TOLD_COST, audience, clamped_window, kept_json, owner_alone,
+                     room_settings, uncapped, write_private)
 from .context import layer_dir
 from .engine import CRASHED, Turn, answers, claude_bin, count_of, total_of
-from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
+from .gates import ALWAYS, EXTERNAL, GATE_FILES, RESTART_FILES, room_external
 from .jobrun import ENV_KEEP
 from .ledger import Ledger
 from .lifted.classify import FailureTable
@@ -557,6 +558,26 @@ except OSError:
 """
 
 
+# run from outside on an open unit that runs (Systemd.read_only_again): argv is its main process's number and the files. It enters that
+# process's user and mount namespaces, and there each file that is no mount of its own is made one, read-only (mount_setattr, call 442 on
+# every machine). Run as INIT is, and never as yerkd's own child: yerkd's unit has a user namespace too (PrivateTmp), and from in there
+# no other can be entered
+READ_ONLY = """import ctypes, os, sys
+libc, (pid, *files) = ctypes.CDLL(None, use_errno=True), sys.argv[1:]
+def did(got):
+    if got:
+        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+for space, kind in [(os.open(f"/proc/{pid}/ns/{n}", os.O_RDONLY), k) for n, k in (("user", 0x10000000), ("mnt", 0x20000))]:
+    did(libc.setns(space, kind))
+with open("/proc/self/mountinfo") as rows:
+    there = {row.split()[4] for row in rows}
+for f in (os.path.realpath(x) for x in files):
+    if f not in there and os.path.exists(f):
+        did(libc.mount(f.encode(), f.encode(), None, 0x1000, None))
+        did(libc.syscall(442, -100, f.encode(), 0, (ctypes.c_uint64 * 4)(1), 32))
+"""
+
+
 def init(argv: Sequence[str]) -> list[str]:
     """argv behind INIT, run by this interpreter, which a hidden worker's unit and a deploy's check already run."""
     return [sys.executable, "-I", "-S", "-c", INIT, *argv]
@@ -569,8 +590,9 @@ class Systemd:
     as its memory ceiling with no swap past it, and outlives a kill for memory (OOMPolicy=continue)."""
 
     def __init__(self, state: Path | None = None, hidden: Sequence[Path] = (), memory_max: str = MEMORY_MAX, home: str = "open",
-                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None, scratch: Path | None = None):
-        self.state, self.hidden, self.memory_max, self.scratch = state, tuple(hidden), memory_max, scratch
+                 reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None, scratch: Path | None = None,
+                 private: Path | None = None):
+        self.state, self.hidden, self.memory_max, self.scratch, self.private = state, tuple(hidden), memory_max, scratch, private
         self.home, self.reach, self.hold = home, reach or (lambda: ()), hold or (lambda: "")
 
     def hides(self, spec: dict[str, Any]) -> bool:
@@ -594,9 +616,9 @@ class Systemd:
         return {**env, "CLAUDE_CONFIG_DIR": str(folder / OWN_CONFIG), "XDG_CONFIG_HOME": str(conf), "UV_CACHE_DIR": str(cache)}
 
     def sandbox(self, folder: Path, env: dict[str, str]) -> list[str]:
-        """An open unit's view: the state folder read-only but for the worker's own folder and its account's config folder, its
-        gate files read-only inside it, and the install's secret, the private secrets/ (its own token alone bound back) and every
-        room's folder not there at all. A worker the home is hidden from gets `walled` instead."""
+        """An open unit's view: the state folder read-only but for the worker's own folder and its account's config folder, its gate files in
+        there and yerkd's start-up files (start_files) read-only, and the install's secret, the private secrets/ (its own token alone bound
+        back) and every room's folder not there at all. A worker the home is hidden from gets `walled` instead."""
         if self.state is None:
             return []
         if self.hides(spec := self._spec(folder)):
@@ -608,7 +630,7 @@ class Systemd:
             props += [f"ReadOnlyPaths={at.parent}", f"ReadWritePaths={at}"]
         # its own gate (the spec the hook reads on every call, the hook, its tools) stays as the daemon wrote it: each file
         # read-only inside the writable folder, so no tool, shell shape or program of the worker's rewrites, moves or removes it
-        props += [f"ReadOnlyPaths={folder / n}" for n in GATE_FILES if (folder / n).is_file()]
+        props += [f"ReadOnlyPaths={folder / n}" for n in GATE_FILES if (folder / n).is_file()] + self.start_files()
         rooms, token = self.state / "rooms", env.get("YERK_TOKEN_FILE", "")
         for p, back in self._fence(self._room(folder), token):
             if p != rooms and back:
@@ -627,6 +649,34 @@ class Systemd:
                 props.append(f"BindPaths=-{back}")
         props += [f'InaccessiblePaths="-{t}"' for t in twins()]       # all of the above again, under the disk's other name
         return [x for p in [*props, *self.shown(spec)] for x in ("-p", p)]
+
+    def start_files(self) -> list[str]:
+        """The files yerkd reads once, at its start (gates.RESTART_FILES in the private folder), read-only in an open unit to every program, the
+        ones that write by themselves too, which no gate reads. The rest of that folder stays writable, jobs.toml too, which `yerk schedule`
+        swaps in from a worker's shell. One swapped for a new file outside: read_only_again."""
+        if not (files := self._start_files()) or not (at := files[0].parent).is_dir() or self.state and at.is_relative_to(self.state.resolve()):
+            return []                                    # inside the state folder all of it is read-only already
+        for f in files if at != EXAMPLE_PRIVATE.resolve() else ():
+            if not f.exists():                           # not there yet: a file of no bytes reads as none, and one that is not there
+                with contextlib.suppress(OSError):       # cannot be mounted, so a program could make it
+                    f.touch(mode=0o600)
+        # the folder, and each above it this user could rename, is a mount of its own: renamed, it would take the files along and leave
+        # their names free for others. BindPaths, since systemd drops a ReadWritePaths under another as redundant
+        own = [d for d in (at, *at.parents) if d != d.parent and os.access(d.parent, os.W_OK)]
+        return [*(f"BindPaths={d}" for d in own), *(f"ReadOnlyPaths=-{f}" for f in files)]
+
+    def _start_files(self) -> list[Path]:
+        return [self.private.resolve() / n for n in RESTART_FILES] if self.private else []
+
+    def read_only_again(self, unit: str) -> None:
+        """start_files in an open unit that runs. A mount stands on a file and not on its name, so one swapped for a new file outside
+        (yerkd's own write, a person's editor: a rename) leaves the new one open in there. One that is read-only still is left as it is."""
+        if not (files := self._start_files()) or (pid := systemctl("show", f"{unit}.service", "-p", "MainPID", "--value").stdout.strip()) in ("", "0"):
+            return                                       # no private folder given, or the unit ended meanwhile
+        cmd = ["systemd-run", "--user", "--wait", "--pipe", "--quiet", "--collect", "--description", f"Yerk AI worker {unit.removeprefix(UNIT)}, start-up files",
+               sys.executable, "-I", "-S", "-c", READ_ONLY, pid, *map(str, files)]
+        if (p := subprocess.run(cmd, capture_output=True, text=True, timeout=60)).returncode:
+            raise OSError(f"systemd-run exited {p.returncode}: {p.stderr.strip()[-300:]}")
 
     def shown(self, spec: dict[str, Any]) -> list[str]:
         """[needs] hold's folder read-only, so a need worker's waiter (hold.py) reads the hold its writer replaces there, and the
@@ -662,6 +712,7 @@ class Systemd:
             props += [f"BindReadOnlyPaths={p}", *(f"BindPaths={p / '.git' / n}" for n in GIT_RW if (p / ".git" / n).exists()),
                       *([f"TemporaryFileSystem={p / '.git' / 'worktrees'}:mode=0700"] if (p / ".git" / "worktrees").is_dir() else [])]
         props += [f"ReadOnlyPaths={folder / n}" for n in (*GATE_FILES, MEMORY_TOKEN, ADDONS) if (folder / n).is_file()]
+        props += [f"ReadOnlyPaths=-{f}" for f in self._start_files()]     # not there, unless something binds that folder back
         props += [f"TemporaryFileSystem={g}:ro" if g.is_dir() else f"InaccessiblePaths={g}" for g in self._gitless(spec)]
         for p in (h for h in self.hidden if not any(h.is_relative_to(r) for r in roots)):
             mine = bool(token) and Path(token).is_relative_to(p)
@@ -1766,8 +1817,11 @@ class Workers:
         # (the daemon's: the install's secret, every room's folder, the private layer's secrets/); Systemd.sandbox;
         # and every unit gets [workers] memory_max as its memory ceiling; with [workers] home hidden, the home is not there
         # but what `reach` names (the daemon's: its repositories, the toolchains, the gate)
-        self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold, conf.scratch)
+        self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold, conf.scratch,
+                                                     Path(private) if private else None)
         self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external (room_gate)
+        # where yerkd's start-up files are, watched for one swapped for a new file while workers run (read_only_again)
+        self.kept_in = {Path(private).resolve()} if private and Path(private).is_dir() else set[Path]()
         self.key_file: Callable[[Path], bool] = lambda p: False      # is a path a key file (the daemon's, Yerkd.key_file): never a brief
         self.people_paths: dict[str, list[str]] = {}     # each room with people's own files, by its name: the daemon's (room_gate)
         self.watch: Watch | None = None
@@ -1793,6 +1847,8 @@ class Workers:
         self._spawn(self._pumper())
         try:
             self.watch = Watch(loop, self._changed)
+            for d in self.kept_in:
+                self.watch.add(d)
         except OSError as e:                             # no inotify: the minute backstop still completes them
             log.warning("workers: no file watch (%s); completion falls back to the reap pass", e)
 
@@ -1848,6 +1904,10 @@ class Workers:
         return t
 
     def _changed(self, d: Path, name: str) -> None:
+        if d in self.kept_in:                            # yerkd's own files: one of the three swapped, or anything else there
+            if name in RESTART_FILES:
+                self._spawn(self.read_only_again())
+            return
         if (row := self.live.get(d.name)) is None:
             return
         if d != Path(row["staging"]):                    # its ground: its report and its tasks go to its record, whose own watch
@@ -1892,6 +1952,16 @@ class Workers:
                 await asyncio.to_thread(carry, d)
             except Exception as e:
                 self._once(f"carry {wid}", "worker %s: its report and its tasks were not copied from its ground (%s: %s)", wid, type(e).__name__, e)
+
+    async def read_only_again(self) -> None:
+        """A start-up file was swapped for a new one: read-only again in each open worker's unit that runs (Systemd.read_only_again), within a
+        moment of the swap. A unit it fails in is one log line; the gate reads that worker's shell as ever."""
+        for row in [r for r in self.live.values() if not r.get("waiting")]:
+            if not self.launcher.hides(self.launcher._spec(Path(row["staging"]))):
+                try:
+                    await asyncio.to_thread(self.launcher.read_only_again, str(row["unit"]))
+                except (OSError, subprocess.SubprocessError) as e:
+                    log.warning("worker %s: yerkd's start-up files could not be made read-only again in its unit (%s)", row["id"], e)
 
     async def _card(self, row: dict[str, Any]) -> None:
         """A running worker's card shown again, what its ground took since in its record first; not one that ended meanwhile."""
@@ -2910,6 +2980,7 @@ class Workers:
                 await self.settle_at_start(row["id"], lost=not exited(d))
         for u in sorted((units or set()) - {r["unit"] for r in rows}):
             log.warning("workers: unit %s is not in the ledger; left alone", u)
+        self._spawn(self.read_only_again())              # a start-up file swapped while no yerkd looked
         on = await self.held()                           # one held before the restart: its card the same, the PC's
         for i, r in enumerate(sorted((r for r in self.live.values() if r.get("waiting")), key=lambda r: float(r.get("queued") or 0)), 1):
             r.update(line=i, held=on and not self.passes(r))
