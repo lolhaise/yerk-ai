@@ -11,7 +11,8 @@ quotes, in a heredoc body or as a word in a string is not a delete; lifted/shell
   own trash instead (moved), and any delete it reads that reaches that trash is denied (KEPT). A delete in any other
   shape is denied with the trash line for the model, and one outside the work folder with the way an owner room has
   (the delete tool); an owner room whose list drops delete-outside moves a plain one out there into the same trash, what
-  deletes.why names (Yerk AI's own, the home, a mounted disk) still denied;
+  deletes.why names (Yerk AI's own, the home, a mounted disk) still denied, and what stands on the workers' disk, which that
+  trash is not on (Yerkd.trash_refusal);
   a trash command that then fails is told to the room in one line;
 - restart: a write to a file yerkd reads at start (yerkd.toml, rooms.toml, accounts.toml) or a
   restart of yerkd is refused while the memory index rebuilds or a human turn is running, with one
@@ -282,7 +283,7 @@ def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = 
     for one Bash command: `cwd` is where it runs, `root` the room's work folder (default `cwd`) that a delete must stay under,
     `way` what the refusal of a delete outside it adds (an owner room's: the delete tool), `work_trash` a room's: its plain
     delete, and its own `trash`, moved into the work folder's trash (moved), never the trash command. `outside`, an owner room's
-    without the delete-outside rule: why one path out there never goes ("" when it may: deletes.why), asked of each before
+    without the delete-outside rule: why one path out there never goes ("" when it may: Yerkd.trash_refusal), asked of each before
     anything moves; a plain delete of those it lets go is moved into the same trash, and one in any other shape is refused."""
     parts = shell(command)
     whole = mask(shellguard.strip_heredocs(command))           # a redirect or a fork bomb spans separators
