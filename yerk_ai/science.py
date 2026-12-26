@@ -14,6 +14,8 @@ import subprocess
 from pathlib import Path
 from typing import Callable
 
+from .config import kept_json
+
 PINS = Path(__file__).with_name("science.txt")
 DIR, STAMP = "science", "yerk-science.json"
 UV = "uv"           # looked up on the daemon's PATH; the tests point it at nothing, so no test downloads a wheel
@@ -42,10 +44,7 @@ def said(python: str, run: Run) -> str:
 
 
 def ready(state: Path, python: str) -> bool:
-    try:
-        return bool(json.loads((folder(state) / STAMP).read_text()) == wanted(python))
-    except (OSError, ValueError):
-        return False
+    return bool(kept_json(folder(state) / STAMP) == wanted(python))
 
 
 def reads(state: Path) -> list[Path]:

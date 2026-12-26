@@ -45,10 +45,9 @@ def _stamp(f: Path) -> tuple[str, int, int] | None:
 
 
 def manifest(state: Path | None = None) -> dict[str, dict[str, Any]]:
-    """The core's abilities.toml, with each add-on installed under `state` by its own entry (addons.py). The last one read
-    is kept by each of those files' path, size and modification time, the add-ons installed among them, so a change, or
-    an add-on that comes or goes, is seen at the next message and an unchanged manifest is parsed once (cleanup F8-09:
-    every message parsed the 161 KB file). The entries are shared: read them, never write them."""
+    """The core's abilities.toml, with each add-on installed under `state` by its own entry (addons.py). The last one read is kept
+    by each of those files' path, size and modification time, so a change, or an add-on that comes or goes, is seen at the next
+    message and an unchanged manifest is parsed once. The entries are shared: read them, never write them."""
     core = table("abilities.toml")
     stamp = tuple(map(_stamp, [core, *(sorted((state / addons.DIR).glob(f"*/{addons.MANIFEST}")) if state else [])]))
     if (kept := _KEPT.get(stamp)) is None:        # the stamps first: a write during the read changes them for the next call
@@ -127,13 +126,9 @@ def absent(ab: dict[str, Any], s: Any) -> str:
 
 def state(name: str, ab: dict[str, Any], tab: dict[str, dict[str, Any]], s: Any, named: bool = True,
           told_cost: bool = True) -> tuple[str, str]:
-    """(mark, words): on; needs <provider>; runs on the free path (the ability that lifts it is off); known, not built
-    (described only, decision 26); an add-on (a `repo` or an `install`) installed, missing a part, or not installed, as the
-    install itself says (addons.missing). A key-tier one is on when every key its `keys` names is there (a|b: either),
-    each looked at, never read. A built one, no add-on, whose `programs` names one the daemon would not find says which
-    is not on this machine, after the key it lacks if it lacks one (absent). `named` false is the census's form, short
-    enough to group by: a program is not on this machine, unnamed, and one lacking its key too stays under its key. One on
-    its free path is on to a room not told what a call cost (`told_cost` false)."""
+    """(mark, words): on; needs <provider>; on the free path (the ability that lifts it is off); known, not built; an add-on (a `repo` or an `install`)
+    installed, missing a part or not installed (addons.missing). A key-tier one is on when every key its `keys` names is there (a|b: either), looked at,
+    never read. One whose program the daemon would not find says which (absent). `named` false: the census's form, short enough to group by."""
     if "repo" in ab or "install" in ab:                 # an add-on: the install says; "described" is for one with no repo
         if (st := getattr(s, "state", None)) is None or not (st / addons.DIR / name / addons.MANIFEST).is_file():
             return words.ability("available", name=name)
@@ -274,11 +269,9 @@ def _named(phrases: Any, low: str) -> bool:
 
 
 def met(texts: list[str], s: Any) -> dict[str, str] | None:
-    """What already meets a need a room is about to file (the need tool, before needs.file; need 202's lesson: a room filed a
-    build of what the box already did): the first built ability whose `asked_as` phrase the need's own words name (`texts`:
-    what was asked, what was needed), else the first lend that they name, as its kind, name and use (a built ability's
-    `what` on one line, its `yerk` command after it; a lend's `use`, its tool after it); None when none does. A described
-    ability is what the pipeline builds, so it meets nothing."""
+    """What already meets a need a room is about to file (the need tool, before needs.file): the first built ability whose `asked_as` phrase the
+    need's own words name (`texts`: what was asked, what was needed), else the first lend that they name, as its kind, name and use (`what` with its
+    `yerk` command, or a lend's `use` and its tool); None when none does. A described ability is what the pipeline builds: it meets nothing."""
     low = "\n".join(texts).lower()
     try:
         tab = manifest(getattr(s, "state", None))

@@ -570,11 +570,17 @@ def test_a_run_whose_prune_raises_never_says_ok(layer, monkeypatch):
 
 
 def test_backup_json_is_0600_from_the_moment_it_is_made(layer, monkeypatch):
-    """Made 0600 as it is opened, never made wide and tightened after: its mode read while its bytes are being written,
-    with no umask to hide behind."""
+    """Made 0600 as it is opened, never made wide and tightened after: its mode read the moment it is made, with no umask to
+    hide behind."""
     priv, state, _ = layer
-    modes, real = [], json.dump
-    monkeypatch.setattr(backup.json, "dump", lambda got, f: (modes.append(os.fstat(f.fileno()).st_mode & 0o777), real(got, f))[1])
+    modes, real = [], os.open
+
+    def opened(path, *a, **k):
+        fd = real(path, *a, **k)
+        if Path(path).name.startswith(".backup.json."):
+            modes.append(os.fstat(fd).st_mode & 0o777)
+        return fd
+    monkeypatch.setattr(os, "open", opened)
     old = os.umask(0)
     try:
         assert backup.main(priv, state) == 0

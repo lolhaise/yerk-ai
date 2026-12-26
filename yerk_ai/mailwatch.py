@@ -13,11 +13,10 @@ import contextlib
 import hashlib
 import imaplib
 import json
-import os
 import re
 import sqlite3
 import ssl
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime, timezone, tzinfo
 from email.errors import HeaderParseError
 from email.header import decode_header, make_header
@@ -29,7 +28,7 @@ from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
 from . import emails
-from .config import load_toml
+from .config import load_toml, write_private
 from .ledger import Ledger
 
 IMAP = imaplib.IMAP4_SSL     # the way in to Gmail; the tests put a stand-in here
@@ -121,18 +120,16 @@ def judge(h: Message, sent: dict[str, Any], rules: list[tuple[str, str]], answer
     return next((i for i in ids if i in sent), "") if answers else "", rule, auto
 
 
-def read(g: dict[str, Any], pw: str, kept: dict[str, list[int]], look: float, judged: Callable[..., Any]) -> tuple[list[Mail], dict[str, list[int]]]:
-    """One connection: the login, LIST, INBOX and the spam box (its \\Junk flag) each opened read only, and the arrival and headers
-    of each mail above the highest UID `kept` for the box, or arrived since `look` with none kept or a new UIDVALIDITY, each
-    `judged` (its headers, its box's UIDVALIDITY and UID). (the mail a rule matched, each box's UIDVALIDITY and highest UID
-    read); Refused or Down when it could not."""
+@contextlib.contextmanager
+def mailbox(imap: Callable[..., imaplib.IMAP4_SSL], g: dict[str, Any], pw: str) -> Iterator[tuple[imaplib.IMAP4_SSL, str]]:
+    """One connection to the box `g` names, logged in and logged out after: it, and the spam box's name (its \\Junk flag, "" for
+    none). Refused when the login is; Down when it cannot be reached or a step inside fails, the server's own words never said."""
     try:
-        c = IMAP(str(g.get("host", "imap.gmail.com")), 993, ssl_context=ssl.create_default_context(), timeout=WAIT)
+        c = imap(str(g.get("host") or "imap.gmail.com"), 993, ssl_context=ssl.create_default_context(), timeout=WAIT)
     except TimeoutError:
         raise Down("time") from None
     except OSError:
         raise Down("away") from None
-    found, boxes, parser = [], {}, BytesHeaderParser()
     try:
         try:
             c.login(str(g["user"]), pw)
@@ -143,7 +140,24 @@ def read(g: dict[str, Any], pw: str, kept: dict[str, list[int]], look: float, ju
         if (r := c.list())[0] != "OK":
             raise Down("step")
         flagged = [m for b in r[1] if isinstance(b, bytes) and (m := re.match(rb"\(([^)]*)\) \S+ (.+)", b))]
-        spam = next((m.group(2).decode() for m in flagged if b"\\Junk" in m.group(1).split()), "")
+        yield c, next((m.group(2).decode() for m in flagged if b"\\Junk" in m.group(1).split()), "")
+    except (Down, Refused):
+        raise
+    except TimeoutError:
+        raise Down("time") from None
+    except Exception:            # imaplib's errors, a line that dropped, an answer it cannot read: its text is never said
+        raise Down("step") from None
+    finally:
+        with contextlib.suppress(Exception):
+            c.logout()
+
+
+def read(g: dict[str, Any], pw: str, kept: dict[str, list[int]], look: float, judged: Callable[..., Any]) -> tuple[list[Mail], dict[str, list[int]]]:
+    """One connection: INBOX and the spam box (its \\Junk flag) each opened read only, and the arrival and headers of each mail above the
+    highest UID `kept` for the box, or arrived since `look` with none kept or a new UIDVALIDITY, each `judged` (its headers, its box's
+    UIDVALIDITY and UID). The mail a rule matched and each box's UIDVALIDITY and highest UID read; Refused or Down when it could not."""
+    found, boxes, parser = [], {}, BytesHeaderParser()
+    with mailbox(IMAP, g, pw) as (c, spam):
         for box, name in (("INBOX", "INBOX"), ("Spam", spam)):
             if not name:
                 continue
@@ -166,15 +180,6 @@ def read(g: dict[str, Any], pw: str, kept: dict[str, list[int]], look: float, ju
                     if (u := UID.search(near)) and (not new or t >= look):      # a box read by SINCE: the last two days alone
                         found.append(judged(parser.parsebytes(d[1]), t, box, v, int(u.group(1))))
             boxes[box] = [v, max([high, *uids, nxt - 1])]
-    except (Down, Refused):
-        raise
-    except TimeoutError:
-        raise Down("time") from None
-    except Exception:            # imaplib's errors, a line that dropped, an answer it cannot read: its text is never said
-        raise Down("step") from None
-    finally:
-        with contextlib.suppress(Exception):
-            c.logout()
     return [m for m in found if m], boxes
 
 
@@ -203,16 +208,6 @@ def load(folder: Path) -> tuple[dict[str, Any], str]:
             and all(isinstance(b, list) and len(b) == 2 and all(type(x) is int for x in b) for b in k["boxes"].values())):
         return k, ""
     return blank(), f"mail-watch: {STATE} in the watch's folder is not one it wrote, so this run reads as a first run\n"
-
-
-def save(folder: Path, k: dict[str, Any]) -> None:
-    """The watch's memory written whole, 0600: a temp file beside it, then the rename."""
-    tmp = folder / f".{STATE}.tmp"
-    with contextlib.suppress(FileNotFoundError):
-        tmp.unlink()
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as f:
-        json.dump(k, f)
-    os.replace(tmp, folder / STATE)
 
 
 def day(t: float, tz: tzinfo | None, hour: bool = False) -> str:
@@ -275,7 +270,7 @@ def run(args: list[str], priv: Path, state: Path, room: str, env: Mapping[str, s
         if w["show"]:
             return 4, "", f"mail-watch: {DOWN[e.args[0]]}, so no mail was read\n"
         with contextlib.suppress(OSError):                 # nothing marked read or told: the count of such runs alone
-            save(Path(folder), {**k, "fails": (fails := k["fails"] + 1)})
+            write_private(Path(folder) / STATE, json.dumps({**k, "fails": (fails := k["fails"] + 1)}))
         return 4 if fails >= FAILS else 0, "", said + (f"mail-watch: {DOWN[e.args[0]]}, so no mail was read: {fails} such run(s) "
                                                        "in a row, and the third is an alert\n")
     told, new, quiet = set(k["told"]), list[Mail](), list[Mail]()
@@ -285,7 +280,8 @@ def run(args: list[str], priv: Path, state: Path, room: str, env: Mapping[str, s
             (new if m.answers or w["show"] or k["rules"] == rules else quiet).append(m)
     try:
         if not w["show"]:
-            save(Path(folder), {"rules": rules, "boxes": boxes, "told": (k["told"] + [m.key for m in new + quiet])[-KEEP:], "fails": 0})
+            write_private(Path(folder) / STATE, json.dumps(
+                {"rules": rules, "boxes": boxes, "told": (k["told"] + [m.key for m in new + quiet])[-KEEP:], "fails": 0}))
     except OSError:
         return 1, "", said + f"mail-watch: {STATE} could not be written in the watch's folder, so nothing is told this run\n"
     if not new:

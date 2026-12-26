@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from . import deletes, emails, hidden, texts, words
+from .config import kept_json
 from .ledger import Ledger
 
 log = logging.getLogger("yerk.cuts")
@@ -75,10 +76,7 @@ def told(r: dict[str, Any], gates: list[dict[str, Any]]) -> bool:
 
 def its_own(w: dict[str, Any]) -> bool:
     """A worker the room started, never one the needs pipeline started in it (its worker.json names the need)."""
-    try:
-        return "need" not in json.loads((Path(str(w["staging"])) / "worker.json").read_text())
-    except (OSError, ValueError, TypeError):
-        return True
+    return "need" not in kept_json(Path(str(w["staging"])) / "worker.json")
 
 
 def line(room: str, did: dict[str, list[dict[str, Any]]], files: list[dict[str, Any]], ago: float) -> str:
@@ -95,10 +93,9 @@ def line(room: str, did: dict[str, list[dict[str, Any]]], files: list[dict[str, 
 
 
 def of(ledger: Ledger, room: str, turn: str, plain: str, sent: list[dict[str, Any]]) -> tuple[tuple[str, str, str], ...]:
-    """The line a message goes with when a planned stop cut the reply to it in turn `turn` (Inbound.cut): words.REPLY_CUT, from what
-    the ledger has of that turn alone (line), `plain` (the line every other session gets) and the session it is for; () when no
-    stop's row says which session that was, or the line cannot be built: the message goes with `plain`, never lost. `sent`: the
-    files already in the room for the message (Ledger.files_sent_for)."""
+    """The line a message goes with when a planned stop cut the reply to it in turn `turn` (Inbound.cut): words.REPLY_CUT, from what the ledger has
+    of that turn alone (line), `plain` (the line every other session gets) and the session it is for; () when no stop's row says which session that
+    was, or the line cannot be built: the message goes with `plain`, never lost. `sent`: the files already in the room for it."""
     try:
         if not (was := ledger.cut_of(turn)):
             return ()

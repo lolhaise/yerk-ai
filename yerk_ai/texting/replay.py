@@ -34,7 +34,6 @@ NAMED = re.compile(r"\d{4}-\d{2}-\d{2}")       # a day anywhere in a file's name
 OLD = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) (.+?) IN:")
 BURST = 120.0               # seconds from a burst's first text to its last
 OLD_BEFORE = 900.0          # an old agent's OUT counts from this long before the owner's line up to its own minute
-SCORES = ("agree", "more", "less", "asks", "tapback", "auto", "open")
 
 
 @dataclass
@@ -152,7 +151,7 @@ def mark(lines: list[Line], log: list[tuple[datetime, str, set[str]]], first: st
 
 
 def score(c: Cut, decision: str, parts: list[str]) -> str:
-    """One word a cut (SCORES): what the decision would have done beside what went."""
+    """One word a cut (agree, more, less, asks, tapback, auto or open): what the decision would have done beside what went."""
     if decision == "react":
         return "tapback"
     if decision == "held" and not parts:
@@ -171,13 +170,9 @@ def located(name: str, cites: tuple[tuple[Path, str], ...], root: Path) -> Path:
 
 
 def as_of(hits: list[dict[str, Any]], at: datetime, where: Callable[[str], Path], imports: Path) -> tuple[list[dict[str, Any]], int]:
-    """J31: the hits a cut may see, and how many lines were taken out. A hit from a file under the texts import folder is
-    kept only when every line of its text but a gap mark is a message line that begins with its own minute, before the
-    cut's (a snippet's lines are picked, not a span, and a long one is cut around its match). Of the other files, a log
-    named for its day is as of that day and any other file as of its last change: a hit goes whole when its file's name
-    holds a date on or after the cut's day, when its file is no dated log and changed at or after the cut (a people or facts
-    file kept up to date, a picture's text filed since: each can hold what was sent next), when it holds a message line at
-    or after the cut, and when its cite names no file on disk. A hit with no file in its cite leaves the whole part out."""
+    """The hits a cut may see, and how many lines were taken out. A hit under the texts import folder is kept only when every line of its text but a
+    gap mark is a message line from before the cut's minute; any other goes whole when its file's name holds a date on or after the cut's day, when
+    it is no dated log and changed since the cut, when it holds a message line from then on, or when its cite names no file on disk."""
     if any(not str(h.get("cite") or "").rpartition(":")[0] for h in hits):
         return [], sum(len(str(h.get("text") or "").splitlines()) or 1 for h in hits)
     kept, dropped, cut = [], 0, f"{at:%Y-%m-%d %H:%M}"
@@ -217,10 +212,9 @@ def rows(c: Cut, later: list[Line] | None = None) -> list[dict[str, Any]]:
 async def decide(conf: dict[str, Any], file: Path, scratch: Path, report: str, todo: list[tuple[Cut, str]],
                  search: Callable[[str], list[dict[str, Any]]], where: Callable[[str], Path], imports: Path, accounts: list[Account],
                  failures: FailureTable, add: Callable[[dict[str, Any]], None], model: str = "", claude: str = "") -> int:
-    """Each cut (with the handle its thread was found by) one `deciding` row of a scratch ledger in `scratch`, decided by
-    the live writer with no tool and, a reply or a tapback, checked by the live check; at most `parallel` cuts at once,
-    cooldowns in memory only. Each cut's line goes to `add` as it ends; a cut that raises is written with its `error` (the
-    exception's name and first line, never a text) and the run goes on. How many cuts raised."""
+    """Each cut (with the handle its thread was found by) one `deciding` row of a scratch ledger in `scratch`, decided by the live writer with
+    no tool and, a reply or a tapback, checked by the live check; at most `parallel` cuts at once, cooldowns in memory only. Each cut's line
+    goes to `add` as it ends; one that raises is written with its `error` (never a text) and the run goes on. How many cuts raised."""
     led = Ledger(scratch / "ledger.sqlite")
 
     async def thread(key: str, limit: int) -> list[dict[str, Any]]:
@@ -321,12 +315,9 @@ def after(c: Cut, until: float) -> list[Line]:
 
 
 def sending(conf: dict[str, Any], file: Path, led: Ledger, todo: list[tuple[Cut, str]]) -> list[dict[str, Any]]:
-    """--sender, no model call: each cut as if a checked reply were released when the burst closed, armed by the live
-    `Sender.arm` as of that minute once a WHEN (J36 to J38: the owner's first shot, the sheet's bucket, quiet hours and the morning
-    draw are the live rule's), then the thread as it stood at each send time read by the live `Sender.recheck` (J39), a
-    line of that minute counting as before it. An old agent's line is ledgered `auto`, as the live claim marks texting's
-    own (J42), so the check never reads it as the owner's answer. Every arm comes first, each person's cuts in the thread's order,
-    so no line after a burst is in the scratch ledger when it is armed."""
+    """--sender, no model call: each cut as if a checked reply were released when the burst closed, armed by the live `Sender.arm` as of that
+    minute once a WHEN, then the thread as it stood at each send time read by the live `Sender.recheck`, a line of that minute counting as
+    before it. An old agent's line is ledgered `auto`, as the live claim marks texting's own, so the check never reads it as the owner's."""
     async def unread(key: str, limit: int) -> list[dict[str, Any]]:      # never called: arm and recheck are given the rows
         return []
     s, who, out = Pinned({**conf, "mode": "dry"}, file, led, unread, None, clock=lambda: CUT.get().at.timestamp()), load(file), []
@@ -335,6 +326,7 @@ def sending(conf: dict[str, Any], file: Path, led: Ledger, todo: list[tuple[Cut,
     def put(c: Cut, x: Line) -> None:
         led.inbound_add(f"{c.key}:{x.n}", "texting", f"imessage:{c.key}", c.key if x.side == "them" else x.side, len(x.text),
                         created=x.at.timestamp())
+    # every arm comes first, so no line after a burst is in the scratch ledger when it is armed
     for c, handle in sorted(todo, key=lambda t: (t[0].key, t[0].end)):
         CUT.set(c)
         for x in c.before + c.burst:

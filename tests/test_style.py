@@ -172,7 +172,6 @@ def test_every_notice_is_state_first_plain_and_phone_width():
                                                            job=words.line("send the example person to an example store for the example thing",
                                                                           words.PHONE - 2), room="example-room", cap=11886,   # the longest topic line
                                                            where=words.line(words.TOPIC_WHERE[1].format(rooms="example-room, example-quiet, family-room"))),
-                f"{words.DONE} " + words.TOPICS_MOVED.format(n=3, s="s"),
                 f"{words.WORKING} " + words.PART_CUT.format(part="pinned_memory", room="example-room-long", cap=14000, n=1400, s="s")]
     refusals = ["Fast mode unavailable: Fast mode requires usage credits · /usage-credits to turn them on",   # PROBES 2026-11-11
                 "Fast mode unavailable: Fast mode is not available in the Agent SDK", "Fast mode disabled · Out of usage credits", ""]
@@ -223,7 +222,7 @@ def phrases() -> list[str]:
     and not the bare name of an internal state (a ledger's "did not start" is not room text)."""
     out = [t for _, t in words.OUTCOME.values()] + [t for _, t in words.ABILITY.values()] + list(words.WHY.values())
     out += [words.REPORT_SAVED, words.NO_REPORT, words.NOT_SENT, words.NOT_SENT_AGAIN, words.NOT_FETCHED,
-            words.NOT_RUN_AGAIN, words.SENT_AGAIN, words.NOT_ANSWERED, words.GONE, words.STRAY, *words.BACKUP,
+            words.NOT_RUN_AGAIN, words.SENT_AGAIN, words.NOT_ANSWERED, words.GONE, *words.BACKUP,
             words.MOVED, words.MOVED_ON, words.OUT_OF, words.COMPACTING, *words.FILE_WHY.values(), words.NEXT_REPLY, words.OWNER_ONLY,
             words.NOT_LISTED, words.NOT_A_LEVEL, words.BACK_ON, words.ON, words.NOT_AN_ACCOUNT, words.CARRIED, words.RECAPPED,
             words.NONE_RUNNING, words.NOT_RUNNING, words.NOT_ANSWERING, words.NO_JOB_DUE, words.NO_TIMERS, words.NO_BACKUP]

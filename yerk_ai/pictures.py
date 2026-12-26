@@ -1,23 +1,11 @@
-"""Makes a picture sent to a room findable later, the way its uploads and recordings are, and lets a room zoom in on part of one. The room reads
-it in the turn it arrives (Read on an image is vision, so its content is in context at no extra cost) and files what it read with the `seen` tool:
-NAME.seen.txt beside the picture in <inbox>/<message id>/, its first line the header this module writes (room, message id, the local time it was
-saved, its name), then every word on the picture verbatim in reading order, then one or two lines of what it shows. A password, a passphrase, a
-key or a token the picture shows is written [left out] in its place, never its value (words.SEEN_LEFT_OUT, the tool's description and the
-backfill's rule alike), and the daemon refuses a line that holds one by its shape (doctor.SECRETS) or a saved password or card number (doctor.kept),
-so no note keeps it. The index takes it as an inbox text kind (memindex.SEEN), in its room's class (memory.INBOXES: an owner room's private, a
-person room's its own); recall and read_memory show its lines behind memory.SEEN_MARK, never as anyone's words. The backfill is an owner room's
-only.
-`yerk pictures backfill ROOM` files the pictures sent before this: a Yerk worker per BATCH pictures on the room's own account
-and model unless the command names others (RUNS_ON), one at a time, one line to the machine room per batch; with `--root FOLDER`, the pictures under a folder the room lists in
-rooms.toml (`read` or `also`), each sidecar beside its picture, indexed under that root as its other files are.
-`zoom` (the tool): Read shows a room a picture at most EDGE pixels on its long side, so the small print on a bigger one is
-lost; a part of it, as fractions of its width and height, is cut out and scaled by ffmpeg to EDGE on its long side (lanczos,
-enlarged MOST_UP times at most) and written as a PNG under the room's work/ZOOM/, which no scan of the pictures sent reads
-and the scratch sweep takes. size() reads a picture's width and height off its header, never a decode.
-`lend` (the `picture` tool): a picture made from words, or one of a room's edited, by the box's own image tool, OpenClaw's
-`infer image generate|edit` on the providers and keys it holds, run by the daemon and never in a room's shell; Yerk adds no
-image code and no key of its own.
-"""
+"""Makes a picture sent to a room findable later, the way its uploads and recordings are, and lets a room zoom in on part of one.
+
+- The room files what it read on a picture with the `seen` tool: NAME.seen.txt beside it, a header this module writes, every word on the picture
+  verbatim, then what it shows. A password, a passphrase, a key or a token it shows is written [left out] in its place, never its value, and the
+  daemon refuses a line that holds one (doctor.SECRETS, doctor.kept). Recall shows its lines behind memory.SEEN_MARK, never as anyone's words.
+- `yerk pictures backfill ROOM` files the pictures sent before this, an owner room's only: a worker per BATCH pictures, one at a time.
+- `zoom`: Read shows a room a picture at most EDGE pixels on its long side, so a part of a bigger one is cut out and scaled by ffmpeg into work/ZOOM/.
+- `lend` (the `picture` tool): a picture made from words, or one of a room's edited, by the box's own image tool, never in a room's shell."""
 from __future__ import annotations
 
 import contextlib
@@ -25,7 +13,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import stat
 import struct
 import subprocess
@@ -34,7 +21,7 @@ from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any, BinaryIO, Callable
 
-from . import nolink, words
+from . import nolink, programs, words
 from .config import write_private
 from .context import attachments_dir
 from .memindex import SEEN, SEEN_HEAD, SKIP_DIRS
@@ -124,13 +111,9 @@ def quarter(app1: bytes) -> bool:
 
 def zoom(picture: Path, box: tuple[float, float, float, float], into: Path, root: Path | None = None,
          source: nolink.Folder | None = None) -> dict[str, Any]:
-    """The `zoom` tool's call, blocking (the daemon runs it off the loop): the box, fractions of the picture's width and
-    height, cut out by ffmpeg and scaled so its long side is EDGE (enlarged MOST_UP times at most), saved in `into` as
-    STEM.zoom-N.png, N one past this picture's last zoom there; a picture whose header gives no size (a HEIC) is made a
-    whole PNG first, so the box is in pixels ffmpeg itself counts. `root`, the room's own folder `into` is below: `into`
-    made and held from there (nolink), so ffmpeg writes in the folder opened, a link on the way refused. The picture is
-    opened once O_NOFOLLOW through its folder held (`source`, the daemon's; else at its name by path) and read through that open
-    file, its header and ffmpeg's input alike (nolink.given, nolink.reading), never by its name."""
+    """The `zoom` tool's call, blocking: the box, fractions of the picture's width and height, cut out by ffmpeg and scaled so its long side
+    is EDGE, saved in `into` as STEM.zoom-N.png; a picture whose header gives no size (a HEIC) is made a whole PNG first. `root`: the room's
+    own folder, from which `into` is made and held. The picture is opened once, through its folder held (`source`), never by its name."""
     x0, y0, x1, y1 = box
     why = ("outside" if not all(0 <= v <= 1 for v in box) else "inverted" if x1 < x0 or y1 < y0 else
            "empty" if x1 == x0 or y1 == y0 else "")
@@ -184,12 +167,9 @@ def ffmpeg(exe: str, src: Path, fit: str, out: Path) -> str:
 
 
 def lend(prompt: str, model: str, own: Path, into: nolink.Folder, source: nolink.Folder | None = None, name: str = "") -> dict[str, Any]:
-    """The `picture` tool's call, blocking (the daemon runs it off the loop): `openclaw infer image generate`, or `edit` of
-    `name` in the held folder `source`, with `--json`, in a scratch folder of its own in the room's own folder `own` (no shell
-    of the room writes there), its `--output` a new name there; an edit's picture read O_NOFOLLOW through its held folder
-    and copied in first, so the tool never reads a link of the room's. The picture its envelope names there is made new in
-    the held `into` (Folder.take). Its run is stopped past SECONDS, its whole process group with it. {ok, how, model
-    (provider/model as it ran), name, size, usd (None: no price stated), error}."""
+    """The `picture` tool's call, blocking: `openclaw infer image generate`, or `edit` of `name` in the held folder `source`, in a
+    scratch folder of its own in the room's own folder `own`, which no shell of the room writes. The picture its envelope names
+    there is made new in the held `into`. {ok, how, model (as it ran), name, size, usd (None: no price stated), error}."""
     how = "edit" if source else "generate"
     got: dict[str, Any] = {"ok": False, "how": how, "model": model, "name": "", "size": 0, "usd": None, "error": ""}
     with nolink.scratch(own, ".picture-") as t:
@@ -201,26 +181,20 @@ def lend(prompt: str, model: str, own: Path, into: nolink.Folder, source: nolink
                 data = f.read(EDIT_MOST + 1)
             if len(data) > EDIT_MOST:
                 return got | {"error": words.PICTURE_BIG.format(name=name, most=EDIT_MOST >> 20)}
-            argv += ["--file", str(t.write(name, data))]
+            argv += ["--file", str(t.write(name, data))]  # copied in first, so the tool never reads a link of the room's
         out = f"picture-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{os.urandom(3).hex()}.png"
         argv += ["--output", str(t.real / out), "--json"]
         try:
-            p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                 cwd=t.real, start_new_session=True)
+            p = programs.run(argv, SECONDS, text=True, cwd=t.real)
         except OSError:
             return got | {"error": words.PICTURE_NO_TOOL.format(program=Path(argv[0]).name)}
-        try:
-            said, err = p.communicate(timeout=SECONDS)
         except subprocess.TimeoutExpired:
-            with contextlib.suppress(OSError):
-                os.killpg(p.pid, signal.SIGKILL)
-            p.communicate()
             return got | {"error": words.PICTURE_SLOW.format(seconds=round(SECONDS))}
-        env = envelope(said)
+        env = envelope(p.stdout)
         ran = str(env.get("model") or "")                 # provider/model as it ran, its provider named once
         got["model"] = ran if "/" in ran else "/".join(x for x in (str(env.get("provider") or ""), ran) if x) or model
         if p.returncode or env.get("ok") is not True:
-            return got | {"error": failed(env, err, p.returncode)}
+            return got | {"error": failed(env, p.stderr, p.returncode)}
         got["usd"] = price(env)
         for o in env.get("outputs") or []:
             at = Path(str(o.get("path") or "")) if isinstance(o, dict) else Path()
@@ -312,10 +286,9 @@ def pending(inbox: Path, root: bool = False, want: Callable[[Path], bool] | None
 
 
 def root_of(private: Path, state: Path, room: str, conf: dict[str, Any], folder: str) -> Path | None:
-    """`--root FOLDER`: the folder, resolved, when the room lists it in rooms.toml (`read` from its work folder, `also` from
-    the private layer, as the daemon resolves each) and it holds none of Yerk's own folders nor sits in one; else None. The
-    one folder in the private layer it takes is the room's own <layer>/NAME-attachments listed in its `also`: the files
-    `yerk room add` saved, nothing of Yerk's (never in the state, which a worker reads only)."""
+    """`--root FOLDER`: the folder, resolved, when the room lists it in rooms.toml (`read` from its work folder, `also` from the
+    private layer) and it holds none of Yerk's own folders nor sits in one; else None. The one folder in the private layer it
+    takes is the room's own <layer>/NAME-attachments listed in its `also`: the files `yerk room add` saved."""
     p, work = Path(folder).expanduser().resolve(), state / "rooms" / room / "work"
     also = [(private / Path(str(x)).expanduser()).resolve() for x in conf.get("also") or []]
     listed = [(work / Path(str(x)).expanduser()).resolve() for x in conf.get("read") or []] + also

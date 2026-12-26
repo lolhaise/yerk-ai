@@ -146,9 +146,8 @@ def record(folder: Path, sha: str) -> dict[str, Any] | str:
 
 def runs(log: Path, tree: Path, repo: str) -> list[dict[str, Any]]:
     """The box's GitHub sync's runs of Yerk's repository from its own log ([needs] sync_log: a JSON object a line, one a
-    repository a run, appended), oldest first, read from the file's newest TAIL bytes: a line whose path is the checkout
-    `tree` or whose name is the repository's; a line the read cut, or one that is no JSON object, is skipped. OSError
-    when the file cannot be read."""
+    repository a run), oldest first, read from the file's newest TAIL bytes: a line whose path is the checkout `tree` or whose
+    name is the repository's; one the read cut, or that is no JSON object, is skipped. OSError when the file cannot be read."""
     with log.open("rb") as f:
         start = max(0, f.seek(0, 2) - TAIL)
         f.seek(start)
@@ -190,13 +189,9 @@ def committed(tree: Path, branch: str) -> float:
 
 
 def synced(log: Path, tree: Path, repo: str, branch: str, now: float) -> dict[str, Any] | str:
-    """What the box's GitHub sync last did with `branch` while Yerk's checkout holds commits of it GitHub lacks, from the
-    sync's own log (runs): when its newest run of the repository was (`last_run`); the `state`, the first that holds of:
-    no run since the branch's head was committed here, what that run did with the branch when it names it (held back,
-    diverged, pushed), that run failed, or the branch named nowhere in it; a failed run's own words, or a diverged one's
-    when they name the branch (`said`); and while the newest run naming the branch held it, the commit held, the gate's
-    classes (never what it found) and since when the runs have held it, a run that names it nowhere breaking nothing
-    (`held`). Words when the log cannot be read or has no run of the repository."""
+    """What the box's GitHub sync last did with `branch` while Yerk's checkout holds commits of it GitHub lacks, from its own log (runs): `last_run`;
+    `state`, the first that holds of no run since the branch's head was committed, what that run did with it, that run failed, the branch named nowhere;
+    `said`, a failed run's own words; `held`: the commit, the gate's classes (never what it found) and since when. Words when the log cannot be read."""
     try:
         got = runs(log, tree, repo) if log.is_file() else None
     except OSError:
@@ -244,10 +239,9 @@ def row(repo: str, p: dict[str, Any], tok: str, now: float, ci: Path | None = No
 
 def look(tree: Path, repo: str, asked: str, tok: str, now: float | None = None, ci: Path | None = None,
          sync: Path | None = None) -> dict[str, Any]:
-    """The `github_state` tool: pull request N (`asked` 12, #12, PR 12 or its address) or a branch by name in `repo` as GitHub
-    has it now, the branch against Yerk's checkout `tree` (here), with the branch's pull requests, newest first, a red head
-    read in the box CI's records in `ci` too, and commits GitHub lacks read in the box sync's log `sync` (ahead); the token
-    that does not reach the repository, a pull request that is not there and GitHub not answering, each in words."""
+    """The `github_state` tool: pull request N (`asked` 12, #12, PR 12 or its address) or a branch by name in `repo` as GitHub has it
+    now, against Yerk's checkout `tree` (here), with its pull requests, newest first, a red head read in the box CI's records in `ci`
+    too, and commits GitHub lacks in the box sync's log `sync` (ahead); what cannot be reached or is not there, in words."""
     now, asked = time.time() if now is None else now, asked.strip()
     if not repo:
         return {"ok": False, "error": words.GITHUB_NO_REPO}

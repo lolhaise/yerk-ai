@@ -1,18 +1,13 @@
 """Search by meaning beside the keyword search, so a room's memory search finds a note that says the same thing in other words.
 
-yerk-index turns every chunk into a vector once, from an outside provider, and stores it next to
-the chunk's hash: a chunk whose text did not change is never embedded again, a touch embeds
-nothing, an appended line embeds one chunk. The vectors live in the index file (table `vectors`,
-keyed by the chunk hash, so a rebuild copies them and never pays twice) and in this process's
-memory as one float16 matrix. A local HTTP endpoint answers a query with the nearest chunks; the
-daemon's recall fuses that rank with the keyword rank (DESIGN 5; decisions 10 and 23).
+yerk-index turns every chunk into a vector once, from an outside provider, and stores it next to the chunk's hash: a chunk whose text did not change
+is never embedded again, an appended line embeds one chunk. The vectors live in the index file (table `vectors`, keyed by the chunk hash, so a rebuild
+copies them and never pays twice) and in this process's memory as one float16 matrix. A local HTTP endpoint answers a query with the nearest chunks;
+the daemon's recall fuses that rank with the keyword rank (DESIGN 5).
 
-The key is a path in the private layer (`[memory] embeddings_key`, default secrets/openai.key),
-read by this process alone when a request needs it, never logged, printed or kept in a report.
-Without it nothing here runs and recall is keywords only, exactly as before. A provider error or
-timeout is told apart from a failure of the index itself: the query answers keywords only and the
-reason is logged.
-"""
+The key is a path in the private layer (`[memory] embeddings_key`, default secrets/openai.key), read by this process alone when a request needs it,
+never logged, printed or kept in a report. Without it recall is keywords only. A provider error or timeout is told apart from a failure of the index
+itself: the query answers keywords only and the reason is logged."""
 from __future__ import annotations
 
 import base64
@@ -234,13 +229,12 @@ def rss_kb() -> int:
 
 
 class Server:
-    """The meaning-search endpoint of yerk-index, local only. POST /search {"query", "pool", "near"} answers
-    the nearest chunks (rows as the keyword search returns them, plus the cosine as `score`, and with
-    `near: true` the matched line as `near`, which a daemon that does not ask never receives), or
-    `ok: false` with a status told apart by kind: no-key, provider-timeout, provider-error, empty.
-    GET /status answers the counts. Each request runs on its own thread with its own read-only
-    connection, so a scan never waits on the writer. With a `token` a request without it in INDEX_HEADER is refused (401, nothing
-    searched): index.json, 0600, names it beside the port, so whoever may read that file may ask, and no other local process."""
+    """The meaning-search endpoint of yerk-index, local only. POST /search {"query", "pool", "near"} answers the nearest chunks
+    (rows as the keyword search returns them, plus the cosine as `score`, and with `near: true` the matched line as `near`), or
+    `ok: false` with a status told apart by kind: no-key, provider-timeout, provider-error, empty. GET /status answers the counts.
+    Each request runs on its own thread with its own read-only connection, so a scan never waits on the writer. With a `token` a
+    request without it in INDEX_HEADER is refused (401, nothing searched): index.json, 0600, names it beside the port, so whoever
+    may read that file may ask, and no other local process."""
 
     def __init__(self, store: Vectors, embedder: Embedder, db: Path, live: Any, token: str = ""):
         self.store, self.embedder, self.db, self.live, self.token = store, embedder, db, live, token
@@ -403,10 +397,9 @@ class Backfill:
         return list(dict.fromkeys(batch))
 
     def step(self) -> int:
-        """One batch: its texts from the index, one request of at most `cap` bytes (the rest goes back to the front of
-        the queue), one transaction. Chunks already embedded (a hash queued twice) are skipped. A 400 that names the
-        request size halves `cap` and puts the batch back, so the next request is smaller and never the same one (F2,
-        2026-10-21). Returns the number embedded."""
+        """One batch: its texts from the index, one request of at most `cap` bytes (the rest goes back to the front of the queue),
+        one transaction. Chunks already embedded (a hash queued twice) are skipped. A 400 that names the request size halves `cap`
+        and puts the batch back, so the next request is smaller and never the same one. Returns the number embedded."""
         conn = self._conn()
         if not (shas := self.take(conn)):
             return 0

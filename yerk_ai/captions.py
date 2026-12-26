@@ -10,16 +10,14 @@ daemon's PATH, run as watch.pull runs it; the json3 file and the -J answer are d
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import re
-import signal
 import subprocess
 from pathlib import Path
 from typing import Any
 
-from . import transcribe, watch, words
+from . import programs, transcribe, watch, words
 from .config import write_private
 
 PROBE_TIMEOUT = 60           # seconds -J, or the one track's download, may take before yt-dlp is killed with its group
@@ -32,16 +30,11 @@ def ytdlp(argv: list[str]) -> tuple[int, str, str]:
     """One yt-dlp run as watch.pull runs one, in a clean environment and a process group of its own, killed with its group
     past PROBE_TIMEOUT: its exit code, what it printed and what it said."""
     env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"), "HOME": os.environ.get("HOME", str(Path.home()))}
-    with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
-                          errors="replace", env=env, start_new_session=True) as p:
-        try:
-            out, err = p.communicate(timeout=PROBE_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(p.pid, signal.SIGKILL)
-            p.wait()
-            raise watch.Failed(words.WATCH_SLOW.format(seconds=PROBE_TIMEOUT))
-    return p.returncode, out, err
+    try:
+        p = programs.run(argv, PROBE_TIMEOUT, encoding="utf-8", errors="replace", env=env)
+    except subprocess.TimeoutExpired:
+        raise watch.Failed(words.WATCH_SLOW.format(seconds=PROBE_TIMEOUT))
+    return p.returncode, p.stdout, p.stderr
 
 
 def said(err: str) -> str:
@@ -82,10 +75,9 @@ def primary(lang: str) -> str:
 
 
 def track(info: dict[str, Any]) -> tuple[str | None, str | None]:
-    """The one track to read, (kind, key) with kind "manual" or "auto", else (None, None). The language is the page's,
-    else the one whose auto track ends -orig when there is exactly one, else en; then its primary subtag (en-US gives en).
-    An uploaded track under one of those, else one whose primary subtag is the language's (never live chat), then the
-    untranslated auto track, then the plain one. Only a key that offers json3 and is a key, never a pattern or a list."""
+    """The one track to read, (kind, key) with kind "manual" or "auto", else (None, None). The language is the page's, else the one whose auto track
+    ends -orig when there is exactly one, else en; then its primary subtag. An uploaded track under one of those, else one whose primary subtag is the
+    language's (never live chat), then the untranslated auto track, then the plain one. Only a key that offers json3, never a pattern or a list."""
     ok = {kind: {k for k, exts in info.get(name, {}).items() if KEY.fullmatch(k) and "json3" in exts and k != "live_chat"}
           for kind, name in (("manual", "subtitles"), ("auto", "automatic_captions"))}
     origs = [k[:-5] for k in info.get("automatic_captions", {}) if k.endswith("-orig")]
@@ -109,10 +101,9 @@ def pull(exe: str, info_path: Path, key: str, folder: Path) -> Path:
 
 
 def lines(path: Path) -> list[str]:
-    """The json3 file's cues as transcript lines, `[HH:MM:SS -> HH:MM:SS] text`, the file deleted once read. A cue's
-    pieces are joined and split at its line breaks; a line among the last two said is dropped, a cue that only grew keeps
-    its new words and one said again is dropped (YouTube's rolling captions repeat the line before). Cues then gather into
-    lines of at most LINE_SPAN seconds and LINE_CHARS characters, each from its first cue's start to its last cue's end."""
+    """The json3 file's cues as transcript lines, `[HH:MM:SS -> HH:MM:SS] text`, the file deleted once read. A line among the last two
+    said is dropped and a cue that only grew keeps its new words (YouTube's rolling captions repeat the line before). Cues then gather
+    into lines of at most LINE_SPAN seconds and LINE_CHARS characters, each from its first cue's start to its last cue's end."""
     try:
         data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
     finally:

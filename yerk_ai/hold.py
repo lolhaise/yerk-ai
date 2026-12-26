@@ -1,26 +1,12 @@
-"""The machine's hold ([needs] hold): a file the machine's own writer keeps fresh while the machine is in use, so the needs
-pipeline (pipeline.py) and a need worker's test runs give way to it. Its first line is a whole number of seconds since the
-epoch, the time its writer last wrote it; a second line, when there, is a few words of why, for a person.
+"""The machine's hold ([needs] hold): a file the machine's own writer keeps fresh while the machine is in use, so the needs pipeline (pipeline.py) and a need
+worker's test runs give way to it. Its first line is a whole number of seconds since the epoch, the time its writer last wrote it; a second may say why.
 
-- The one reader (`held`): held only when the file is there, its first line parses and that time is neither in the future
-  nor older than [needs] hold_minutes. Missing, empty, unreadable, garbled, future-dated or stale holds nothing, and so does
-  an empty path: a reader that cannot read holds nothing.
-- The waiter (`main`), the one command a need worker runs a test command through:
-  `python -m yerk_ai.hold --file PATH --minutes M --wait W -- COMMAND...`. Not held, it runs COMMAND and exits with its
-  status; held, it looks again every LOOK seconds up to W minutes ([needs] hold_wait_minutes) and, still held, prints one
-  line and exits WAITED without running COMMAND. Started with PYTHONPATH the daemon's checkout for its own import, it hands
-  COMMAND the caller's own PYTHONPATH back (CALLER, needs.waiter), so a test run through it imports the worker's tree.
-- The test slots ([needs] test_slots K, `--slots DIR --of K`): before COMMAND, after the hold, one of K slot files in DIR
-  held by flock (an open fd is enough, so a read-only bind serves) for as long as COMMAND runs; slot 0 only for a waiter
-  started with `--kept` (the workers of the need landing now), so its checks never wait behind the road's. None free within
-  --wait minutes: one line and WAITED, COMMAND never run. A DIR that is not there holds nothing (`take`).
-- The path's own check (`usable`): one a unit's property, a shell or a bind could split, misread or widen holds nothing,
-  and so does one the daemon would read somewhere else than its writer writes it (OWN_TMP) and one that is there and is
-  not a regular file (the reader opens only such a file, never waiting on it). It alone decides whether the pipeline reads
-  the file for its own starts.
-- The folder's check (`alone`): a need worker's unit is shown the hold's whole folder, read-only, and its brief given the
-  waiter, only while that folder holds nothing but the hold file and its writer's temporary files; a stray file there
-  never ends a hold the file says is on. A pipeline's tick lists the folder once (`once`), so every use in it agrees."""
+- The reader (`held`): a file that is missing, empty, garbled, future-dated or older than [needs] hold_minutes holds nothing.
+- The waiter (`main`), the one command a need worker runs a test command through: `python -m yerk_ai.hold --file PATH --minutes M --wait W -- COMMAND...`.
+  Not held, it runs COMMAND and exits with its status; still held after W minutes, it prints one line and exits WAITED without running it.
+- The test slots ([needs] test_slots K, `--slots DIR --of K`): one of K slot files held by flock for as long as COMMAND runs; slot 0 only for `--kept`, the
+  workers of the need landing now, so its checks never wait behind the road's.
+- The path's own check (`usable`) decides whether the pipeline reads the file; the folder's (`alone`) whether a need worker is shown it."""
 from __future__ import annotations
 
 import argparse
@@ -65,10 +51,9 @@ READING: contextvars.ContextVar[Reading | None] = contextvars.ContextVar("yerk_h
 
 @contextlib.contextmanager
 def once() -> Iterator[None]:
-    """Each hold's folder listed once inside (a pipeline's tick, a need worker's start): `alone` lists it the first time it
-    is asked and hands every later ask the same answer, so the hold's lines, a start's waiter and its unit's bind never
-    read two listings that disagree. Inside another, the outer one's; closed at its end, so a task begun inside never
-    keeps a stale answer."""
+    """Each hold's folder listed once inside (a pipeline's tick, a need worker's start): `alone` hands every later ask the first
+    answer, so the hold's lines, a start's waiter and its unit's bind never read two listings that disagree. Inside another, the
+    outer one's; closed at its end, so a task begun inside never keeps a stale answer."""
     if (outer := READING.get()) is not None and outer.open:
         yield
         return
@@ -89,15 +74,9 @@ def named(path: str | Path) -> str:
 
 
 def usable(path: str | Path, guarded: Iterable[str | Path] = (), hidden: Iterable[str | Path] = ()) -> str:
-    """"" when [needs] hold's path may be read and handed to a shell, else why not, in a few words for the machine room,
-    each path in them cut as `named` cuts so the line that says it keeps its why whole: it is absolute (no ~, nothing
-    relative); it holds no whitespace, quote, backslash, colon or comma; its folder is not /, the home, one of `guarded`
-    (the daemon's state and private folders) or one of `hidden` (the paths the daemon hides from every worker), holds none
-    of them and is inside none of `guarded` or `hidden`; it is not under OWN_TMP (the daemon's unit has a /tmp and
-    /var/tmp of its own, while the writer and the workers' binds use the host's); and the path is a regular file when it
-    is there. The folder is read as written and as its links resolve, at each use. What else the folder holds is
-    `alone`'s, never this: a stray file there never ends a hold. An empty path is "" too: no hold, nothing to refuse.
-    Never a raise."""
+    """"" when [needs] hold's path may be read and handed to a shell, else why not, in a few words for the machine room: it is absolute, holds
+    no character a unit's property or a shell could split, its folder is not, holds not and lies in none of the root, the home, `guarded` or
+    `hidden`, it is not under OWN_TMP, and it is a regular file when it is there. An empty path is "" too: no hold. Never a raise."""
     p = str(path or "")
     if not p.strip():
         return ""
@@ -125,6 +104,7 @@ def usable(path: str | Path, guarded: Iterable[str | Path] = (), hidden: Iterabl
             return f"its folder {cut} is inside one of the daemon's own"
         if any(f.is_relative_to(h) for h in hid):
             return f"its folder {cut} is inside one no worker sees"
+        # the daemon's unit has a /tmp of its own, while the writer and the workers' binds use the host's
         if (t := next((t for x in OWN_TMP for t in both(x) if f.is_relative_to(t)), None)) is not None:
             return f"its folder {cut} is in {t}, and the daemon has a {t} of its own (PrivateTmp)"
     try:
@@ -138,12 +118,9 @@ def usable(path: str | Path, guarded: Iterable[str | Path] = (), hidden: Iterabl
 
 
 def alone(path: str | Path) -> str:
-    """"" when [needs] hold's folder holds nothing but the hold file and its writer's temporary files (names that start
-    with the file's name and a dot), or is not there yet (the bind's "-" skips it), else why, in a few words for the
-    machine room, the folder cut as `named` cuts: only then is a need worker's unit shown the folder (Systemd.shown) and
-    its brief given the waiter (needs.waiter). One that cannot be listed is not shown either. The pipeline's own hold never
-    turns on this (`usable` alone). Inside `once`, each folder is listed once. An empty or relative path is "": `usable`
-    refuses the second. Never a raise."""
+    """"" when [needs] hold's folder holds nothing but the hold file and its writer's temporary files (names that start with the file's
+    name and a dot), or is not there yet, else why, in a few words for the machine room: only then is a need worker's unit shown the
+    folder and its brief given the waiter. The pipeline's own hold never turns on this (`usable` alone). Never a raise."""
     p = str(path or "")
     if not p.strip() or not os.path.isabs(p):
         return ""
@@ -215,10 +192,9 @@ def first(data: bytes) -> str:
 
 
 def held(path: str | Path, within: float = MINUTES, now: float | None = None) -> bool:
-    """The machine is held: `path` is a regular file whose first line, in its first FIRST bytes (`first`: UTF-8, with or
-    without a BOM, or UTF-16 by its BOM), is a whole number of seconds since the epoch neither after `now` nor more than
-    `within` minutes before it. Anything else, an empty path too, is not held, and nothing but a regular file is read:
-    opened without waiting, so a FIFO or a device answers at once."""
+    """The machine is held: `path` is a regular file whose first line, in its first FIRST bytes, is a whole number of seconds
+    since the epoch neither after `now` nor more than `within` minutes before it. Anything else, an empty path too, is not held;
+    it is opened without waiting, so a FIFO or a device answers at once."""
     if not str(path or "").strip():
         return False
     try:                                         # the first line parsed inside: a reader that cannot read holds nothing

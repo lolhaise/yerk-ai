@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from helpers import Driven
 from test_jobs import ENV, FakeSystemd, Rec, manager, ran, watch, watching, write_jobs
 from test_people import install
 from test_workers import ended, setup  # noqa: F401  (setup: a fixture)
@@ -61,7 +62,7 @@ def make(tmp_path, monkeypatch):
 
     def _make(aud=""):
         spec = RoomSpec(room="r1", model="m", cwd=tmp_path, tools=["Read"], audience=aud)
-        return RoomProcess(spec, Account("one", tmp_path / "cfg"), tmp_path, ledger=ledger, failures=failures)
+        return Driven(spec, Account("one", tmp_path / "cfg"), tmp_path, ledger=ledger, failures=failures)
     return _make
 
 

@@ -15,6 +15,7 @@ import pytest
 
 import test_slash
 import yerk_ai.channels.discord as dmod
+from helpers import Driven
 from test_discord import HOOK, OWNER, ROOM_CH, Client, Msg, Room, run
 from test_room import Chan, env, send, wait_idle  # noqa: F401  (env: the room fixture)
 from yerk_ai import __version__, cli, usage, words
@@ -22,7 +23,7 @@ from yerk_ai.accounts import Account
 from yerk_ai.channels.discord import DiscordChannel
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd, claim, main as dmain
-from yerk_ai.engine import RoomProcess, RoomSpec
+from yerk_ai.engine import RoomSpec
 from yerk_ai.ledger import MIGRATIONS, Ledger
 from yerk_ai.room import Inbound
 
@@ -209,7 +210,7 @@ def test_a_stream_log_that_cannot_be_written_never_stalls_the_turn(env, tmp_path
 
         def close(self):
             pass
-    rp = RoomProcess(RoomSpec(room="q", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg1"),
+    rp = Driven(RoomSpec(room="q", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg1"),
                      tmp_path, log=tmp_path / "stream.jsonl")
     rp.start()
     rp._log = Broken()

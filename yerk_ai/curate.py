@@ -30,7 +30,7 @@ from typing import Any, Callable
 
 from . import context, docs, doctor, due, hidden, lessons, memindex, memory, mentions, needs, retention, shape, taste, words
 from .accounts import account_env, load_accounts
-from .config import budgets, flag, load_toml, rooms, write_private
+from .config import budgets, flag, kept_json, load_toml, rooms, write_private
 from .engine import claude_bin
 
 LAST, RUN, PROMPTS = "curate.json", "curate-run.json", Path(__file__).with_name("curate.md")   # RUN: this run, its lines on trial
@@ -94,11 +94,9 @@ def proper(src: list[tuple[date, Path, list[tuple[int, str]]]]) -> set[str]:
 
 
 def names(card: Path, text: str, said_as: set[str] = set(), moved: dict[Path, Path] | None = None) -> re.Pattern[str]:
-    """What a card answers to, any case: its title, its first key (and a name's first word), each key of two or more words and each
-    one-word key the night says as a name, its aka names (memory.card_names) and the names of each card moved to it (memory.moves, of
-    its tree on the local day unless given), none of them stop words alone, and the relation its first
-    line gives (`<someone>'s mom`): one said as a name (mom, dad, grandma) bare and in its long form, any other
-    (`sister`, `second-oldest brother`) after my, his, her, our or a name's `'s`."""
+    """What a card answers to, any case: its title, its first key (and a name's first word), each key of two or more words and each one-word key the
+    night says as a name, its aka names (memory.card_names) and the names of each card moved to it (memory.moves), none of them stop words alone,
+    and the relation its first line gives (`<someone>'s mom`), bare only when said as a name, else after my, his, her, our or a name's `'s`."""
     keys = [m for x in text.splitlines() if (m := re.match(r"- ([^:\n]{2,60}): (.*)", x))]
     said = [title(card, text), *(k[1].strip() for k in keys[:1]), *(k[1].strip() for k in keys if mentions.key_of(k[1]) and (
         len(k[1].split()) > 1 or k[1].strip().lower() in said_as)), *memory.card_names(card, text)[1:], *(n for m, to in (
@@ -189,10 +187,9 @@ def sweep(s: memory.Settings, private: Path, logs: list[Path], backup: Path, dry
 
 
 def sources(s: memory.Settings, private: Path, logs: list[Path], day: date) -> list[tuple[Path, list[tuple[int, str]]]]:
-    """A day's kept lines with their numbers: each date-named file in the memory scope whole, the install's day log
-    first and the `also` roots in their order, but a copy (a snapshot of a root: its path under its root also sits under
-    an earlier root of the same folder name, read from the roots since each root's cite name is its own), then the lines
-    of each [curate] log that start with the day."""
+    """A day's kept lines with their numbers: each date-named file in the memory scope whole, the install's day log first and the
+    `also` roots in their order, less a copy (a snapshot of a root: its path there also sits under an earlier root of the same
+    folder name), then the lines of each [curate] log that start with the day."""
     name, out, rs = f"{day.isoformat()}.md", [], s.scope.roots
     at = {p: next((i for i, r in enumerate(rs) if p.is_relative_to(r)), len(rs)) for f in s.scope.files()
           if (p := Path(f).resolve()).name == name}
@@ -271,10 +268,9 @@ def busy(state: Path) -> set[str]:
 
 
 def ask(private: Path, state: Path, conf: dict[str, Any], prompt: str, tools: str) -> str:
-    """One headless Claude Code turn with `tools` (none: the prompt is all it reads) on `[curate] account` alone when it
-    names one (the owner knows what else runs there; the ledger sees only Yerk's workers), else the first account in
-    order that no worker holds; its last message (answered). With none free it looks again each minute, `[curate] wait_minutes` in all: `conf`
-    is the run's own, so what one turn waited the next has not, and the unit's time limit holds one wait, not one a turn."""
+    """One headless Claude Code turn with `tools` (none: the prompt is all it reads) on `[curate] account` alone when it names one, else the first
+    account in order that no worker holds; its last message (answered). With none free it looks again each minute, `[curate] wait_minutes` in all:
+    `conf` is the run's own, so what one turn waited the next has not, and the unit's time limit holds one wait, not one a turn."""
     rows, held, waiting = load_accounts(private / "accounts.toml"), busy(state), False
     if (pin := conf.get("account")) and pin not in {r.name for r in rows}:
         raise RuntimeError(f"[curate] account {pin} is not in accounts.toml")
@@ -366,9 +362,7 @@ def unheld(b: dict[str, Any] | None) -> str:
 def undo(s: memory.Settings, state: Path, backup: Path) -> list[str]:
     """The lines on trial of a run that never reached its bench's verdict (killed, or failed mid-landing), blanked, never
     cut, so a line memory.remember filed since keeps its number; refused while that run is still alive."""
-    try:
-        d = json.loads((state / RUN).read_text())
-    except (OSError, ValueError):
+    if not (d := kept_json(state / RUN)):
         return []
     pid = int(d.get("pid") or 0)
     with suppress(OSError):                              # another process's run, still alive: never touch its lines
@@ -458,10 +452,9 @@ def covered(state: Path) -> list[date]:
 
 def run(private: Path, state: Path, since: str = "", dry: bool = False, now: float | None = None,
         model: Callable[[str, str], str] | None = None) -> dict[str, Any]:
-    """The sweep, then the promotion of each day from `since` to yesterday; with none, from the day after the last one on file
-    (`covered`), so a night that never ran or died is made up, the newest MADE_UP days at most; a day that leaves unread is named, one
-    before `since` too. Kept unless `dry`. Yesterday alone where no day is on file, and again in a second run that day. A run whose
-    bench was away files nothing, so it leaves the days on file where they were and the next run takes its days too."""
+    """The sweep, then the promotion of each day from `since` to yesterday; with none, from the day after the last one on file (`covered`),
+    MADE_UP days at most, so a night that never ran or died is made up; a day that leaves unread is named. Kept unless `dry`. Yesterday alone
+    where no day is on file, and again in a second run that day. A run whose bench was away files nothing: the next run takes its days too."""
     now = time.time() if now is None else now
     conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
     s, c = memory.settings(private, state, dict(conf.get("memory", {}))), dict(conf.get("curate", {}))
@@ -518,10 +511,7 @@ def line(state: Path, now: float) -> tuple[str, str]:
             os.kill(int(r["pid"]), 0)
             return "", words.line(f"{words.WORKING} " + words.CURATE_RUNNING.format(at=at))
         return "curate cut off", words.line(f"{words.NOT_DONE} " + words.CURATE_CUT.format(at=at, n=len(r.get("lines", []))))
-    try:
-        d = json.loads((state / LAST).read_text())
-    except (OSError, ValueError):
-        d = {}
+    d = kept_json(state / LAST)
     if now - float(d.get("at", 0)) > doctor.DAY:
         return "unknown curate", words.line(f"{words.NOT_DONE} " + words.UNKNOWN.format(what="curate", why=words.NO_RUN))
     read = [*d.get("found", []), *d.get("corrections", []), *d.get("checked", [])]
@@ -557,8 +547,8 @@ SPAN, HELD, EXM, QM = re.compile(r"\"[^\"]*\"|“[^”]*”"), re.compile("[\x00
 
 def rule_files(private: Path, s: memory.Settings) -> dict[Path, tuple[str, int]]:
     """Each line-per-rule file a room loads, once (the rules file, each rulebook), its kind and its line in budgets.toml;
-    then TOPIC_RULES, loaded on demand with no line (there or not), and OVERFLOW until yerkd moves it, in no room. A converted
-    store's own files (kept_off) are none: its index holds no rule, and a lesson is read whole by the gates alone."""
+    then TOPIC_RULES, loaded on demand with no line (there or not). A converted store's own files (kept_off) are none: its
+    index holds no rule, and a lesson is read whole by the gates alone."""
     caps, out = budgets()["session_start"]["appended"], dict[Path, tuple[str, int]]()
     for room in rooms(private).values():
         for k, p in shape.files(private, room, s.root / memory.RULES):
@@ -567,20 +557,17 @@ def rule_files(private: Path, s: memory.Settings) -> dict[Path, tuple[str, int]]
     if lessons.converted(s.root):
         return out
     out[(s.root / memory.TOPIC_RULES).resolve()] = ("topics", 0)
-    if (o := s.root / memory.OVERFLOW).is_file():
-        out[o.resolve()] = ("overflow", 0)
     return out
 
 
 def kept_off(s: memory.Settings, f: str) -> str:
-    """What `f` is when a converted store keeps it (its index, the topic rules or overflow it replaced, a lesson under rules/),
+    """What `f` is when a converted store keeps it (its index, the topic rules it replaced, a lesson under rules/),
     a file no proposal is read from or applied to; "" for any other file and on a store not converted."""
     if not lessons.converted(s.root):
         return ""
     p = Path(f).resolve()
     return "a lesson" if p.is_relative_to(lessons.folder(s.root).resolve()) else {(s.root / n).resolve(): w for n, w in (
-        (memory.RULES, "the index of the lessons"), (memory.TOPIC_RULES, "the topic rules the lessons replaced"),
-        (memory.OVERFLOW, "the overflow the lessons replaced"))}.get(p, "")
+        (memory.RULES, "the index of the lessons"), (memory.TOPIC_RULES, "the topic rules the lessons replaced"))}.get(p, "")
 
 
 def gated(said: str) -> str:
@@ -743,12 +730,9 @@ def same_rows(private: Path, s: memory.Settings, confs: dict[str, dict[str, Any]
 
 def same(private: Path, s: memory.Settings, confs: dict[str, dict[str, Any]], job: str, text: str,
          topics: dict[str, str] | None = None, built: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """The live lines on the same thing as a rule about to be filed (`job`: `text`) in the files the owner rooms load (held), its
-    own job's lines out (the filing marks those), each {cite, text, kind, path, line, shares}, in file order. What links one: a topic
-    of the twice count both say (`topics`, shape.TOPICS by default), near-duplicate words (near), a mark, code, a quoted phrase, a
-    channel or a file both name, a word one says no to that the other names but does not say no to as well (two lines that say no to
-    one word agree on it), or either's job named by the other; then a line naming the job of a rules line so linked. Examples are no
-    one's words here, and a word or token more than SAME_MOST lines say links none. `built`: same_rows, made once for many calls."""
+    """The live lines on the same thing as a rule about to be filed (`job`: `text`) in the files the owner rooms load (held), less its own job's,
+    each {cite, text, kind, path, line, shares}. What links one: a topic of the twice count, near-duplicate words (near), a mark, code, phrase,
+    channel or file both name, a word only one says no to, or either's job named by the other; a word more than SAME_MOST lines say links none."""
     job, mine = memory.one_line(job).strip(" :").lower(), " ".join(memory.EXAMPLE.sub("", memory.one_line(text)).split())
     rows = [r for r in (same_rows(private, s, confs) if built is None else built)
             if not (r["lead"].startswith(f"- {job}: ") if r["lead"] else r["kind"] == "rules" and r["job"] == job)]
@@ -777,13 +761,13 @@ def same(private: Path, s: memory.Settings, confs: dict[str, dict[str, Any]], jo
     return [{**{k: rows[i][k] for k in ("cite", "text", "kind", "path", "line")}, "shares": "; ".join(why)} for i, why in sorted(hits.items())]
 
 
-def settled(older: list[str] | None) -> dict[str, tuple[str, str]]:
+def settled(older: list[str] | None, verdicts: str = "superseded|kept") -> dict[str, tuple[str, str]]:
     """`remember`'s `older`, each `cite | superseded: why` or `cite | kept: why`, as cite -> (verdict, why); one with no
     reason of two words or more settles nothing."""
     out = {}
     for x in older or []:
         c, _, v = str(x).partition("|")
-        if (m := re.match(r"\s*(superseded|kept)\b[\s:,;.-]*(.*)", v, re.I | re.S)) and c.strip() and len(m[2].split()) > 1:
+        if (m := re.match(rf"\s*({verdicts})\b[\s:,;.-]*(.*)", v, re.I | re.S)) and c.strip() and len(m[2].split()) > 1:
             out[c.strip()] = (m[1].lower(), " ".join(m[2].split())[:200])
     return out
 
@@ -791,12 +775,7 @@ def settled(older: list[str] | None) -> dict[str, tuple[str, str]]:
 def dropped(older: list[str] | None) -> dict[str, str]:
     """`older`'s `daily/D.md:N | dropped: why` lines, an example of a replaced lesson's old words let go (memory.tried), cite -> why;
     one with no reason of two words or more drops nothing, as settled reads a verdict."""
-    out = {}
-    for x in older or []:
-        c, _, v = str(x).partition("|")
-        if (m := re.match(r"\s*dropped\b[\s:,;.-]*(.*)", v, re.I | re.S)) and c.strip() and len(m[1].split()) > 1:
-            out[c.strip()] = " ".join(m[1].split())[:200]
-    return out
+    return {c: why for c, (_, why) in settled(older, "dropped").items()}
 
 
 def trailer(*xs: str) -> str:
@@ -967,9 +946,9 @@ def propose(private: Path, state: Path, s: memory.Settings, now: float) -> tuple
         edited(after, edits, s)
         n, line = evidence(" ".join(str(e[2] or e[3]) for e in edits), *ev)
         out.append({"kind": kind, "label": label, "edits": edits, "why": why, "rows": n, "evidence": line, "saved": sum(
-            size(rows, f) - size(after, f) for f in dict.fromkeys(e[0] for e in edits) if files[Path(f)][1])})   # OVERFLOW: in no room
+            size(rows, f) - size(after, f) for f in dict.fromkeys(e[0] for e in edits) if files[Path(f)][1])})   # the topic rules: in no session start
     for p, (kind, _) in files.items():
-        if kind in ("overflow", "topics"):           # in no session start: nothing to save there
+        if kind == "topics":                         # in no session start: nothing to save there
             continue
         f, used = str(p), set[int]()
         live = [(i, x) for i, x in enumerate(rows[f], 1) if x.startswith("- ") and mentions.OLD not in x]
@@ -1002,7 +981,7 @@ def propose(private: Path, state: Path, s: memory.Settings, now: float) -> tuple
             if len(y := condensed(x, over)) < len(x):
                 add("condense", short(x), [[f, i, x, y]], why_condensed(x, y, n, cap, name[f]))
     tier, r = str((s.root / memory.TOPIC_RULES).resolve()), next((p for p, (k, _) in files.items() if k == "rules"), None)
-    corpus = [x for p, (k, _) in files.items() if k in ("rules", "topics", "overflow") for x in rows[str(p)] if x.startswith("- ") and mentions.OLD not in x]
+    corpus = [x for p, (k, _) in files.items() if k in ("rules", "topics") for x in rows[str(p)] if x.startswith("- ") and mentions.OLD not in x]
     weights, books, taken = memory.rarities(corpus), context.books(private, rooms(private)), {(e[0], e[1]) for q in out for e in q["edits"]}
     msgs, live = asked(s, [datetime.fromtimestamp(now - k * 86400, s.tz).date().isoformat() for k in range(7)]), list[tuple[int, str]]()
     if r:                                            # topic rules: an always-on rule whose evidence is one topic (rules-on-demand)
@@ -1022,8 +1001,8 @@ def propose(private: Path, state: Path, s: memory.Settings, now: float) -> tuple
         add("topic", short(x), [[str(r), i, x, ""], [tier, 0, "", memory.placed(x, kept)]], f"one topic: the message{'s' * (len(filed) > 1)} it "
             f"was filed from name{'s' * (len(filed) == 1)} it ({words.either(memory.cue(x, corpus))}), it says no every-reply topic, and "
             f"{per[x]} of the week's {len(msgs)} messages named it; on demand it loads on those, " + (f"in {', '.join(kept)} only" if kept else "in every room"))
-    for p, (kind, _) in files.items():               # gates: a rule a code check could hold on a reply, named, never built
-        for i, x in enumerate(rows[str(p)], 1) if kind != "overflow" else []:
+    for p in files:                                  # gates: a rule a code check could hold on a reply, named, never built
+        for i, x in enumerate(rows[str(p)], 1):
             said = memory.EXAMPLE.sub("", TRAILER.sub("", x)) if x.startswith("- ") and mentions.OLD not in x else ""
             if why := gated(said):
                 add("gate", short(x), [[str(p), i, x, x]], why)
@@ -1046,20 +1025,20 @@ def propose(private: Path, state: Path, s: memory.Settings, now: float) -> tuple
     for n, q in enumerate(out, 1):
         q["n"] = n
     sessions, rode = rides(state, list(rooms(private)), now - WEEK)
-    for held, kind in [(p, k) for p, (k, _) in files.items() if k in ("overflow", "topics")]:   # promotions: it fits now
+    for held in [p for p, (k, _) in files.items() if k == "topics"]:   # promotions: it fits now
         if r is None:
             break
         f, cap, mine = str(r), files[r][1], [q for q in out if q["kind"] != "gate" and all(e[0] == str(r) for e in q["edits"])]
         for j, h in enumerate(rows[str(held)], 1):
-            if not h.startswith("- ") or mentions.OLD in h or kind == "topics" and (memory.scope(h) or 2 * rode.get(memory.topic(h), 0) <= sessions):
+            if not h.startswith("- ") or mentions.OLD in h or memory.scope(h) or 2 * rode.get(memory.topic(h), 0) <= sessions:
                 continue                             # a topic rule: every room's, and it rode in most of the week's sessions
             marks = [[f, k, x, None] for k, x in enumerate(rows[f], 1) if x.startswith(f"- {memory.topic(h)}: ") and mentions.OLD not in x]
             for y, need in [(y, mine[:k]) for y in dict.fromkeys((h, memory.EXAMPLE.sub("", h))) for k in range(len(mine) + 1)]:
                 t = {k: list(v) for k, v in rows.items()}       # as held, with the fewest of the rest in; then examples out
                 edited(t, [e for q in need for e in q["edits"]] + [[f, 0, "", y], *marks], s)
                 if size(t, f) <= cap - memory.HEADROOM:
-                    add("promote", short(h), [[f, 0, "", y], *marks, [str(held), j, h, ""]], (f"held in {memory.OVERFLOW}" if kind == "overflow"
-                        else f"it rode in {rode[memory.topic(h)]} of the week's {sessions} sessions") + f"; it fits "
+                    add("promote", short(h), [[f, 0, "", y], *marks, [str(held), j, h, ""]],
+                        f"it rode in {rode[memory.topic(h)]} of the week's {sessions} sessions; it fits "
                         f"{memory.RULES} under its line" + (" with its examples out" if y != h else "") +
                         (f" once {', '.join(str(q['n']) for q in need)} are applied" if need else ""))
                     out[-1] |= {"n": len(out), "needs": [q["n"] for q in need]}
@@ -1111,10 +1090,7 @@ def spans(ns: list[int]) -> str:
 def rules_lines(state: Path, now: float) -> list[tuple[str, str]]:
     """The morning diff's rule proposals of the last day (the nightly `yerk curate --rules` job, or curate's own phase): a head,
     each kind's numbers and how to apply them, so the owner names them to `--apply`; one line at none, nothing past a day."""
-    try:
-        d = dict(json.loads((state / PROPOSED).read_text()))
-    except (OSError, ValueError, TypeError):
-        return []
+    d = kept_json(state / PROPOSED)
     if now - float(d.get("at", 0)) > doctor.DAY:
         return []
     props, day, by = list(d.get("proposals", [])), str(d.get("date", "")), dict[str, list[int]]()
@@ -1142,15 +1118,11 @@ def say(private: Path, state: Path, day: str, lines: list[str], post: Callable[[
 
 def rules(private: Path, state: Path, s: memory.Settings, dry: bool, now: float,
           post: Callable[[dict[str, Any]], dict[str, Any]] | None = None, reuse: bool = False) -> dict[str, Any]:
-    """The rules phase: the proposals, kept in <memory>/rules-proposals/<day>.md (0600) and <state>/curate-rules.json unless
-    `dry` (the applies on file kept for undo), and the card said in the machine room at most once a day, never with none.
-    `reuse` (curate's own phase): the day's proposals on file (an earlier `yerk curate --rules` of that day) stand as they
-    are, so the numbers its card showed are the numbers `--apply` takes; they are built only when none of the day are on file."""
+    """The rules phase: the proposals, kept in <memory>/rules-proposals/<day>.md (0600) and <state>/curate-rules.json unless `dry` (the
+    applies on file kept for undo), and the card said in the machine room at most once a day, never with none. `reuse` (curate's own
+    phase): the day's proposals on file stand as they are, so the numbers its card showed are the numbers `--apply` takes."""
     day = datetime.fromtimestamp(now, s.tz).date().isoformat()
-    try:
-        built = dict(json.loads((state / PROPOSED).read_text())) if reuse else {}
-    except (OSError, ValueError, TypeError):
-        built = {}
+    built = kept_json(state / PROPOSED) if reuse else {}
     if built.get("date") == day:
         props = list(built.get("proposals", []))
         out: dict[str, Any] = {"day": day, "proposals": props, "sizes": [], "card": card(day, props), "file": ""}
@@ -1164,10 +1136,7 @@ def rules(private: Path, state: Path, s: memory.Settings, dry: bool, now: float,
                 out["file"] = str(write_private(folder / f"{day}.md", page(day, props, sizes, name) + needs.part(state, day)))
     if dry:
         return out
-    try:
-        old = dict(json.loads((state / PROPOSED).read_text()))
-    except (OSError, ValueError, TypeError):
-        old = {}
+    old = kept_json(state / PROPOSED)
     said = str(old.get("said", ""))
     if out["card"] and said != day and say(private, state, day, out["card"], post):
         said = day
@@ -1215,10 +1184,7 @@ def apply(private: Path, state: Path, day: str, which: str, now: float | None = 
     conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
     s = memory.settings(private, state, dict(conf.get("memory", {})))
     backup = private / "backups" / f"curate-{datetime.fromtimestamp(now, s.tz).date().isoformat()}"
-    try:
-        rec = dict(json.loads((state / PROPOSED).read_text()))
-    except (OSError, ValueError, TypeError):
-        rec = {}
+    rec = kept_json(state / PROPOSED)
     if rec.get("date") != day:
         raise RuntimeError(f"no proposals of {day} on file" + (f"; the newest are of {rec['date']}" if rec.get("date") else ""))
     done = undo(s, state, backup)                        # a run or an apply cut off: put back first; refused while one runs

@@ -42,14 +42,9 @@ APOSTROPHES = str.maketrans({"’": "'", "‘": "'", "ʼ": "'", "＇": "'"})
 
 
 def release(text: str, names: frozenset[str] = frozenset()) -> set[str] | None:
-    """His message read as a plain release of one held card ("send it", "ok send it", "yes send", "looks good, send Beta's"):
-    the names (casefolded words of `names`) it gives as the send's object, an empty set when it gives none; None when it is
-    no release. Every character is read, so no form of send gets past it: any mark but , . ! (a question, a quote, a
-    curly quote, a colon, an emoji) or an apostrophe not inside a word ("'send'", "send'") is none, and send'em, sending
-    or don't are words no list holds. Each sentence holds at most one send: before it only words of assent (LEAD), after it
-    only its object (OBJECT, a name, a name's; to and for only before a name), then clauses of thanks; a sentence without
-    send is thanks alone, and exactly one sentence sends. A name anywhere else is no word of a list, so it is none
-    (need 103's third cold read: "don't send'em yet" and "what does 'send' do?" were taken, 2026-11-16)."""
+    """The owner's message read as a plain release of one held card ("send it", "ok send it", "looks good, send Beta's"): the names (casefolded
+    words of `names`) it gives as the send's object, an empty set when it gives none; None when it is no release. Every character is read, so no
+    form of send gets past: a mark but , . ! or a word no list holds (LEAD, OBJECT, thanks) is None, and exactly one sentence sends, once."""
     t = text.translate(APOSTROPHES).casefold()
     if any(not (c.isalnum() or c in " \t\n,.!'") for c in t) or re.search(r"(?<![^\W\d_])'|'(?![^\W\d_])", t):
         return None
@@ -253,13 +248,9 @@ class Holds:
                 self.close(r, "withdrawn", at)
 
     async def word(self, room: str, sender: str, text: str, ref: str | None, made: float | None = None) -> bool:
-        """The owner's message in the card room's own channel, asked before any turn: True when it was the owner's word on a card and
-        is answered here (no turn); False leaves it an ordinary message. A reply to a card counts when its first word is
-        the approval word, skip or edit, or when it is a plain release of that card (release, read whole, so "send it
-        later" or "send it?" is none; written before the card showed its draft, none). A message that is no reply counts only while no other hold of any kind
-        is open in the room: exactly skip while exactly one text hold is open, or a plain release (release: "send", "ok
-        send it", "yes send, Beta's") written after the card it picks was shown (`made`, the message's own time on its
-        channel; none, no release), which `said` picks."""
+        """The owner's message in the card room's own channel, asked before any turn: True when it was their word on a card, answered here. A reply to a
+        card counts when its first word is the approval word, skip or edit, or it is a plain release (release); one that is no reply only while no other
+        hold is open in the room: exactly skip with one text hold open, or a release written (`made`) after the card `said` picks was shown."""
         if not self.to or room != self.to or sender != "owner":
             return False
         said = text.strip().split(None, 1)
@@ -291,15 +282,10 @@ class Holds:
         return True
 
     async def said(self, text: str, shown: list[dict[str, Any]], made: float | None, reply: bool = False) -> dict[str, Any] | None:
-        """The one held card his plain release with no reply picks, or None (an ordinary message, the room's to answer, which
-        asks whose when two wait). The cards with a draft are the ones it can pick (a card that only asks is one only while
-        none has a draft, and act says it sends nothing). Named (a first name or key on the reply list, as the send's object):
-        that person's one card. Named by no one: the one card waiting. A name two people share, two names, a card of
-        someone not named, two cards and no name, a card shown at or after his message (or never stamped): none. The
-        reply list that does not load: none, and nothing is left behind. A message with no send in it at all is none unread,
-        since release takes none (it can only refuse sooner, never let one through). A `reply` names its card (`shown`, that
-        one) and is checked against its time only where both times are known: a card shown before shown_at was kept, or a
-        message with no time of its own, is answered by the reply as before."""
+        """The one held card the owner's plain release picks, or None (an ordinary message, the room's to answer): of the cards with a draft, else
+        of all, the one person's it names (a first name or key on the reply list), or with no name the one waiting. Two that fit, a card shown at or
+        after the message or a reply list that does not load: None. A `reply` names its card, its time checked only where both are known."""
+        # release takes none without a send: it only refuses sooner, never lets one through
         if made is None and not reply or "send" not in text.casefold():
             return None
         try:

@@ -11,6 +11,8 @@ import os
 import threading
 import time
 
+import pytest
+
 from test_logins_own import OTHER, OWNER, PERSON, y  # noqa: F401  (y: the fixture, a person's room answering 31)
 from test_people import asked, start, tool
 from test_pictures import picture
@@ -130,16 +132,14 @@ def test_judge_a_blank_line_and_a_comment_by_hand_are_kept_in_their_place(y, tmp
 
 
 def test_judge_a_failed_move_leaves_no_temporary_file_behind(y, tmp_path, monkeypatch):  # noqa: F811
-    """L17-tmp-left: swap's temporary file (the passwords) is removed when the move over browser.env fails."""
+    """L17-tmp-left: the temporary file (the passwords) of a browser.env written is removed when the move over it fails."""
     env, theirs = saved_lines(y, tmp_path)
 
     def refused(a, b):
         raise OSError(errno.EIO, "refused")
     monkeypatch.setattr(os, "replace", refused)
-    try:
-        logins.swap(env.parent, b"A=1\n")
-    except OSError:
-        pass
+    with pytest.raises(OSError):
+        logins.browser(y.private, PERSON)
     assert sorted(p.name for p in env.parent.iterdir()) == ["browser.env", "example.login"]
 
 

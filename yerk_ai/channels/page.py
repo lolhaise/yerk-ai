@@ -1,48 +1,12 @@
 """A live page: a room as a browser tab where you write a program and its tests, draw on them and talk with the room, served by yerkd's local web server.
 
-- A room with `page = true` in rooms.toml has one page at /page on yerkd's port, opened at the address
-  `yerk room page NAME` prints. The room and its key ride in the address's fragment, which a browser never sends, and
-  every call the page makes carries the key in the x-yerk-secret header: one key a room, a 0600 file in the state
-  folder's secrets/pages/, which no room reads and no worker sees. It opens that room's page routes and nothing else, and
-  no other secret opens them.
-- What the owner does on the page reaches the room as the owner's messages, folded into a running turn as a Discord
-  message is (Room.submit): each keystroke lands at once in the room's work/page/events.jsonl (the span it changed, a
-  line each) and the program and its tests in work/page/, for the room to Read mid-turn; a stroke drawn on the page, a
-  line said, the timer's end or a stall goes at once as a message, and typing goes as one message once QUIET seconds pass
-  with none (the change since the last message as a diff, and the tests' newest result). Each message's words are kept
-  beside the key (said_file) until its turn ends, so one a restart cuts is answered after it, as a Discord message is.
-- The tests run with no model call: the program and its unittest file in a fresh folder under `python3 -I`, capped in
-  CPU, memory and wall clock (RUN_SECONDS), one run at a time a room, inside bubblewrap (sandbox): no network, no home,
-  state or private folder, nothing writable but the run's own folder, a PID namespace of its own that dies with the run.
-  The room's `page` tool hands it code too, so it is code a model wrote: with no bwrap that starts, nothing runs and the
-  run says so. The result goes back to the page at once and rides in the next message.
-- What the room says renders on the page's chat, a pane of its own beside the program, beside what the owner said there
-  (a line in its say box, or a # comment line typed in the program, which also reaches the room as said), each line
-  time-stamped and read the way Discord reads a message (rich), the newest LINES_KEPT kept in work/page/ across a
-  restart: its replies, its notices and its sends to itself (Mirror), and what the `page` tool draws: a new program or tests, marks on lines (a highlight, an arrow, each with a note), a one-line hint,
-  the bar (labels and values, a countdown) and the stall wait. A tab that opens or reconnects gets the whole state first.
-- The talk can live in the program instead (talk): the room's lines that answer what was said on the page (answers_page)
-  show in its coloured editor as bubbles between the rows, under the line they were asked from, never in solution.py
-  (_bubble): a # line the owner said, a line asked about (Ctrl+Enter or its number: ask) or a red test's tile, its def line
-  in the tests; with the chat closed (by its button, or by the room's `page` tool, `chat`, on every open tab at once)
-  every answer to the page does, under the # line said last when its message named none (fallback), and a line from any
-  other thread (a Discord message's answer, a job's post) stays on the chat alone. A typing mark shows under that line
-  from the send until the turn's reply, notice or silent end lands (ended); each bubble moves with its line as the owner
-  types (moved) or the room draws (kept_lines), the newest BUBBLES_KEPT in talk.json, put away on every tab by its x.
-  A # line ended with Enter goes at once, and blank tests run the program alone, its prints shown large and said to the room.
-- On the owner's ask the room's `page` tool turns its page on with no restart (Yerkd.page_switch) and yerkd opens it on
-  the owner's screen with the box's own opener (opener): the address it opens holds a one-time ticket, never the key,
-  since an opener's command line is readable by every local user (/proc); the page trades the ticket once, within
-  TICKET_SECONDS, for its room and key (redeem), so nobody pastes the address and no room ever holds it. With `where`
-  mac it opens on the Mac instead (mac): ssh to it runs `open` there on the address as the Mac reaches yerkd,
-  handed on ssh's stdin, so not even the ticket is on a command line. A tab keeps its room and key in its own session
-  storage (gone when the tab closes), so a reload of a page whose address bar lost them opens it again.
-- yerkd serves the page's routes, and nothing else (mcp_server.Guard), on the box's tailnet or LAN address too, on yerkd's
-  port (bind), when [page] listen names one, else on the box's own tailnet address when it has one (tailnet), so the
-  owner's Mac and phone open it, and the address `yerk room page` prints and the Mac's open carry that host (reach), the
-  key still only in the fragment; listen naming loopback keeps it on loopback alone. The Mac is [page] mac, else
-  [imessage] host, else the one an owner room's add-on reaches by ssh (addon_mac: the hands plug-in's mac.json).
-"""
+- One page a room, at /page on yerkd's port. The room and its key ride in the address's fragment, which a browser never sends; every call carries the
+  key in the x-yerk-secret header: a 0600 file in the state folder that no room reads, which opens that room's page routes and nothing else.
+- What the owner does there reaches the room as the owner's messages, folded into a running turn (Room.submit), typing as one message once QUIET seconds
+  pass; what the room says renders on the page's chat (Mirror), and in the editor where it answers what was said there (Page._bubble).
+- The tests run with no model call, inside bubblewrap (sandbox, run_tests): a room hands the page code too, so with no sandbox that starts nothing runs.
+- yerkd opens the page on the owner's screen at an address that holds a one-time ticket (redeem), never the key: an opener's command line is readable by
+  every local user. It serves the page's routes, and nothing else, on the box's tailnet or LAN address too (listen, sockets)."""
 from __future__ import annotations
 
 import asyncio
@@ -73,7 +37,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Iterable
 from urllib.parse import urlencode, urlsplit
 
-from .. import nolink, words
+from .. import nolink, programs, words
 from ..config import audience, read_secret, write_private
 from ..ledger import OPEN, Ledger
 from ..room import Inbound, Room
@@ -290,11 +254,10 @@ write()
 
 
 def sandbox(python: str, here: str) -> list[str] | None:
-    """The bubblewrap command a run goes in: every namespace its own (no network; its own PID namespace, so whatever it
-    starts dies when it ends or with yerkd's kill of it), the system's /usr and the Python's own install read-only, the
-    run's folder the one thing writable, an empty /tmp, no home, state or private folder, and no environment but PATH and
-    HOME (the run's folder). None: no bwrap on the box, so nothing runs (a room hands the runner code: never bare)."""
-    if (bwrap := shutil.which("bwrap")) is None:
+    """The bubblewrap command a run goes in: every namespace its own (no network; whatever it starts dies when it ends), the
+    system's /usr and the Python's own install read-only, the run's folder the one thing writable, no home, state or private
+    folder, and no environment but PATH and HOME. None: no bwrap on the box, so nothing runs."""
+    if (bwrap := shutil.which("bwrap")) is None:  # a room hands the runner code: never bare
         return None
     real = os.path.realpath(python)
     args = [bwrap, "--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--setenv", "PATH", os.defpath,
@@ -321,11 +284,9 @@ def sandbox_starts(python: str = sys.executable) -> bool:
 
 
 def run_tests(code: str, tests: str, seconds: int = RUN_SECONDS, python: str = sys.executable) -> dict[str, Any]:
-    """The program and its unittest file run in a fresh folder under `python -I`, in the sandbox (bubblewrap) and capped
-    (RUN_SECONDS of wall clock, a second more of CPU behind it, and RUN_MEMORY), killed with its whole group past the cap:
-    each test passed or failed with its message and the program's line it failed at, or the error that stopped the tests
-    loading (a syntax error, a failed import) with its line; blank tests, the program run alone as a script (`main`), and
-    the error that stopped it with its line. No sandbox that starts: nothing ran, and the error says so."""
+    """The program and its unittest file run in a fresh folder under `python -I`, in the sandbox and capped (RUN_SECONDS, RUN_MEMORY):
+    each test passed or failed with its message and the program's line it failed at, or the error that stopped the tests loading; blank
+    tests, the program run alone as a script (`main`). No sandbox that starts: nothing ran, and the error says so."""
     with tempfile.TemporaryDirectory(prefix="yerk-page-") as d:
         here = Path(d)
         (here / PROGRAM).write_text(code)
@@ -334,17 +295,13 @@ def run_tests(code: str, tests: str, seconds: int = RUN_SECONDS, python: str = s
         if (box := sandbox(python, d)) is None:
             return {"ok": False, "ran": 0, "passed": 0, "tests": [], "error": words.PAGE_NO_SANDBOX, "line": 0, "output": "", "seconds": 0}
         start = time.monotonic()
-        p = subprocess.Popen(box + ["-I", str(here / "run.py"), d, str(seconds), str(RUN_MEMORY)], cwd=d, start_new_session=True,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env={"PATH": os.defpath, "HOME": d})
         try:
-            printed, _ = p.communicate(timeout=seconds)
+            p = programs.run([*box, "-I", str(here / "run.py"), d, str(seconds), str(RUN_MEMORY)], seconds, cwd=d, stderr=subprocess.STDOUT,
+                             env={"PATH": os.defpath, "HOME": d})
         except subprocess.TimeoutExpired:
-            with contextlib.suppress(OSError):
-                os.killpg(p.pid, signal.SIGKILL)
-            p.communicate()
             return {"ok": False, "ran": 0, "passed": 0, "tests": [], "error": words.PAGE_RAN_PAST.format(n=seconds), "line": 0,
                     "output": "", "seconds": round(time.monotonic() - start, 2)}
-        took, printed_text = round(time.monotonic() - start, 2), printed.decode(errors="replace")[-OUTPUT_MAX:]
+        took, printed_text = round(time.monotonic() - start, 2), p.stdout.decode(errors="replace")[-OUTPUT_MAX:]
         try:
             out = json.loads((here / "result.json").read_text())
         except (OSError, ValueError):
@@ -416,10 +373,9 @@ def plain(said: str) -> str:
 
 
 def cell(label: str, value: str) -> dict[str, Any]:
-    """One of the bar's labels and values as the page's scoreboard shows it, read from the words alone, since a room sets
-    only the words and the look is the page's: a tier word (TIERS) with a division or none after it, or any value under a
-    rank label (RANKS), a rank badge in its tier's colour; N/M, N of M, N% or a number under LP or before LP, a bar filled
-    that far (LP of 100); a number, big, a signed one up or down; anything else, words."""
+    """One of the bar's labels and values as the page's scoreboard shows it, read from the words alone: a tier word (TIERS), or
+    any value under a rank label (RANKS), a rank badge in its tier's colour; N/M, N of M, N% or a number under LP or before LP, a
+    bar filled that far; a number, big, a signed one up or down; anything else, words."""
     out: dict[str, Any] = {"label": label, "value": value, "shape": "text"}
     said, ranked = value.strip(), label.strip().lower() in RANKS
     first, _, rest = said.partition(" ")
@@ -469,11 +425,9 @@ def runs(text: str, looks: str = "") -> list[dict[str, str]]:
 
 
 def rich(text: str) -> list[dict[str, Any]]:
-    """A line said, as the page's chat draws it, read the way Discord reads a message, since the owner reads the room
-    there in place of Discord: a fenced block code in a box of its own (its language named after the fence), every other
-    line a row and a blank line one gap between thoughts; a row's look from its start (ROW: #, ## or ### a heading, -#
-    subtext, > a quote and >>> every row after it, a dash, a star or a number and a full stop a list item, its depth from
-    its indent) and its words as runs (runs). Words only: the page puts each run in as text, never as markup."""
+    """A line said, as the page's chat draws it, read the way Discord reads a message: a fenced block code in a box of its own,
+    every other line a row and a blank line one gap; a row's look from its start (ROW: a heading, subtext, a quote, a list item
+    with its depth) and its words as runs (runs). Words only: the page puts each run in as text, never as markup."""
     out: list[dict[str, Any]] = []
     quoted, at, fences = False, 0, list(FENCE.finditer(text))
     for n, m in enumerate([*fences, None]):
@@ -498,12 +452,12 @@ def rich(text: str) -> list[dict[str, Any]]:
 
 
 def comments(old: str, new: str) -> list[tuple[int, str]]:
-    """The # comment lines the owner typed in the program since the room last heard it, the owner's talk as a said line is (a
-    whole line a comment, new or changed, never a #! line, a #> line (the room's, talk) or one the program already had: so no diff is needed, whose time
-    grew with the square of the lines when they repeat, and an unchanged program is not read): each run of them as its
-    first line, from 1, and its words, a line each."""
+    """The # comment lines the owner typed in the program since the room last heard it: each run of them as its first line, from
+    1, and its words, a line each. A whole line a comment, new or changed, never a #! line, a #> line (the room's, talk) or one
+    the program already had."""
     if old == new:
         return []
+    # no diff: its time grows with the square of the lines when they repeat
     had, out = {x.strip() for x in old.splitlines()}, list[tuple[int, list[str]]]()
     for j, row in enumerate(new.splitlines()):
         said = row.strip()
@@ -993,10 +947,9 @@ class Page:
         return {"ok": True, "tabs": len(s.tabs), **({"note": "; ".join(notes)} if notes else {})}
 
     def said(self, room: str, text: str, kind: str = "reply", inbound: Iterable[str] = (), final: bool = True) -> None:
-        """A line the room said, from any thread, its first TEXT_MAX characters as the say box's: kept for a tab that opens
-        later and shown on every open one; when it answers what was said on the page (`inbound`, the messages it answers:
-        answers_page), a bubble in the editor too (_bubble), and the turn's reply or notice (`final`, never a send) takes the
-        typing mark away; else on the chat alone."""
+        """A line the room said, from any thread, its first TEXT_MAX characters: kept for a tab that opens later and shown on
+        every open one; when it answers what was said on the page (`inbound`, the messages it answers: answers_page), a bubble in
+        the editor too (_bubble), and the turn's reply or notice (`final`, never a send) takes the typing mark away."""
         if (s := self.sheets.get(room)) is None:
             return
         line, ids = {"text": text[:TEXT_MAX], "kind": kind, "t": round(time.time(), 3)}, [m for m in inbound if m]
@@ -1025,9 +978,8 @@ class Page:
 
     def _bubble(self, s: Sheet, line: dict[str, Any]) -> None:
         """A line the room said in answer to the page (said) as a bubble in the editors, never in solution.py: under the line its
-        message asked from, the newest of those it answers that named one, else, the chat closed, under the # line said last
-        (fallback), else on the chat alone. Numbered, the newest BUBBLES_KEPT kept in talk.json and shown on every open tab;
-        a `final` one (the turn's reply, notice or silent end) takes the typing mark away first."""
+        message asked from, else, the chat closed, under the # line said last (fallback), else on the chat alone. Numbered, the
+        newest BUBBLES_KEPT kept in talk.json; a `final` one takes the typing mark away first."""
         if line["final"] and s.typing:
             s.typing = {}
             self._push(s, {"typing": {}})
@@ -1098,11 +1050,9 @@ class Page:
 
 
 class Mirror:
-    """A room's channel with its page beside it: every call goes to the channel as before, and the room's replies, notices and
-    sends to itself also render on the page, each with the messages it answers (`inbound`; a send's, its turn's, comma-joined
-    as send_file takes them), so only its answers to what was said there are bubbles, and a turn's end, said or silent, takes
-    the page's typing mark away (Page.said, Page.ended). The marks on a message (taken, waiting, unwait) are no-ops on the
-    page, which draws none: they go to the channel under it as every other call does, which marks only its own messages."""
+    """A room's channel with its page beside it: every call goes to the channel as before, and the room's replies, notices and sends to
+    itself also render on the page, each with the messages it answers (`inbound`), and a turn's end takes the page's typing mark away
+    (Page.said, Page.ended). The marks on a message (taken, waiting, unwait) are no-ops on the page: they go to the channel alone."""
 
     def __init__(self, inner: Any, page: Page):
         self.inner, self.page = inner, page
@@ -1161,10 +1111,9 @@ def screen_name(said: Any) -> str:
 
 
 def place(url: str, screen: str, room: str, seconds: float = PLACE_SECONDS, file: bool = False) -> dict[str, Any]:
-    """`url` opened on the owner's named screen of the PC under WSL (PLACE_PS1): a window of its own of the default browser,
-    maximized there and raised without the focus, the display woken first; {"ok": True, the screen's number, count and
-    rectangle, "locked"} once it is there, else {"ok": False, "opened": whether the browser was started, "why": in words}.
-    `file`: `url` is a room's file by its Windows path (show), its window the browser's new one."""
+    """`url` opened on the owner's named screen of the PC under WSL (PLACE_PS1): a window of its own of the default browser, maximized there and
+    raised without the focus, the display woken first; {"ok": True, the screen's number, count and rectangle, "locked"} once it is there, else
+    {"ok": False, "opened": whether the browser was started, "why": in words}. `file`: `url` is a room's file by its Windows path (show)."""
     env = {**os.environ, "YERK_PAGE_URL": url, "YERK_PAGE_SCREEN": screen, "YERK_PAGE_ROOM": room, "YERK_PAGE_FILE": "1" if file else "",
            "WSLENV": ":".join(x for x in (os.environ.get("WSLENV", ""), "YERK_PAGE_URL/w:YERK_PAGE_SCREEN/w:YERK_PAGE_ROOM/w:YERK_PAGE_FILE/w") if x)}
     script = base64.b64encode(PLACE_PS1.encode("utf-16-le")).decode()
@@ -1223,12 +1172,8 @@ def addon_mac(servers: Any, state: Path | None = None) -> str:
 
 
 def addon_file(servers: Any, state: Path | None = None, name: str = MAC_FILE) -> dict[str, Any]:
-    """The MAC_FILE beside a server's script whose `ssh` is a host or user@host (SSH_HOST), never an option, its keys as it
-    has them (`servers`: the owner rooms' MCP tables; the hands plug-in keeps its mac tool's host there, and the Mac's
-    texts bridge beside it, texts.reach); another `name`, the first such file's keys whole (handoff's assistant.json). Only
-    a file of the owner's that no other user may write (its group the owner's own) and none under Yerk's state folder, where
-    each room's folder is, so neither a room nor another user steers the ssh, the one-time address it carries, a text or a
-    command; {} when none names one."""
+    """The MAC_FILE beside a server's script whose `ssh` is a host or user@host (SSH_HOST), never an option, its keys as it has
+    them (`servers`: the owner rooms' MCP tables); another `name`, the first such file's keys whole. {} when none names one."""
     for srv in (x for x in servers if isinstance(x, dict)):
         said = [srv.get("command"), *(a if isinstance(a := srv.get("args"), list) else [])]
         for f in (Path(x).parent / name for x in said if isinstance(x, str) and x.startswith("/")):
@@ -1236,6 +1181,7 @@ def addon_file(servers: Any, state: Path | None = None, name: str = MAC_FILE) ->
                 st = f.stat()
                 g = grp.getgrgid(st.st_gid)
                 shared = st.st_mode & 0o020 and (g.gr_mem or g.gr_name != pwd.getpwuid(st.st_uid).pw_name)    # a group not the owner's own
+                # neither a room nor another user steers the ssh, the address it carries, a text or a command
                 if st.st_uid != os.getuid() or st.st_mode & 0o002 or shared or state is not None and f.resolve().is_relative_to(state.resolve()):
                     continue
                 host = str((got := json.loads(f.read_text())).get("ssh") or "").strip()
@@ -1262,11 +1208,9 @@ def tailnet() -> str:
 
 
 def listen(conf: dict[str, Any]) -> str:
-    """[page] listen: the box's tailnet or LAN address yerkd also serves the page's routes on, beside loopback, else, when it
-    names none, the box's own tailnet address (tailnet); "" when it names loopback (the page on loopback alone, as /mcp and
-    /hook always are) or names none on a box on no tailnet. ValueError in words for one that is not such an address: a
-    wildcard (every network the box is on), a public one (the page on the internet in plain text) or a host name (it could
-    resolve elsewhere; `tailscale ip -4` prints the address)."""
+    """[page] listen: the box's tailnet or LAN address yerkd also serves the page's routes on, else, when it names none, the box's own
+    tailnet address (tailnet); "" when it names loopback, or names none on a box on no tailnet. ValueError in words for one that is not
+    such an address: a wildcard, a public one (the page on the internet in plain text) or a host name (it could resolve elsewhere)."""
     if not (said := str(dict(conf.get("page") or {}).get("listen") or "").strip()):
         return tailnet()
     try:
@@ -1314,10 +1258,9 @@ def bind(host: str, port: int, free: bool = False) -> tuple[socket.socket, bool]
 
 
 def sockets(conf: dict[str, Any], port: int) -> list[socket.socket]:
-    """yerkd's own sockets when [page] listen names the box's tailnet or LAN address (listen): loopback's, which serves all
-    of yerkd, then that address's on the same port, which serves the page's routes alone (mcp_server.Guard's `beside`), so
-    the Mac and phone reach the page and nothing else; [] (uvicorn binds loopback alone, as ever) when it names
-    none, or one that is not such an address or will not bind, said in the log, the page then on loopback alone."""
+    """yerkd's own sockets when [page] listen names an address (listen): loopback's, which serves all of yerkd, then that
+    address's on the same port, which serves the page's routes alone (mcp_server.Guard's `beside`), so the Mac and phone reach the
+    page and nothing else; [] (uvicorn binds loopback alone) when it names none, or one that will not bind, said in the log."""
     try:
         if not (host := listen(conf)):
             return []

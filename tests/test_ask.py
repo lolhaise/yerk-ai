@@ -20,6 +20,7 @@ from yerk_ai.daemon import Yerkd
 
 import test_paste
 from fake_channel import ConsoleChannel
+from helpers import hand
 from test_discord import BOT, Msg
 from test_watch import HELPER, OWN, OWNER, ROOM, WATCHED, Bot, Past, Spy, Watching, lines
 from yerk_ai.channels.discord import DiscordChannel
@@ -414,15 +415,15 @@ def test_a_hand_command_that_fails_runs_past_its_wait_or_is_not_there_says_so_in
     (fails := tmp_path / "fails.py").write_text("import sys\nsys.stderr.write('warming up\\nno session at /srv/box/lane.json\\n')\nsys.exit(3)\n")
     (quiet := tmp_path / "quiet.py").write_text("")
     folder = tmp_path / "asks"
-    assert handoff.run([sys.executable, str(fails)], ASKED, folder) == {"ok": False, "error": "no session at lane.json"}
-    assert handoff.run([sys.executable, str(quiet)], ASKED, folder) == {"ok": True, "answer": ""}
-    assert handoff.run([str(tmp_path / "no-such-cli")], ASKED, folder) == {"ok": False, "error": words.HAND_NO_PROGRAM.format(name="no-such-cli")}
+    assert hand([sys.executable, str(fails)], ASKED, folder) == {"ok": False, "error": "no session at lane.json"}
+    assert hand([sys.executable, str(quiet)], ASKED, folder) == {"ok": True, "answer": ""}
+    assert hand([str(tmp_path / "no-such-cli")], ASKED, folder) == {"ok": False, "error": words.HAND_NO_PROGRAM.format(name="no-such-cli")}
     (spawns := tmp_path / "spawns.py").write_text(       # a command that starts another and waits: the kill reaches both
         "import pathlib, subprocess, sys, time\n"
         "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
         "pathlib.Path(sys.argv[1]).write_text(str(c.pid))\n"
         "time.sleep(30)\n")
-    assert handoff.run([sys.executable, str(spawns), str(tmp_path / "pid")], ASKED, folder, wait=1.0) == {"ok": False, "late": True, "error": ""}
+    assert hand([sys.executable, str(spawns), str(tmp_path / "pid")], ASKED, folder, wait=1.0) == {"ok": False, "late": True, "error": ""}
     child = Path("/proc") / (tmp_path / "pid").read_text() / "status"
 
     def gone():                                       # no more, or a zombie its new parent has not reaped yet

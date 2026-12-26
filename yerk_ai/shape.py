@@ -466,25 +466,9 @@ def on_record(passage: str, daily: Path | None, seen: dict[Path, str] | None = N
 
 def lesson(job: str, text: str, daily: Path | None = None, limits: dict[str, Any] | None = None,
            seen: dict[Path, str] | None = None, read: Any = None) -> dict[str, list[str]]:
-    """One rule as one lesson, as the Claude docs shape it: each LESSON check it misses and the words that miss it.
-    enumerated: lesson_cases or more case heads (when, whenever, if or for opening a clause) or numbered cases (1. (2) (a));
-    summary: the first sentence, the summary, over lesson_summary_chars (a body after it is the lesson's detail, when it has any);
-    no reason: no because, since, so that, so or why anywhere in it;
-    long: the body after the summary over lesson_body_chars, examples' cites and file:line cites not counted;
-    on record: a quoted passage or an example of more than lesson_quote_words words that a day log holds (cite that line), the
-               store's own note of a lesson's old words aside (history);
-               an example of the cited form (Landed or Bounced, a cite) with a gloss over lesson_gloss_words words;
-    dense: a sentence over lesson_sentence_words words (a 5.1 room's: its page's density note);
-    absolute: never, always, must not or a like word in one of its orders (a reason and a fact about somebody order nothing), with
-    no scope (a when, where or before clause, or in, on, for or at a named thing) or no exception written in (unless, except, only
-    if, until, a go-ahead, an approval, or even when asked saying that nothing lifts it);
-    approval: asking first required (ask first, get the owner's go-ahead, needs approval) of only a vague class (anything outward,
-    messages to people, anything) with no named action (an email, a payment, a push, a delete and the like);
-    think less: a line telling the model to answer without thinking or to think less;
-    reasoning: a line asking for reasoning or thinking written into the reply;
-    style limit: a hard number of lines, sentences or words (a count, never a refusal; the gate asks it only its reason).
-    Code in backticks is no sentence and no case; quoted text is no instruction. `read`: the pages the checks read (pages());
-    a check binds only where its pins' page is read, EVERY when not given."""
+    """One rule as one lesson, as the Claude docs shape it: each LESSON check it misses and the words that miss it: enumerated cases, a long summary or
+    body, no reason, a passage a day log holds, a dense sentence, an absolute with no scope or exception, asking first of a vague class, thinking less,
+    reasoning in the reply, a style limit. `read`: the pages the checks read; a check binds only where its pins' page is read, EVERY when not given."""
     lim, read = limits or {}, EVERY if read is None else read
     cap = {k: threshold(lim, key, d) for k, (_, key, d) in LESSON.items()}
     said = re.sub(r"`[^`]*`", "code", one(text))
@@ -592,18 +576,9 @@ def cited(at: str, daily: Path | None) -> str:
 def parts(job: str, text: str, *, root: Path, daily: Path | None, rooms: Any = (), on: Any = (), slug: str = "", hits: Any = (),
           limits: dict[str, Any] | None = None, seen: dict[Path, str] | None = None,
           confs: dict[str, dict[str, Any]] | None = None) -> dict[str, list[str]]:
-    """One rule against the six parts it is saved only with, each part it misses and the words that miss it (PARTS' order):
-    reason: no because, since, so that, so or why in its words, quotes and examples out, a since that dates something (DATING) no reason;
-    scope: no where or when in its words (SCOPE), no triggers (`on`) and no rooms (`rooms`), or a room in `rooms` that is no room
-           of `confs` loading the shared store (privacy owner, not sealed);
-    example: no <example>Landed, daily/D.md:N</example> or Bounced (SHOWN), or a cite whose day log is not in `daily` or whose line N
-             is no message line (cited);
-    absolute: never, always or a like word in an order with no scope or no exception written in (absolute), on every model;
-    one file: a second copy of a job that has its file (twins; `slug`: the lesson it replaces, or the one read at night);
-    clash: a hit of curate.same (`hits`, the caller's) on a lesson that says no to a word this rule names, or names one it says no to,
-           linked by another kind beside it (a topic, a token both name, near-duplicate words, a job named), when the two can load in
-           one room (either has no rooms, or they share one); a rulebook, persona or voice line, or a rules.md line, never.
-    `limits` and `seen` are shape.lesson's, taken so a caller hands one set to both."""
+    """One rule against the six parts it is saved only with, each part it misses and the words that miss it (PARTS' order): a reason; a scope
+    (its words, its triggers `on` or its `rooms`); an example a day log holds; no bare absolute; one file a job (twins; `slug`: the lesson it
+    replaces); and no clash with a lesson in a room both load in (`hits`, curate.same's). `limits` and `seen` are shape.lesson's."""
     said = re.sub(r"`[^`]*`", "code", one(text))
     bare = QUOTED.sub(" ", TRAILER.sub("", EXAMPLE_TAGS.sub(" ", said)).strip())
     out: dict[str, list[str]] = {}
@@ -625,6 +600,7 @@ def parts(job: str, text: str, *, root: Path, daily: Path | None, rooms: Any = (
         out["one file"] = twinned(two)
     folder = (root / lessons.DIR).resolve()
     for h in hits or ():
+        # a clash needs another link beside the no (a topic, a token both name): the word alone is none
         links = [x.strip() for x in str(h.get("shares", "")).split("; ") if x.strip()]
         no = [m for x in links if (m := NO_TO.match(x))]
         p = Path(str(h.get("path", "")))
@@ -664,10 +640,9 @@ def mine(root: Path, slug: str, text: str, listed: Any = None) -> bool:
 
 
 def owned(root: Path, slug: str, text: str, found: dict[str, list[str]], listed: Any = None) -> dict[str, list[str]]:
-    """A lesson's parts, the owner's words out: a lesson NO_REASON lists or KEPT holds (mine) is no miss of the word parts (OWNED:
-    reason, scope, example, absolute), whatever its row names, at night (store) and filed again (memory.unshaped, the same rule),
-    since no room writes a reason, a scope, an example or an exception into his words; its one file and clash misses stay, each
-    line naming the room's other lesson to retire or settle (fixes). Nothing here writes either list."""
+    """A lesson's parts, the owner's words out: a lesson NO_REASON lists or KEPT holds (mine) is no miss of the word parts (OWNED), at
+    night (store) and filed again (memory.unshaped), since no room writes a reason, a scope, an example or an exception into his words;
+    its one file and clash misses stay, each line naming the room's other lesson to retire or settle (fixes)."""
     return {k: v for k, v in found.items() if k not in OWNED} if mine(root, slug, text, listed) else found
 
 
@@ -729,21 +704,11 @@ FRONT_MISS = "front matter past 400 characters or with no class first"   # a lay
 
 def store(m: Settings, limits: dict[str, Any], docs: Path | None = None, read: Any = None, hits: Any = None,
           confs: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The whole rule store against the lesson shape: each live rule of RULES and TOPIC_RULES that misses a LESSON check, by
-    cite with its checks, each style limit counted apart (COUNT_ONLY), and RULES, the index a session start loads, against the
-    code-memory limits (lines, bytes). `read`: the pages of every model any room runs (pages()), since every room loads the store.
-    A lesson lessons.NO_REASON lists has no reason on file, as the owner's side says, or no exception, as its rule gives none:
-    that missing reason or exception (its scope written in) is no finding, and it is named apart; so is a long body of one
-    listed as the owner's words kept whole, past the length. A lesson KEPT holds kept as it stands, on the owner's word, is named apart
-    and the misses of the checks its row names are none while its words are the ones the owner kept (lessons.said_hash); changed since,
-    they count again, and a check its row does not name counts, since the owner never kept that one. "to keep": each lesson
-    found with the checks a keep would hold, its words' misses; a front matter a room cannot read is none: no keep holds it. "by keep":
-    each lesson found whose every miss is its words', so a keep settles it whole and no build can, since no build writes the owner's word.
-    "parts": with `hits` (job, words -> curate.same's lines, doctor.store_read's), each live lesson of a converted store that misses one
-    of the six parts (parts, the owner's words out by owned), as [cite, slug, its filed line, job, {part: words}, {part: its
-    fix beside the owner's words} (fixes)], for its room."""
+    """The whole rule store against the lesson shape: each live rule that misses a LESSON check, by cite, each style limit counted apart, and
+    RULES against the code-memory limits. A lesson the owner's lists carry (NO_REASON, KEPT) is named apart. "to keep": the misses a keep
+    would hold; "by keep": lessons a keep settles whole; "parts": with `hits`, each lesson that misses one of the six parts, for its room."""
     found, counted, seen, alone = list[tuple[str, list[str]]](), list[str](), dict[Path, str](), list[str]()   # seen: each day log read once
-    listed, named, unlifted, open_ = lessons.no_reason(m.root), list[str](), list[str](), lessons.no_exception(m.root)
+    listed, named, unlifted, open_ = lessons.no_reason(m.root), list[str](), list[str](), lessons.listed_for(m.root, "no_exception")
     held, keeps, to_keep = lessons.kept(m.root), dict[str, list[str]](kept=[], changed=[]), list[tuple[str, list[str]]]()
     kept = {k: lessons.listed_for(m.root, k) for k in ("whole", "own", "uncited", "long")}    # the owner's words carried as they wrote them
     apart: dict[str, list[str]] = {k: [] for k in kept}
@@ -793,12 +758,9 @@ def store(m: Settings, limits: dict[str, Any], docs: Path | None = None, read: A
 
 
 def store_findings(r: dict[str, Any], limits: dict[str, Any], docs: Path | None = None, whole: bool = False) -> list[str]:
-    """The doctor's daily lines for the store: a pin its page moved off, the index past code-memory's limits, and the lessons that
-    miss the shape past lesson_findings (zero), a line per page whose checks they miss, the first named with its checks and the
-    sentence of that page its first check enforces; a page's line whose every lesson a keep settles ("by keep") ends with
-    words.LESSON_YOURS, and the doctor files no need for it. A style limit is counted in the report, never a line here. `whole`, an
-    uncapped install: the index's size is a measurement, never a finding, said last as a line of its own (SIZED) from
-    lessons.NEAR of a limit, since nothing of the owner's is trimmed to fit."""
+    """The doctor's daily lines for the store: a pin its page moved off, the index past code-memory's limits, and the lessons that miss the
+    shape past lesson_findings, a line per page whose checks they miss; one whose every lesson a keep settles ends with words.LESSON_YOURS,
+    and the doctor files no need for it. `whole`, an uncapped install: the index's size is a measurement (SIZED), never a finding."""
     out = [f"docs moved: {slug} no longer says the sentence the {k} check enforces: \"{said}\"" for k, slug, said in r["moved"]]
     if r["index"] and not whole:
         out.append(f"rule index {RULES}: {' and '.join(r['index'])}, the code-memory limit a session start loads, {sentence('index', docs)}")

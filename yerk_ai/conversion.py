@@ -1,16 +1,13 @@
-"""`yerk curate --lessons`: rewrites the rules files as lesson files, each a one-line summary, then its reason and examples.
-It turns an existing rules.md and rules-topics.md into lesson files and their index (lessons.py), as prompting-fable-5-2 says of
-rules that built up: "rewrite absolute rules with their scope and reason", with the originals copied first. The dry run writes one
-proposals file, <memory>/rules-proposals/lessons-<day>.md, and changes nothing else: for each original rule by its cite, its words,
-the lessons made of it with each one's gate (the filing's own, memory.unshaped, on READ), and each thing done to it as a listed item;
-the JSON block at its end is what an apply reads. Meaning never changes: a rule already in the shape is split as it stands (its first
-sentence the summary); one out of it goes to curate's model pass ("Lessons", then "Knock down lessons" in curate.md); code alone
-cites a quote or an example on the day-log line it means (`pick`) and never adds an exception the rule does not give, and checks
-that every sentence of the original lands in a lesson or is listed, each example in the lesson the model names, the rule's caution
-in a lesson word for word. The frozen trigger test refuses a split that loses an owner message of the last 14 days that
-loads its rule today. Apply takes that exact file and refuses unless every lesson passes the gate, every original is accounted
-for, the trigger test passes and the store is byte for byte the one the dry run read; it copies the originals to
-<memory>/rules-backup-<day>/ first, and undo puts them back."""
+"""`yerk curate --lessons`: rewrites the rules files as lesson files, each a one-line summary, then its reason and examples (lessons.py).
+
+The dry run writes one proposals file, <memory>/rules-proposals/lessons-<day>.md, and changes nothing else: for each original rule by its cite, its words, the
+lessons made of it with each one's gate, and each thing done to it as a listed item; the JSON block at its end is what an apply reads. Meaning never changes: a
+rule already in the shape is split as it stands; one out of it goes to curate's model pass; code alone cites a quote or an example on the day-log line it means
+(`pick`), never adds an exception the rule does not give, and checks that every sentence of the original lands in a lesson or is listed. The frozen trigger test
+refuses a split that loses an owner message of the last 14 days that loads its rule today.
+
+Apply takes that exact file and refuses unless every lesson passes the gate, every original is accounted for, the trigger test passes and the store is byte for
+byte the one the dry run read; it copies the originals to <memory>/rules-backup-<day>/ first, and undo puts them back."""
 from __future__ import annotations
 
 import hashlib
@@ -197,10 +194,9 @@ def before(text: str, filed: datetime | None) -> tuple[str, int | None]:
 
 
 def pick(words: str, daily: Path, filed: str = "", his: bool = False, when: str = "", place: tuple[str, int | None] | None = None) -> str:
-    """The day-log line a passage means, as daily/<day>.md:<line>; "" when no line passes. Of the lines that hold its words:
-    never one written after the rule was filed (its trailer's time, a line stamped FILING seconds after it being the filing's
-    own); on the day `when` names, when it names one (none, when that day is none), and with a time the line nearest it; for
-    words given as the owner's, a line of their own; else the earliest. shape.on_record, the gate's, is not this."""
+    """The day-log line a passage means, as daily/<day>.md:<line>; "" when no line passes. Of the lines that hold its words: on
+    the day `when` names, when it names one, and with a time the line nearest it; for words given as the owner's (`his`), a line
+    of their own; else the earliest. shape.on_record, the gate's, is not this."""
     want, cut = flat(words), filed_at(filed)
     day, near = place or named(when, cut)
     end = cut + timedelta(seconds=FILING) if cut else None    # the trailer carries the message's time, its day-log line a later stamp
@@ -209,7 +205,7 @@ def pick(words: str, daily: Path, filed: str = "", his: bool = False, when: str 
         if not memory.DAYLOG.search(p.name) or (day and p.stem != day) or (end and p.stem > end.date().isoformat()):
             continue
         for i, (text, role, at) in enumerate(log_lines(p), 1):
-            if want not in text or (his and role not in OWNER) or (end and at and at > end):
+            if want not in text or (his and role not in OWNER) or (end and at and at > end):  # never one written after the rule was filed
                 continue
             if near is None:
                 return f"daily/{p.name}:{i}"
@@ -255,13 +251,9 @@ def words_of(text: str) -> str:
 
 
 def quoted(rule: dict[str, Any], made: list[dict[str, Any]], daily: Path, most: int, also: list[str] | None = None) -> tuple[list[dict[str, str]], list[str]]:
-    """The owner's quotes in the rule's lessons, each whole: each quoted run of a lesson (its examples and code's scope sentence aside)
-    is, word for word, a whole quote of the rule or a whole reason on file (`also`, REASONS: the owner's words too); a part of one (cut,
-    split into pieces, joined across an ellipsis) is a fault, and so is a quote that is neither. A quote of the rule past `most`
-    words that a lesson keeps is a listed item with the line `pick` finds for it (its words given as the owner's when the rule gives
-    them so, the day and time the rule names before it), or kept; never a pointer. A reason on file goes in whole, in quote
-    marks, given as the owner's (he said, his words, his order): one whose words stand in a lesson outside quote marks (the rule's own
-    words aside), or in quote marks not given as the owner's, is a fault too."""
+    """The owner's quotes in the rule's lessons, each whole: (listed items, faults). Each quoted run of a lesson is, word for word, a
+    whole quote of the rule or a whole reason on file (`also`, given as the owner's); a part of one is a fault, and so is a quote that
+    is neither. A quote past `most` words is a listed item with the line `pick` finds for it, or kept; never a pointer."""
     said, (names, by) = rule["said"], said_as(rule)
     theirs = [(m[1], m.start()) for m in shape.QUOTED.finditer(said)] + [(x, len(said)) for x in also or []]
     done, faults, seen_ = list[dict[str, str]](), list[str](), set[str]()
@@ -328,10 +320,9 @@ def own_sentence(rule: dict[str, Any], w: str, mine: str) -> str:
 
 
 def unlifted(rule: dict[str, Any], text: str, read: Any) -> bool:
-    """A lesson's absolute with no exception because its rule gives none where it says it: each absolute word of the lesson is
-    one the rule says (outside its quotes and examples), and the sentence of the rule it comes from (own_sentence) gives no
-    exception, as the gate reads that sentence alone. An exception in another sentence of the rule changes nothing, one that
-    holds the same word too; a never whose own sentence gives the exception, and an absolute the rule does not have, still count."""
+    """A lesson's absolute with no exception because its rule gives none where it says it: each absolute word of the lesson is one
+    the rule says, and the sentence of the rule it comes from (own_sentence) gives no exception, as the gate reads that sentence
+    alone. An exception in another sentence of the rule changes nothing."""
     return bool(pairs := nevers(text)) and all((y := own_sentence(rule, w, mine)) and any(
         "no exception" in g for g in shape.lesson(rule["job"], y, None, {}, read=read).get("absolute") or []) for w, mine in pairs)
 
@@ -343,10 +334,8 @@ def open_finding(g: str) -> bool:
 
 def own_sentences(rule: dict[str, Any], text: str) -> bool:
     """A lesson in which each sentence holding what the gate's exchange finding names (a quote of three words or more, "landed" or
-    "bounced") is a sentence of the rule, word for word, one of them holding "landed" or "bounced": the owner's own sentence kept, never
-    bent to pass the gate. A sentence the model wrote holding one (one that opens with someone asks, says or wrote and holds a
-    quote) is not this, nor a lesson holding a thumbs mark outside its examples. A sentence giving the owner's reason on file as theirs
-    (reason_given) counts as theirs there."""
+    "bounced") is a sentence of the rule, word for word, or gives the owner's reason on file as theirs: the owner's own sentence kept,
+    never bent to pass the gate. A sentence the model wrote is not this, nor a lesson holding a thumbs mark outside its examples."""
     def sentences(said: str) -> list[str]:
         return shape.SENTENCES.split(WRAP.sub(" ", shape.EXAMPLE_TAGS.sub(" ", said)).replace(SCOPED.format(job=rule["job"]), " ").strip())
     theirs = {words_of(y) for y in sentences(rule["said"])}
@@ -376,10 +365,9 @@ def past(rule: dict[str, Any], text: str) -> bool:
 
 
 def recorded(rule: dict[str, Any], text: str, daily: Path | None, seen: dict[Path, str] | None = None) -> set[str]:
-    """What the gate's on-record finding on a lesson names, when each passage it names is the owner's own: WHOLE for a quote past the gate's
-    words that the day log holds being, word for word, a whole quote of the rule or a whole reason on file for it (its "on_file",
-    REASONS: the owner's words too); UNCITED for an example being one of the rule's own kept as its words, its own cite and gloss too. None
-    when it names anything else (a quote of the model's own choosing, a part of the owner's quote or of a reason on file, another gloss past its words)."""
+    """What the gate's on-record finding on a lesson names, when each passage it names is the owner's own: WHOLE for a quote past
+    the gate's words that is, word for word, a whole quote of the rule or a whole reason on file for it; UNCITED for an example
+    that is one of the rule's own kept as its words. None when it names anything else."""
     lim = dict(budgets().get("shape") or {})
     cap, gloss = shape.threshold(lim, "lesson_quote_words", 8), shape.threshold(lim, *shape.GLOSS)
     said, his = (re.sub(r"`[^`]*`", "code", shape.one(y)) for y in (text, rule["said"]))     # each as the gate reads a lesson
@@ -406,10 +394,9 @@ def recorded(rule: dict[str, Any], text: str, daily: Path | None, seen: dict[Pat
 
 
 def excused(rule: dict[str, Any], x: dict[str, Any], read: Any, daily: Path | None = None, seen: dict[Path, str] | None = None) -> dict[str, list[str]]:
-    """Each gate finding on lesson `x` that only a change to a sentence or a quote of the owner's could meet -> the kinds it is listed as:
-    UNLIFTED (a never whose rule gives no exception where it says it), WHOLE (the owner's quote kept whole), OWN (their own sentence kept),
-    UNCITED (an example of theirs kept as its words), PAST (their words kept whole, past the length). Never sent to the model; each
-    such lesson is carried as they wrote it and listed for the owner's side, and every other finding on it still counts."""
+    """Each gate finding on lesson `x` that only a change to a sentence or a quote of the owner's could meet -> the kinds it is
+    listed as (UNLIFTED, WHOLE, OWN, UNCITED, PAST). Never sent to the model: such a lesson is carried as they wrote it and listed
+    for the owner's side, and every other finding on it still counts."""
     text, out = f"{x['summary']} {x['body']}", dict[str, list[str]]()
     for g in x["gate"]:
         if open_finding(g) and unlifted(rule, text, read):
@@ -576,14 +563,9 @@ def refusals(done: list[dict[str, Any]]) -> set[str]:
 def carried(s: memory.Settings, rules: list[dict[str, Any]], path: Path, gate: Callable[[dict[str, Any]], list[str]],
             rows: dict[str, list[str]], found: dict[str, list[str]] | None = None, read: Any = None,
             why: dict[str, list[str]] | None = None, seen: dict[Path, str] | None = None, redo: Any = ()) -> dict[str, dict[str, Any]]:
-    """cite -> the rule as the earlier proposals file `path` made it (a dry run's, from any folder or store), kept word for word
-    with no model call: when that file has it under the same cite with the same words, each lesson of it passes the gate as an
-    apply reads it today (`gate`), every sentence is accounted for, it lost no trigger, nothing of it was still failing after the
-    last round (the reviewer's drop among them), no slug of it is retired, REASONS holds the same rows for its cite as then and
-    it holds nothing `stale` names. A rule FINDINGS has rows for that was redone with them shown and still came back dropped is
-    kept and listed, never redone again. `why`, filled: cite -> what made each other rule be redone (STALE). `seen`: the dry run's
-    day logs as read once (shape.on_record), so the excuses read each day log once, not once for each quote. `redo`: the cites the
-    owner's side names, each never kept, looped or not (ASKED), so a rule worked by hand is asked again."""
+    """cite -> the rule as the earlier proposals file `path` made it, kept word for word with no model call: when that file has it under the same
+    cite with the same words, each lesson passes the gate as an apply reads it today, and nothing of it is stale. `why`, filled: cite -> what made
+    each other rule be redone (STALE). `redo`: the cites the owner's side names, each never kept. `seen`: the day logs as read once."""
     rec, gone, found, why = loaded(path), set(lessons.retired(s.root)), found or {}, {} if why is None else why
     old, out = {m["cite"]: m for m in rec["rules"]}, dict[str, dict[str, Any]]()
     for r in rules:
@@ -597,6 +579,7 @@ def carried(s: memory.Settings, rules: list[dict[str, Any]], path: Path, gate: C
             continue
         made = [{**x, "gate": gate(x)} for x in m["lessons"]]
         bad = stale(s, r, m, found)
+        # redone with the owner's findings shown and dropped again: kept and listed, never redone once more
         looped = bool(found.get(r["cite"])) and m.get("found") == found[r["cite"]] and any(   # the reviewer: a finding of theirs holds
             d["kind"] == "reviewer dropped" and re.search(r"\bfindings?\b", str(d.get("why"))) for d in m["done"])
         if not made or any(refused(x["gate"], NONE in rows.get(r["cite"], []), excused(r, x, read, s.daily, seen)) for x in made) \
@@ -612,10 +595,9 @@ def carried(s: memory.Settings, rules: list[dict[str, Any]], path: Path, gate: C
 
 
 def keeps(line: str, weights: tuple[dict[str, float], float]) -> list[str]:
-    """The words a rule loads on today as the `on` words each lesson made of it keeps (on_topic weighs an `on` phrase held as a
-    word only one rule says, so it always loads): each smallest set of its trigger words whose weight among the live rules
-    reaches memory.RIDE, a set one phrase, three words at most. A rule a set of more words could load keeps each trigger word
-    alone, which loads more often but never less, so a message that loads it today always loads a lesson made of it."""
+    """The words a rule loads on today as the `on` words each lesson made of it keeps: each smallest set of its trigger words
+    whose weight among the live rules reaches memory.RIDE, a set one phrase, three words at most. A rule a set of more words could
+    load keeps each trigger word alone, which loads more often but never less."""
     weight, one = weights
     tr, picked, ride = memory.triggers(line), {memory.wants(t) for t in memory.picked(line)}, memory.RIDE * weights[1]
     w = {k: one if k in picked else weight.get(k, one) for k in tr}
@@ -720,10 +702,8 @@ def build(s: memory.Settings, rule: dict[str, Any], prop: dict[str, Any] | None,
 
 def checks(rule: dict[str, Any], made: list[dict[str, Any]], done: list[dict[str, Any]], shown_: list[dict[str, str]]) -> list[str]:
     """What code finds wrong in a rule's lessons, each a finding sent back: an <example> no example of the rule is, or one of them
-    a second time; an example of the rule in no lesson (left out with the model's why aside), each example counted once, by its
-    place, so two with the same cited form are two; the caution the model named not the rule's own sentence, or in no lesson (a
-    rewritten item never accounts for it); an exception or a seal (SEALS) given to a never whose own sentence in the rule gives
-    none, or a seal anywhere, that the rule does not say."""
+    a second time; an example of the rule in no lesson; the caution the model named not the rule's own sentence, or in no lesson;
+    an exception or a seal (SEALS) the rule does not give."""
     out, placed = list[str](), set[int]()
     like = [re.compile(re.escape(x["as"][:-len("</example>")]) + (r"(?:, [^<]*)?</example>" if x.get("at") else "</example>")) for x in shown_]
     for i, x in enumerate(made, 1):
@@ -760,9 +740,8 @@ def refused(gate: list[str], none: bool, ok: Any = ()) -> bool:
 def findings(m: dict[str, Any], none: bool = False, rule: dict[str, Any] | None = None, read: Any = None, daily: Path | None = None,
              seen: dict[Path, str] | None = None) -> list[str]:
     """What still fails in one rule's lessons, word for word: each lesson's gate refusal, each sentence of the rule not accounted
-    for and each reason refused. A refusal for no reason goes back too, since a reason a reader sees ("which slows the page")
-    is none to the gate; the prompt says to give none where none is on file. `none`: the rule has a NONE row, so a lesson
-    refused for a reason alone stays as it is. A finding only a change to the owner's words could meet (excused) is never sent."""
+    for and each reason refused. `none`: the rule has a NONE row, so a lesson refused for a reason alone stays as it is. A finding
+    only a change to the owner's words could meet (excused) is never sent."""
     ok = [excused(rule, x, read, daily, seen) if rule else {} for x in m["lessons"]]
     return [f'lesson {i} ("{x["summary"]}"): {g}' + (OWN_HINT if g.startswith(UNTAGGED) else "") for i, (x, o) in enumerate(zip(m["lessons"], ok), 1)
             if refused(x["gate"], none, o) for g in x["gate"] if g not in o] + [f'not accounted for: "{x}"' for x in m["missing"]] + \
@@ -819,11 +798,9 @@ def notes(s: memory.Settings, r: dict[str, Any], found: dict[str, list[str]]) ->
 
 def model_pass(rules: list[dict[str, Any]], model: Callable[[str, str], str], check: Callable[[dict[str, Any], dict[str, Any]], list[str]],
                supplied: dict[str, list[tuple[str, str]]] | None = None, notes: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
-    """curate's propose and knock-down machinery on the rules out of the shape: curate.md's "Lessons" proposes each rule's lessons
-    as one JSON line (CHUNK rules a call, side by side), "Knock down lessons" keeps or drops each; a rule whose lessons `check`
-    still finds failing (the gate's refusals, its words not all accounted for) or that was dropped goes back with its proposal and
-    the exact findings ("Lessons again", the round's failing rules CHUNK a call, side by side), ROUNDS times at most. cite -> {"prop": its last
-    proposal (none: no answer came for it), "findings": what still fails after the last round, "rounds": the times it went back}."""
+    """curate's propose and knock-down machinery on the rules out of the shape: curate.md's "Lessons" proposes each rule's lessons as one JSON
+    line, "Knock down lessons" keeps or drops each; one `check` still finds failing, or dropped, goes back with the exact findings, ROUNDS
+    times at most. cite -> {"prop": its last proposal, "findings": what still fails, "rounds": the times it went back}."""
     if not rules:
         return {}
     have = supplied or {}

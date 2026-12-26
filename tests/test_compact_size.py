@@ -8,6 +8,7 @@ import threading
 import time
 
 import pytest
+from helpers import Driven
 from test_idle_compact import FAKE, ROOM, Chan, band, compactions, say, until, wait_idle
 from test_observe import Timers
 
@@ -15,7 +16,7 @@ from yerk_ai import engine, status
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
-from yerk_ai.engine import RoomProcess, RoomSpec
+from yerk_ai.engine import RoomSpec
 
 
 @pytest.fixture(autouse=True)
@@ -142,7 +143,7 @@ def test_an_ask_never_takes_a_turns_events(tmp_path, monkeypatch):
     comes back and the notice's events still wait for the next turn, which reads them first as before."""
     monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
     monkeypatch.setenv("FAKE_CLAUDE_CONTEXT", "5000")
-    with RoomProcess(RoomSpec(room="r1", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path) as rp:
+    with Driven(RoomSpec(room="r1", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path) as rp:
         rp.start()
         assert rp.ask("BACKGROUND render the plans", timeout=20).text == "echo: BACKGROUND render the plans"
         assert rp.size() == 5000
@@ -157,7 +158,7 @@ def test_a_late_answer_to_an_earlier_ask_is_never_read_as_this_asks_size(tmp_pat
     shows the size its session had at an earlier compaction."""
     monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
     monkeypatch.setenv("FAKE_CLAUDE_CONTEXT", "5000")
-    with RoomProcess(RoomSpec(room="r1", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path) as rp:
+    with Driven(RoomSpec(room="r1", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path) as rp:
         rp.start()
         rp.answers.put({"type": "control_response", "response": {"subtype": "success", "request_id": "size-000000000000",
                                                                  "response": {"totalTokens": 999999}}})

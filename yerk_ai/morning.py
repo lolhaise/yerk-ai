@@ -23,7 +23,7 @@ from typing import Any, Callable
 
 from . import context, curate, docs, doctor, jobs, latency, memory, retention, status, words
 from .accounts import Account, Cooldowns
-from .config import budgets, load_toml, rooms, uncapped
+from .config import budgets, kept_json, load_toml, rooms, uncapped
 from .ledger import Ledger
 from .meters import Meters, meter_short
 
@@ -35,11 +35,9 @@ STATIC = ("mechanics", "persona", "rulebook", "room_voice", "pinned_memory", "ru
 
 
 def sizes(private: Path, state: Path, ages: dict[str, context.Age] | None = None) -> dict[str, dict[str, int]]:
-    """Each room's session-start parts in characters before any trim (`yerk map`'s raw numbers), so a
-    part past its budget still shows its growth; Claude Code's as the room last sent them (context.sent, each room's Age put in
-    `ages` when given); under context.FIRST, never a start part or a finding, the recall pack a first message carries as built
-    now (context.first_pack, from the daemon's context.packs), never the layer's notes in its place. The install's own budgets
-    and each room's name, so an uncapped install's converted store counts the lessons that room is sent, whole."""
+    """Each room's session-start parts in characters before any trim (`yerk map`'s raw numbers), so a part past its budget still shows its
+    growth; Claude Code's as the room last sent them (context.sent, each room's Age put in `ages` when given); under context.FIRST the recall
+    pack a first message carries as built now, never the layer's notes in its place. By the install's own budgets and each room's name."""
     b = budgets(load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {})
     rules, out = memory.settings(private, state).root / memory.RULES, dict[str, dict[str, int]]()
     for name, conf in rooms(private).items():
@@ -106,10 +104,9 @@ def web_alert(kind: str, raw: str) -> tuple[float, str] | None:
 
 
 def web_alerts(state: Path, start: float, until: float) -> list[tuple[str, str]]:
-    """The web plug-in's plan alerts (fetch: Browserbase's calls, proxy bytes and browser hours; search: the paid engines'
-    calls), which only this diff reads: each line written in [start, until) is a finding of its own, so it opens the diff
-    once. `until` is this diff's midnight (a line is said the day after it was written); `start` is the delivered stamp's
-    "alerts", where the last diff stopped, so no line is said twice and a diff that was not delivered loses none."""
+    """The web plug-in's plan alerts (fetch: Browserbase's calls, proxy bytes and browser hours; search: the paid engines' calls), which
+    only this diff reads: each line written in [start, until) is a finding of its own. `until` is this diff's midnight; `start` is the
+    delivered stamp's "alerts", where the last diff stopped, so no line is said twice and a diff that was not delivered loses none."""
     out = []
     for kind in ("fetch", "search"):
         try:
@@ -126,10 +123,7 @@ def build(private: Path, state: Path, accounts: list[Account], cooldowns: Cooldo
           live: dict[str, Any] | None, now: float) -> tuple[list[str], dict[str, Any]]:
     """(the diff's lines, the stamp to keep once it is delivered: sizes and finding keys)."""
     W = words
-    try:
-        last = json.loads((state / "morning" / "last.json").read_text())
-    except (OSError, ValueError):
-        last = {}
+    last = kept_json(state / "morning" / "last.json")
     since, until = status.midnight(now, 1), status.midnight(now)
     rows: list[tuple[str, str]] = []                     # (finding key or "", line)
 

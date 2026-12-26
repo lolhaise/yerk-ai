@@ -1,48 +1,14 @@
 """Saves a website login you hand over with the /login slash command as a secret file only yerkd writes, unseen by any room.
 
-Before it (need 127, 2026-11-20), a room asked to keep a new site's login had no way: its shell cannot write the secrets
-folder, the browser's keep saves only a key a page shows, and a password typed through a tool call lands in the room's kept
-transcript. /login, the owner's own slash command, comes to the daemon as an interaction, never as a message, so no room's
-session sees it: the login is written as NAME.login in the private folder's secrets/ (JSON site, user and password, 0600 in
-a 0700 folder), and the browser plug-in types its user or its password by that name, on its own site only (hands, type with
-login). passwords() reads them back for the two places that look for one by value: the `seen` tool, which refuses a
-picture's words that hold one, and the doctor's secrets check, which names a line that does (logins-notes-doctor). parts()
-reads one login's parts by name for the owner's own tap on a saved secret's offer or his /saved, to him alone
-(Yerkd.saved_parts), and its site alone for the `saved` tool's list of what is saved (Yerkd.saved_list).
-
-Need 151: a room asked to open a site account for the owner met a sign-up that wanted a new password, and a sign-in it could
-not tell had a saved login; it may not choose, type or see a password, and only the owner's /login wrote one. So the
-`logins` tool lists the saved ones by name and site, never a user, the owner's alone as a password is (listed), and makes a
-new one whose password is drawn here, from the system's randomness, and written as save writes one (make), never over a
-name already saved: the room types it into the sign-up's fields through the browser by the login's name, and no one sees it.
-
-Need 160: a person's room, asked to open or sign in to job-site accounts for its own person, met `logins` refusing every room
-but the owner's, so the password would have landed in chat. Now a room whose privacy is not owner has logins of its own,
-secrets/rooms/ROOM/NAME.login (own): it lists and makes those alone, never the owner's and never another room's, and each make
-writes the room's browser.env beside them (browser), every login of the room's as NAME_USER and NAME_PASSWORD in the dotenv
-shape a browser add-on reads its secrets from (Playwright MCP's --secrets), so the room's own browser types one by that name,
-its text replies naming the secret in place of the value's exact text. No list, card or file of Yerk's holds the password;
-the browser blanks only its exact text, never a page's own copies (a field that shows it, a screenshot, a script's result,
-a request's details), and types it wherever the room asks, checking no site as hands does, so the words have the room type
-a login only into its own site's password fields and read such a page by its text. Its browser reads browser.env when it
-starts, never after: so the file is there, empty, before it starts (ready, at the daemon's start and at a room's logins
-call), a make is the login and its browser.env together or neither, under one lock a room (lock), and a login made in a
-session types from that browser's next start.
-
-Need 166: a person offered their room a login they already had, for a site whose sign-in takes a password alone, and the
-room had no way to take it: make draws a new password, and one sent in a message stays in the chat. So the person saves it
-as the owner saves theirs, with /login in their own room, an interaction no room's session sees (save, with `room`): the
-room's own login, written with its browser.env as a make's is, the same name again their own new password. The daemon then
-closes the room's process, at once or at its turn's end, so its browser reads the file at the room's next turn.
-
-Need 196: a person's room made logins for sign-ups and could finish none in the conversation that made them, as its browser
-reads browser.env at its own start alone, so each sign-up waited hours for the room's process to start again. Now a make
-starts that browser again (restart): each of the room's add-ons that names the file (readers) is restarted in the room's
-live process by Claude Code's own control request, mid-turn, so the room types the login in the same sitting, on pages it
-opens again, as the restart closed those it had. When one cannot be, the process closes as its turn ends, and the login
-types from the room's next turn. A launcher that works the file's path out from the room's name names none, so its table
-says it reads the file (MARK); a person's /login takes the same restart (Yerkd.login_save), and why one did not come is
-Yerk's own words, never an exception's (restarted)."""
+- /login comes to the daemon as an interaction, never as a message, so no room's session sees it: NAME.login in the private folder's secrets/ (save),
+  which the browser plug-in types by that name on its own site only. The `logins` tool lists them by name and site (listed) and makes a new one
+  whose password is drawn here and shown to no one (make), never over a name already saved.
+- A room whose privacy is not owner has logins of its own, secrets/rooms/ROOM/NAME.login (own), never the owner's nor another room's, each written
+  with the room's browser.env, the two together or neither: the room's browser reads its secrets there at its own start (browser, ready), and is
+  started again on the file in the same sitting (readers, restarted). It checks no site and blanks a value's exact text alone, never a page's own
+  copies (a field that shows it, a screenshot), so the words have the room type a login only into its own site's password fields and read such a
+  page by its text.
+- passwords() reads them back for the places that look for one by value: the `seen` tool and the doctor's secrets check."""
 from __future__ import annotations
 
 import contextlib
@@ -59,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from yerk_ai import words
+from yerk_ai.config import write_private
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")      # the browser plug-in's name rule for a kept file (hands' LOGIN_NAME)
 HOST = re.compile(r"(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
@@ -141,12 +108,9 @@ def rooms(private: Path) -> list[str]:
 
 
 def passwords(private: Path, room: str = "") -> tuple[str, ...]:
-    """The saved logins' passwords that can be looked for by value (the `seen` tool's refusal, the doctor's secrets check):
-    the owner's, each drawn one (make) and, with `room`, the ones that room's person saved with /login (save's `by`), a
-    value of their own choosing that may be any text, so never looked for in another room's words nor the owner's memory;
-    one of LOOKED characters or more with a digit or a symbol in it, or of LONG or more of any kind, since a short or plain
-    word would be found in ordinary text; its end spaces off, as text holds what shows. The longest first, so one inside
-    another is swapped after it. Never logged, never in an answer."""
+    """The saved logins' passwords that can be looked for by value (the `seen` tool's refusal, the doctor's secrets check): the owner's,
+    each drawn one and, with `room`, the ones that room's person saved: of LOOKED characters or more with a digit or a symbol, or of
+    LONG or more, since a short or plain word would be found in ordinary text. The longest first. Never logged, never in an answer."""
     out = set[str]()
     for r, (_, login) in ((r, x) for r in ("", *rooms(private)) for x in kept(private, r)):     # the owner's and each person's
         if "by" in login and r != room:                # a person's own pick (save's by): looked for in their room alone
@@ -172,10 +136,9 @@ def on(host: str, login_site: str) -> bool:
 
 
 def listed(private: Path, where: str = "", room: str = "") -> dict[str, Any]:
-    """The `logins` tool with no op: each saved login of the room's (own) by name and site, the day it was saved and the room
-    that made it ("" for one saved with /login, the owner's or a person's in their room), never its user, shown to the owner
-    alone (parts), nor its password nor its length; with `where`, a page's address or host, only those the browser types on
-    that page. A person's room's line names each login's two names in its browser.env, which its own browser types."""
+    """The `logins` tool with no op: each saved login of the room's (own) by name and site, the day it was saved and the room that
+    made it; never its user, shown to the owner alone (parts), nor its password nor its length. `where`: only those the browser
+    types on that page. A person's room's line names each login's two names in its browser.env."""
     host = site(where) if where.strip() else ""
     if where.strip() and not host:
         return {"ok": False, "line": words.LOGIN_SITE}
@@ -204,12 +167,11 @@ def drawn(size: int = SIZE, symbols: bool = True) -> str:
 
 
 def write(private: Path, name: str, login: dict[str, Any], new: bool, room: str = "") -> None:
-    """The file whole or not at all: written beside it at 0600 in a 0700 folder, under a temporary name of this call's own
-    that no other writer can name (mkstemp: O_CREAT, O_EXCL and O_NOFOLLOW), so two writers of one name never swap files,
-    then moved over the one there (save's), or linked in where none is (make's: FileExistsError when a file, a link or a
-    folder took the name meanwhile). It removes its own temporary file alone, never another's. `room`: a person's room's own
-    folder (folders)."""
+    """The file whole or not at all: written beside it at 0600, then moved over the one there (save's), or linked in where none is
+    (make's: FileExistsError when a file, a link or a folder took the name meanwhile). `room`: a person's room's own folder
+    (folders)."""
     folder = folders(private, room)
+    # a name no other writer can take, so two writers of one name never swap files, and each removes its own alone
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{name}.", suffix=".login.tmp")
     try:
         with os.fdopen(fd, "w") as f:
@@ -246,12 +208,9 @@ def dotenv(value: str) -> str | None:
 
 
 def ready(private: Path, room: str) -> bool:
-    """A person's room's browser.env before its browser starts: an empty 0600 file in its 0700 folder (folders) made where
-    none is, never written over one there (O_EXCL). Its browser add-on reads the file at its own start and stops on one
-    missing (Playwright MCP's --secrets), and a container's bind of a missing file makes a folder in its place, so the daemon
-    makes it at its start (Yerkd.browsers) and at the room's logins call. False when a folder stands at that path: the
-    browser can take no login from it, the owner is told and make writes none beside it. An OSError when the folders cannot
-    be made."""
+    """A person's room's browser.env before its browser starts: an empty 0600 file made where none is, never written over one there. Its
+    browser add-on reads the file at its own start and stops on one missing, and a container's bind of a missing file makes a folder in its
+    place. False when a folder stands at that path: the browser can take no login from it. An OSError when the folders cannot be made."""
     file = folders(private, room) / ENV
     try:
         fd = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -270,11 +229,9 @@ def folded(private: Path, names: Iterable[str]) -> list[str]:
 
 
 def readers(room: str, servers: Any) -> list[str]:
-    """The add-ons of a person's room's `mcp` tables, rooms.toml's as its --mcp-config names them, that read its browser.env
-    at their start: each stdio one whose table says so (MARK, a TOML true alone, as `hand`: a launcher that works the path
-    out from the room's name names no file), or whose command, an arg or an env value names that file,
-    secrets/rooms/ROOM/browser.env under any private folder (a --secrets path, a container's bind of it), so a make starts
-    those again (need 196). An http one is no process Claude Code starts, so never one, marked or not."""
+    """The add-ons of a person's room's `mcp` tables that read its browser.env at their start, so a make starts those again: each stdio one
+    whose table says so (MARK, a TOML true alone: a launcher that works the path out from the room's name names no file), or whose command, an
+    arg or an env value names that file under any private folder. An http one is no process Claude Code starts, so never one."""
     file = re.compile(rf"(?<![\w.-])secrets/{ROOMS}/{re.escape(room)}/{re.escape(ENV)}(?![\w.-])")
     tables = [(str(s), t) for s, t in (servers.items() if isinstance(servers, dict) else ()) if isinstance(t, dict)]
     return [s for s, t in tables if t.get("type", "stdio") == "stdio" and (t.get(MARK) is True or any(isinstance(x, str) and file.search(x) for x in (
@@ -308,17 +265,13 @@ def typed(login: dict[str, Any], alone: int | None) -> bool:
 
 
 def again(private: Path, room: str, alone: Callable[[], int | None]) -> tuple[bool, list[str]]:
-    """A person's room's browser.env made right for the people it answers now (typed), under its lock, where it is a file,
-    never written over whole: only the lines of the logins a person saved there (save's `by`), by their own names (env),
-    change, each taken out while the room must not type it and put back while it may (in its place, else at the end);
-    every other line, a hand-written one or a made login's, kept byte for byte and in its order, and the file not written
-    at all when nothing changes. `alone` reads the one person the room answers, called once the lock is taken, never a
-    value read before it, which the people tool may have changed since. Its folder is folders()'s: a link or a file in a
-    folder's place is refused (NotADirectoryError), never followed. Whether it changed, so its browser reads it again
-    (Room.respec), and the logins it holds back, by name."""
+    """A person's room's browser.env made right for the people it answers now, under its lock: only the lines of the logins a person
+    saved there (`by`) change, each taken out while the room must not type it and put back while it may; every other line is kept byte
+    for byte, and the file not written when nothing changes. Whether it changed, and the logins it holds back, by name."""
     with lock(private, room):
         if not (file := folders(private, room) / ENV).is_file() or file.is_symlink():
             return False, []
+        # never a value read before the lock, which the people tool may have changed since
         now = alone()                                    # who the room answers, read under the lock that writes the file
         theirs = [(n, login) for n, login in kept(private, room) if "by" in login]
         names = {env(n, k).encode() for n, _ in theirs for k in PARTS[1:]}
@@ -335,51 +288,26 @@ def again(private: Path, room: str, alone: Callable[[], int | None]) -> tuple[bo
         if rest and out and not out[-1].endswith((b"\n", b"\r")):
             out[-1] += b"\n"                             # a last line with no end gets one before a login's line after it
         if (after := b"".join(out + rest)) != before:
-            swap(file.parent, after)
+            write_private(file.parent / ENV, after)
         return after != before, [n for n, login in theirs if not typed(login, now)]
 
 
-def swap(folder: Path, data: bytes) -> None:
-    """The browser.env in `folder` written whole, 0600, under a temporary name of its own moved over the one there."""
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".browser.", suffix=".env.tmp")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.replace(tmp, folder / ENV)
-    except BaseException:
-        os.unlink(tmp)
-        raise
-
-
 def browser(private: Path, room: str, alone: Callable[[], int | None] | None = None) -> int:
-    """A person's room's browser.env beside its logins (own), written whole as write writes a login (0600, under a temporary
-    name of its own, moved over the one there): each of the room's logins as NAME_USER and NAME_PASSWORD (env), so a browser
-    add-on that reads its secrets from it types a login's part by that name and its replies name the secret, never the value.
-    How many logins it holds; one with a value no line can carry (dotenv) is left out whole, and so is a person's own one
-    while the room answers anyone but that person alone (typed): `alone` reads the one person it answers, called here, under
-    the lock, never a value read before it (None: no one alone). Its caller holds the room's lock (lock), so the logins it
-    reads are every one of the room's when it writes, never a make's left out."""
-    keys, now = PARTS[1:], alone() if alone is not None else None
+    """A person's room's browser.env beside its logins, written whole: each of the room's logins as NAME_USER and NAME_PASSWORD (env), so a browser
+    add-on types a login's part by that name and its replies name the secret, never the value. How many it holds; one no line can carry (dotenv) is
+    left out whole, and so is a person's own while the room answers anyone else (typed). Its caller holds the room's lock."""
+    keys, now = PARTS[1:], alone() if alone is not None else None  # called here, under the lock, never a value read before it
     lines = [f"{env(n, k)}={dotenv(login[k])}" for n, login in kept(private, room)
              if typed(login, now) and all(dotenv(login[x]) for x in keys) for k in keys]
-    swap(folders(private, room), "".join(x + "\n" for x in lines).encode())
+    write_private(folders(private, room) / ENV, "".join(x + "\n" for x in lines).encode())
     return len(lines) // len(keys)
 
 
 def make(private: Path, name: str, where: str, user: str, room: str, size: int = SIZE, symbols: bool = True,
          mine: str = "", alone: Callable[[], int | None] | None = None, restart: Callable[[], str] | None = None) -> dict[str, Any]:
-    """The `logins` tool's make: a new login for a site account a room opens for the owner, its password drawn here and
-    written as save writes one, with the room that made it, so the browser types it by name and no one sees it. A new name
-    only, never over a login saved or made before: the owner's own is replaced by /login alone. The line back names the
-    login, its site and its user, never the password. `mine`, a person's room's name: the login is that room's own (own) and
-    its browser.env is written again with it (browser), the line naming the two names that room's browser types. The two
-    are one (need 160): a browser.env that cannot be written takes the login back out, so the line's not saved is true and
-    a retry makes it; under the room's lock (lock), so two makes at once each end in the file. `alone` reads the one person
-    the room answers, called under that lock as browser writes the file (typed), never a value read before it. `restart`
-    (need 196), called once both are written and the lock let go, starts that room's browser again on the file and says
-    why not ("" when it did; restarted), its caller closing the room's process as its turn ends when it did not: the line
-    has the room type the login now, in the same sitting, or from its next turn. With none handed over, nothing starts it
-    or closes the process, so the line promises neither (LOGIN_MADE_LATER)."""
+    """The `logins` tool's make: a new login for a site account a room opens, its password drawn here, so the browser types it by name and no one
+    sees it. A new name only: the owner's own is replaced by /login alone. The line back names the login, its site and its user, never the password.
+    `mine`, a person's room's name: the room's own login and its browser.env, the two or neither, then `restart` starts its browser on the file."""
     name, host = name.strip().lower().removesuffix(".login"), site(where)
     if not NAME.fullmatch(name):
         return {"ok": False, "line": words.LOGIN_NAME}
@@ -402,7 +330,7 @@ def make(private: Path, name: str, where: str, user: str, room: str, size: int =
             return {"ok": False, "line": words.LOGIN_TAKEN.format(name=name) if taken else words.LOGIN_UNWRITTEN}
         try:
             if mine:
-                browser(private, mine, alone)
+                browser(private, mine, alone)  # `alone` is called under the lock, never a value read before it
         except OSError:                                  # all or nothing: the login just written is taken back out
             try:
                 os.unlink(path(private, name, mine))
@@ -420,16 +348,9 @@ def make(private: Path, name: str, where: str, user: str, room: str, size: int =
 
 def save(private: Path, name: str, where: str, user: str, password: str, room: str = "", by: int | None = None,
          alone: Callable[[], int | None] | None = None) -> dict[str, Any]:
-    """Write the login, the owner's own word, so replacing one of the same name is theirs to do (a changed password). The
-    line back names the login, its site and its user, never the password, nor its length. `room`, a person's room's name
-    (need 166): its person's own word, from /login in that room, so the login is the room's own (own) and its browser.env
-    is written again with it (browser), the two together or neither, as make's are, under the room's lock: when the file
-    cannot be written, a new login is taken back out and a replaced one put back as it was. A user or a password no dotenv
-    line carries (dotenv: ' ` and " in it, or ' ` and a backslash) is refused before anything is written, as browser would
-    leave it out and the room's browser would type its name, never its value, into the person's account. `by`, the person
-    who typed /login: kept in the login, so its browser types it only while the room answers them alone (typed). `alone`
-    reads the one person the room answers, called under the room's lock before anything is written: a login is saved only
-    while it answers `by` alone, else refused (LOGIN_OWN_SHARED), never one kept with no `by` or typed for someone else."""
+    """Write the login, the owner's own word, so replacing one of the same name is theirs to do. The line back names the login, its site
+    and its user, never the password nor its length. `room`, a person's room's name: its person's own word, the login and its
+    browser.env written together or neither; `by`, who typed it: the browser types it only while the room answers them `alone`."""
     name, host = name.strip().lower().removesuffix(".login"), site(where)
     if not NAME.fullmatch(name):
         return {"ok": False, "line": words.LOGIN_NAME}
@@ -437,6 +358,7 @@ def save(private: Path, name: str, where: str, user: str, password: str, room: s
         return {"ok": False, "line": words.LOGIN_SITE}
     if not user.strip() or not password or any(len(v) > MOST or "\n" in v or "\r" in v for v in (user, password)):
         return {"ok": False, "line": words.LOGIN_EMPTY}
+    # refused before anything is written: left out of the file, its name and not its value would be typed into the person's account
     if room and any(dotenv(v) is None for v in (user.strip(), password)):   # no browser.env line carries it (browser)
         return {"ok": False, "line": words.LOGIN_OWN_QUOTES}
     login = {"site": host, "user": user.strip(), "password": password, "saved": date.today().isoformat(), **({"by": by} if room else {})}

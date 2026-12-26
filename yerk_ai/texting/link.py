@@ -134,11 +134,9 @@ class Link:
         self.status()
 
     async def _watch(self, b: Bridge, limit: int) -> None:
-        """The listed people's 1:1 chats among the bridge's newest `limit` that are not watched yet, each watched from its
-        cursor. One with none: a first start, from the newest row or tapback on it, never a replay; for a person added while
-        the link ran (`added`), from the first row made after they were added, so the text that starts a new chat is theirs.
-        Before the first of them is watched, the last texts of anyone whose words a restart lost are read again (`unheard`): a
-        watch hands on at once what came since, the owner's answer to them too."""
+        """The listed people's 1:1 chats among the bridge's newest `limit` that are not watched yet, each watched from its cursor.
+        One with none: a first start, from the newest row or tapback on it, never a replay; for a person added while the link ran
+        (`added`), from the first row made after they were added, so the text that starts a new chat is theirs."""
         got = (await b.request("chats.list", {"limit": limit}) or {}).get("chats", [])
         new: dict[int, Person] = {}
         for c in got if isinstance(got, list) else []:
@@ -149,6 +147,8 @@ class Link:
                 continue
             new[int(c["id"])] = p
         for cid, p in new.items():
+            # texts whose words a restart lost, read before the first watch: a watch hands on at once what came since, the owner's answer to
+            # them too
             if self.unheard is not None and self.heard is not None and (n := self.unheard(p)):
                 try:
                     self.heard(p, (await b.request("messages.history", {"chat_id": cid, "limit": n}) or {}).get("messages") or [])

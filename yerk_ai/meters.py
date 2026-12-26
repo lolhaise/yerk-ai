@@ -7,7 +7,6 @@ config folder (tests/test_scrub.py greps the package for any read under one)."""
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from pathlib import Path
@@ -15,6 +14,7 @@ from typing import Any
 
 from . import words
 from .accounts import Account
+from .config import kept_json, write_private
 
 WINDOWS = ("five_hour", "seven_day")
 
@@ -26,10 +26,7 @@ class Meters:
         self.path, self.lock = path, threading.Lock()
 
     def load(self) -> dict[str, Any]:
-        try:
-            return dict(json.loads(self.path.read_text()))
-        except (OSError, ValueError):
-            return {}
+        return dict(kept_json(self.path))
 
     def seen(self, account: str, windows: dict[str, Any]) -> None:
         """A rate_limit_event's unifiedWindows (utilization 0 to 1, resetsAt epoch seconds)."""
@@ -41,9 +38,7 @@ class Meters:
         with self.lock:
             data = self.load()
             data[account] = row
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data))
-            os.replace(tmp, self.path)
+            write_private(self.path, json.dumps(data))
 
     def reading(self, account: Account) -> dict[str, Any]:
         """The last stream reading for the account, else why there is none."""
@@ -71,9 +66,8 @@ def meter_line(name: str, m: dict[str, Any], now: float | None = None) -> str:
 
 def meter_short(name: str, m: dict[str, Any], rests_until: float | None = None, now: float | None = None) -> str:
     """The morning diff's account line (morning.py): one phone-width line, state first, each reset the card's short way
-    (words.short_when). Resting or a window at 100%: red, with when it comes back; a window at 90% or more: orange;
-    else a dash (no colour: nothing to see), as with no reading yet. Where the resets do not fit beside the meters (a
-    5-hour and a weekly window both read), they take a second line, the card's own, so a reset is never cut off."""
+    (words.short_when). Resting or a window at 100%: red, with when it comes back; one at 90% or more: orange; else a dash, as
+    with no reading yet. Where the resets do not fit beside the meters they take a second line, so a reset is never cut off."""
     if rests_until:
         return words.named(f"{words.NOT_DONE} {words.RESTS}", name, until=words.short_when(rests_until, now))
     if "error" in m:

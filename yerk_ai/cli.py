@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, context, lessons, memory, taste
-from .config import EXAMPLE_PRIVATE, budgets, flag, private_dir, rooms, state_dir, uncapped
+from .config import EXAMPLE_PRIVATE, budgets, flag, private_dir, rooms, state_dir, uncapped, write_private
 
 
 def cmd_map(a: argparse.Namespace) -> int:
@@ -77,7 +77,6 @@ def cmd_setup_room(a: argparse.Namespace) -> int:
     """The test room's webhook: found or made with the bot's token; its URL goes to a 0600 file
     in the private folder and is never printed. The channel comes from rooms.toml when it has one."""
     import asyncio
-    import os
     from .channels.discord import setup_room
     from .config import load_toml
     priv = private_dir(a.private)
@@ -88,9 +87,7 @@ def cmd_setup_room(a: argparse.Namespace) -> int:
     token = (priv / d["token_file"]).read_text().strip()
     out = asyncio.run(setup_room(token, int(d["guild"]), a.room, a.webhook, channel_id))
     path = priv / "secrets" / "discord-test-webhook.url"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(out.pop("webhook_url") + "\n")
+    write_private(path, out.pop("webhook_url") + "\n")
     print(json.dumps({**out, "webhook_url_file": str(path)}, default=str))
     return 0
 
@@ -171,10 +168,9 @@ def cmd_worker(a: argparse.Namespace) -> int:
 
 
 def cmd_pictures(a: argparse.Namespace) -> int:
-    """backfill: an owner room's pictures with no sidecar get one through Yerk workers the running yerkd starts, a batch at a
-    time; --dry-run lists them (each sidecar it would write) and starts nothing. --root: the pictures under a folder the room
-    lists in rooms.toml (`read` or `also`) in place of its inbox; any other folder is refused. --account, --model, --effort:
-    what its workers run on, each sent only when named (the room's own account and model otherwise); yerkd checks each."""
+    """backfill: an owner room's pictures with no sidecar get one through Yerk workers the running yerkd starts, a batch at a time; --dry-run
+    lists them and starts nothing. --root: the pictures under a folder the room lists in rooms.toml (`read` or `also`) in place of its inbox;
+    any other is refused. --account, --model, --effort: what its workers run on, each sent only when named; yerkd checks each."""
     from . import pictures, words
     priv, state = private_dir(a.private), state_dir(a.state)
     if (conf := rooms(priv).get(a.room)) is None or str(conf.get("privacy", "owner")) != "owner":
@@ -283,7 +279,7 @@ def cmd_calls(a: argparse.Namespace) -> int:
     conf = load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}
     s, confs, led = memory.settings(priv, state, dict(conf.get("memory", {}))), rooms(priv), Ledger(state / "ledger.sqlite")
     kept = {str((priv / str(v)).resolve()) for c in confs.values() for k in ("persona", "rulebook", "voice") if (v := c.get(k))}
-    kept |= {str((s.root / f).resolve()) for f in (memory.RULES, memory.OVERFLOW, memory.TOPIC_RULES)}
+    kept |= {str((s.root / f).resolve()) for f in (memory.RULES, memory.TOPIC_RULES)}
     got: dict[str, Any] = memory.read(s, a.source, lines=1) if a.source.rpartition(":")[2].isdigit() else {"ok": False, "error": "give the line as path:line"}
     if not (c := led.call_row(a.id) or {}):
         got = {"ok": False, "error": f"no call {a.id}"}
@@ -539,7 +535,7 @@ def cmd_status(a: argparse.Namespace) -> int:
         units: set[str] | None = workers.Systemd().running()
     except (OSError, subprocess.SubprocessError):
         units = None                          # no systemd here: the ledger alone, unchecked
-    lines = workers.status_lines(Ledger(state / "ledger.sqlite"), units, full=True)
+    lines = workers.status_lines(Ledger(state / "ledger.sqlite"), units)
     for line in lines or [words.NONE_RUNNING]:
         print(line)
     from . import jobs
@@ -608,10 +604,9 @@ def cmd_doctor(a: argparse.Namespace) -> int:
 
 
 def cmd_docs(a: argparse.Namespace) -> int:
-    """The Claude docs Yerk keeps (docs.py): refresh them now, list them, show one; or `shape`, the rule-shape report the
-    doctor writes for each room (shape.py), printed here without a doctor run. Exit 1 on a page not fetched or a count past
-    budgets.toml [shape], 2 on a page that is not on the list. `own`: Yerk AI's own pages, written from the code alone
-    (owndocs.py); --dry-run names each stale one and writes nothing, exit 1 when one is."""
+    """The Claude docs Yerk keeps (docs.py): refresh them now, list them, show one; or `shape`, the rule-shape report the doctor writes for each
+    room (shape.py), printed here. Exit 1 on a page not fetched or a count past budgets.toml [shape], 2 on a page that is not on the list. `own`:
+    Yerk AI's own pages, written from the code alone (owndocs.py); --dry-run names each stale one and writes nothing, exit 1 when one is."""
     if a.action == "own":
         from . import owndocs
         return owndocs.main(a.dry_run)
@@ -672,11 +667,9 @@ def cmd_curate(a: argparse.Namespace) -> int:
 
 
 def cmd_deploy(a: argparse.Namespace) -> int:
-    """`yerk deploy [REF]` (deploy.py): fast-forward, fast tests, the restart at once, the proof,
-    else the rollback; the card to the machine room. --unit: onto units/yerkd.service as well. --timers: only each timer
-    in units/ the box has not installed, installed and on (the doctor's fix for one), nothing restarted. --check: only the
-    fast tests, each add-on's and the recall controls on the checkout as it stands, as a deploy runs them (deploy.check_step).
-    --ledger-back: the ledger a deploy that changed its layout kept, put back with the commit before it (deploy.ledger_back)."""
+    """`yerk deploy [REF]` (deploy.py): fast-forward, fast tests, the restart at once, the proof, else the rollback; the card to the machine room.
+    --unit: onto units/yerkd.service as well. --timers: only each timer in units/ the box has not installed, nothing restarted. --check: only a
+    deploy's tests on the checkout as it stands (deploy.check_step). --ledger-back: the ledger a deploy that changed its layout kept, put back."""
     from . import deploy, words
     from .config import REPO, state_dir
     if a.timers:
@@ -706,11 +699,9 @@ def cmd_rehearse(a: argparse.Namespace) -> int:
 
 
 def cmd_recall_bench(a: argparse.Namespace) -> int:
-    """The fixed question set against the memory index (L63). Prints ids, ranks and rates, never a
-    question's text or a snippet (the questions are about the owner's life); one JSON line per run
-    goes to <state>/memory/recall-bench.jsonl, the weekly series, and the run is held to it (memory.ratchet). Its `runs`
-    says what the run rested on (memory.rests_on), so that a deploy of the same asks none of it again. A run with
-    questions left on keywords alone (`away`) is blind: it says so, goes to no series and is held to none."""
+    """The fixed question set against the memory index. Prints ids, ranks and rates, never a question's text or a snippet (the questions are
+    about the owner's life); one JSON line per run goes to <state>/memory/recall-bench.jsonl, the weekly series, and the run is held to it
+    (memory.ratchet). A run with questions left on keywords alone (`away`) is blind: it says so, goes to no series and is held to none."""
     from pathlib import Path
 
     from . import memory

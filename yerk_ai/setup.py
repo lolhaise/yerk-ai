@@ -30,7 +30,7 @@ from typing import Any, Callable, NamedTuple
 
 from . import abilities, addons, deploy, status, words
 from .accounts import load_accounts
-from .config import EXAMPLE_PRIVATE, REPO, flag, load_toml, rooms, table, write_private
+from .config import EXAMPLE_PRIVATE, REPO, flag, kept_json, load_toml, rooms, table, write_private
 from .engine import claude_bin
 
 WEB = REPO / "plugins" / "web"
@@ -201,9 +201,6 @@ def with_allow(text: str, tools: list[str]) -> str:
 def on(private: Path, state: Path, dry: bool = False, run: addons.Run = subprocess.run, say: Say = print) -> int:
     """`yerk setup on browser [--dry-run]`: 0 on (or, dry, it would be), 1 a step failed (rooms.toml as it was), 2 refused."""
     W = words
-    if private.resolve() == EXAMPLE_PRIVATE.resolve():
-        say(f"{W.NOT_DONE} {W.NO_LAYER}")
-        return 2
     path = private / "rooms.toml"
     try:
         text = path.read_text()
@@ -266,10 +263,9 @@ def tools_added(before: str, after: str) -> list[str]:
 
 
 def taken_off(text: str) -> str:
-    """rooms.toml without what on browser wrote and nothing else: every block it marked (its [defaults.mcp.web] server, an
-    allow line it added for a server of another name) and, with its own server, that server's four tools out of [defaults]'
-    own allow where addons.with_server put them (looked for to that table's end only: the same tool in a room's own allow
-    stays), then the [defaults] addons.with_server made when the file had none."""
+    """rooms.toml without what on browser wrote and nothing else: every block it marked and, with its own server, that server's
+    four tools out of [defaults]' own allow (looked for to that table's end only: the same tool in a room's own allow stays), then
+    the [defaults] addons.with_server made when the file had none."""
     new = text
     while (gone := addons.unmark(new, NAME)) != new:
         new = gone
@@ -289,9 +285,6 @@ def off(private: Path, state: Path, dry: bool = False, say: Say = print) -> int:
     """`yerk setup off browser [--dry-run]`: the marked block and its allow lines out of rooms.toml, nothing else touched;
     0 off (or, dry, it would be), 2 refused."""
     W = words
-    if private.resolve() == EXAMPLE_PRIVATE.resolve():
-        say(f"{W.NOT_DONE} {W.NO_LAYER}")
-        return 2
     path = private / "rooms.toml"
     text = path.read_text()
     if addons.BEGIN.format(name=NAME) not in text:
@@ -614,10 +607,9 @@ def site_name(name: str) -> str:
 
 
 def own_browser(private: Path) -> Own:
-    """The sites on the web plug-in's own-browser list, by name alone: ownBrowserHosts in the fetch section of the private
-    web.json as the plug-in reads it (common.mjs readSettings and section, util.js resolveSettings), a name that is not a
-    string or comes to nothing left out and one said twice kept once; nothing else of the file, a key, a setting or a value,
-    is read out. No web.json, no fetch section and no list are an empty list, as the plug-in reads them."""
+    """The sites on the web plug-in's own-browser list, by name alone: ownBrowserHosts in the fetch section of the private web.json as
+    the plug-in reads it (common.mjs readSettings, util.js resolveSettings), each once, a name that is not a string or comes to nothing
+    left out; no file, section or list is an empty one. Nothing else of the file, a key, a setting or a value, is read out."""
     def strict(word: str) -> Any:                       # NaN and Infinity, which Python's JSON takes and the plug-in's refuses
         raise ValueError(word)
     try:
@@ -654,11 +646,7 @@ def own_list(private: Path, say: Say = print) -> int:
 def journal(folder: Path) -> dict[str, Any]:
     """setup.json: each entry's files its on wrote, by path under the private folder, and the config files its on made where
     none was (`made`, which off takes out whole again); never a value."""
-    try:
-        d = json.loads((folder / JOURNAL).read_text())
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) else {}
+    return dict(kept_json(folder / JOURNAL))
 
 
 def keep_journal(folder: Path, d: dict[str, Any]) -> None:
@@ -887,28 +875,22 @@ def turn_on(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: 
         say(f"{W.NOT_DONE} " + W.SETUP_START.format(name=name, to="on", file="the files", check=W.SETUP_CHECKS[refused[0]], why=refused[1]))
         return 2
     rel = [str(p.resolve().relative_to(private.resolve())) for _, p in make]      # under secrets/, as the check above holds
-    if dry:
-        for (a, p), r in zip(make, rel):
-            say(W.step(W.SETUP_DO, "key", True, file=r))
-        for step, said in steps:
-            say(W.step(W.SETUP_DO, step, True, **said))
-        if job:
-            say(W.step(W.SETUP_DO, "sync", True))
-        say(f"{W.PLAIN} {W.SETUP_DRY}")
-        return 0
     written: list[str] = []
     try:
         for (a, p), r in zip(make, rel):
-            p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            write_private(p, values[str(a["field"])] + "\n", 0o600)
-            written.append(r)
-            say(W.step(W.SETUP_DO, "key", False, file=r))
+            if not dry:
+                p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                write_private(p, values[str(a["field"])] + "\n", 0o600)
+                written.append(r)
+            say(W.step(W.SETUP_DO, "key", dry, file=r))
         for step, said in steps:
-            put(private, (file := {"allow": "rooms.toml", "yerkd": "yerkd.toml", "job": "jobs.toml"}[step]), new[file])
-            say(W.step(W.SETUP_DO, step, False, **said))
+            if not dry:
+                put(private, (file := {"allow": "rooms.toml", "yerkd": "yerkd.toml", "job": "jobs.toml"}[step]), new[file])
+            say(W.step(W.SETUP_DO, step, dry, **said))
         if job:
-            sync(private, folder)
-            say(W.step(W.SETUP_DO, "sync", False))
+            if not dry:
+                sync(private, folder)
+            say(W.step(W.SETUP_DO, "sync", dry))
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         for f in FILES:
             if texts(private)[f] != before[f]:
@@ -920,6 +902,9 @@ def turn_on(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: 
                 sync(private, folder)
         say(f"{W.NOT_DONE} " + W.SETUP_FAILED.format(step=name, said=W.no_paths(str(e)) or type(e).__name__))
         return 1
+    if dry:
+        say(f"{W.PLAIN} {W.SETUP_DRY}")
+        return 0
     made = [f for f in FILES if before[f] is None and (private / f).is_file()]     # off takes each out whole again
     if written or made:
         j = journal(folder)
@@ -1004,11 +989,9 @@ def turn_off(name: str, entry: dict[str, Any], private: Path, folder: Path, tab:
 
 def switch(name: str, to: bool, private: Path, folder: Path, *, dry: bool = False, room: str = "", restart: bool = True,
            ask: Asker | None = None, run: addons.Run = subprocess.run, say: Say = print, sync: Sync = sync_jobs, how: str = "") -> int:
-    """`yerk setup on NAME` (`to` true) and `off NAME`, the card's tap and the setup tool, one road: refused on the fake example
-    layer, for a name of no entry, an entry with no switch (its reason), an on while an entry it requires is off and an off
-    while an entry that is on requires it, each naming it; browser is on and off above, untouched. Then the restart, at once,
-    when rooms.toml or yerkd.toml changed (`restart` false: the line that says to restart yerkd by hand). 0 done, 1 a step
-    failed (every file as it was), 2 refused."""
+    """`yerk setup on NAME` (`to` true) and `off NAME`, the card's tap and the setup tool, one road: refused on the example layer, for a name with no
+    entry or no switch, an on while an entry it requires is off, an off while one that is on requires it (browser is on and off above). Then the
+    restart, at once, when a file yerkd reads changed (`restart` false: said, for by hand). 0 done, 1 a step failed, every file as it was, 2 refused."""
     W, tab = words, menu()
     if private.resolve() == EXAMPLE_PRIVATE.resolve():
         say(f"{W.NOT_DONE} {W.NO_LAYER}")
@@ -1066,11 +1049,8 @@ def switch(name: str, to: bool, private: Path, folder: Path, *, dry: bool = Fals
 def waits(folder: Path) -> dict[str, Any]:
     """setup-restart.json: the unit a waiting restart restarts, the changes it takes back if yerkd gives no status after, and
     `asked`, each room that asked for one of them and when."""
-    try:
-        d = json.loads((folder / WAITS).read_text())
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) and isinstance(d.get("changes"), list) else {}
+    d = kept_json(folder / WAITS)
+    return d if isinstance(d.get("changes"), list) else {}
 
 
 def keep_waits(folder: Path, d: dict[str, Any]) -> None:
@@ -1088,11 +1068,7 @@ def told(folder: Path, changes: list[dict[str, Any]], line: str) -> None:
 
 
 def told_lines(folder: Path) -> list[dict[str, str]]:
-    try:
-        d = json.loads((folder / TOLD).read_text())
-    except (OSError, ValueError):
-        return []
-    return [x for x in d if isinstance(x, dict) and isinstance(x.get("room"), str) and isinstance(x.get("line"), str)] if isinstance(d, list) else []
+    return [x for x in kept_json(folder / TOLD, list) if isinstance(x, dict) and isinstance(x.get("room"), str) and isinstance(x.get("line"), str)]
 
 
 def begin(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -1116,10 +1092,9 @@ def asked_by(rec: dict[str, Any]) -> dict[str, float]:
 
 
 def restarting(private: Path, folder: Path, change: dict[str, Any], by_hand: str) -> str:
-    """D5's road, one for the terminal and the card: the unit running this install's yerkd found from its pid (never by a
-    name), then `yerk setup restart` started as a transient unit of the user's manager, which restarts it at once; one runs at
-    a time, a second change joining the first's list. A change's `room`, the room whose turn asked for it (the config tool's), is
-    kept with the time of its ask: the restart lets that turn end first (restart). The one line said."""
+    """One road for the terminal and the card: the unit running this install's yerkd found from its pid (never by a name), then `yerk setup restart`
+    started as a transient unit of the user's manager, which restarts it at once; one runs at a time, a second change joining its list. A change's
+    `room`, the room whose turn asked for it, is kept with the time of its ask: the restart lets that turn end first. The one line said."""
     W, room = words, str(change.get("room") or "")
     if not status.alive(folder):
         return f"{W.PLAIN} " + W.SETUP_NOT_RUNNING.format(name=change["name"])
@@ -1144,12 +1119,9 @@ def restarting(private: Path, folder: Path, change: dict[str, Any], by_hand: str
 
 
 def put_back(private: Path, folder: Path, changes: list[dict[str, Any]], sync: Sync = sync_jobs) -> dict[str, str]:
-    """What each change wrote taken back, the last first: rooms.toml, yerkd.toml and jobs.toml as they were before it (byte
-    for byte; one it made, gone), the files its on wrote to the trash (a folder of its own, made only when one is there), those
-    its off moved there back, setup.json's line for it as it was; then the jobs' sync when jobs.toml moved. Last, a change the
-    new_room tool made carries its channel's id (`channel`): that channel is deleted through the bot's own login while nobody
-    has written in it (move.unmake), once every file is back, so a delete that fails keeps nothing else from going back. What
-    became of each such channel, by its change's name: "deleted", "written" or "kept", for the line to say (channel_line)."""
+    """What each change wrote taken back, the last first: rooms.toml, yerkd.toml and jobs.toml byte for byte as before it, the files its on wrote to
+    the trash, those its off moved there back, setup.json's line as it was; then the jobs' sync when jobs.toml moved. Last, once every file is back,
+    the channel of a change the new_room tool made, deleted while nobody has written in it (move.unmake): "deleted", "written" or "kept"."""
     synced = False
     for c in reversed(changes):
         for f, text in dict(c.get("texts", {})).items():
@@ -1201,14 +1173,9 @@ def answered(folder: Path, wait: float, sleep: Callable[[float], None]) -> bool:
 
 def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[float], None] = time.sleep, sync: Sync = sync_jobs,
             proof: float = 60.0) -> int:
-    """`yerk setup restart`, the waiting run's own action (hidden from --help): the unit restarted through deploy.Systemd at once,
-    whatever any room is in the middle of (a turn it cuts is taken up again at the next start). It waits for two things: a full
-    memory index rebuild, by deploy.quiet's rule and up to the deploy's cap ([deploy] cap_minutes), and the running turn of a
-    room that asked for one of its changes, ASKED seconds from the ask at most, so that turn says what it did. Then yerkd's
-    status asked for up to a minute. No answer: every change it waited for taken back (put_back), the unit restarted once
-    more, the line saying both; a restart is never left standing on files yerkd will not start with. A change made while
-    it restarted gets a restart of its own. Each line said for a change the config tool asked is kept for its room too
-    (told), before that change leaves the list and before a restart after it. 0 restarted, 1 put back or gave up."""
+    """`yerk setup restart`, the waiting run's own action: the unit restarted at once, whatever any room is in the middle of, but for a full
+    index rebuild (deploy.quiet, up to [deploy] cap_minutes) and the turn of a room that asked for a change (ASKED seconds at most). No answer
+    in `proof` seconds: every change it waited for taken back (put_back), the unit restarted once more. 0 restarted, 1 put back or gave up."""
     W = words
     if not waits(folder).get("changes"):
         say(f"{W.PLAIN} {W.SETUP_NONE_WAITS}")
@@ -1239,7 +1206,7 @@ def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[floa
                                 "asked": {r: at for r, at in asked_by(rec).items() if r not in asks}})
             continue
         changes = waits(folder).get("changes", [])
-        gone = channel_line(put_back(private, folder, changes, sync))
+        gone = channel_line(put_back(private, folder, changes, sync))  # a restart is never left standing on files yerkd will not start with
         line = f"{W.NOT_DONE} " + W.SETUP_PUT_BACK.format(unit=sd.unit, s=f"{proof:g}", names=both([f"{c['op']} {c['name']}" for c in changes]))
         line += f"; {gone}" if gone else ""
         told(folder, changes, line)

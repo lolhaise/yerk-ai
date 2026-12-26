@@ -1,29 +1,14 @@
-"""The owner's recent texts, kept as a copy on the box so a room asked whether someone has texted answers even while the
-owner's Mac is asleep.
+"""The owner's recent texts, kept as a copy on the box so a room asked whether someone has texted answers even while the owner's Mac is asleep.
 
-The Mac sleeps on battery with the lid shut, by the owner's own rule, and ssh to it dies with it; a read of the owner's Messages
-then times out, as it did the night a room was asked whether a text had come in and could not say. Nothing here keeps the
-Mac awake or wakes it. A light check (daemon.refresh_inbox) reads the newest texts over ssh whenever the Mac answers, its
-own short wakes included (a shut Mac still wakes itself for a minute or two to take an iMessage, and ssh answers while it
-is up), and copies them to a private file under the state folder, kept 0600 like the rest of it. The `texts` tool reads
-that copy: with the Mac awake it refreshes the copy first and answers live; with the Mac asleep it answers from the last
-copy and says that copy's time, so a stale answer is never passed off as a fresh one.
-
-The read is a read-only sqlite of ~/Library/Messages/chat.db over plain ssh (no Messages grant needed, unlike the send in
-texts.py, only a Mac whose ssh login can read that file): the newest rows of `message` joined to `handle`, fields split on
-US (0x1f) and rows on RS (0x1e), so a text carrying newlines or tabs survives the split. A row whose text column is
-blank, as Messages leaves many the owner sent, brings its attributedBody as hex, the rich copy that holds its words, read
-here as the import reads it (sources.body_of); one with no words there either says why in `blank`, so a room never takes
-a blank for what was said. The command is bash on the Mac's stdin, as the mac tool runs one, so nothing of it rides the
-ssh command line. ssh fails fast when the Mac is asleep (exit 255 or a timeout) and nothing here is retried, so the check
-costs a shut Mac one refused connection and no more.
-
-The newest texts of everyone together are one list, so one busy thread fills it and another person's text of an hour
-before is out of it. A read narrowed to one person (person, by their number or address) and to a time (moment, `since`
-and `until`) is therefore made on the Mac itself, the same query with its WHERE (where), never cut out of the list of
-everyone's; only with the Mac away is it cut out of the copy (kept), and stops then says where the copy ends, so a
-copy too short to hold a person's text is never read as that person not having written.
-"""
+- The Mac sleeps on battery with the lid shut, by the owner's own rule, and nothing here keeps it awake or wakes it. A light check
+  (daemon.refresh_inbox) reads the newest texts over ssh whenever the Mac answers and copies them to a private file (0600) under the state folder.
+- The `texts` tool reads that copy: with the Mac awake it refreshes it first; asleep, it answers from the last copy and says that copy's time, so a
+  stale answer is never passed off as a fresh one. ssh fails fast (exit 255 or a timeout) and nothing is retried.
+- The read is a read-only sqlite of ~/Library/Messages/chat.db over plain ssh, bash on the Mac's stdin, fields split on US (0x1f) and rows on RS
+  (0x1e), so a text carrying newlines or tabs survives. A row whose text column is blank brings its attributedBody, read as the import reads it
+  (sources.body_of); one with no words there either says why in `blank`, so a room never takes a blank for what was said.
+- One busy thread fills the list of everyone's newest, so a read narrowed to a person or a time is made on the Mac itself (where), never cut out of
+  that list; with the Mac away it is cut out of the copy (kept), and stops then says where the copy ends."""
 from __future__ import annotations
 
 import contextlib
@@ -36,7 +21,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import words
-from .config import write_private
+from .config import kept_json, write_private
 from .sources import body_of
 from .texts import same
 
@@ -189,10 +174,9 @@ def parse(out: str) -> list[dict[str, Any]]:
 
 def read(host: str, *, limit: int = LIMIT, who: str = "", since: float = 0.0, until: float = 0.0,
          run: Run | None = None) -> dict[str, Any]:
-    """The newest texts off the Mac now, of one person (`who`, person's key) or of a time (`since`, `until`) when the
-    read is narrowed: {"ok": True, "messages": [...]}; else {"ok": False, "asleep": True} when ssh could not reach it
-    (asleep, away or refusing the key), or {"ok": False, "asleep": False, "error"} when it answered but the read failed
-    (the login cannot read the database, or it was locked)."""
+    """The newest texts off the Mac now, narrowed to one person (`who`, person's key) or a time (`since`, `until`): {"ok": True,
+    "messages": [...]}; {"ok": False, "asleep": True} when ssh could not reach it (asleep, away or refusing the key); {"ok": False,
+    "asleep": False, "error"} when it answered but the read failed (the login cannot read the database, or it was locked)."""
     if not host:
         return {"ok": False, "asleep": True}
     code, out, timed = (run or _run)(argv(host), script(limit, who, since, until).encode(), READ_TIMEOUT)
@@ -218,11 +202,8 @@ def write_copy(state: Path, host: str, messages: list[dict[str, Any]], at: float
 
 def read_copy(state: Path) -> dict[str, Any] | None:
     """The last copy, or None when there is none yet or it cannot be read."""
-    try:
-        got = json.loads(path(state).read_text())
-    except (OSError, ValueError):
-        return None
-    return got if isinstance(got, dict) and isinstance(got.get("messages"), list) else None
+    got = kept_json(path(state))
+    return got if isinstance(got.get("messages"), list) else None
 
 
 def kept(messages: list[dict[str, Any]], who: str = "", since: float = 0.0, until: float = 0.0) -> list[dict[str, Any]]:

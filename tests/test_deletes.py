@@ -168,6 +168,7 @@ def test_a_delete_that_cannot_go_is_said_before_the_owner_is_asked_for_a_word(tm
              ([str(Path.home())], words.DELETE_TOP.format(path=Path.home())),
              ([str(work / "notes.md")], words.DELETE_OWN.format(path=work / "notes.md")),
              ([str(tmp_path)], words.DELETE_OWN.format(path=tmp_path)), ([str(REPO)], words.DELETE_OWN.format(path=REPO)),
+             ([str(REPO / "yerk_ai" / "gates.py")], words.DELETE_OWN.format(path=REPO / "yerk_ai" / "gates.py")),      # its code, file by file
              ([str(EXAMPLE_PRIVATE / "rooms.toml")], words.DELETE_OWN.format(path=EXAMPLE_PRIVATE / "rooms.toml"))]
     for paths, why in cases:
         assert denied(pre(y, {"paths": paths})) == words.NOT_DELETED.format(why=why), paths

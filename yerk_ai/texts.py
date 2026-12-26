@@ -1,19 +1,14 @@
-"""Sends one text for the text tool, an iMessage or else an SMS, in your name from your Mac, to one person by their phone
-number or email address, or into a group chat you already have. Plain ssh holds no grant to drive Messages, so the Mac's
-bridge does it (a small app there that holds Messages' grants and serves imsg's JSON-RPC on a socket), reached as the
-iMessage rooms reached it (docs/STATUS.md, Layer 8a): ssh to [imessage] `host`, then socat to its `socket` there, or
-`command` whole, else (reach) the Mac and its bridge's socket as an owner room's add-on names them together in its
-mac.json. Each text is a connection of its own: a `status` first, whose answer (any answer, an old bridge's unknown-method
-error too) says the bridge is there, then one `send` of `to`, `text` and `service`, then the connection closes. A group
-chat is named by everyone in it but you, comma-separated (group): between the two the bridge lists your chats, and the
-text goes by `chat_id` into the one with exactly those people (chat_for), never to a new group. So a text that did not go
-is told apart from one that may have: no answer to the status, or an error to the send, is not sent; no answer to the
-send, or the bridge's own "may have completed" (-32001), may have gone, and nothing here ever sends it again. The gate
-shows the owner the text first (gates.py, the text-out rule), and the daemon sends only a call that gate released.
-A list of texts (`many`: several people, each their own words) is one call, so one hold, one card and one word: the card
-shows every text of it (preview), and on the word each goes in its order, a connection of its own as ever, the list
-stopping at the first that does not go (result).
-"""
+"""Sends one text for the text tool, an iMessage or else an SMS, in your name from your Mac, to one person by their phone number or email address, or
+into a group chat you already have.
+
+- Plain ssh holds no grant to drive Messages, so the Mac's bridge does it (a small app there that holds Messages' grants and serves imsg's JSON-RPC
+  on a socket): ssh to [imessage] `host`, then socat to its `socket`, or `command` whole, else (reach) the Mac an owner room's add-on names.
+- Each text is a connection of its own: a `status` first, whose answer (any, an error too) says the bridge is there, then one `send`. So a text that
+  did not go is told apart from one that may have: no answer to the status, or an error to the send, is not sent; no answer to the send, or the
+  bridge's own "may have completed" (-32001), may have gone, and nothing here ever sends it again.
+- A group chat is named by everyone in it but you, comma-separated (group), and goes by `chat_id` into the one with exactly those people (chat_for),
+  never to a new group. A list (`many`) is one call, so one hold, one card and one word (preview), stopping at the first that does not go (result).
+- The gate shows the owner the text first (gates.py, the text-out rule), and the daemon sends only a call that gate released."""
 from __future__ import annotations
 
 import asyncio
@@ -41,10 +36,9 @@ SSH = ("ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10")     # ssh 
 
 
 def reach(conf: dict[str, Any], mac: dict[str, Any]) -> dict[str, Any]:
-    """[imessage] as a text goes: yerkd.toml's own when it names a way (transport), else its keys with the host and socket
-    an owner room's add-on names together in its mac.json (`mac`, page.addon_file), so the Mac and its bridge are named
-    once and a socket is never paired with another Mac; a socket that is not a whole path of plain characters is none,
-    since it rides ssh's command line to the Mac's shell."""
+    """[imessage] as a text goes: yerkd.toml's own when it names a way (transport), else its keys with the host and socket an
+    owner room's add-on names together in its mac.json (`mac`, page.addon_file), so a socket is never paired with another Mac; a
+    socket that is not a whole path of plain characters is none, since it rides ssh's command line to the Mac's shell."""
     if transport(conf) or not WHOLE.fullmatch(sock := str(mac.get(SOCKET) or "").strip()) or not mac.get("ssh"):
         return conf
     return {**conf, "host": str(mac["ssh"]), "socket": sock}
@@ -180,10 +174,9 @@ def result(rows: list[dict[str, str]], got: list[dict[str, Any]]) -> dict[str, A
 
 
 def preview(ti: dict[str, Any]) -> str:
-    """A held text as the owner reads it before the word: its first line who it goes to exactly as the send has it (who,
-    one line), never as the room wrote it or as no_paths would cut a path-shaped address to its name; then its words. A
-    list: every text in the order it goes, its numbered line who it goes to the same way and then, in brackets, the name
-    the room gave them, on one line; its words under it, each line set in, so no line of a text reads as the next one's."""
+    """A held text as the owner reads it before the word: its first line who it goes to exactly as the send has it (who), never as the
+    room wrote it or as no_paths would cut it; then its words. A list: every text in the order it goes, its numbered line who it goes to
+    and in brackets the name the room gave them; its words under it, each line set in, so no line of a text reads as the next one's."""
     if rows := listed(ti):
         return "\n".join(f"{i}. to: {who(r['to'])} ({words.line(r['name'], NAME)})\n" + "\n".join(f"  {x}" for x in r["text"].splitlines())
                          for i, r in enumerate(rows, 1))

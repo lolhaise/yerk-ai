@@ -18,6 +18,7 @@ import urllib.error
 
 import pytest
 
+from helpers import folder_for
 from yerk_ai import signin, transcripts, watch, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
@@ -128,7 +129,7 @@ def test_yt_dlp_gets_a_private_copy_beside_the_saved_file_gone_after_the_call(tm
 def test_a_signed_in_run_hands_every_call_the_cookies_from_outside_the_room_one_video_at_a_time(tmp_path, monkeypatch):
     bin_ = fake_ytdlp(tmp_path, monkeypatch, n=4)
     private, cookies = saved(tmp_path)
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     listed = transcripts.listing(PROFILE, accounts={"tiktok": cookies})
     assert listed["ok"] and len(listed["videos"]) == 4
     r = transcripts.run(PROFILE, listed["videos"], folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None,
@@ -148,7 +149,7 @@ def test_a_signed_in_run_hands_every_call_the_cookies_from_outside_the_room_one_
 def test_a_run_with_no_account_for_its_site_reads_logged_out_as_before(tmp_path, monkeypatch):
     bin_ = fake_ytdlp(tmp_path, monkeypatch, n=2)
     _, cookies = saved(tmp_path, "youtube")
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     listed = transcripts.listing(PROFILE, accounts={"youtube": cookies})
     r = transcripts.run(PROFILE, listed["videos"], folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None,
                         accounts={"youtube": cookies})
@@ -158,7 +159,7 @@ def test_a_run_with_no_account_for_its_site_reads_logged_out_as_before(tmp_path,
 def test_the_first_video_a_signed_in_site_walls_stops_the_run_and_the_rest_are_left_for_a_later_call(tmp_path, monkeypatch):
     bin_ = fake_ytdlp(tmp_path, monkeypatch, n=3, wall="Sign in to confirm you're not a bot.")
     _, cookies = saved(tmp_path)
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
     videos = transcripts.listing(PROFILE, accounts={"tiktok": cookies})["videos"]
     r = transcripts.run(PROFILE, videos, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None, accounts={"tiktok": cookies})
     pages = [x for x in runs(bin_) if "-J" in x["args"] and "--flat-playlist" not in x["args"]]
@@ -178,18 +179,18 @@ def test_a_site_read_signed_in_takes_its_accounts_turn_in_the_place_of_youtubes_
     turns: list = []
     monkeypatch.setattr(transcripts.YOUTUBE, "turn", lambda off: pytest.fail("YouTube's signed-out pace taken signed in"))
     monkeypatch.setattr(signin, "take", lambda name, off, real=signin.take: turns.append(name) or real(name, off))
-    r = transcripts.run("https://www.youtube.com/@placeholder", tube, transcripts.folder_for(tmp_path / "tube" / transcripts.FOLDER, "youtube-a"),
+    r = transcripts.run("https://www.youtube.com/@placeholder", tube, folder_for(tmp_path / "tube" / transcripts.FOLDER, "youtube-a"),
                         tmp_path / "none.key", tmp_path / "none.key", lambda *a: None, accounts={"youtube": cookies})
     assert (r["captions"], r["failed"], r["left"]) == (3, [], 0) and turns == ["youtube"] * 3
     (tmp_path / "walled").mkdir()
     fake_ytdlp(tmp_path / "walled", monkeypatch, n=3, wall="Login required to see this.")
     assert not transcripts.WALL.search("Login required to see this.") and signin.WALL.search("Login required to see this.")
     videos = transcripts.listing(PROFILE)["videos"]
-    out = transcripts.run(PROFILE, videos, transcripts.folder_for(tmp_path / "out" / transcripts.FOLDER, "tiktok-a"), tmp_path / "none.key",
+    out = transcripts.run(PROFILE, videos, folder_for(tmp_path / "out" / transcripts.FOLDER, "tiktok-a"), tmp_path / "none.key",
                           tmp_path / "none.key", lambda *a: None)
     assert (len(out["failed"]), out["left"], out["wall"]) == (3, 0, "")        # logged out: each fails alone, as before
     _, tik = saved(tmp_path, "tiktok")
-    r = transcripts.run(PROFILE, videos, transcripts.folder_for(tmp_path / "in" / transcripts.FOLDER, "tiktok-b"), tmp_path / "none.key",
+    r = transcripts.run(PROFILE, videos, folder_for(tmp_path / "in" / transcripts.FOLDER, "tiktok-b"), tmp_path / "none.key",
                         tmp_path / "none.key", lambda *a: None, accounts={"tiktok": tik})
     assert (r["failed"], r["left"]) == ([], 3) and r["wall"] == "Login required to see this." + words.TRANSCRIPTS_WALLED
 
@@ -262,7 +263,7 @@ def test_a_profile_read_by_the_browsers_file_and_by_the_saved_account_shares_eac
     monkeypatch.setattr(signin, "fetch", answers([{"items": [reel("PlaceA1"), reel("PlaceB2"), reel("PlaceC3")], "paging_info": {}}], []))
     by_file, by_account = transcripts.from_file(links), transcripts.listing(REELS, accounts={"instagram": cookies})
     assert by_account["name"] == by_file["name"] and [v["id"] for v in by_account["videos"][:2]] == [v["id"] for v in by_file["videos"]]
-    folder = transcripts.folder_for(tmp_path / "work" / transcripts.FOLDER, by_file["name"])
+    folder = folder_for(tmp_path / "work" / transcripts.FOLDER, by_file["name"])
 
     def read(videos, **signed):
         return transcripts.run(REELS, videos, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None, **signed)

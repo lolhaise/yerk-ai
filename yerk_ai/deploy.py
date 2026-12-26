@@ -1,30 +1,13 @@
-"""`yerk deploy [REF]`: moves the running daemon onto a commit and proves it is up; when the proof fails, it
-moves the daemon back to the commit it ran and proves that. REF must fast-forward from the running commit and
-from the branch checked out in the daemon's tree, which moves to it by `merge --ff-only` at the restart (a rollback moves it
-back with `reset --keep`; a detached tree stays detached); the fast tests run on a copy of it (copied), each add-on's, then the layer's
-recall controls (each through the exact half, a miss once more with the meaning half; one missed deploys nothing), each
-behind a hidden worker's wall in a unit of its own (workers.checked: the home hidden, the tree, the interpreter, the layer
-and the state read-only, secrets/ gone but the denylist file, the doors shut; the network stays the deploy's own, the
-network slice's, not built), a wall that cannot be built deploying nothing ([deploy] wall = false runs them plain, the card
-says so; `--check` runs the step alone, touching nothing); then, when the code moved, the last days' real tool calls are asked
-of both versions and the card says how many are answered differently (replay.said: a line, never a stop); then the restart
-comes at once, whatever any room is in the middle of: a reply it cuts is taken up again at the next start (Room.shutdown,
-discord.py _reopen) and no message is lost. It
-waits for one thing, a full memory index rebuild (and for a yerkd that runs and gives no status, which may be rebuilding), and
-gives up after cap_minutes, the checkout as it was found; a room's copy compacting off to the side is dropped and named on the
-card. The proof: the unit active, the channel connected, /status answering under the install's secret with the
-new commit and every room served before. A failed proof rolls back the same way. Each deploy and rollback is a
-ledger row with the commits and the turns cut; the card goes to the machine room, else to the
-terminal. `--unit` moves a systemd-run daemon onto units/yerkd.service under its own name, and a failed proof
-puts the transient unit back. The unit is [deploy] unit, else the user service whose main process is the running
-yerkd's pid (the card names it), else nothing is touched; yerk-index's unit, found from its pid, restarts after
-it and the proof wants it on the commit too, but where nothing it runs on moved (memindex.runs_on: its modules, the names it
-uses of words.py and config.py, the lock file, its settings) it is left running, since a start costs every room the meaning half
-of its recall until the vectors are read, and the proof wants it alive on the commit it was on (stays). Each row is written before its restart. A fault, Ctrl-C, SIGTERM or
-SIGHUP from the wait to the proof is never a traceback: once the daemon was stopped or moved it is a
-failed proof and the rollback runs; before that, a refusal with the daemon as it was. With no --private and no
-$YERK_PRIVATE the private and state folders are the daemon's own, from its unit's command line (the card says
-so), else it refuses: the fast tests never read the example layer. Its design: DESIGN 11, L153, L203, L226."""
+"""`yerk deploy [REF]`: moves the running daemon onto a commit and proves it is up; when the proof fails, it moves the daemon back to the commit it ran and
+proves that. Its design: DESIGN 11, L153, L203, L226.
+
+- REF must fast-forward from the running commit and from the branch checked out in the daemon's tree, which moves to it by `merge --ff-only`.
+- First the checks, on a copy of it (copied, step): the fast tests, each add-on's, the layer's recall controls, each behind a hidden worker's wall; then the
+  last days' real tool calls asked of both versions (replay.said: a line, never a stop).
+- The restart then comes at once, whatever any room is in the middle of: a reply it cuts is taken up again. It waits for a full memory index rebuild alone.
+- The proof: the unit active, the channel connected, /status answering with the new commit and every room served before. Each deploy and rollback is a
+  ledger row, written before its restart. A fault or a Ctrl-C is never a traceback: once the daemon may be stopped it is a failed proof (run.settle).
+- With no --private and no $YERK_PRIVATE the folders are the daemon's own, else it refuses: the fast tests never read the example layer."""
 from __future__ import annotations
 
 import ast
@@ -140,10 +123,9 @@ def marks(db: Path) -> dict[str, int]:
 
 
 def keep(ledger: Ledger, state: Path, facts: dict[str, Any]) -> dict[str, Any]:
-    """The ledger copied before a deploy that changes its layout moves anything: SQLite's backup from the deploy's own
-    connection into <state>/deploy-ledger/before.sqlite.part (0600, the folder 0700), SQLite's integrity check on it
-    (backup.sound), only then renamed over the copy kept before; before.json beside it (written and renamed) with `facts`
-    and each table's highest rowid in the copy. One generation: an older copy is replaced by the rename, never deleted first."""
+    """The ledger copied before a deploy that changes its layout moves anything: SQLite's backup into
+    <state>/deploy-ledger/before.sqlite.part, its integrity check on it, only then renamed over the copy kept before; before.json beside it
+    with `facts` and each table's highest rowid in the copy. One generation: an older copy is replaced by the rename, never deleted first."""
     at = state / KEPT
     at.mkdir(mode=0o700, exist_ok=True)
     part = at / "before.sqlite.part"
@@ -265,13 +247,9 @@ YERKD = (b"yerk_ai.daemon", b"yerkd")                 # yerkd by a word of its c
 
 def unit_of(state: Path, proc: Path = Path("/proc"), main_pid: Callable[[str], str] | None = None, of: str = "yerkd.json",
             progs: tuple[bytes, ...] = YERKD) -> str:
-    """The unit the running yerkd is, from its pid (yerkd.json; yerk-index's with `of` its index.json and `progs` its
-    module): the first `.service` in its cgroup's path (/proc/<pid>/cgroup, the unified or name=systemd line) under this
-    user's manager (user@<uid>.service, the one `systemctl --user` talks to), its last part or not, since yerkd sits in a
-    group under its unit's (cgroups.DAEMON), without the suffix, and only when that
-    unit's MainPID is the pid: a yerkd started inside another program's service (a tmux, a gateway) is in its
-    cgroup, and a restart of that unit restarts the other program. "" when no yerkd runs on this state folder, the
-    pid is another program's by now, or yerkd is not the main process of a user service."""
+    """The unit the running yerkd is, from its pid (yerkd.json; yerk-index's with `of` and `progs`): the first `.service` in its cgroup's path under
+    this user's manager, without the suffix. "" when no yerkd runs on this state folder, the pid is another program's by now, or yerkd is not that
+    unit's MainPID: one started inside another program's service is in its cgroup, and a restart of that unit restarts the other program."""
     try:
         pid = int(json.loads((state / of).read_text())["pid"])
         argv = (proc / str(pid) / "cmdline").read_bytes().split(b"\0")
@@ -402,11 +380,9 @@ class Systemd:
         return w[2:2 + int(w[1])] if len(w) > 1 else []
 
     def move(self, tree: Path, home: Path, was: dict[str, Any] | None = None) -> dict[str, Any]:
-        """The transient unit's command, folder and environment into units/yerkd.service, written 0600
-        under ~/.config/systemd/user with the unit's own name; the transient unit stopped, the file's
-        started (Type=notify). Returns what `back` needs to put the transient unit back, filled in `was`
-        as it goes (`file` once begun, `stopped` just before the stop), so a fault part way still says
-        whether anything stopped and leaves `back` what it needs."""
+        """The transient unit's command, folder and environment into units/yerkd.service, written 0600 under ~/.config/systemd/user with the
+        unit's own name; the transient unit stopped, the file's started. Returns what `back` needs to put the transient unit back, filled in
+        `was` as it goes (`file` once begun, `stopped` just before the stop), so a fault part way still says whether anything stopped."""
         was = {} if was is None else was
         was.update(argv=self.argv(), cwd=self.show("WorkingDirectory"), env=self.env(), type=self.show("Type"),
                    watchdog=self.show("WatchdogUSec"))
@@ -414,9 +390,7 @@ class Systemd:
         path = home / f"{self.unit}.service"
         path.parent.mkdir(parents=True, exist_ok=True)
         was["file"] = str(path)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(text)
+        write_private(path, text)
         was["stopped"] = True
         self.ctl("stop", self.unit)
         self.ctl("daemon-reload")
@@ -439,11 +413,9 @@ class Systemd:
 
 
 def quiet(state: Path, ask: Ask, blind_ok: bool = False, over: list[str] | None = None, turns: set[str] | None = None) -> tuple[bool, str]:
-    """(a restart may go now, else why not). The one thing that holds it is a full memory index rebuild, which a restart would
-    break off: no turn, message or copy does, since a turn it cuts is taken up again at the next start. A yerkd that runs and
-    does not answer may be rebuilding (unknown) and holds it too, unless `blind_ok`: a rollback of a daemon whose proof failed
-    goes ahead. When it may go, `over` gets a line for each room's copy (its compaction off to the side) the restart drops, and
-    `turns` the rooms with a turn running or a message waiting. A row with no `copy` (an older yerkd's) has none."""
+    """(a restart may go now, else why not). The one thing that holds it is a full memory index rebuild, which a restart would break
+    off; a yerkd that runs and does not answer may be rebuilding and holds it too, unless `blind_ok` (a rollback). When it may go,
+    `over` gets a line for each room's copy the restart drops, and `turns` the rooms with a turn running or a message waiting."""
     s = ask(state) if status.alive(state) else {"rooms": []}
     if s is None:
         return blind_ok, words.line(f"{words.PLAIN} {words.NOT_ANSWERING_WHY}")
@@ -498,10 +470,9 @@ def recall_check(tree: Path, private: Path, state: Path, go: Check = plain) -> d
 
 
 def transcripts(private: Path, state: Path) -> list[Path]:
-    """Each room's newest Claude Code transcript (context.transcript): the one thing of the home the fast tests read (the
-    budget test, Claude Code's parts as the room last sent them; unread, each part counts at its line and nothing is
-    measured), so what a walled check is given to read beside the tree, the layer and the state. Only a file that lies in an
-    account's projects folder; a layer that cannot be read gives none."""
+    """Each room's newest Claude Code transcript (context.transcript): the one thing of the home the fast tests read (the budget
+    test: unread, nothing is measured), so what a walled check is given to read beside the tree, the layer and the state. Only a
+    file that lies in an account's projects folder; a layer that cannot be read gives none."""
     from . import context
     from .accounts import load_accounts
     with contextlib.suppress(Exception):
@@ -513,11 +484,9 @@ def transcripts(private: Path, state: Path) -> list[Path]:
 
 @contextlib.contextmanager
 def index_held(state: Path) -> Iterator[None]:
-    """The live memory index open read-only out here while the checks run: behind the wall the state folder is read-only, and a
-    WAL file's reader there needs its -shm, which a reader out here makes; with none (an index its last writer closed) every
-    control would miss. A hold that fails is no hold; the checks run as they would. And the pid yerk-index is alive under,
-    seen from out here, in YERK_INDEX_SEEN meanwhile: a walled check's process list is its own, so the recall there would
-    read a live index as gone (memory.meaning_state), the bench skipping and every control the meaning half finds missed."""
+    """The live memory index open read-only out here while the checks run: behind the wall a WAL file's reader needs its -shm, which a
+    reader out here makes; with none every control would miss. A hold that fails is no hold. And the pid yerk-index is alive under in
+    YERK_INDEX_SEEN: a walled check's process list is its own, so the recall there would read a live index as gone."""
     from . import memindex, memory
     conn, was = None, os.environ.get(memory.INDEX_SEEN)
     with contextlib.suppress(Exception):
@@ -562,11 +531,9 @@ def swept(state: Path) -> None:
 
 @contextlib.contextmanager
 def copied(tree: Path, commit: str, state: Path, beside: str = "") -> Iterator[Path]:
-    """The checks' tree: `commit`'s tracked files, `git archive` of it from the daemon's tree read into a fresh
-    <state>/deploy-check/<pid>/ (0700) through tarfile's data filter. No clone and no worktree: nothing is added to the daemon's
-    repository, and the copy holds no .git nor a file the checkout has and the commit does not. Removed when the body ends,
-    on a Ctrl-C, SIGTERM or SIGHUP there too (interruptible); one that cannot be made raises NoCopy. `beside`: after the pid in
-    its name, a copy at the same time as another of this process (replay.py's "-old" and "-new")."""
+    """The checks' tree: `commit`'s tracked files, `git archive` of it read into a fresh <state>/deploy-check/<pid>/ through tarfile's data filter.
+    No clone and no worktree: nothing is added to the daemon's repository. Removed when the body ends, on a signal there too (interruptible); one
+    that cannot be made raises NoCopy. `beside`: after the pid in its name, a copy at the same time as another of this process."""
     at = state / CHECKS / f"{os.getpid()}{beside}"
     try:
         with interruptible():
@@ -586,16 +553,9 @@ def copied(tree: Path, commit: str, state: Path, beside: str = "") -> Iterator[P
 
 def step(tree: Path, private: Path, state: Path, conf: dict[str, Any], go: Check | None = None,
          check: Callable[[Path, Path, Path], dict[str, Any]] | None = None) -> tuple[str, list[str]]:
-    """The deploy's checks on `tree` (a deploy's copy of the target, --check's checkout as it stands): the core's fast tests ([deploy] tests, else FAST) in the tree, each
-    installed add-on's in its folder, then the recall controls, each behind the wall (workers.checked) unless [deploy] wall =
-    false (plain, and the card says so) or `go` stands in, the live index held open meanwhile (index_held) and the tests
-    given each room's newest transcript to read (transcripts). Behind the wall itself, a check whose folder or test path it
-    would hide (workers.unseen) never starts: outcome "path hidden", the card naming its kind and the path's last part at
-    most; one systemd ended at its time limit (workers.Ran's limit) is said so with the limit in place of "failed", one the
-    memory ceiling ended (its word, oom-kill) with the ceiling, one a signal ended (its code, 128 plus the signal's number:
-    signalled) with the signal's number and name, each still the outcome "tests failed". A failure's reason is its first FAILED
-    line; a plain failure with none gives its stderr's last line (it could not import), paths cut to their last names. Returns
-    the outcome a failure ledgers ("" when all held) and the card's lines; no wall to run behind runs nothing more."""
+    """The deploy's checks on `tree`: the core's fast tests ([deploy] tests, else FAST), each installed add-on's in its folder, then the
+    recall controls, each behind the wall (workers.checked) unless [deploy] wall = false or `go` stands in. Returns the outcome a
+    failure ledgers ("" when all held) and the card's lines, a failure's reason among them; no wall to run behind runs nothing more."""
     W, walled = words, conf.get("wall", True) is not False
     behind = walled and go is None          # the wall itself, not a stand-in: a path it would hide is refused before a check starts
     go = go or (workers.checked if walled else plain)
@@ -603,6 +563,7 @@ def step(tree: Path, private: Path, state: Path, conf: dict[str, Any], go: Check
     with index_held(state):
         try:
             for name, paths, cwd in [("", list(conf.get("tests", FAST)), tree), *addons.tests(state)]:   # each add-on's too
+                # a check whose folder or test path the wall would hide never starts
                 if behind and (lost := workers.unseen(cwd, paths, tree, private, state, reads)):
                     what = W.named(f"{W.PLAIN} {W.HIDDEN_FOLDER if lost == cwd else W.HIDDEN_ADDON}", name, path=lost.name) if name \
                         else W.line(f"{W.PLAIN} " + W.HIDDEN_TESTS.format(path=lost.name))      # the path's last part, never the path
@@ -685,10 +646,9 @@ def prove(state: Path, sd: Systemd, ask: Ask, served: set[str], want: str, wait:
 
 
 def timers(tree: Path, home: Path, ctl: Callable[..., subprocess.CompletedProcess[str]] = systemctl) -> list[str]:
-    """Each timer in the tree's units/ that systemd does not know (`is-enabled`: not-found) copied with its service into
-    `home` as shipped (0600; a service file already there is kept), one daemon-reload, then `enable --now`: a card line
-    each. Its comment once said to copy it by hand, and yerk-curate.timer never was (2026-10-24). One the owner installed
-    and turned off stays off; the doctor names it."""
+    """Each timer in the tree's units/ that systemd does not know (`is-enabled`: not-found) copied with its service into `home` as
+    shipped (0600; a service file already there is kept), one daemon-reload, then `enable --now`: a card line each. One the owner
+    installed and turned off stays off; the doctor names it."""
     names = sorted(p.name for p in (tree / "units").glob("*.timer"))
     new = [t for t, s in zip(names, ctl("is-enabled", *names).stdout.split() if names else []) if s == "not-found"]
     try:
@@ -766,15 +726,9 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
 
     def settle(kind: str, want: str, came_from: str, restart: Callable[[], Any],
                first: Callable[[], list[str]] | None = None) -> tuple[bool, list[str], str]:
-        """Wait out a memory index rebuild (or the cap), then the restart and the proof: (proven, why it never restarted,
-        the outcome). The row is written before the restart (outcome "begun", so even a SIGKILL leaves
-        one the morning diff names; a deploy whose row cannot be written never restarts) and set again
-        after the proof. A fault, Ctrl-C, SIGTERM or SIGHUP from the wait to the proof is never a
-        traceback: once the daemon may be stopped or moved (a restart begun, the move past its stop) it
-        is the outcome "fault", its line where the checks go, and the way back runs; before that, a
-        reason and nothing stopped. `first`, a deploy's (onto: the checkout looked at again, then moved onto the target), runs
-        after the row and before the restart: a reason it returns is the outcome "refused", and a fault in it stops nothing.
-        The cut is counted only once the restart returned."""
+        """Wait out a memory index rebuild (or the cap), then the restart and the proof: (proven, why it never restarted, the outcome). The row is
+        written before the restart, so even a SIGKILL leaves one the morning diff names. A fault or a signal on the way is never a traceback: once the
+        daemon may be stopped it is the outcome "fault", and the way back runs. `first`, a deploy's (onto), may refuse right before the restart."""
         end = time.monotonic() + cap
         n, ok, outcome, begun, counted = 0, False, "", False, False
         lines: list[str] = []
@@ -935,13 +889,9 @@ def say(private: Path, state: Path, lines: list[str], post: Callable[[dict[str, 
 def way_back(state: Path, tree: Path, sd: Systemd, facts: dict[str, Any], ask: Ask, served: set[str], wait: float,
          sleep: Callable[[float], None], n: tuple[int, str, int] | None, start: Callable[[], Any] | None = None, ix: str = "",
          systemd: Callable[[str], Systemd] = Systemd) -> tuple[bool, list[str]]:
-    """The way back to the kept copy, in an order no kill leaves without a whole ledger to put in place: the unit stopped (a
-    restart loop ends with it); the copy copied beside the ledger as ledger.sqlite.back, synced, first; the newer ledger with
-    its -wal and -shm set aside, never deleted; the .back renamed into place; the checkout onto the copy's `before` (its
-    branch when it had one); only then the unit started (`start`, else sd's) and yerk-index, and the proof wanting `before`;
-    the rollback row in the restored ledger. Each caller has closed its own connection first. A cut leaves the unit stopped,
-    and the next run finishes it: with no ledger in place, a .back the same as the copy is renamed in (else copied again).
-    Returns (proven, the card's lines)."""
+    """The way back to the kept copy, in an order no kill leaves without a whole ledger to put in place: the unit stopped; the copy copied
+    beside the ledger; the newer ledger set aside, never deleted; the copy renamed into place; the checkout onto its `before`; only then the
+    unit started and the proof. A cut leaves the unit stopped, and the next run finishes it. Returns (proven, the card's lines)."""
     W, live, kept_copy = words, state / "ledger.sqlite", state / KEPT / "before.sqlite"
     spare = live.with_name("ledger.sqlite.back")
     if not sd.stop():
@@ -971,11 +921,9 @@ def ledger_back(private: Path, state: Path, dry: bool = False, force: bool = Fal
                 ask: Ask = status.ask, post: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
                 sleep: Callable[[float], None] = time.sleep, systemd: Callable[[str], Systemd] = Systemd,
                 proc: Path = Path("/proc")) -> int:
-    """`yerk deploy --ledger-back`: the ledger copy a deploy that changed its layout kept, put back with the commit the daemon
-    ran before it (way_back). Refused with no copy kept, and with the daemon's tree on neither the copy's target nor its before (a
-    way back cut part way); it says the rows written since the copy first, and with any, or a count it cannot make, does
-    nothing more without `force`. `dry` says what it would do and changes nothing. 0 dry, 1 back and proven or refused, 2
-    its proof failed or it was cut (run it again: it finishes)."""
+    """`yerk deploy --ledger-back`: the ledger copy a deploy that changed its layout kept, put back with the commit the daemon ran before it
+    (way_back). It says the rows written since the copy first, and with any, or a count it cannot make, does nothing more without `force`.
+    `dry` changes nothing. 0 dry, 1 back and proven or refused, 2 its proof failed or it was cut (run it again: it finishes)."""
     W = words
     taken = daemon_layer(state, sd, proc, systemd) if private.resolve() == EXAMPLE_PRIVATE.resolve() else None
     private, state = taken or (private, state)

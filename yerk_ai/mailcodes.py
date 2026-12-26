@@ -1,24 +1,14 @@
-"""The `codes` tool (need 175): the codes and links a site mails a room's person, read without that person's inbox.
+"""The `codes` tool: the codes and links a site mails a room's person, read without that person's inbox.
 
-Before it, a person's room filling a job application met a site that mailed its person a security code before it would take
-the form, and it had no way to read any mail of theirs: the room asked the person to read each code back, or the
-application stopped there. Now the person sets one filter, once, in their own mail: it forwards only the sites' mail to an
-address of the room's own, `<mailbox>+<tag>@<domain>`, where the mailbox is one kept for this alone, [codes] user and
-password_file in yerkd.toml (a Gmail address of its own with an app password; never [gmail], the owner's own, so no read
-for a person's room ever opens the owner's mail and no person learns the owner's address). The room's tag is twelve
-characters of an HMAC over the room's name, its channel and the one person it answers, keyed by secrets/codes.key, which
-is made once from the system's randomness: no one guesses another room's address, a room moved to a new channel or made
-again under an old name gets a new one, and one whose person changed gets a new one too, so the forwards of the person it
-answered before reach no room. A room that answers more than one person gets none, since each would read the other's.
-
-Each look is one connection, read only as the mail watch's is (mailwatch.py): the login, LIST, INBOX and the spam box
-opened with EXAMINE, a SINCE search, then for each mail its arrival and its Delivered-To alone (BODY.PEEK); only a mail
-whose first Delivered-To, the one the mailbox's own server writes on top, is the room's address is read further: its
-sender, subject and type, and its body's first BODY bytes (BODY.PEEK[TEXT]), its text as the mail import reads one
-(sources.text_of: its plain part with words in it, else its HTML part stripped) and the links its HTML part shows. Nothing
-is marked, moved, copied or deleted, and the mailbox's other mail, every other room's included, is never read past that
-one header. A look that finds none waits
-`EVERY` seconds and looks again, until the call's `wait` is spent."""
+- The person sets one filter, once, in their own mail: it forwards only the sites' mail to an address of the room's own, `<mailbox>+<tag>@<domain>`.
+  The mailbox is one kept for this alone ([codes] user and password_file in yerkd.toml), never [gmail], the owner's own: no read for a person's room
+  ever opens the owner's mail, and no person learns the owner's address.
+- The tag is twelve characters of an HMAC over the room's name, its channel and the one person it answers, keyed by secrets/codes.key, so no one
+  guesses another room's, and a room that moved, was made again or changed its person gets a new one. A room that answers more than one person gets
+  none: each would read the other's.
+- Each look is one connection, read only (EXAMINE, BODY.PEEK) as the mail watch's is: only a mail whose first Delivered-To, the one the mailbox's own
+  server writes on top, is the room's address is read past that one header: its sender, subject, type, first BODY bytes and links. Nothing is
+  marked, moved, copied or deleted. A look that finds none waits `EVERY` seconds and looks again, until the call's `wait` is spent."""
 from __future__ import annotations
 
 import asyncio
@@ -29,7 +19,6 @@ import imaplib
 import os
 import re
 import secrets
-import ssl
 import time
 from base64 import b32encode
 from collections.abc import Awaitable, Callable
@@ -43,10 +32,10 @@ from pathlib import Path
 from typing import Any
 
 from . import emails, sources, words
-from .mailwatch import ARRIVED, DAY, DOWN, UID, Down, Refused, arrival
+from .mailwatch import ARRIVED, DAY, DOWN, UID, Down, Refused, arrival, mailbox
 
 IMAP, NOW = imaplib.IMAP4_SSL, time.time     # the way in to the mailbox and the clock; the tests put stand-ins here
-WAIT, EVERY, LONGEST = 30.0, 10.0, 120    # seconds a step waits on the server; between looks while none has come; the most a call waits
+EVERY, LONGEST = 10.0, 120                # seconds between looks while none has come; the most a call waits
 MINUTES, MOST_MINUTES = 15, 1440          # how far back a call reads unless it asks; the most it may ask (a day)
 SHOWN, TEXT, LINKS, BODY = 5, 3000, 12, 200_000   # mails an answer gives, newest first; characters of a mail's text; its links; bytes read
 URL = 800                                         # characters of a link; one longer is cut there and says so, since a cut one opens nothing
@@ -150,24 +139,8 @@ def body(h: Message, partial: bytes) -> tuple[str, list[dict[str, str]]]:
 def look(c: dict[str, Any], pw: str, mine: str, since: float) -> list[dict[str, Any]]:
     """One connection, read only: the mail delivered to `mine` that arrived since `since`, in INBOX and the spam box (its \\Junk
     flag), newest first, SHOWN at most, each its arrival, sender, subject, text and links; Refused or Down when it could not."""
-    try:
-        conn = IMAP(str(c.get("host") or "imap.gmail.com"), 993, ssl_context=ssl.create_default_context(), timeout=WAIT)
-    except TimeoutError:
-        raise Down("time") from None
-    except OSError:
-        raise Down("away") from None
     found: list[dict[str, Any]] = []
-    try:
-        try:
-            conn.login(str(c["user"]), pw)
-        except (imaplib.IMAP4.abort, OSError):
-            raise
-        except (imaplib.IMAP4.error, UnicodeError):    # its text is a server line, never said
-            raise Refused from None
-        if (r := conn.list())[0] != "OK":
-            raise Down("step")
-        flagged = [m for b in r[1] if isinstance(b, bytes) and (m := re.match(rb"\(([^)]*)\) \S+ (.+)", b))]
-        spam = next((m.group(2).decode() for m in flagged if b"\\Junk" in m.group(1).split()), "")
+    with mailbox(IMAP, c, pw) as (conn, spam):
         for box in ("INBOX", spam):
             if not box:
                 continue
@@ -195,15 +168,6 @@ def look(c: dict[str, Any], pw: str, mine: str, since: float) -> list[dict[str, 
                 text, links = body(h, next((d[1] for d in got if b"BODY[TEXT]" in d[0]), b""))
                 found.append({"t": t, "from": parseaddr(str(h.get("From") or ""))[1][:200], "subject": sources.dec(h.get("Subject"))[:300],
                               "text": text, "links": links, "box": "spam" if box == spam else "inbox"})
-    except (Down, Refused):
-        raise
-    except TimeoutError:
-        raise Down("time") from None
-    except Exception:            # imaplib's errors, a line that dropped, an answer it cannot read: its text is never said
-        raise Down("step") from None
-    finally:
-        with contextlib.suppress(Exception):
-            conn.logout()
     return sorted(found, key=lambda m: m["t"], reverse=True)[:SHOWN]
 
 

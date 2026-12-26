@@ -1,50 +1,12 @@
-"""`yerk retention`: the daily sweep that keeps the state folder from growing forever, run by units/yerk-retention.timer.
-Each kind keeps a number of days, [retention] in the private yerkd.toml over DAYS: a room's stream log (logs/<room>.jsonl)
-and assembled log (rooms/<room>/assembled.jsonl, after the parts it rolled to, in order) are gzipped whole each day into
-<name>.<day of their last write>.jsonl.gz beside them, a day's file kept `logs` or `assembled` days (read() reads them back
-in order); a
-Yerk room's Claude Code transcripts are kept `transcripts` days after the session's last write, and never one
-whose session sessions.json binds, one a room's standing move names (moving: `yerk room freshen ROOM --back` goes
-back to the one, the other is the copy the seed's summary names), one written in the last 24 hours, or any of a room with
-a turn in flight or waiting; rows of the timing tables (TIMED: no reader looks back past a day) are kept `ledger` days and the WAL
-is checkpointed; a job run's folder (jobs/<name>/<stamp>/) is kept `jobs` days after it ended, and while the ledger
-marks it undelivered whatever its age (the daemon's restart sweep reads it), but one whose row says the run ended well and said
-nothing (jobs.quiet) and which holds at most its two files, both empty (jobs.cleared), goes at any age, deleted where it stands: the run
-takes it along as it ends, so these are from before that or were left by one, and they go last, EMPTY_S seconds of them a sweep
-at most, so no other work waits for them; the layer a rehearsal left that was killed with its waiter, a whole copy of the ledger
-in it (rehearse.layers), goes at any age, deleted where it stands, and one in use never, and so does each file of what a rehearsal
-said past its days (rehearse.old); a finished worker's folder and its project
-folder are kept `workers` days, its pytest temp trees (a folder named pytest-of-*, anywhere in it) `pytest` days, what its run
-built `built` days and, in the machine room, the big folders it left `scratch_workers` days (both below); a room's scratch
-(scratch(): its work folder but the person's files and a top folder holding a file named KEEP, and the copies of
-the files it sent) is kept `scratch` days, and past `scratch_mb` a room loses its oldest files first, never one
-written in the last hour and never while it has a turn in flight; the room finds what went where in its
-work/RETENTION.md, and the morning diff names the room and its top folders. What leaves, what is deleted where it
-stands in a worker's folder (DELETED, below) aside, moves to <state>/trash/YYYY-MM-DD/ first (a cut log's original, a table's rows as gzipped JSON lines; a room's scratch
-under trash/scratch/), and only the trash past `trash` days is deleted, scratch's past `scratch_trash`, so a
-wrong rule costs a week (scratch: a day), not data; a room's own trash too, what its deletes became (work/.trash/<day>/,
-gates.moved), a day's folder past `trash` days, a real folder only and never while the room has a turn in flight. A
-trash's day folder goes whole, a folder in it left read-only given its owner's write back first (opened), and one that
-still will not go fails the sweep without keeping the rest of the trash from emptying. Never touched: the memory tree,
-the private layer (yerkd.toml and accounts.toml are read), attachments in work/inbox and the KEEP folders (their size
-is said), anything a process holds open or runs in (from /proc), anything else outside the state folder. What a
-finished worker's run built leaves its folder after `built` days, found in the one walk that finds its pytest trees: a
-virtual environment (a folder holding a regular file named pyvenv.cfg, never the worker's own folder) and a folder named
-__pycache__, .mypy_cache, .ruff_cache, .pytest_cache or node_modules, each anywhere in the folder, never walked into, a
-link never followed or removed. These are rebuildable, so each is deleted whole where it stands (DELETED), never through
-the trash, as a room's trash day is: its folder held from the worker's own (nolink), the tree opened, read and removed
-through that hold and never by its path, so a link on the way (the worker's folder too) is passed over, nothing removed or
-counted; one that will not go stays and fails the sweep after the rest. The same way go, `scratch_workers` days after its
-end, the folders a worker of the machine room (rooms.toml `role = "machine"`) left at the top of its own: each real folder of
-SMALL of disk or more, whatever its run built in it not counted, with no KEEP at its top and no `.git` anywhere in it (spent).
-Only where it ended clean (`done`): one that was cut may hold work no commit has, so it keeps everything its `workers` days.
-The floor keeps every script and every judge's test, which a later build reads, at next to no disk; the files at the top (the
-brief, the report, the tasks, the stream) are never touched. A worker that stood on the workers' disk ([workers] scratch) has all of
-this read off its ground there (workers.ground), its .trash with what its run built, and at `workers` days, its KEEP folders in its
-record first, the ground is deleted where it stands, never through the trash, and only then does its record go. And that disk looks
-after itself: with under a quarter of it free (EARLY) once those days took theirs, what ended workers left there goes before its
-days until ROOM of it is free, what nobody reads again first (early), and yerkd starts this sweep by day for it, ten minutes apart at least,
-as a worker starts (Workers.sweep_early). A ground whose record is gone goes at any sweep, a day after its last change (orphans)."""
+"""`yerk retention`: the daily sweep that keeps the state folder from growing forever, run by units/yerk-retention.timer. Each kind keeps a number of days,
+[retention] in the private yerkd.toml over DAYS: logs, transcripts, timing rows, job runs, finished workers' folders, a room's scratch.
+
+- What leaves moves to <state>/trash/YYYY-MM-DD/ first, and only the trash past its days is deleted, so a wrong rule costs a week, not data.
+- What can be built again is deleted where it stands (DELETED), never through the trash and never by its path: a worker's built trees (run.delete).
+- Never touched: a session sessions.json binds or a standing move names, anything of a room with a turn in flight, a file written in the last hour, the
+  memory tree, the private layer, work/inbox, a folder holding a file named KEEP, anything a process holds open or outside the state folder.
+- The workers' disk ([workers] scratch): a ground goes with its record's days, sooner with under EARLY of that disk free (run.early).
+A room finds what went where in its work/RETENTION.md, and the morning diff names the room and its top folders."""
 from __future__ import annotations
 
 import contextlib
@@ -65,7 +27,7 @@ from typing import Any
 
 from . import nolink, rehearse, status, words, workers
 from .accounts import load_accounts
-from .config import load_toml, write_private
+from .config import kept_json, load_toml, write_private
 from .engine import project_dir
 from .gates import BIN
 from .hooks import rolled
@@ -126,10 +88,9 @@ def tree(path: Path, at: int | None = None) -> list[os.stat_result]:
 
 
 def opened(path: Path, at: int | None = None) -> None:
-    """`path` and every real folder in it given its owner's read, write and search, each before it is read, so rmtree can
-    empty them: a folder left read-only (a module cache, `chmod a-w`) moves into a trash whole. Only the owner's own bits
-    change; a link is never followed or changed. With `at`, `path.name` in the folder open there (a room's own trash, held):
-    each folder opened at its parent's fd with O_NOFOLLOW and changed through that open, never by its path."""
+    """`path` and every real folder in it given its owner's read, write and search, each before it is read, so rmtree can empty them: a folder
+    left read-only moves into a trash whole. Only the owner's own bits change; a link is never followed or changed. With `at`, `path.name` in
+    the folder open there: each folder opened at its parent's fd with O_NOFOLLOW and changed through that open, never by its path."""
     if at is not None:
         with contextlib.suppress(OSError):
             fds = [os.open(path.name, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=at)]
@@ -309,12 +270,11 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
             return dest
 
     def delete(kind: str, path: Path, home: Path) -> bool:
-        """A DELETED kind's tree gone where it stands, as a room's trash day goes: its folder held from `home` (the worker's own,
-        itself opened from the workers' root) one part at a time (nolink), the tree opened, read and removed whole through that
-        hold and never by its path (rmtree removes no link as a tree). A link on the way, the worker's folder too, is passed
-        over: nothing removed or counted there. One a process holds stays, one that will not go stays and is said after the
-        rest (stuck). True when it went, or on a dry run would."""
+        """A DELETED kind's tree gone where it stands, as a room's trash day goes. A link on the way, the worker's folder too, is
+        passed over; one a process holds stays; one that will not go stays and is said after the rest (stuck). True when it went,
+        or on a dry run would."""
         try:
+            # opened, read and removed through the folder held from the worker's own, never by its path
             with nolink.Folder(home.parent, home.name, *path.parent.relative_to(home).parts, make=False) as at:
                 if not dry:
                     opened(path, at.fd)
@@ -350,19 +310,16 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
 
     def left(folder: Path, at: Path) -> bool:
         """Is nothing of the worker whose record is `folder` left at its ground `at`, so its record may go? One that is there is deleted
-        where it stands, never moved (from another disk that is a copy onto this one), its KEEP folders in the record first; where
-        one of those will not be copied, or a process holds any of it, both stay. One that is not there is gone, unless its disk is
-        only not mounted now, the setting naming it still: then the record waits for it."""
+        where it stands, its KEEP folders in the record first; where one of those will not be copied, or a process holds any of it, both
+        stay. One that is not there is gone, unless its disk is only not mounted now: then the record waits for it."""
         if not os.path.lexists(at):
             return at.parent != disk or workers.mount(at) is not None
-        return kept_first(folder, at) and delete("ground", at, at.parent)
+        return kept_first(folder, at) and delete("ground", at, at.parent)  # never moved: from another disk that is a copy onto this one
 
     def early(rows: list[dict[str, Any]], scratch: Path, root: Path) -> None:
-        """The workers' disk still under EARLY free once the days above took theirs: what ended workers left there goes before its
-        days, until ROOM of it is free, each kind in turn from the worker that ended first to the last: the .trash and the pytest and
-        built trees of every ground; the big folders (spent) of those that ended clean, of any room; their whole grounds; and
-        the grounds of those that were cut, which may hold work no commit has. So the small folders, a script, a judge's tests, are in what
-        goes last. A worker not finished loses nothing, nor does a ground whose KEEP folders are not in its record (kept_first)."""
+        """The workers' disk still under EARLY free once the days above took theirs: what ended workers left there goes before its days, until ROOM of
+        it is free: first what their runs built; then the big folders and the grounds of those that ended clean; last the grounds of those that were
+        cut, which may hold work no commit has. A worker not finished loses nothing, nor does a ground whose KEEP folders are not in its record."""
         ended = [(folder, at, w["exit"] == "done") for w in sorted((w for w in rows if w["finished"]), key=lambda w: float(w["finished"]))
                  if (folder := Path(str(w["staging"] or ""))).is_absolute() and folder.parent.resolve() == root
                  and (at := workers.ground(folder)) != folder and at.parent == scratch and at.is_dir() and not at.is_symlink()]
@@ -609,11 +566,7 @@ def line(state: Path, now: float) -> tuple[str, str] | None:
     """The morning diff's (finding key, line) for a sweep inside the last day: its failure, else what left by kind (DELETED's said deleted), then
     the rooms its scratch left with their top folders and files, each the biggest first, SHOWN top folders and the count
     of the rest (a sweep kept before that says its kinds alone); None when it moved nothing."""
-    try:
-        r = json.loads((state / LAST).read_text())
-    except (OSError, ValueError):
-        return None
-    if now - float(r["at"]) > DAY or not (r.get("error") or r["kinds"]):
+    if not (r := kept_json(state / LAST)) or now - float(r["at"]) > DAY or not (r.get("error") or r["kinds"]):
         return None
     if r.get("error"):
         return "retention failed", words.line(f"{words.NOT_DONE} {words.SWEEP_FAILED.format(why=r['why'])}")

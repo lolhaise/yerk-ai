@@ -55,16 +55,9 @@ _HANDLE = re.compile(r"\d+-?|-")     # what `>&` copies or closes: a file descri
 
 
 def unwrap(command: str, depth: int = 4, whole: bool = False) -> list[list[str]] | None:
-    """The simple commands the text would run, each as argv, with wrappers peeled.
-
-    The strings that `sh -c`, `bash -c`, `zsh -c`, `eval`, `$(...)` and
-    backquotes run are read again by the same rules, up to depth levels. A
-    heredoc body is data. Behind xargs a command keeps only its program, since
-    its arguments arrive at run time; with `whole` it keeps the words written
-    after it too, for a reader that asks what a command starts with (the
-    approval rules), never where a delete points. None when the text cannot be
-    read: an open quote, more than depth levels, or a command known only at run time.
-    """
+    """The simple commands the text would run, each as argv, with wrappers peeled: the strings a nested shell, eval, $(...) and backquotes run
+    are read again by the same rules, up to `depth` levels; a heredoc body is data. Behind xargs a command keeps only its program, or with
+    `whole` the words written after it too (the approval rules'), never where a delete points. None when the text cannot be read."""
     token = _WHOLE.set(whole)
     try:
         return _parse(command, depth)
@@ -89,19 +82,9 @@ def written(command: str, depth: int = 4) -> list[str] | None:
 
 
 def delete_targets(argv: list[str], cwd: str) -> list[str] | None:
-    """Every path a delete would remove, resolved against cwd and through symlinks.
-
-    The deletes are rm, rmdir, unlink, shred, trash and trash-put; find with -delete (its
-    start paths); git rm (its files, unless --cached) and git clean that is not
-    a dry run (cwd, since a repository can drop the need for -f in its config);
-    rsync with --delete (its destination) and zip -m (its files). An empty list
-    when none of these is the command: that is not a proof it deletes nothing
-    (an interpreter, a wrapper this module does not peel, or a program not
-    listed here can still delete), and the gate lets such a command run unless
-    it is one of the runners it refuses (gates._RUNNERS). None when a target holds a variable, a glob or a `~`, is
-    empty, or when a delete names no path at all, as behind xargs; and for tar
-    --remove-files, whose members depend on its mode.
-    """
+    """Every path a delete would remove, resolved against cwd and through symlinks: rm, rmdir, unlink, shred, trash, find -delete, git
+    rm and git clean, rsync --delete and zip -m. An empty list when none of these is the command: no proof that it deletes nothing
+    (gates._RUNNERS). None when a target holds a variable, a glob or a `~`, is empty, or when a delete names no path at all."""
     name, args = (os.path.basename(argv[0]), argv[1:]) if argv else ("", [])
     if name == "find" and "-delete" in args:
         if "-L" in args or "-follow" in args:
@@ -151,10 +134,8 @@ def delete_targets(argv: list[str], cwd: str) -> list[str] | None:
 
 
 def inside(paths: list[str], root: str) -> bool:
-    """True only when every path is root or under it, both resolved through symlinks.
-
-    False for an empty list: a delete with no known path is not known to stay inside.
-    """
+    """True only when every path is root or under it, both resolved through symlinks. False for an empty list: a delete with no
+    known path is not known to stay inside."""
     top = os.path.realpath(root)
     return bool(paths) and all(os.path.commonpath([os.path.realpath(p), top]) == top for p in paths)
 

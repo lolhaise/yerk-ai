@@ -192,10 +192,9 @@ def unasked(x: dict[str, Any], reader: memory.Reader | None) -> bool:
 
 def part(s: memory.Settings, items: list[dict[str, str]], reader: memory.Reader | None, budget: int, now: datetime | None = None,
          retired: tuple[str, ...] = ()) -> str:
-    """The recall pack's due part: the open items `reader` may read and may be shown unasked (unasked) that are overdue or due in the next AHEAD days, a line each under
-    a head, at most LINES lines and `budget` characters as Claude Code counts them, whole lines only, so the farthest go; with more
-    open than shown, the last line says how many. With none near and some further out, FAR's one line, which says how many; "" when
-    nothing is open, when that line does not fit, or when not even the head and one item fit. An over item is in no line and no count."""
+    """The recall pack's due part: the open items `reader` may read and may be shown unasked (unasked) that are overdue or due in the next AHEAD
+    days, a line each under a head, at most LINES lines and `budget` characters as Claude Code counts them, whole lines only, so the farthest go,
+    and the last line says how many. With none near and some further out, FAR's one line; "" when nothing is open or not even one item fits."""
     now = now or datetime.now(timezone.utc)
     every, at = [x for x in listed(s, items, reader, now) if unasked(x, reader) and not x["over"]], f"{now.astimezone(s.tz):%Y-%m-%d %H:%M}"
     out = [HEAD.format(at=at, days=AHEAD)]

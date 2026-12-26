@@ -1,17 +1,14 @@
-"""`yerk backup` and `yerk restore`: everything one failed disk would lose, saved in one dated archive and put back from it. The
-private layer whole (persona, rules, rooms, memory, facts, imports, the attachments folders, secrets as bytes with their
-modes), the state's ledger (SQLite's own backup, whole while yerkd writes), the rooms' session bindings and small files,
-the index's metadata, and the install's systemd units, as `yerk-YYYYmmdd-HHMMSS.tar`, 0600 in a 0700 folder: yerkd.toml's
-`[backup] path`, else yerk-backups beside the private folder; the last `[backup] keep` (7) stay. Never the index's vector
-store (`yerk-index --rebuild` makes it again from the layer) unless --with-index, never logs or a room's scratch. The last
-member, MANIFEST.json, lists every other (a file's bytes, sha256 and mode, a folder's mode, a link's target), and a
-restore reads the whole archive against it before it writes anything: one cut short or one byte changed is refused. A
-new archive is read the same way before it takes its name, synced and its pages dropped from the kernel's cache so the
-read is the disk's: one that does not read back is removed, a database's copy goes in only once SQLite's integrity check
-passes it, and an older archive is deleted only after a new one read back. Every run, ok or failed, leaves
-<state>/backup.json (`last`), which the doctor and the card read: a night that failed is said that morning. A
-restore goes into an empty folder, or with --force over the layer after a backup of it, what it replaces moved to
-<state>/trash/<day>/restore-<time>/ first, never deleted; never under a running yerkd unless --force says so (PR 65's design)."""
+"""`yerk backup` and `yerk restore`: everything one failed disk would lose, saved in one dated archive and put back from it.
+
+- In it: the private layer whole (persona, rules, rooms, memory, facts, imports, the attachments folders, secrets as bytes with their modes), the
+  state's ledger (SQLite's own backup, whole while yerkd writes), the rooms' session bindings and small files, the index's metadata and the install's
+  systemd units. Never the index's vector store (`yerk-index --rebuild` makes it again) unless --with-index, never logs or a room's scratch.
+- It is `yerk-YYYYmmdd-HHMMSS.tar`, 0600 in a 0700 folder: yerkd.toml's `[backup] path`, else yerk-backups beside the private folder; the last
+  `[backup] keep` (7) stay. Its last member, MANIFEST.json, lists every other, and a restore reads the whole archive against it before it writes.
+- A new archive is read back the same way, off the disk and not the kernel's cache, before it takes its name, and only then is an older one deleted.
+  Every run, ok or failed, leaves <state>/backup.json (`last`), which the doctor and the card read.
+- A restore goes into an empty folder, or with --force over the layer after a backup of it, what it replaces moved to
+  <state>/trash/<day>/restore-<time>/ first, never deleted; never under a running yerkd unless --force says so."""
 from __future__ import annotations
 
 import fcntl
@@ -31,7 +28,7 @@ from pathlib import Path
 from typing import IO, Any, Iterator
 
 from . import words
-from .config import REPO, load_toml
+from .config import REPO, load_toml, write_private
 
 MANIFEST, KEEP, STALE = "MANIFEST.json", 7, 36 * 3600.0       # a newest backup older than STALE is the doctor's finding
 LINE = ("backup: {path}, {n:,} files, {size:,} bytes, {seconds:.1f} s, read back in {read_back:.1f} s; the last {keep} kept, "
@@ -219,14 +216,8 @@ def record(state: Path, ok: bool, why: str = "", **run: Any) -> None:
     with no path): whole (written beside and renamed), 0600. A state folder that does not take it leaves the run as it was."""
     got = {"at": time.time(), "ok": ok, "archive": "", "files": 0, "bytes": 0, "seconds": 0.0, "read_back": 0.0, **run,
            "why": words.no_paths(why)}
-    tmp = state / f".backup.json.{os.getpid()}"
     with suppress(OSError):
-        tmp.unlink(missing_ok=True)
-        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
-            json.dump(got, f)
-        os.replace(tmp, state / "backup.json")
-    with suppress(OSError):
-        tmp.unlink(missing_ok=True)
+        write_private(state / "backup.json", json.dumps(got))
 
 
 def last(state: Path) -> dict[str, Any] | None:

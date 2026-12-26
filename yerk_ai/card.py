@@ -1,21 +1,14 @@
-"""Builds the live progress card a room shows while it works, from Claude Code's stream events. One card per turn of every kind: the state and the
-narration line (the model's newest words, up to words.OWN_WORDS columns: a text block's first line, or in an owner room
-with no thinking line a thinking block's text, the note Claude Opus 5.6 writes there between two steps while the blocks of
-its reasoning come empty; words.COMPACTING from Claude Code's own compaction start to its end, status
-null with compact_result or the boundary; words.THINKS in place of the model's words, or of none, while a thinking block
-is open and no thinking text came since the turn began or the last tool row (where a note shows: none in that block), its
-words back when the block ends, and a harness line holds through it; with none, words.START), an optional thinking line
-(owner-only rooms that turn it on; the start of the summary, then "..."), then one row per tool call saying what the step
-is FOR in plain words (words.STEP), marked done or not done by its result, two or more failures in a row folded into one.
-Every line but the model's own words holds to phone width (words.PHONE); the newest rows win. The room swaps the card for
-the reply at the end, or edits it to say what was owed when a turn ends with nothing to show. (Ideas from OpenClaw's cards.)
-Every room gets this shape, a room with people too (2026-11-08: every Yerk room shows the same card), less the notes: one
-was seen repeating the room's own instructions (room.py passes owner=).
-A room with people whose block says card = "count" gets the short one instead (room.py passes people=): its newest
-holding line (its own text send to itself) and a step count, never a step's words, an earlier-steps line or the model's
-narration, every such room's card from 2026-10-21 (a person's card listed the steps of a file build, which the owner
-found confusing) to 2026-11-08, when the default flipped; card = "steps" (2026-11-03) still means the rows.
-"""
+"""Builds the live progress card a room shows while it works, from Claude Code's stream events: one card per turn of every kind. The room swaps it for
+the reply at the end, or edits it to say what was owed when a turn ends with nothing to show.
+
+- The state and the narration line: the model's newest words, up to words.OWN_WORDS columns (a text block's first line, or in an owner room with no
+  thinking line a thinking block's text); words.COMPACTING from Claude Code's own compaction start to its end; words.THINKS while a thinking block is
+  open and no thinking text came since the turn began or the last tool row; with none, words.START.
+- An optional thinking line (owner-only rooms that turn it on), then one row per tool call saying what the step is FOR in plain words (words.STEP),
+  marked done or not done by its result, two or more failures in a row folded into one.
+- Every line but the model's own words holds to phone width (words.PHONE); the newest rows win.
+- A room with people gets the same card less the notes, which can repeat the room's own instructions (room.py passes owner=); one whose block says
+  card = "count" the short one (people=): its newest holding line and a step count, never a step's words or the model's narration."""
 from __future__ import annotations
 
 import calendar

@@ -1,44 +1,13 @@
-"""`yerk room erase ROOM`: the person in one sealed room taken out of everything Yerk keeps of them, the room left standing as a new
-one (its block in rooms.toml, its layer, its channel, the web sender its override names), so the next person can have it. A command
-a script runs with no model, the last step of a "delete my account" button, that goes by the exit code: 0 hands the room on.
+"""`yerk room erase ROOM`: the person in one sealed room taken out of everything Yerk keeps of them, the room left standing as a new one, so the next person
+can have it. A command a script runs with no model, that goes by the exit code: 0 hands the room on. With no --go it is a dry run.
 
-EXIT 0 AND "ERASED" ARE READ OFF WHAT STANDS AT THE END, never off the absence of an error: every kind (KINDS) read back empty, and
-under a running yerkd the room in its table, as a Room made after the last file went. The first line says which of five it is, each
-in words of its own (words.ERASE_*): erased and served; erased, not served yet; something left; refused for now; never erased. With
-no --go it is a dry run: a line a kind with how many it found, never a word, a name or a path of the person's, nothing written.
+EXIT 0 AND "ERASED" ARE READ OFF WHAT STANDS AT THE END, never off the absence of an error: every kind (KINDS) read back empty, and under a running yerkd
+the room in its table, as a Room made after the last file went.
 
-Which rooms: those [erase] rooms in yerkd.toml names (allowed; no default), and of those only a sealed room with people that
-rooms.toml holds (refusal), never an owner's, whatever is typed; `--go ROOM`, the name a second time, does it. yerkd asks the same
-on its side, off the files as they are then.
-
-The hold (hold, Yerkd.erase_hold). Refused while a turn runs or waits there or a worker runs for it. The room leaves every table
-of yerkd, and what yerkd keeps of it in memory goes with it; its process ends on a thread, never the loop's; the answer is a token
-and a time. A job's run that began before is waited for, and so is a rehearsal, which holds a copy of the ledger (going). What the
-install's own script jobs fire after it is not the person's: neither erased nor counted, by its row and by its folder (its, strays).
-Each kind is erased by what is there now, so a run that died half way is run again and takes the rest; what only a file that goes can
-tell is noted first (listed), and the note goes last.
-
-The serve (served, Yerkd.erase_serve). Once all read back empty, the hold the token names is ended by a start's own steps. yerkd
-started again in between made the Room of files half erased: the command goes round again (ROUNDS). A serve that fails keeps the
-hold, and the next run tries it again.
-
-The kinds, in the order they go: the notes and agent jobs booked for the room, their text the person's; its session's row; the
-copies the doctor made of its files and its lines in the day logs' copies; the reports that name its files; what rehearsals left
-(rehearse.py), each layer for the ledger in it and each kept file that names the room; everything in <state>/rooms/ROOM but the
-`sites` of its override.json; the files a moved chat brought; its stream logs; its transcripts in every
-account, with what Claude Code keeps of each session beside them; the folders of the workers and job runs started for it with all
-each names (places); what the nightly sweep moved of its own into the trash; its page's key and kept words; its saved logins; what
-it filed as needs; its rows in every table of the ledger that has a room, turns and spend included, and of each copy of the ledger
-Yerk made (books), but a worker's or a job run's while anything it names still stands (held): that row alone says where the folder
-is; its lines in the day logs, each with the attachment lines under it; the recall index's entries made from all of those; and
-every message in its channel and every thread under it, by Discord's REST.
-
-Never touched, and the last lines say so (rest): what other rooms wrote about the person; the install's script jobs; the backups,
-with the night the last one from before now ages out; a layer a restore moved into the trash. Not said there: <state>/heard keeps a
-hash of who the room answered and no word of anyone's; and an account taken out of accounts.toml, which nothing names any more, is
-looked in only where the others' transcripts lie in its folder. Both SQLite files are written with secure_delete, so what a row held is
-zeroed where it stood; a file written by a Yerk from before that may still have an old copy of a row in its unused space, which
-no program reads: `yerk-index --rebuild` writes the index anew, and a VACUUM with yerkd stopped the ledger."""
+- Which rooms: those [erase] rooms in yerkd.toml names, and of those only a sealed room with people (refusal), never an owner's, whatever is typed.
+- The hold (hold): the room leaves every table of yerkd and its process ends. Then each kind is erased by what is there now, so a run that died half way is run
+  again and takes the rest; what only a file that goes can tell is noted first (listed), and the note goes last. Then the serve (served).
+- Never touched, and the last lines say so (rest): what other rooms wrote about the person, the install's script jobs, the backups."""
 from __future__ import annotations
 
 import asyncio
@@ -53,7 +22,7 @@ import re
 import shutil
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
@@ -170,6 +139,16 @@ def gone(path: Path) -> None:
         shutil.rmtree(path)
 
 
+def swept(paths: Iterable[Path], go: bool) -> int:
+    """How many files stand at `paths` (count), each path taken away once counted with `go` (gone)."""
+    n = 0
+    for p in paths:
+        n += count(p)
+        if go:
+            gone(p)
+    return n
+
+
 @contextlib.contextmanager
 def ledger(c: Case, at: Path | None = None, look: bool = False) -> Iterator[sqlite3.Connection | None]:
     """The ledger's file, or a copy of it (`at`: books), opened for this run alone (None: an install with none yet). `look`: a
@@ -222,11 +201,9 @@ def note(c: Case, had: dict[str, list[str]]) -> None:
 
 
 def listed(c: Case) -> None:
-    """What only the files that go can tell, put on file before one changes: the hashes of the index's entries, the ids of its
-    sessions, the names of the notes booked for it, what else a rehearsal's file may know it by (names) and where the doctor's copies
-    of its uploads are. Each is looked for until it is gone, by this run or the next, and the list goes last. One that cannot be read
-    is logged, and its own kind says so. The index deletes for real from here (secure): the index program running beside this may read
-    a changed day log first."""
+    """What only the files that go can tell, put on file before one changes: the hashes of the index's entries, the ids of its sessions, the
+    names of the notes booked for it, what else a rehearsal's file may know it by (names) and where the doctor's copies of its uploads are.
+    The list goes last. One that cannot be read is logged, and its own kind says so. The index deletes for real from here (secure)."""
     def entries() -> list[str]:
         if not memindex.live(c.m.index_db).is_file():
             return []
@@ -260,10 +237,9 @@ def booked(c: Case) -> dict[str, str]:
 
 
 def notes(c: Case, go: bool) -> int:
-    """The notes and agent jobs booked for the room (any that is no script job), each ended by the code `yerk schedule remove`
-    runs: its line in jobs.toml, its taking and its timer, then its last run waited for and its folder in <state>/jobs, in the trash
-    too. Its text is told to the room's session, so the next person's would be told the last one's. The folder goes first, while
-    its line still says whose it is; a name a run noted (listed) counts while its timer or its folder stands."""
+    """The notes and agent jobs booked for the room (any that is no script job), each ended by the code `yerk schedule remove` runs: its line
+    in jobs.toml, its taking and its timer, then its last run waited for and its folder in <state>/jobs, in the trash too. The folder goes
+    first, while its line still says whose it is; a name a run noted (listed) counts while its timer or its folder stands."""
     table, units = booked(c), jobs.Systemd()
     every = dict((load_toml(f) if (f := c.private / jobs.FILE).is_file() else {}).get("jobs") or {})
     names = dict.fromkeys([*(n for n, kind in table.items() if kind != "script"), *(n for n in noted(c).get("jobs", ()) if n not in every)])
@@ -323,30 +299,18 @@ def folder(c: Case, go: bool) -> int:
                 elif go:
                     p.unlink()
             continue
-        n += count(p)
-        if go:
-            gone(p)
+        n += swept([p], go)
     return n
 
 
 def moved(c: Case, go: bool) -> int:
     """The files a moved chat brought into the room's layer; the folder stays, since the room's block may name it."""
-    n, d = 0, context.attachments_dir(c.private, c.room, c.conf)
-    for e in sorted(os.scandir(d), key=lambda e: e.name) if d.is_dir() and not d.is_symlink() else []:
-        n += count(p := Path(e.path))
-        if go:
-            gone(p)
-    return n
+    d = context.attachments_dir(c.private, c.room, c.conf)
+    return swept([d / x for x in sorted(os.listdir(d))] if d.is_dir() and not d.is_symlink() else [], go)
 
 
 def logs(c: Case, go: bool) -> int:
-    n = 0
-    for p in sorted((c.state / "logs").glob(f"{c.room}.*")):
-        if c.log.fullmatch(p.name):
-            n += count(p)
-            if go:
-                gone(p)
-    return n
+    return swept([p for p in sorted((c.state / "logs").glob(f"{c.room}.*")) if c.log.fullmatch(p.name)], go)
 
 
 def sessions(c: Case) -> set[str]:
@@ -387,11 +351,7 @@ def transcripts(c: Case, go: bool) -> int:
         n += stands(p)
         if go:
             gone(p)
-    for d in (p / c.project for p in c.projects):
-        n += count(d)
-        if go:
-            gone(d)
-    return n
+    return n + swept((p / c.project for p in c.projects), go)
 
 
 def ran(c: Case) -> list[tuple[str, int, Path]]:
@@ -428,14 +388,12 @@ def binned(c: Case, rel: str) -> list[Path]:
 
 
 def places(c: Case, table: str, f: Path) -> list[tuple[Path, bool]]:
-    """Everything one such row names, in the order it goes, each with whether this command may delete it: a worker's ground on the
-    workers' disk (workers.ground, read from its record and from a record the sweep moved into the trash; deleted as a real folder
-    of the record's name, else counted and left), the transcripts of where it stood in each account and in the trash, the sweep's
-    copies of the folder, and the folder itself last, since its worker.json is what names the ground: a run that died anywhere before
-    it still finds the rest. Only a record in the workers' root ([workers] root, <state>/workers) and a run's folder two under
-    <state>/jobs, as the sweep takes them (retention.run); a folder anywhere else, or a link, is counted and never deleted."""
+    """Everything one such row names, in the order it goes, each with whether this command may delete it: a worker's ground, the
+    transcripts of where it stood in each account and in the trash, the sweep's copies of the folder, and the folder itself last,
+    since its worker.json is what names the ground: a run that died before it still finds the rest."""
     real = f.resolve()
     if f.is_symlink() or not (real.parent in c.roots if table == "workers" else real.parent.parent == c.runs):
+        # only a record in the workers' root and a run's folder two under <state>/jobs: any other, or a link, is counted and never deleted
         return [(f, False)]
     old = binned(c, f"workers/{f.name}" if table == "workers" else f"jobs/{f.parent.name}/{f.name}")
     grounds = list(dict.fromkeys(g for r in (f, *old) if r.is_dir() and not r.is_symlink() and (g := workers.ground(r)) != r))
@@ -515,12 +473,8 @@ def rows_out(z: Path, room: str, go: bool) -> int:
 def trash(c: Case, go: bool) -> int:
     """What the nightly sweep moved of the room's own into <state>/trash (retention.run's names), and its rows in a trashed table.
     A worker's and a job run's copies there go with their folder (places)."""
-    n = 0
-    for p in [*binned(c, f"rooms/{c.room}"), *binned(c, f"projects/{c.project}"),
-              *(p for day in days(c) for p in sorted((day / "logs").glob(f"{c.room}.*")) if c.log.fullmatch(p.name))]:
-        n += count(p)
-        if go:
-            gone(p)
+    n = swept([*binned(c, f"rooms/{c.room}"), *binned(c, f"projects/{c.project}"),
+               *(p for day in days(c) for p in sorted((day / "logs").glob(f"{c.room}.*")) if c.log.fullmatch(p.name))], go)
     return n + sum(rows_out(z, c.room, go) for day in days(c) for z in sorted((day / "ledger").glob("*.jsonl.gz")))
 
 
@@ -547,10 +501,9 @@ def alike(copy: Path, file: Path) -> bool:
 
 
 def uploaded(c: Case) -> list[Path]:
-    """The doctor's copies of files of the room's inbox. Such a copy's name says its folder there, the id of the message that
-    brought it, and not the room: it is the room's by that id in the ledger, else by the file itself, there or in the trash (alike),
-    or by its name alone where no other room's inbox has one named so. Those a run noted (listed) are looked for by their place,
-    since the rows and the inbox go before the next run asks."""
+    """The doctor's copies of files of the room's inbox. Such a copy's name says the id of the message that brought it, and not
+    the room: it is the room's by that id in the ledger, else by the file itself, there or in the trash (alike), or by its name
+    alone where no other room's inbox has one named so. Those a run noted (listed) are looked for by their place."""
     have = dict[str, list[Path]]()
     for folder in (c.rdir, *binned(c, f"rooms/{c.room}")):
         for k, v in inbox(folder).items():
@@ -572,11 +525,7 @@ def mended(c: Case, go: bool) -> int:
     brought = f"{context.attachments_dir(c.private, c.room, c.conf).name}."
     mine = [p for d in (day / "doctor" for day in days(c)) if d.is_dir() for p in sorted(d.iterdir()) if whole.fullmatch(LATER.sub("", p.name))]
     mine += [p for d in asides(c) for p in sorted(d.iterdir()) if p.name.startswith(brought)]
-    n = 0
-    for p in dict.fromkeys([*mine, *uploaded(c)]):
-        n += count(p)
-        if go:
-            gone(p)
+    n = swept(dict.fromkeys([*mine, *uploaded(c)]), go)
     for p in (p for d in asides(c) for p in sorted(d.iterdir())):
         if p.name.startswith(f"{c.m.daily.name}.") and p.is_file() and memory.is_daylog(LATER.sub("", p.name.removeprefix(f"{c.m.daily.name}."))):
             n += cut(c, p, go)
@@ -648,20 +597,14 @@ def rehearsed(c: Case, go: bool) -> int:
 def page(c: Case, go: bool) -> int:
     """The key of the room's live page, so an address the last person held opens nothing of the next one's, and the words of its
     messages kept until their turn ended (channels/page.py, said_file)."""
-    n, at, said = 0, c.state / "secrets" / "pages", re.compile(rf"page-{re.escape(c.room)}-\d+\.said")
-    for p in sorted(at.iterdir()) if at.is_dir() else []:
-        if p.name == f"{c.room}.secret" or said.fullmatch(p.name):
-            n += count(p)
-            if go:
-                gone(p)
-    return n
+    at, said = c.state / "secrets" / "pages", re.compile(rf"page-{re.escape(c.room)}-\d+\.said")
+    return swept([p for p in sorted(at.iterdir()) if p.name == f"{c.room}.secret" or said.fullmatch(p.name)] if at.is_dir() else [], go)
 
 
 def filed(c: Case, go: bool) -> int:
-    """The room's own filings in the needs it asked for (needs.file): what was asked, tried and needed, out of needs.json and of
-    the day's page, under the writers' lock. The need stays, numbered, with nothing of the room's in it, so no room is told of it
-    once it is live; one no other room asked for and no builder has begun is turned down (needs.DOWN), so none is built from it. Any need
-    whose rehearsal's command named the room (Pipeline.rehearse) keeps nothing of that run: one still in it goes back to its checks."""
+    """The room's own filings in the needs it asked for (needs.file), out of needs.json and of the day's page, under the writers'
+    lock. The need stays, numbered, with nothing of the room's in it; one no other room asked for and no builder has begun is
+    turned down, so none is built from it. Any need whose rehearsal's command named the room keeps nothing of that run."""
     name = re.compile(rf"(?<![\w-]){re.escape(c.room)}(?![\w-])")
 
     def named(r: dict[str, Any]) -> bool:
@@ -801,10 +744,9 @@ def secure(conn: sqlite3.Connection, on: bool) -> None:
 
 
 def index(c: Case, go: bool) -> int:
-    """The recall index's entries of the room (doomed); with `go` one pass of the index's own sync over the files as they are
-    now, deleted rows zeroed and their words out of the word lists (secure), the vectors of what went deleted where no chunk or
-    line still has their hash, and the mention and due lists made again. The hashes on file go last (listed): while they are there
-    the entries read back as left."""
+    """The recall index's entries of the room (doomed); with `go` one pass of the index's own sync over the files as they are now,
+    deleted rows zeroed and their words out of the word lists (secure), the vectors of what went deleted, and the mention and due
+    lists made again. The hashes on file go last (listed): while they are there the entries read back as left."""
     def clear() -> None:
         if (had := noted(c)).pop("index", None):
             note(c, had)
@@ -992,10 +934,9 @@ def back(c: Case, why: str) -> str:
 
 
 def hold(c: Case, up: bool, wait: float = 0.0) -> str:
-    """The room held for this run, "" once nothing of it moves, else why nothing is erased now: a turn open in the ledger, a
-    worker running for it; under a running yerkd its own word (Yerkd.room_erase), which takes the room out of every table, ends its
-    process and gives the hold's token and time, or says why not; and a job's run that began before the hold, or a rehearsal, that
-    still goes WAIT seconds on, the room then given back. With no yerkd up nothing serves the room, and the hold is now."""
+    """The room held for this run, "" once nothing of it moves, else why nothing is erased now: a turn open in the ledger, a worker running
+    for it; under a running yerkd its own word (Yerkd.room_erase), with the hold's token and time; and a job's run or a rehearsal that still
+    goes WAIT seconds on, the room then given back. With no yerkd up nothing serves the room, and the hold is now."""
     c.at, c.token = time.time(), ""
     try:
         if asked(c, "inbound", f"SELECT 1 FROM inbound WHERE room = ? AND state IN ({', '.join('?' * len(OPEN))}) LIMIT 1", c.room, *OPEN):

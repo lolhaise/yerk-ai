@@ -1,5 +1,4 @@
-# Adapted from the author's hook dispatcher in tools/hooks/ (strip_heredocs, quoted_spans,
-# search_outside_quotes, rm_rewrite and rm_rewrite_modes).
+# Adapted from the author's hook dispatcher in tools/hooks/ (strip_heredocs, quoted_spans, rm_rewrite and rm_rewrite_modes).
 # Copyright (c) 2026 Eric McLaren. MIT License. See NOTICE.
 # Changes: no kill-switch files or workspace paths; a recursive flag and `unlink` are rewritten too
 # (the trash takes a folder whole); the trash command is passed in; segments are split here; the paths are read apart
@@ -40,16 +39,6 @@ def strip_heredocs(c: str) -> str:
 
 def quoted_spans(c: str) -> list[tuple[int, int]]:
     return [(m.start(), m.end()) for m in re.finditer(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"", str(c or ""))]
-
-
-def search_outside_quotes(rx: re.Pattern[str], text: str) -> re.Match[str] | None:
-    """The first match whose START is outside a quoted literal: an operator written inside quotes
-    is prose, a quoted TARGET after a real operator is still a write."""
-    spans = quoted_spans(text)
-    for m in rx.finditer(text):
-        if not any(a < m.start() < b for a, b in spans):
-            return m
-    return None
 
 
 def segments(command: str) -> list[str]:

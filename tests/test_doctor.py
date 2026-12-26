@@ -503,10 +503,9 @@ def test_a_part_past_its_line_reads_red_with_the_overflow_and_one_that_fits_read
     assert doctor.main(priv, state) == 0 and capsys.readouterr().out == CLEAN
 
 
-def test_the_fit_check_reads_the_topic_rules_and_an_overflow_not_moved_yet(tree, capsys):
-    """rules-on-demand: the fit check reads rules-topics.md where it read the overflow. A topic rule longer than the per-message
-    rules part, or kept to no room on file, never loads: orange, with the count and the first; an overflow yerkd has not moved
-    yet: orange, until its next start moves it."""
+def test_the_fit_check_reads_the_topic_rules(tree, capsys):
+    """rules-on-demand: the fit check reads rules-topics.md. A topic rule longer than the per-message rules part, or kept to no
+    room on file, never loads: orange, with the count and the first."""
     priv, state, *_ = tree
     tier, most = priv / "memory" / memory.TOPIC_RULES, budgets()["per_message"]["on_hit"]["rules"]
     fine, at = "- example job 1: done the example way, since it works. (example-room, 2026-10-22 16:54:00-04:00) [m:m-1]", "(example-room, 2026-10-22 16:54:00-04:00)"
@@ -518,11 +517,6 @@ def test_the_fit_check_reads_the_topic_rules_and_an_overflow_not_moved_yet(tree,
                                                     f"longer than the per-message rules part's {most:,} or kept to no room in rooms.toml; "
                                                     "shorten it or fix its [rooms: ...]"]
     tier.write_text("\n".join([*memory.TOPIC_HEAD, fine]) + "\n")
-    (held := priv / "memory" / memory.OVERFLOW).write_text(f"# Rules held: past the rules file's cap, in no room\n\n{fine}\n")
-    assert doctor.main(priv, state) == 1
-    assert capsys.readouterr().out.splitlines() == [f"{words.WORKING} rules-overflow.md: 1 rule in no room yet; yerkd moves it to "
-                                                    "rules-topics.md at its next start"]
-    held.unlink()
     assert doctor.main(priv, state) == 0 and capsys.readouterr().out == CLEAN
 
 

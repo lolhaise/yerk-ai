@@ -28,10 +28,9 @@ def plain(folder: str | os.PathLike[str], name: str, flags: int = os.O_RDONLY) -
 
 
 def worker_clock(folder: str | os.PathLike[str], now: float | None = None) -> str:
-    """"[clock] 23 min of 60 (past the cap the run is stopped)": whole minutes since the run began, of its cap's; "" with no cap
-    on file, inside a minute of the last line, and for anything here that does not read. The cap is worker.json's, in seconds;
-    the run began at `.started`, which its run step writes as claude starts (workers.run), or with none when its PROMPT.md was
-    written; `.clock`'s own time is the last line's."""
+    """The line "[clock] 23 min of 60 (past the cap the run is stopped)": whole minutes since the run began, of its cap's; "" with no
+    cap on file, inside a minute of the last line, and for anything here that does not read. The cap is worker.json's, in seconds; the
+    run began at `.started` (workers.run), or with none when its PROMPT.md was written; `.clock`'s own time is the last line's."""
     now = time.time() if now is None else now
     try:
         with os.fdopen(plain(folder, "worker.json")) as f:

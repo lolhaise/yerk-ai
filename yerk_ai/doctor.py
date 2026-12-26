@@ -22,7 +22,7 @@ from . import addons, backup, cgroups, deploy, docs, emails, files, gates, hooks
 from . import shape as rule_shape                      # the check named "rule shape"; "layout" is the private folder's
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
-from .config import REPO, ROOM_KEYS, budgets, filled, flag, load_toml, room_defaults, room_id, rooms, uncapped, write_private
+from .config import REPO, ROOM_KEYS, budgets, filled, flag, kept_json, load_toml, room_defaults, room_id, rooms, uncapped, write_private
 from .context import NONE, TOPICAL, attachments_dir, carries, chars, layer_dir, moved as way_back, owed, session_start
 from .engine import SessionTable
 from .ledger import Ledger
@@ -65,10 +65,9 @@ def dated(text: str, fmt: str) -> datetime | None:
 
 
 def used(path: Path) -> int:
-    """The bytes every regular file at and under `path` holds on disk, links never followed, a file once however many links
-    it has, added as the walk goes: no list of the 1.4 million entries a state folder holds (2026-11-10, the list alone was
-    1.2 GB of the doctor's peak). A sparse file's holes and a second link are no growth (2026-11-10: a worker's sparse test
-    files, 31 GB long and 1.7 GB on disk, read as the state folder's growth)."""
+    """The bytes every regular file at and under `path` holds on disk, links never followed, a file once however many links it
+    has, added as the walk goes: a list of a state folder's million entries was most of the doctor's memory. A sparse file's holes
+    and a second link are no growth."""
     if path.is_symlink() or not path.is_dir():
         s = path.lstat()
         return s.st_blocks * 512 if stat.S_ISREG(s.st_mode) else 0
@@ -102,12 +101,9 @@ def first_secret(parts: dict[str, str], values: tuple[str, ...]) -> tuple[str, i
 
 
 def scan(f: Path, now: float | None = None, values: tuple[str, ...] = (), since: float | None = None) -> list[tuple[int, str]]:
-    """(line, kind) of each secret-shaped line of `f`, by its first shape, a one-time code's last (a line with a key, a
-    password or a token on it too is that one's), and of each line holding one of `values`, kind SAVED before any shape.
-    With `now`, wherever `f` sits: a one-time code is dead, and no hit, on a line whose own date is more than two days
-    old, its entry's `- YYYY-MM-DD HH:MM` (the lines under an entry share it), else `since` (a room inbox file's own time),
-    else the end of its month file (imports/mail/YYYY-MM.md) or of its day log's day (daily/YYYY-MM-DD.md); with no date it
-    is said. PR 66's cold read scanned a live tree on 2026-10-21: 194 of its 213 hits were old mail's verification codes."""
+    """(line, kind) of each secret-shaped line of `f`, by its first shape, a one-time code's last, and of each line holding one of `values`,
+    kind SAVED before any shape. With `now` a one-time code is dead, and no hit, on a line whose own date is more than two days old: its
+    entry's, else `since` (a room inbox file's own time), else the end of its month file or its day log's day; with no date it is said."""
     month, day = dated(f.stem, "%Y-%m"), dated(f.stem, "%Y-%m-%d")
     last = (month.replace(day=28) + timedelta(days=4)).replace(day=1) if month else day + timedelta(days=1) if day else None
     end = since if since is not None else last.timestamp() if last else None
@@ -169,10 +165,9 @@ def kept(private: Path, room: str = "") -> tuple[str, ...]:
 
 
 def leaked(private: Path, m: memory.Settings, now: float, values: tuple[str, ...] | None = None) -> dict[Path, list[tuple[int, str]]]:
-    """Each file with a secret-shaped line, or a line holding a saved password or card number (`values`, else kept),
-    and its (line, kind) hits: the day logs, notes and fact files, the text an import saved, and every room's inbox for the
-    text kinds the index reads there (memory.INBOXES' folders, memindex.kinds: a picture's notes among them), each inbox
-    file dated by its own time (a dead one-time code is no hit, wherever it sits: a day log's as much as an import's)."""
+    """Each file with a secret-shaped line, or a line holding a saved password or card number (`values`, else kept), and its
+    (line, kind) hits: the day logs, notes and fact files, the text an import saved, and every room's inbox for the text kinds the
+    index reads there, each inbox file dated by its own time."""
     values = kept(private) if values is None else values
     roots = [m.root] + [private / d for d in ("attachments", "imports") if (private / d).is_dir()]
     files: dict[Path, float | None] = {p: None for r in roots for p in r.rglob("*") if p.suffix in TEXT and p.is_file()}
@@ -205,9 +200,8 @@ def unshaped(line: bytes, values: tuple[str, ...] = ()) -> bytes:
 
 def keyed(data: bytes, at: set[int]) -> dict[tuple[int, bytes], bytes]:
     """Each line (from 1, and its bytes as read, a newline too) that a private key runs over whose header's line is in `at`, the
-    key's part on it swapped for MARK (on_lines): the check names a key by its header's line alone, a line of its body holding
-    no shape, so a key written on real lines goes whole from there (until 2026-12-17 its header alone did), to its END line within
-    PRIVATE_KEY's bound, or cut short, its run of key letters; each line kept a line, so the file keeps its line count."""
+    key's part on it swapped for MARK: the check names a key by its header's line alone, a line of its body holding no shape, so a
+    key goes whole from there to its END line, or cut short, its run of key letters; each line kept a line."""
     text = data.decode(errors="surrogateescape")
     swapped = WHOLE_KEY.sub(lambda mo: on_lines(mo[0], MARK) if text.count("\n", 0, mo.start()) + 1 in at else mo[0], text)
     old, new = ([x + b"\n" for x in b.split(b"\n")] for b in (data, swapped.encode(errors="surrogateescape")))
@@ -216,10 +210,9 @@ def keyed(data: bytes, at: set[int]) -> dict[tuple[int, bytes], bytes]:
 
 
 def scrub(private: Path, state: Path, dry: bool = False, now: float | None = None) -> list[str]:
-    """`yerk doctor --scrub`: each file the secrets check names copied first into <private>/backups/scrub-<day>/ (the
-    example layer's into the state folder's, as the crash repair's), then the value on each line it named swapped for
-    MARK (a saved password or card number too, kept), and each line of a private key whose header's line it named (keyed);
-    a line per file, by file and line, never the value; "would scrub" when `dry`, nothing written."""
+    """`yerk doctor --scrub`: each file the secrets check names copied first into <private>/backups/scrub-<day>/ (the example
+    layer's into the state folder's), then the value on each line it named swapped for MARK, and each line of a private key whose
+    header's line it named (keyed); a line per file, by file and line, never the value; `dry`: nothing written."""
     now = time.time() if now is None else now
     conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
     m, out, values = memory.settings(private, state, dict(conf.get("memory", {}))), list[str](), kept(private)
@@ -284,10 +277,9 @@ def start(private: Path, state: Path, m: memory.Settings, flight: set[str]) -> s
 
 
 def drift(name: str, own: dict[str, Any], base: dict[str, Any]) -> str:
-    """An owner room as rooms.toml writes it against [defaults] (`base`), one line, "" when it inherits clean: red for a
-    default tool its own allow misses and its allow_remove does not name, orange for its own copy of a default (an allow
-    equal as a set to the one it would inherit, an mcp server equal to the default filled in for it), which is how the
-    rooms come apart later."""
+    """An owner room as rooms.toml writes it against [defaults] (`base`), one line, "" when it inherits clean: red for a default
+    tool its own allow misses and its allow_remove does not name, orange for its own copy of a default, which is how the rooms
+    come apart later."""
     mine = own["allow"] if isinstance(own.get("allow"), list) else None
     inherited = [t for t in base.get("allow", []) if t not in set(own.get("allow_remove") or [])]
     missing = [t for t in inherited if t not in mine] if mine is not None else []
@@ -302,12 +294,9 @@ def drift(name: str, own: dict[str, Any], base: dict[str, Any]) -> str:
 
 
 def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | None = None) -> list[str]:
-    """The jobs as they stand, read only (it starts, stops, edits or removes nothing): a job whose room or account is not on
-    file, a one-shot past its time still in the jobs file and not running, a job's runs of the last day that did not start,
-    were cut or are not delivered (not one that did not start or was cut when the job's next run, begun inside the hour after it,
-    ended well: a restart cuts one run of a job that runs each minute, and it is over), a room that has not come to the reminders and
-    findings that wait for its turn, the oldest over an hour (its line, no fault of their jobs), a recurring job whose runs keep failing
-    (failing_line), and a watch's findings held more than a day. A file that cannot be read is said."""
+    """The jobs as they stand, read only: a job whose room or account is not on file, a one-shot past its time still in the jobs file, a job's runs
+    of the last day that did not start, were cut or are not delivered (unless its next run, begun inside the hour, ended well), a room that has not
+    come to the reminders that wait for its turn, a recurring job that keeps failing, and a watch's findings held more than a day."""
     table, errors = jobs.load(path := private / jobs.FILE, now=0)
     if "(file)" in errors:
         return [f"{RED} jobs: the jobs file cannot be read ({words.no_paths(errors['(file)'])[:80]}); no job was reviewed"]
@@ -359,10 +348,9 @@ def failing_line(name: str, n: int, since: float, last: float, newest: dict[str,
 
 
 def worker_problems(state: Path, now: float) -> list[str]:
-    """What workers reported broken in the last 7 days (the ledger's `problems`, read by a SELECT alone): one line for each kind
-    and words, how many times and the last, the newest first, PROBLEMS at most and then how many more; a worker's of a room with
-    people, whose words are not in the ledger, by its room and kind. A ledger with no such table, which this code's daemon
-    has not opened yet, is no problem and no error; one that cannot be read at all is job_review's line."""
+    """What workers reported broken in the last 7 days (the ledger's `problems`): one line for each kind and words, how many times
+    and the last, the newest first, PROBLEMS at most and then how many more; a worker's of a room with people, whose words are not
+    in the ledger, by its room and kind. A ledger with no such table is no problem and no error."""
     try:
         with closing(sqlite3.connect((state / "ledger.sqlite").resolve().as_uri() + "?mode=rw", uri=True)) as db:   # never made
             rows = db.execute("SELECT kind, what, CASE what WHEN '' THEN room ELSE '' END, count(*), max(at), worker FROM problems "
@@ -479,10 +467,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
         if r["status"] not in ("fresh", "pending") and not (r["status"] == "scope-changed" and last.get("scope") == said["scope"]):
             found.append(f"{RED if r['status'] == 'failure' else ORANGE} memory index: {r['status']}"
                          f"{', still on the roots before a room came or went' * (r['status'] == 'scope-changed')}; {INDEX}")
-        try:
-            built = float(json.loads(m.mentions.read_text())["built"])
-        except (OSError, ValueError, KeyError):
-            built = 0.0
+        built = float(kept_json(m.mentions).get("built") or 0)
         src = Builder(m.mentions, m.roots_for_mentions, m.curated, m.mentions_exclude)
         if max((t / 1e9 for p, (_, t) in m.scope.files().items() if src.is_source(Path(p))), default=0.0) > built + memindex.GRACE:
             found.append(f"{ORANGE} mention index: older than a fact file; {INDEX}")
@@ -619,9 +604,6 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
         never = [memory.topic(y) for x, y in tier if chars(x) + 1 > most - chars(TOPICAL) or (sc := memory.scope(y)) is not None and not sc & on_file]
         found.extend([f"{words.WORKING} {lesson_files.DIR + '/' if lesson_files.converted(m.root) else memory.TOPIC_RULES}: {len(never)} topic rule{'s' * (len(never) != 1)} never load, first \"{never[0]}\": "
                       f"longer than the per-message rules part's {most:,} or kept to no room in rooms.toml; shorten it or fix its [rooms: ...]"] if never else [])
-        held = memory.live_rules(m.root / memory.OVERFLOW)
-        found.extend([f"{words.WORKING} {memory.OVERFLOW}: {len(held)} rule{'s' * (len(held) != 1)} in no room yet; yerkd moves "
-                      f"{'them' if len(held) != 1 else 'it'} to {memory.TOPIC_RULES} at its next start"] if held else [])
 
     def starts() -> None:           # a room owed more than a message tells it: a correction that never reached it (2026-12-25)
         most, table = carries(budgets(conf)), SessionTable(state / "sessions.json").load()
@@ -720,15 +702,9 @@ def misses(private: Path, rows: list[list[Any]]) -> dict[str, list[list[str]]]:
 
 def lessons(private: Path, state: Path, m: memory.Settings, now: float, dry: bool = False,
             post: Callable[[dict[str, Any]], dict[str, Any]] | None = None) -> list[str]:
-    """The daily run of the Claude docs' lesson shape (2026-11-09: it should never regress or go out of date):
-    every pinned sentence against its fetched page, the whole rule store against shape.LESSON, the index against code-memory's
-    limits. Its lines are the doctor's, kept in docs/shape/lessons.md; a finding files a need through needs.file (one open need of
-    that ability, its count rising each day it stays) so the pipeline builds the fix, and says one line in the machine room once
-    a day. A green day writes the report and says nothing. The pages read follow the rooms (2026-11-09, Claude Fable 5.2): the
-    ones every room reads and the prompting page of each model a room runs (shape.pages), and a model whose page `yerk docs
-    refresh` does not fetch is a line and a need naming the page to add. A moved sentence, a model with no page and the store's
-    findings each file their own need; an uncapped install's index size is said as a line of its own and files none, and so is a
-    lesson line a keep settles (words.LESSON_YOURS), since its words are the owner's and a builder cannot supply their word."""
+    """The daily run of the Claude docs' lesson shape: every pinned sentence against its fetched page, the whole rule store against shape.LESSON,
+    the index against code-memory's limits. Its lines are the doctor's, kept in docs/shape/lessons.md; a finding files a need (needs.file) so the
+    pipeline builds the fix, and says one line in the machine room once a day. The pages read follow the models the rooms run (shape.pages)."""
     from . import needs
     limits, root = dict(budgets().get("shape") or {}), docs.root(state)
     r, conf, by = store_read(private, state, m, parts=not dry)      # a dry run writes no misses, so reads none
@@ -763,10 +739,7 @@ def lessons(private: Path, state: Path, m: memory.Settings, now: float, dry: boo
 
 
 def load(state: Path) -> dict[str, Any]:
-    try:
-        return dict(json.loads((state / LAST).read_text()))
-    except (OSError, ValueError, TypeError):
-        return {}
+    return dict(kept_json(state / LAST))
 
 
 def save(state: Path, now: float, repaired: list[str], full: dict[str, Any] | None = None) -> None:

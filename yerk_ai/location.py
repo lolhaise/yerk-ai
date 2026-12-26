@@ -109,10 +109,9 @@ def newest(loc: Location) -> list[Fix]:
 
 
 def part(loc: Location | None, room: dict[str, Any], now: datetime) -> str:
-    """An owner room's `place` line: the newest fix's place, how long ago, moving or not; a fresh fix outside every named
-    place said as that, never as a coordinate; and past `stale_after`, or with no fix on file, that the place is not known
-    and how old the newest fix is. A room handed no line could not tell the last two apart. "" in any other room, with no
-    [location] table, and while its places table names no place (nothing to be at)."""
+    """An owner room's `place` line: the newest fix's place, how long ago, moving or not; a fresh fix outside every named place
+    said as that, never as a coordinate; past `stale_after`, or with no fix on file, that the place is not known and how old the
+    newest fix is. "" in any other room, with no [location] table, and while its places table names no place."""
     if loc is None or str(room.get("privacy", "owner")) != "owner" or not (table := places(loc.places)):
         return ""
     if not (got := newest(loc)):

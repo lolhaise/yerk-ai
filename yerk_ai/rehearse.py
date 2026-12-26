@@ -1,29 +1,14 @@
-"""`yerk rehearse REF -- COMMAND...`: the code of commit REF runs the command over this install as it stands, every write lands in a
-layer that is thrown away, and what the run did is said after it. A made-up install has neither the real sizes nor the real leftovers.
+"""`yerk rehearse REF -- COMMAND...`: the code of commit REF runs the command over this install as it stands, every write lands in a layer that is
+thrown away, and what the run did is said after it. A made-up install has neither the real sizes nor the real leftovers.
 
-The wall (wall) is bubblewrap's, 0.11 or newer for its overlays. A run may write in each folder of the install (Install.lows): the state
-folder, the private layer, each account's, the workers' disk, systemd's for the user's units, and each the memory index reads, since an
-index pass forgets what it does not see. The commit's files stand at the path of the daemon's own tree: a job's unit names the folder its
-code runs from, and from any other every timer reads changed. The rest of the home, /tmp, /run and the workers' DOORS are empty folders,
-thrown away too: no user bus, no Docker socket; a socket bound anywhere else as the wall is built (sockets) is an empty file. No network, a
-process list and an environment of its own; `systemctl` and `systemd-run` write down what they are asked and do nothing; `claude` is /bin/false.
-
-A secret (Install.shut, Install.files) is an empty file in there, counted and deleted as the real one would be: what no room reads
-(walls.secrets_at), a file named like one (KEYS), what lies at the top of an account's folder, other programs' units, the backups. A
-browser's profile is an empty folder. A transcript or a log that quotes a key is not one: its text is what a command reads.
-
-Each database of the state folder, one folder down at most, is a copy by SQLite's own backup, whole while yerkd writes on: a lock taken
-through an overlay is none its owner sees. The memory index is gigabytes: its files are the live ones, read only, and the last lines say so; `--index` gives a copy.
-
-What a run did is read off the layer, never off the live folders, which move meanwhile (changes, rows), and what it could not see is said
-too, for that is where a sandbox is wrong. All of it is the owner's own data: it goes to the terminal and to a file under <state>/rehearse/
-(0600, KEPT_DAYS), nowhere else. The layer goes once nothing holds its lock (ended): a process of its own waits for that, so a run that is
-killed leaves none; one whose waiter was killed too goes at the next rehearsal's start, in the night's sweep (retention.run) or with an
-erase (erase.rehearsed), whichever comes first (layers). An erase takes the files that name its room too, the night's sweep those past their
-days (old). The needs pipeline runs one by itself for each risky build (Pipeline.rehearsal), in a unit of its own whose end is read back here (outcome).
-
-Not in there: yerkd, yerk-index and each model, so a command that asks one finds it away; the processes that hold a file of the install
-open; the checkout's .git; a package the commit wants and this version has not installed. An AF_VSOCK socket, a virtual machine's way to its host, is no network a wall of this kind shuts."""
+- The wall (wall) is bubblewrap's, 0.11 or newer for its overlays: a run may write in each folder of the install (Install.lows), the commit's files
+  stand at the path of the daemon's own tree (a job's unit names it), and the rest of the home, /tmp, /run and DOORS are empty. No network, no user
+  bus; `systemctl` and `systemd-run` write down what they are asked and do nothing; `claude` is /bin/false.
+- A secret (Install.shut, Install.files) is an empty file in there, counted and deleted as the real one would be; a log that quotes a key is not one.
+- Each database of the state folder is a copy by SQLite's own backup, since a lock taken through an overlay is none its owner sees; the memory index's
+  files, gigabytes, are the live ones, read only (`--index`: a copy).
+- What a run did is read off the layer, never off the live folders, which move meanwhile (changes, rows). It is the owner's own data: it goes to the
+  terminal and to <state>/rehearse/ (0600, KEPT_DAYS), nowhere else. Not in there: yerkd, yerk-index, each model, the checkout's .git."""
 from __future__ import annotations
 
 import contextlib
@@ -551,10 +536,9 @@ def old(state: Path, now: float) -> list[Path]:
 
 
 def outcome(file: Path, began: float, cap: float) -> dict[str, Any]:
-    """How a run in a unit of its own ended, begun at `began` and ended by systemd after `cap` seconds, off `file`, where all it printed went.
-    Its exit is systemd's, in the last line (ENDS), written once every process of the unit is gone, so no output passes for one. `how`: "ran"
-    (`exit`, `seconds`, the line on `files`, and `note`, why the disk ended it); "cap"; "not run" (NOT_RUN, `why` its own reason); "cut", ended
-    with no exit of its command's: a shutdown, a kill, a power cut."""
+    """How a run in a unit of its own ended, begun at `began` and stopped by systemd after `cap` seconds, off `file`, where all it printed went.
+    `how`: "ran" (`exit`, systemd's own in the last line (ENDS), written once every process of the unit is gone, so no output passes for one;
+    `seconds`, `files`, `note`); "cap"; "not run" (NOT_RUN, its reason in `why`); "cut", with no exit of its command's: a kill, a power cut."""
     try:
         with open(file, "rb") as f:
             f.seek(max(0, (s := os.fstat(f.fileno())).st_size - TAIL))

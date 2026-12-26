@@ -1,4 +1,3 @@
-import json
 import os
 import time
 from datetime import date, timedelta
@@ -158,11 +157,6 @@ def test_a_rest_set_by_hand_is_seen_without_a_restart(tmp_path):
     time.sleep(0.01)
     by_hand.set("one", "manual", time.time() + 600)
     assert pick(A, daemon) == A[1]
-
-
-def test_a_layer_1_cooldown_file_still_reads(tmp_path):
-    (tmp_path / "cool.json").write_text(json.dumps({"one": {"until": time.time() + 60, "repeats": 1}}))
-    assert pick(A, Cooldowns(tmp_path / "cool.json")) == A[1]
 
 
 def test_a_rest_keyed_to_a_model_blocks_that_model_alone_and_ends_at_the_reset_it_was_given(tmp_path):

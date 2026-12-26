@@ -31,13 +31,12 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import TracebackType
 from typing import IO, Any, Callable
 
 from . import hidden, words
 from .accounts import Account, account_env
 from .cgroups import Groups, into
-from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, write_private
+from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, kept_json, write_private
 from .ledger import Ledger
 from .lifted.classify import Failure, FailureTable
 from .transcribe import is_audio
@@ -103,10 +102,9 @@ def total_of(v: Any) -> float | None:
 
 
 def used(result: dict[str, Any] | None) -> dict[str, int | None]:
-    """A turn's own tokens from its result's `usage` (stream-json input: that turn's alone, its every step summed, the main
-    loop's; Claude Code's cost tracking page, 2026-12-10): input with cache writes, those writes alone, cache reads and output; None each where
-    the result said none, a crash's (CRASHED) or a count that is none (count_of), so a turn with no result is never counted
-    as one that used nothing."""
+    """A turn's own tokens from its result's `usage` (that turn's alone, its every step summed): input with cache writes, those
+    writes alone, cache reads and output; None each where the result said none, a crash's (CRASHED) or a count that is none, so a
+    turn with no result is never counted as one that used nothing."""
     u = (result or {}).get("usage")
     none: dict[str, int | None] = {"tokens_in": None, "tokens_written": None, "tokens_cached": None, "tokens_out": None}
     if not isinstance(u, dict) or (result or {}).get("subtype") == CRASHED:
@@ -164,10 +162,9 @@ def fast_reaches(spec: RoomSpec) -> bool:
 
 
 def fast_probe(account: Account, model: str, timeout: float = 20.0) -> tuple[str, str]:
-    """Ask Claude Code itself whether `account` takes fast mode on `model`: /fast on, a local command that makes no model
-    request (num_turns 0, cost 0: PROBES 2026-11-11), launched with fast mode in its --settings value as -p requires, under
-    the account's environment in an empty folder, nothing loaded or kept. (fast_mode_state, its words); ("", why) when it
-    gave no result."""
+    """Ask Claude Code itself whether `account` takes fast mode on `model`: /fast on, a local command that makes no model request,
+    launched with fast mode in its --settings value as -p requires, in an empty folder, nothing loaded or kept. (fast_mode_state,
+    its words); ("", why) when it gave no result."""
     argv = [claude_bin(), "-p", FAST_ON, "--model", model, "--output-format", "stream-json", "--verbose", "--no-session-persistence",
             "--setting-sources", "", "--strict-mcp-config", "--tools", "", "--settings", json.dumps({"fastMode": True, "disableAllHooks": True})]
     with tempfile.TemporaryDirectory(prefix="yerk-fast-") as cwd:
@@ -206,50 +203,25 @@ def hashed(rows: dict[str, Any]) -> dict[str, Any]:
 
 class SessionTable:
     """room -> {session_id, account, bound, token_sha256, transcript, audience, audience_for}: a JSON file only Yerk AI writes.
-    `token_sha256` is the hash of the credential the room's process sends on every hook and MCP call
-    (the daemon knows the room by it: identity from the binding, never from a header a caller picks);
-    the token itself is never written, so a copy of the file opens nothing. `transcript` is the
-    session's transcript path, learnt from the first hook call, so a hop resumes by path. `audience` is who the room
-    answered when the session was made (config.audience), written by every bind with the session's id (`audience_for`), so a
-    row whose session changed under it (an older bind that merged) is read as none (made_for).
-    Every write holds the table's lock file (flock) and lands through a temp file of the writer's own,
-    so two rooms binding together both keep their rows (restart test R3)."""
+    `token_sha256` is the hash of the credential the room's process sends on every hook and MCP call: the daemon knows the room by
+    it, never by a header a caller picks, and the token itself is never written, so a copy of the file opens nothing. `transcript`
+    is learnt from the first hook call, so a hop resumes by path. `audience` is who the room answered when the session was made,
+    written with its id (`audience_for`), so a row whose session changed under it is read as none (made_for). Every write holds
+    the table's lock file, so two rooms binding together both keep their rows."""
 
     def __init__(self, path: Path):
         self.path = path
 
-    def _read(self) -> dict[str, dict[str, Any]]:
-        try:
-            return dict(json.loads(self.path.read_text()))
-        except (OSError, ValueError):
-            return {}
-
     def load(self) -> dict[str, dict[str, Any]]:
-        """The rows; a table that still holds plain tokens is rewritten with their hashes, once."""
-        data = self._read()
-        if not any(isinstance(r, dict) and "token" in r for r in data.values()):
-            return data
-        try:
-            return self._write(None, {})
-        except OSError:                          # a reader that cannot write still finds rooms by the hash
-            return hashed(data)
+        return dict(kept_json(self.path))
 
     def get(self, room: str) -> dict[str, Any] | None:
         return self.load().get(room)
 
-    def by_token(self, token: str) -> str | None:
-        """The room whose live process holds `token`, or None (an unbound call): the caller's value is
-        hashed and each row's hash compared in constant time, like the install's secret (cold read F7)."""
-        if not token:
-            return None
-        want = token_hash(token).encode()
-        return next((room for room, row in self.load().items()
-                     if hmac.compare_digest(str(row.get("token_sha256") or "").encode(), want)), None)
-
     def session_of_token(self, token: str) -> dict[str, str] | None:
         """The session whose live process holds `token`, as its row gives it in one read: {room, session_id, audience}, the
         audience that session was made for (made_for: "" for a row from before audiences), or None (an unbound call). The
-        caller's value is hashed and each row's hash compared in constant time, as by_token does (cold read F7)."""
+        caller's value is hashed and each row's hash compared in constant time, like the install's secret (cold read F7)."""
         if not token:
             return None
         want = token_hash(token).encode()
@@ -277,22 +249,22 @@ class SessionTable:
     def drop(self, room: str) -> bool:
         """A room's row out of the table under the lock (`yerk room erase`): its next start binds a new session and no token
         or transcript of the old one is on file. True when it had one."""
-        had = room in self._read()
+        had = room in self.load()
         if had:
             self._write(room, {}, drop=True)
         return had
 
-    def _write(self, room: str | None, fields: dict[str, Any], drop: bool = False) -> dict[str, dict[str, Any]]:
-        """Under the lock: the table read again, `fields` set on `room`'s row (None: no change; `drop`: the row out), every
-        plain token hashed, the whole table written."""
+    def _write(self, room: str, fields: dict[str, Any], drop: bool = False) -> dict[str, dict[str, Any]]:
+        """Under the lock: the table read again, `fields` set on `room`'s row (`drop`: the row out), every plain token
+        hashed, the whole table written."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
-            data = self._read()
+            data = self.load()
             if drop:
-                data.pop(str(room), None)
-            elif room is not None:
+                data.pop(room, None)
+            else:
                 data[room] = {**dict(data.get(room) or {}), **fields}
             data = hashed(data)
             write_private(self.path, json.dumps(data, indent=1))
@@ -450,30 +422,19 @@ KEEP_STARTS = 12                      # a room's kept start files, newest first:
 
 
 def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: dict[str, int] | None = None) -> bool:
-    """The start file a process is given (`built`, the room's context.md, which every reader of it then reads as sent). A
-    session resumed, or copied for a compaction (`began`: its id, or the id it was copied from), is given the text it began
-    with, kept in <room>/starts/<id>.md, so its system prompt never changes under it: Claude Fable 5.2's page, "Make these
-    changes in new conversations only.", since on 5.2 the API checks the prefix for every account and thinking after a
-    changed system prompt is invalid, so a resumed request can fail. Every change since rides the newest message
-    (context.news, from <id>.json, the texts it tells the start was built from). A fresh session, or one begun before its start
-    was kept, takes the current files and keeps them under its id, its .json with BUILT (now) and SIZES (`sizes`, each appended
-    part's characters in that text); a resumed or a copied one carries its .json over whole, so both stay those of the text it
-    is given. A compacted copy that goes on, on today's start, has its kept text let go before its next process (Room._today): the one
-    moment a start may change. The oldest past KEEP_STARTS are removed, each with its .json, its .pack and its .seed (a moved room's of
-    before 2026-12-26), never the one a copy is being made from, nor the one a move stands from (context.moved: `yerk room freshen ROOM
-    --back` resumes it). True when the session took the current files (fresh, or its kept text gone), so its first message may owe a pack."""
+    """The start file a process is given (`built`, the room's context.md). A session resumed, or copied (`began`: the id it began with), is given
+    the text it began with, kept in <room>/starts/<id>.md, and hears every change since in its messages (context.news); any other takes the current
+    files and keeps them under its id, with BUILT and SIZES. True when the session took the current files, so its first message may owe a pack."""
     folder, mine = room_dir / STARTS, room_dir / STARTS / f"{sid}.md"
     src = folder / f"{began}.md" if began else None
     if not (took := src is None or not src.is_file()):
         assert src is not None
+        # a system prompt never changes under a session: thinking after a changed one is invalid, so a resumed request can fail
         text, seen = src.read_text(errors="replace"), src.with_suffix(".json")
         texts = seen.read_text(errors="replace") if seen.is_file() else ""
     else:
         text = built.read_text(errors="replace")
-        try:
-            told = dict(json.loads((room_dir / "rules-seen.json").read_text()).get("start", {}))
-        except (OSError, ValueError, AttributeError, TypeError):
-            told = {}
+        told = kept_json(room_dir / "rules-seen.json").get("start") or {}
         texts = json.dumps({**told, BUILT: time.time(), **({SIZES: sizes} if sizes is not None else {})})
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     if built.read_text(errors="replace") != text:
@@ -482,6 +443,7 @@ def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: di
     if texts:
         write_private(mine.with_suffix(".json"), texts)
     from .context import moved
+    # never pruned: the one a copy is being made from, and the one a move stands from (`yerk room freshen ROOM --back`)
     held = {began, *([str(m.get("from"))] if (m := moved(room_dir.parent.parent, room_dir.name)).get("stands") else [])}
     with contextlib.suppress(OSError):                  # a file another start of the room removed meanwhile: the next start prunes
         for old in sorted(folder.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)[KEEP_STARTS:]:
@@ -568,14 +530,9 @@ class RoomProcess:
         return a + s.extra_args
 
     def start(self, *, fresh: bool = False, resume: str | None = None, fork: bool = False, audience: str = "") -> str:
-        """Start the room's process: resume `resume` (a session id or a transcript path, made for `audience`), else
-        the room's bound session, else a newly minted one (always when `fresh`). `fork`: a copy of the room's bound
-        session under a new id (--fork-session), for a compaction off to the side (Room._precompact); it is never bound
-        in the session table, so the room's row and its hooks' token stay the live process's until adopt(). The one place a
-        session is chosen: one made for another audience than the spec's (answers) is never resumed (a new one is minted,
-        as with no row) nor copied, and a `resume` of one is refused. Its end asked before it launched (never_launch): it raises,
-        no settings written and nothing launched, and what it took is freed by close, as after any start that fails; one that
-        failed launches nothing later either."""
+        """Start the room's process: resume `resume` (a session id or a transcript path, made for `audience`), else the room's bound session, else a
+        newly minted one (always when `fresh`). `fork`: a copy of the bound session under a new id, never bound in the session table until adopt().
+        A session made for another audience than the spec's is never resumed nor copied. After never_launch it raises, nothing launched."""
         try:
             return self._open(fresh, resume, fork, audience)
         except BaseException:
@@ -657,9 +614,8 @@ class RoomProcess:
 
     def _fast_on(self) -> None:
         """`/fast on` before the first line of a new process fast_reaches opens (on Fable 5.2 the launch setting does nothing
-        until /fast runs; in -p it holds for that session only): read to the end of its result, its replay ahead of it, and
-        never recorded, so no reply, ledger row, card or pairing of a result with its message sees it. A refusal leaves
-        the session at standard speed; `fast_said` keeps Claude Code's words for the room's line."""
+        until /fast runs): read to the end of its result and never recorded, so no reply, ledger row or card sees it. A refusal
+        leaves the session at standard speed; `fast_said` keeps Claude Code's words for the room's line."""
         t = self.read_turn(self.send(FAST_ON), FAST_WAIT, record=False)
         self.fast_said, self.fast_lost = t.text, t.result is None
 
@@ -791,15 +747,10 @@ class RoomProcess:
             self.record(turn)
         return turn
 
-    def ask(self, text: str, timeout: float = 600.0) -> Turn:
-        return self.read_turn(self.send(text), timeout)
-
     def spend(self, turn: Turn) -> float | None:
-        """The turn's own dollars at API list prices: its result's total_cost_usd, in stream-json input the running total of the process plus what a
-        resume restored (Claude Code's cost tracking page, 2026-12-10: subagents and side calls in it, an estimate from its own price table), less the
-        one before it. None where that is not known (a copy's first, a resume with no row of its session saying one, a total that is no finite number from
-        0, a crash's result) or the total fell, the rest of the process measured from it. A crash's total is no row's running total (a crashed process
-        saves none, and its figures may be zeroed): a resume goes on from the row before."""
+        """The turn's own dollars at API list prices: its result's total_cost_usd, the running total of the process plus what a resume
+        restored (Claude Code's own estimate), less the one before it. None where that is not known or the total fell, the rest of the process
+        measured from it. A crash's total is no row's running total: its figures may be zeroed, so a resume goes on from the row before."""
         if (total := total_of((turn.result or {}).get("total_cost_usd"))) is None:
             return None                                                  # no total: a bool, a negative, NaN or infinite one
         was, self.spent = self.spent, total
@@ -811,10 +762,9 @@ class RoomProcess:
         return None if was is None or fell else round(self.spent - was, 6)
 
     def control(self, kind: str, request: dict[str, Any], wait: float) -> tuple[dict[str, Any] | None, str]:
-        """One control request and Claude Code's answer to it (its control_response's `response`), else None and why not:
-        no answer in `wait` seconds, the process gone, not asked. One ask at a time, so an ask never takes another's answer,
-        and a late answer to an earlier one is skipped by its request id. _read keeps answers off the turn's events, so an
-        ask never takes or moves a turn's event, and a process that ends leaves its end marker there for the next turn."""
+        """One control request and Claude Code's answer to it (its control_response's `response`), else None and why not: no
+        answer in `wait` seconds, the process gone, not asked. One ask at a time, and a late answer to an earlier one is skipped
+        by its request id. _read keeps answers off the turn's events, so an ask never takes or moves one."""
         rid = f"{kind}-{uuid.uuid4().hex[:12]}"
         with self._ask_lock:
             try:
@@ -833,13 +783,9 @@ class RoomProcess:
                 return None, f"not asked: {e}"
 
     def side(self, question: str, history: list[dict[str, str]] | None = None, wait: float | None = None) -> Side:
-        """One side question asked of the session as it stands, a turn running or not, by Claude Code's side_question control
-        request: answered from the conversation with no tools, in no line of the transcript, and the next turn never knows of it
-        (2.1.354, probed 2026-12-22 on Yerk AI's own flags). `history`: earlier side questions with their answers, which it
-        else knows nothing of. It can be out for minutes, so it holds no lock while it waits (_ask_lock, which control holds
-        for its whole wait, least of all): _read hands its answer over by its request id (_to_side), and the process's end wakes
-        it. A success marked `synthetic` is Claude Code's own line ("(API error: ...)", "(Side questions can't run tools. ...)"),
-        never the model's answer. Nothing is asked twice. No answer: why, a key of words.SIDE_WHYS."""
+        """One side question asked of the session as it stands, a turn running or not, by Claude Code's side_question control request: answered from
+        the conversation with no tools, in no line of the transcript. `history`: earlier side questions with their answers, which it else knows
+        nothing of. It can be out for minutes, so it holds no lock while it waits. No answer: why, a key of words.SIDE_WHYS."""
         def none(why: str, said: str = "") -> Side:
             log.info("room %s: no answer to a side question (%s%s)", self.spec.room, why, f": {said[:200]}" if said else "")
             return Side(why=why, said=said, session=self.session_id, audience=self.spec.audience)
@@ -867,6 +813,7 @@ class RoomProcess:
             return none("ended")
         got = r.get("response") if isinstance(r.get("response"), dict) else {}
         said = str((got or {}).get("response") or "").strip()
+        # a success marked `synthetic` is Claude Code's own line, never the model's answer
         if r.get("subtype") != "success" or (got or {}).get("synthetic") or not said:
             return none("refused", str(r.get("error") or said or "an empty answer"))
         return Side(answer=said, session=self.session_id, audience=self.spec.audience)
@@ -885,10 +832,8 @@ class RoomProcess:
 
     def reconnect(self, server: str) -> str:
         """The room's add-on `server`, by its --mcp-config name, started again in this process by Claude Code's mcp_reconnect
-        control request, mid-turn too, so it reads a file it reads at its start alone (a person's room's browser.env) as the
-        file is now: 2.1.321 answers once the add-on is back, and the turn's next call to it reaches the new start (probed on
-        a stand-in add-on). "" when Claude Code says it is back, else why not in Yerk's own words, a line a way it fails
-        (words.RESTART_WHYS): its error answer, none in RECONNECT_WAIT, the process gone, not asked; the log has its text."""
+        control request, mid-turn too, so it reads a file it reads at its start alone as the file is now. "" when Claude Code says
+        it is back, else why not in Yerk's own words (words.RESTART_WHYS); the log has its text."""
         r, why = self.control("reconnect", {"subtype": "mcp_reconnect", "serverName": server}, RECONNECT_WAIT)
         if r is not None and r.get("subtype") == "success":
             return ""
@@ -898,12 +843,9 @@ class RoomProcess:
             words.RESTART_ENDED if why == "the process ended" else words.RESTART_UNASKED)
 
     def record(self, turn: Turn, inbound: list[str] | None = None, **extra: Any) -> int:
-        """One ledger row for the turn; `extra` carries the room's hop, recap, out_of and note columns. Whatever the turn's
-        outcome, each restore line Claude Code wrote on this process's stderr since the last row (restores) is said: in the
-        row's note, after the room's own and how the process ended (an exited or cut turn's), and as one line of its own to the
-        machine room (told), none folded into another. An add-on the turn's init said failed or needs-auth is named once a process
-        start (lost): the row's note says it ("tools lost at start: <name> <status>"), and in a room with people, whose card never
-        says it, the machine room has a line of its own for each; a room that answers the owner alone had it on the turn's card."""
+        """One ledger row for the turn; `extra` carries the room's hop, recap, out_of and note columns. Each restore line Claude Code wrote on this
+        process's stderr since the last row (restores) is said in the row's note and as one line of its own to the machine room (told). An add-on the
+        turn's init said failed or needs-auth is named in the note once a process start (lost), and in a room with people to the machine room too."""
         said, f, row = self.restores(), turn.failure, 0
         lost = self.lost(turn) if self.spec.audience != OWNER_AUDIENCE else []   # an owner room's card named its own (Room._lost)
         flag = TOOLS_LOST + ", ".join(f"{n} {turn.down[n]}" for n in turn.lost) if turn.lost else None
@@ -928,9 +870,8 @@ class RoomProcess:
 
     def lost(self, turn: Turn) -> list[str]:
         """The add-ons the turn's init said failed or needs-auth (Turn.down) that this process start has not named yet, named now
-        (the turn's `lost`): Claude Code sends its init again at every turn's start, the same statuses each time (read in the
-        rooms' stream logs), so each is named once a process start, by the first turn that says it on its card or in its row's
-        record; a turn read and never recorded (its /fast on) or never carded names none."""
+        (the turn's `lost`): Claude Code sends its init again at every turn's start, so each is named once, by the first turn that
+        says it on its card or in its row's record."""
         new = [n for n in turn.down if n not in self.named]
         self.named.update(new)
         turn.lost += new
@@ -1053,9 +994,3 @@ class RoomProcess:
                 self._log.close()
                 self._log = None
         return rc
-
-    def __enter__(self) -> "RoomProcess":
-        return self
-
-    def __exit__(self, et: type[BaseException] | None, ev: BaseException | None, tb: TracebackType | None) -> None:
-        self.close()

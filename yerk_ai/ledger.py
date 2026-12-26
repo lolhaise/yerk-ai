@@ -1,31 +1,13 @@
-"""The ledger, one SQLite database that records each message in and out, each turn, worker and approval, so that
-after a crash no message is lost or posted twice. Its tables: turns (one row per turn, with the account that
-executed it and why the turn moved there), inbound (every channel message by its id, before anything runs), outbound
-(every message Yerk AI posted, with the id the channel returned, and a card's text at each post and edit, so a card
-the reply replaced can still be read back), deliveries (every outbound part by its idempotency key, written before
-the post: a retry after a crash posts a part only if it is not already in the room), attachments (every inbound
-file, staged or missing), cards (each turn's progress message, open until its turn ends; a worker's until it
-settles), holds, workers (one row per worker unit: where it runs, how it ended, whether its result was relayed or
-skipped and why), health (the daily call per account: pass or fail and the login's identity), and the gates' own
-(gates.py): every gate decision, the approval holds, each hook call's time, each tool call's time and failure, and
-the tamper rows of a changed setting; stalls (beat.py: each time the event loop was held more than 2 s, with its
-dump); deploys (deploy.py: each deploy and rollback, the commit before and after, and whether a person's turn was
-cut); spend (each paid call); calls (each call a room made in a reply, with the cites its turn read, and its fix:
-claim 19); naming_cards (each Discord naming card asked, open until the owner's answer or its days pass, never deleted);
-problems (each line a worker filed of a broken brief or machine, its words masked, and where its post is: workers.py).
+"""The ledger, one SQLite database that records each message in and out, each turn, worker and approval, so that after a crash no message is lost
+or posted twice. The tables that hold that: inbound (every channel message by its id, before anything runs), outbound (every message Yerk AI
+posted), deliveries (every outbound part by its idempotency key, written before the post), cards (open until their turn or worker ends).
 
-Inbound states, after Hermes' delivery ledger (gateway/delivery_ledger.py, MIT): `received`
-(ledgered, nothing ran: run it plainly after a crash), `running` (sent to Claude Code: after a
-crash run it once more, marked as a redelivery), `answered`, `failed`, `abandoned` (redelivered
-once already), `ignored`, `stopped` (the owner's /stop: never run again), `aside` (the owner's /btw, a side question: never
-a turn's, so nothing a restart takes up or the unanswered check counts, answered or not; its `answered`, or its `note`).
+Inbound states: `received` (nothing ran: run it plainly after a crash), `running` (sent to Claude Code: after a crash run it once more, marked as a
+redelivery), `answered`, `failed`, `abandoned` (redelivered once already), `ignored`, `stopped` (the owner's /stop: never run again), `aside` (the
+owner's /btw, never a turn's: nothing a restart takes up).
 
-The schema is versioned (PRAGMA user_version) and moves by the ordered MIGRATIONS list, each step a
-function that may add, rename or backfill and is run once, inside one transaction, with the version
-written at its end (restart test R4). Lists of message ids live as rows in `message_links` (one row
-per id, with its place in the list), written beside the comma text the older readers still split;
-the hot lookups read the rows.
-"""
+The schema is versioned (PRAGMA user_version) and moves by the ordered MIGRATIONS list, each step run once, inside one transaction. Lists of message
+ids live as rows in `message_links`, beside the comma text the older readers still split."""
 from __future__ import annotations
 
 import math
@@ -344,21 +326,15 @@ class Ledger:
 
     def approve(self, room: str, by: str, window_s: float, before: float | None = None, word: str = "",
                 prev: float | None = None, late: tuple[str, ...] = ()) -> dict[str, Any] | None:
-        """The owner's word: the room's newest hold not yet approved (inside the window) is approved; with none there, one shown
-        however long ago that the word answers directly, the next thing the room hears after it (unanswered; `prev`, when the
-        previous human message reached the room), where its rule is one of `late` ([gates] late_word; none named, none taken
-        late). `before`, when the word reached Yerk: a hold made after it is never approved by it, since nobody had read that
-        hold when the word was written (a word folded into a running turn reaches the gate after the turn's next calls).
-        A message a restart runs again keeps
-        its row's time (discord.py _reopen), so its `before` is the first run's. `word`, the id of the message that said it, is
-        kept on the approved row (word_id): the daemon reads it (word_used) so one message approves once, its run after a
-        restart included, whose record of used words (Yerkd.worded) is empty; the time alone would let it take an older hold.
-        A word read more than LATE s after it was written (its row's `created`: typed while the daemon was down, read at the
-        catch-up) counts from when it was written: a hold made between is one nobody had seen. Read sooner, `before` alone
-        counts, since the box's clock and the channel's may stand seconds apart and a word is never lost to that."""
+        """The owner's word: the room's newest hold not yet approved (inside the window) is approved; with none there, one shown however long ago
+        that the word answers directly (unanswered; `prev`: when the previous human message came), where its rule is one of `late` ([gates]
+        late_word). `word`, the id of the message that said it, is kept on the approved row, so one message approves once, a restart included."""
         own = self._first("SELECT received, created FROM inbound WHERE message_id = ?", (word,)) if word else None
+        # a hold made after the word reached Yerk is never approved by it: nobody had read that hold when it was written
         at = time.time() if before is None else before
         if own and own["created"] is not None and float(own["received"] or at) - float(own["created"]) > LATE:
+            # read at a catch-up it counts from when it was written; read sooner the two clocks may stand seconds apart, and a word is never
+            # lost to that
             at = min(at, float(own["created"]))
         r = self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? AND held <= ? AND rule != 'text-thread' "
                          "ORDER BY id DESC LIMIT 1", (room, time.time() - window_s, at))
@@ -369,12 +345,9 @@ class Ledger:
         return r[0]
 
     def unanswered(self, room: str, said: str, prev: float | None) -> list[dict[str, Any]]:
-        """The room's holds still waiting for a word with nothing heard in the room since each was shown, newest first: no
-        message, relay or job's turn on record after it but `said`'s own, and no human message the room took since (`prev`: an
-        edit coming in again keeps its row's old time). A word or a go-ahead said next answers such a hold however long it
-        waited (need 217): the window is for a word said once the room has moved on, when what it answers is no longer plain.
-        [] unless the room's newest hold of any kind is one of them: with a hold answered or closed since, or a text's card
-        shown since (approve takes the first alone, never that card), the word may be for that one."""
+        """The room's holds still waiting for a word with nothing heard in the room since each was shown but `said` (`prev`: the
+        previous human message), newest first: a word said next answers such a hold however long it waited. [] unless the room's newest
+        hold of any kind is one of them: with a hold answered since, or a text's card shown since, the word may be for that one."""
         r = self._select("SELECT * FROM approvals a WHERE room = ? AND approved IS NULL AND held >= ? AND NOT EXISTS (SELECT 1 FROM "
                          "inbound i WHERE i.room = a.room AND i.received > a.held AND i.message_id != ?) ORDER BY id DESC",
                          (room, prev or 0, said))
@@ -397,9 +370,8 @@ class Ledger:
         return r if r and r["approved"] is None and r["held"] <= min(before, time.time() - window_s) else None
 
     def shown_late(self, room: str, rule: str, call: str, cwd: str | None, window_s: float) -> float | None:
-        """When exactly this call (matched as release matches it) was last shown, if that hold still waits for a word and is
-        past the window: the call is about to be held a second time, and its card and its reason say so (need 217), whatever
-        was or was not said between, a go-ahead that came too late and was told nothing included. None when its last hold was
+        """When exactly this call (matched as release matches it) was last shown, if that hold still waits for a word and is past
+        the window: the call is about to be held a second time, and its card and its reason say so. None when its last hold was
         answered, closed, never shown, or is inside the window still."""
         where, folder = ("AND cwd = ? ", (cwd,)) if cwd is not None else ("", ())
         r = self._first(f"SELECT held, approved FROM approvals WHERE room = ? AND rule = ? AND call = ? {where}ORDER BY id DESC LIMIT 1",
@@ -413,20 +385,14 @@ class Ledger:
 
     def go_ahead(self, room: str, by: str, window_s: float, rules: tuple[str, ...], said: str, at: float,
                  prev: float | None, late: tuple[str, ...] = ()) -> tuple[dict[str, Any] | None, int]:
-        """A plain go-ahead (need 60), new message `said` reaching the room `at`, the previous human one `prev`: the room's one
-        hold waiting for a word, under one of `rules`, is approved as the word approves it when it was shown before the go-ahead
-        was typed (its row's earlier times too: Discord ledgers a message before it builds it, one read late keeps its own
-        time), nothing reached the room since (a relay, a message, an edit coming in again: `prev`) and `said` was never
-        edited (its row's note). With none inside the window, the one hold it answers so however long ago it was shown
-        (unanswered), where its rule is one of `late` too ([gates] late_word) and nothing was posted in the room since but the
-        reply of the turn that was held (posted_since): "do it" is ordinary talk, and hours on it may be for what was posted last.
-        Two holds waiting, the same email held twice too, are two. The approved row keeps `said` as its word_id, read as
-        approve's is (word_used): one message approves once, whichever branch took it and across a restart. (it, holds waiting
-        for a word that could still come in time: none late, since this message is heard now and a word after it is late too)."""
+        """A plain go-ahead, new message `said` reaching the room `at`, the previous human one `prev`: the room's one hold waiting for a word, under one
+        of `rules`, is approved as the word approves it when it was shown before the go-ahead was typed, nothing reached the room since and `said` was
+        never edited; past the window only under a `late` rule with nothing else posted since. (it, the holds a word could still release in time)."""
         r = self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? ORDER BY id DESC",
                          (room, time.time() - window_s))
         if old := not r:                                  # none inside it: the one it answers late
             r = self.unanswered(room, said, prev)
+            # "do it" is ordinary talk: hours on it may be for what was posted last
             if len(r) != 1 or r[0]["rule"] not in late or self.posted_since(room, r[0]["held"]):
                 return None, 0
         own = self._first("SELECT received, created, note FROM inbound WHERE message_id = ?", (said,)) or {}
@@ -465,11 +431,9 @@ class Ledger:
 
     # a planned stop (Room.shutdown) and what the next start reads of it (cuts.of)
     def cut(self, room: str, turn: str, session_id: str, began: float, rows: dict[str, int], asked: bool = False) -> int:
-        """A planned stop's record of the turn it cuts, written before that turn's process ends, all of it or none: on each
-        message of `rows` (its id, its attempts before this run) still open, the turn's key and those attempts, so a stop is
-        never a try of the message however many come, and one more in `cuts` when its own room asked for this stop; and under
-        that key one gate row, the stop's time its own, with the session it was cut in and when the turn began. A crash writes
-        nothing, and its attempt stands. How many messages it marked."""
+        """A planned stop's record of the turn it cuts, written before that turn's process ends, all of it or none: on each message of `rows` still open
+        the turn's key and its attempts before this run, so a stop is never a try of the message, and one more in `cuts` when its own room asked
+        (`asked`); and one gate row with the session it was cut in and when the turn began. A crash writes nothing. How many messages it marked."""
         with self.lock:
             self.db.execute("BEGIN")
             try:
@@ -493,11 +457,11 @@ class Ledger:
         return {"at": float(r["t"]), "session": str(r["session_id"] or ""), "began": float(str(r["detail"]).split()[-1])} if r else {}
 
     def did(self, room: str, turn: str, began: float, until: float) -> dict[str, list[dict[str, Any]]]:
-        """What is on record of one turn of `room`, for the line its session is told once a restart cut it: the `parts` it put in
-        the room, by its key (its replies and its sends, never a notice, which is Yerk's own line); the `gates` rows under its
-        key; the `holds` its calls were held under; the approved calls it let through (`released`) and the `workers` it started
-        (a scheduled job's are the job's), both by their times from `began` to `until`: a room runs one turn at a time."""
+        """What is on record of one turn of `room`, for the line its session is told once a restart cut it: the `parts` it put in the
+        room, by its key; the `gates` rows under its key; the `holds` its calls were held under; the approved calls it let through
+        (`released`) and the `workers` it started, both by their times from `began` to `until`: a room runs one turn at a time."""
         parts = self._select("SELECT * FROM deliveries WHERE (key >= ? AND key < ? OR key >= ? AND key < ?) AND state = 'sent' AND kind IN "
+                             # never a notice, which is Yerk's own line
                              "('reply', 'send', 'file') ORDER BY created, key", (f"{turn}:", f"{turn};", f"{turn}-s", f"{turn}-t"))
         return {"parts": parts, "gates": self._select("SELECT * FROM gates WHERE turn = ? AND room = ? ORDER BY id", (turn, room)),
                 "holds": self._select("SELECT * FROM approvals WHERE room = ? AND gate_id IN (SELECT id FROM gates WHERE turn = ? AND "
@@ -577,10 +541,9 @@ class Ledger:
                                                            "AND sent >= ?", (f"{turn_key}-s", f"{turn_key}-t", since))]
 
     def turn_posts(self, room: str, turn_key: str) -> list[dict[str, Any]]:
-        """What the `send`s keyed by a turn left standing in `room`, in the order they went (Room._no_card: an answer posted before
-        the turn ended): a text, a file, a voice note and its words (daemon.tool_send's keys, TURN-sN and TURN-sN-t), by the key
-        range landed reads. Filed under this room alone: the turn's send into another is that room's, and another room's send
-        into this one has its own turn's key. Never a part that failed, a notice, nor a post taken back since (taken_back)."""
+        """What the `send`s keyed by a turn left standing in `room`, in the order they went: a text, a file, a voice note and its
+        words, by the key range landed reads. Filed under this room alone: the turn's send into another is that room's. Never a
+        part that failed, a notice, nor a post taken back since."""
         if not turn_key:
             return []
         rows = self._select("SELECT key, message_id, audience FROM deliveries WHERE key >= ? AND key < ? AND +room = ? AND +state = 'sent' "
@@ -594,12 +557,9 @@ class Ledger:
             self.db.execute("UPDATE deliveries SET note = ? WHERE room = ? AND message_id = ? AND state = 'sent'", (TAKEN_BACK, room, message_id))
 
     def said(self, room: str, session_id: str, before: float) -> str:
-        """The replies `room` posted in session `session_id` before `before`, its turn's start: what the Stop check read.
-        Its narration before a tool call, its sends, captions and notes were never checked, so they are not here.
-        Each turn of the session finds its own parts by key range, so the read costs the session's replies. It was every
-        reply of the room against every turn of the session, a LIKE per pair, under the ledger's one lock: 1,017 ms a
-        Stop in a room 2,564 turns into its session (measured 2026-11-09 on the live ledger), and the event loop's next
-        ledger call waited behind it (911 of 953 logged loop stalls in 7.7 days overlap a Stop hook)."""
+        """The replies `room` posted in session `session_id` before `before`, its turn's start: what the Stop check read, so none
+        of its narration, sends, captions and notes. Each turn of the session finds its own parts by key range: the read costs the
+        session's replies, never the room's, under the ledger's one lock."""
         rows = self._select("SELECT d.body AS body, d.created AS created, d.rowid AS n FROM (SELECT DISTINCT turn_key FROM turns "
                             "WHERE session_id = ? AND room = ? AND turn_key IS NOT NULL AND turn_key != '') t CROSS JOIN deliveries d "
                             "ON d.key >= t.turn_key || ':' AND d.key < t.turn_key || ';' WHERE +d.room = ? AND d.kind = 'reply' "
@@ -608,19 +568,17 @@ class Ledger:
         return "\n".join(str(r["body"]) for r in rows)
 
     def deliveries_of(self, room: str, key: str) -> list[dict[str, Any]]:
-        """The parts of one delivery (`key:0`, `key:1`, ...), in order, by key range: what a post of one reply needs. A
-        room's whole history (deliveries(room): 4,394 rows and 1.9 million characters in a busy room, 14.65 ms
-        on the event loop for every reply) is never read for it. A longer key under the same start
-        (`key:hooks:0`, a notice's) is another delivery and is left out, as the callers' own test left it out."""
+        """The parts of one delivery (`key:0`, `key:1`, ...), in order, by key range: what a post of one reply needs, never read
+        off the room's whole history. A longer key under the same start (`key:hooks:0`, a notice's) is another delivery and is
+        left out."""
         rows = self._select("SELECT * FROM deliveries WHERE key >= ? AND key < ? AND +room = ?", (f"{key}:", f"{key};", room))
         rows.sort(key=lambda r: (r["created"] or 0, r["key"]))
         return [r for r in rows if r["key"].rsplit(":", 1)[0] == key]
 
     def refused(self, room: str, turn_key: str, session_id: str) -> None:
         """A reply refused as who `room` answers changed (Room._results) gives up its turn's key: the next run has the same key
-        and plans its own parts, each written once (delivery_plan), so it would find these in their place, failed, and post
-        nothing, or its quiet note would mark them sent. They stay on record as they ended, under TURN-SESSION, whose words they
-        are, which no read by the turn's key takes in (landed, said, did; a send's is TURN-sN, and a session's id is hex)."""
+        and plans its own parts, so it would find these in their place, failed, and post nothing. They stay on record as they
+        ended, under TURN-SESSION, which no read by the turn's key takes in (landed, said, did)."""
         for r in self.deliveries_of(room, turn_key):
             key = f"{turn_key}-{session_id[:8]}:{r['key'].rsplit(':', 1)[1]}"
             with self.lock:
@@ -663,16 +621,12 @@ class Ledger:
         return self._select("SELECT * FROM deploys WHERE at >= ? ORDER BY at, id", (since,))
 
     def dead_turns(self, since: float, until: float) -> list[dict[str, Any]]:
-        """A person's messages in the window with no reply, notice or file in the room for them: no part
-        sent under the key of a turn that took them, and no visible post linked to them (L192). Every join is a
-        lookup, so the cost is per message, not messages times turns times parts (64 s for a day on Oct 24): a turn
-        by its id (i.turn_id, or a link's row_key, which _link writes as the id's text), a part by the key range
-        under the turn's key (`<key>:` to `<key>;`, `<key>-s` to `<key>-t`, the keys LIKE matched: a turn key is
-        lowercase hex), a post by its id; the unary + keeps the planner off the link table's (tbl, ...) key. A text in a
-        watched chat (room `texting`) is no room's message: it gets a decision, never a turn, and is never one of these.
-        `cut_turn`: the turn a restart cut it in, while no start has taken it up again."""
+        """A person's messages in the window with no reply, notice or file in the room for them: no part sent under the key of a
+        turn that took them, and no visible post linked to them. Every join is a lookup, a part by the key range under the turn's
+        key, so the cost is per message. `cut_turn`: the turn a restart cut it in, while no start has taken it up again."""
         return self._select(
             "SELECT i.message_id, i.room, i.received, i.cut_turn FROM inbound i WHERE i.received >= ? AND i.received < ? AND "
+            # a text in a watched chat gets a decision, never a turn
             "i.room != 'texting' AND i.sender != 'yerk' AND i.state NOT IN ('ignored', 'aside') AND NOT EXISTS (SELECT 1 FROM turns t JOIN "
             "(SELECT ':' AS lo, ';' AS hi UNION ALL SELECT '-s', '-t') k JOIN deliveries d ON d.state = 'sent' AND d.key >= t.turn_key || k.lo "
             "AND d.key < t.turn_key || k.hi WHERE t.turn_key != '' AND t.id IN (SELECT i.turn_id UNION ALL SELECT "
@@ -683,10 +637,9 @@ class Ledger:
             "ORDER BY i.received", (since, until))
 
     def waits(self, since: float, until: float) -> list[dict[str, Any]]:
-        """Each person's message in the window joined to the turn that answered it: `wait`, the turn's
-        start after the message (0 when it folded into a running turn), `first`, the turn's first
-        visible line after the message (None when there was none, or it came before the message), and the
-        turn's `turn` length (None while it runs), `turn_id` and `room` (a turn that took three messages is one turn)."""
+        """Each person's message in the window joined to the turn that answered it: `wait`, the turn's start after the message (0
+        when it folded into a running turn), `first`, the turn's first visible line after the message (None when there was none),
+        and the turn's `turn` length (None while it runs), `turn_id` and `room`."""
         return self._select("SELECT max(0, t.started - i.received) AS wait, CASE WHEN t.first_visible >= i.received "
                             "THEN t.first_visible - i.received END AS first, t.ended - t.started AS turn, t.id AS turn_id, "
                             "i.room FROM inbound i JOIN turns t ON i.turn_id = t.id WHERE i.received >= ? AND "
@@ -792,10 +745,9 @@ class Ledger:
     # inbound
     def inbound_add(self, message_id: str, room: str, channel: str, sender: str, chars: int, created: float | None = None,
                     audience: str = "", state: str = "received") -> bool:
-        """Ledger a channel message before anything runs (`created`: its own time on the channel, the
-        order messages are read back in; `audience`: who the room answered as it came in, config.audience, which a restart
-        compares before the message runs again; "" for none, a harness row's; `state`: ASIDE for a side question, in one write,
-        so no crash leaves one `received`). False when it is already ledgered."""
+        """Ledger a channel message before anything runs (`created`: its own time on the channel, the order messages are read back
+        in; `audience`: who the room answered as it came in, which a restart compares before the message runs again; `state`:
+        ASIDE for a side question, in one write, so no crash leaves one `received`). False when it is already ledgered."""
         try:
             self._insert("inbound", {"message_id": message_id, "room": room, "channel": channel, "sender": sender,
                                      "received": time.time(), "chars": chars, "state": state,
@@ -835,20 +787,13 @@ class Ledger:
         r = self._select("SELECT max(received) AS t FROM inbound WHERE room = ? AND sender != 'yerk' AND state IS NOT ?", (room, ASIDE))
         return float(r[0]["t"]) if r and r[0]["t"] is not None else None
 
-    def last_said(self, room: str) -> float | None:
-        """The room's own last post (a reply, a notice, a file, a card kept): a card's progress and a post that failed are not."""
-        r = self._select("SELECT max(sent) AS t FROM outbound WHERE room = ? AND message_id IS NOT NULL AND kind NOT IN "
-                         "('progress', 'progress-edit')", (room,))
-        return float(r[0]["t"]) if r and r[0]["t"] is not None else None
-
     # health
     def health(self, **row: Any) -> int:
         known(row, HEALTH, "health")
         return self._insert("health", {"at": time.time(), **row})
 
-    def health_last(self, account: str, source: str | None = None) -> dict[str, Any] | None:
-        return self._first(f"SELECT * FROM health WHERE account = ?{'' if source is None else ' AND source = ?'} ORDER BY id DESC "
-                           "LIMIT 1", (account,) if source is None else (account, source))
+    def health_last(self, account: str) -> dict[str, Any] | None:
+        return self._first("SELECT * FROM health WHERE account = ? ORDER BY id DESC LIMIT 1", (account,))
 
     # workers (workers.py)
     def worker_add(self, **row: Any) -> None:
@@ -1021,9 +966,8 @@ class Ledger:
     def job_runs(self, job: str | None = None, limit: int = 50, undelivered: bool = False, unended: bool = False,
                  delivery: str | None = None, before: int = 0, generation: str | None | EllipsisType = ...) -> list[dict[str, Any]]:
         """The newest runs (of one job when named); `undelivered`: runs whose delivery waits on a daemon; `unended`: no end yet;
-        `delivery`: runs whose delivery reads exactly that; `before`: runs with a lower id (a page after the one read, jobs.paged);
-        `generation`: runs of that one taking of the name alone (None: the runs from before takings were kept, among themselves); with
-        `before`, a run of that taking, the read ends at the first run of another: a taking's stand together but for one of none ("")."""
+        `delivery`: runs whose delivery reads exactly that; `before`: runs with a lower id (jobs.paged); `generation`: runs of that one
+        taking of the name alone (None: from before takings were kept); with `before`, the read ends at the first run of another."""
         sql, args = "", tuple[Any, ...]()
         if job:
             sql, args = sql + " AND job = ?", (*args, job)
@@ -1120,12 +1064,9 @@ class Ledger:
         return out
 
     def room_said(self, room: str, message_id: str, running: frozenset[str] = frozenset()) -> bool:
-        """Whether `message_id` went out as `room`'s own words (unsend takes back no other): a part of its reply, or of its
-        `send` (daemon.tool_send's key, TURN-sN, its voice note's words TURN-sN-t). Never the code's posts in its name: a
-        notice (a gate's hold among them), a card, a texting card, a held call's file or a machine card, each its own kind
-        or key. Nor a send another room made into its channel, which `send` files under the room it lands in and keys by
-        the SENDING room's turn: a turn the turns table places in another room, or one of `running`, the turn each other
-        room is in now or was last in (a running turn has no row yet)."""
+        """Whether `message_id` went out as `room`'s own words (unsend takes back no other): a part of its reply, or of its `send`. Never the code's
+        posts in its name: a notice, a card, a texting card, a held call's file. Nor a send another room made into its channel, keyed by the SENDING
+        room's turn: one the turns table places in another room, or one of `running`, the turn each other room is in now or was last in."""
         return any(r["kind"] == "reply" or (r["kind"] in ("send", "file") and (m := re.fullmatch(r"(.+)-s\d+(?:-t)?:\d+", r["key"]))
                                             and m[1] not in running
                                             and not self._first("SELECT 1 FROM turns WHERE turn_key = ? AND room != ?", (m[1], room)))

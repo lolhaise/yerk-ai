@@ -1,80 +1,13 @@
-"""A room at run time: its Claude Code process, a message that comes in mid-turn, closing when idle, and a failed or empty turn run again.
+"""A room at run time: its Claude Code process, a message that comes in mid-turn, closing when idle, and a failed or empty turn run again. An
+adapter hands it messages with `submit`; it calls back the adapter's `progress`, `reply` and `notice`, on threads, never on the adapter's loop.
 
-Channel-agnostic: an adapter hands the room messages with `submit` and the room calls back the
-adapter's `progress`, `reply` and `notice`. Turns run on one thread per busy room, never on the
-adapter's event loop.
-
-- A message for an idle room starts a turn; a message for a busy room goes straight to the
-  process's stdin (the fold) and is answered inside the running turn, a line ahead of it (words.FOLDED)
-  saying who sent it by class (the owner, a person; never a name), that they can see it reached the room,
-  and to turn to it now, before the next step. The owner's message folds into any turn (folds_into), a
-  person's only into a turn of that same person (joins compares key: the sender's class and, for a person,
-  which person), and never past a waiting message of its own sender; a turn holding a person's message runs
-  nothing that needs the owner's own turn (owner_turn). Claude Code's replay of a fold marks it taken on the
-  sender's message (Channel.taken); a message queued behind a running turn is marked waiting until it is
-  written (Channel.waiting, unwait), and one that waited while the turn's process started is written into
-  that turn as it begins reading (_drain).
-- Each `result` covers every message Claude Code replayed (accepted) before it, and one replay may
-  carry several waiting messages joined with newlines (seen live on 2.1.316). A message written
-  but not yet accepted when a result lands gets the next result, which Claude Code starts by itself.
-- A failed turn takes the action failures.toml gives it: a transient failure reruns the same
-  session; an overflow compacts it and runs the turn again; an auth or quota failure rests the
-  account and continues the same turn on the next one, resuming the same session under the same
-  card (the ledger row names the hop); a session that cannot be resumed starts fresh with a
-  one-line recap; anything else ends in a visible notice, and a message that folded into the turn
-  after it started runs next as its own turn. An empty reply resumes the same session once more,
-  then starts fresh with the recap.
-- A turn Claude Code answered on a fallback model after a block stands, marked on its card and
-  ledger row; the room's next turn starts a fresh session on the room's own model.
-- After `idle_seconds` without a turn the process closes; the next message resumes the session. A new
-  model, effort or account (the settings tool) closes it when the running turn ends, never inside it.
-- A session compacts between turns: at once when a turn ends within `compact_within` of Claude Code's own line (_ended),
-  the room held, a message meanwhile waiting under its card. A turn that ends further out, within `precompact_within` of
-  the line, and a room idle `compact_after` past `compact_at` of its window (idle_compact: with no process alive it starts
-  one, the room held for that start only, and a fast room's waits for a turn) compact a copy of the session instead, the
-  room left free (_precompact): a message meanwhile runs at once on the live session and the copy goes on compacting;
-  once it has, it becomes the room's session in one step, at once when no turn runs, else as the running turn ends,
-  before a message waiting runs, so the next message finds it small without waiting. What the live session said since
-  the copy was made rides once, as text, in the first message the copy gets (_tail); while one compacts, the turn-end
-  compaction waits for it as long as a turn still fits under the line ([session] copy_room). With a room's
-  `precompact_midturn` on (off by default; `log` only says it would), a turn whose call reaches that band mid-turn starts
-  the copy at that call (_midturn), its own exchange first in the tail, said to be one request already answered.
-- A copy that becomes the room's session keeps the start the session began with (engine.kept_start), and its messages tell what
-  changed since. In a room owed more of that than one message carries it goes on, on the start built that day (_today): the same
-  copy, taken the same way, its process alone started again. `freshen = false` in its block keeps the room out of it, `yerk room
-  freshen ROOM` asks for it by hand, `--back` goes back to the session from before.
-- With a room's `copy_first_at` set (0, off, by default) a turn nobody waits for, Yerk AI's own (a note, a watch's finding, a
-  worker's report), next in a session that holds that share of its window, starts only once a copy was made, compacted and taken,
-  so it runs on the small session (copy_first; workers.pump holds it). A person's message never waits for it, nor does a turn a
-  restart cut, which goes ahead of Yerk AI's others (workers.cut_first).
-- With a room's `handover_at` set (0, off, by default) a long turn Yerk AI's own messages started is asked once, at the first tool
-  step of a call that started at that share of the window or more, to finish that step and end (_hand_over: words.HAND_OVER, a line
-  written into the running turn as a fold is); what it left goes on by itself as the room's next turn (_rest: words.GO_ON, ahead of
-  Yerk AI's other turns but one a restart cut), which copy_first gives a small session. What that one leaves in its turn stands behind
-  all that waited when it came (Inbound.late, workers.in_place), and all that such turns left goes on in one (workers.together). A turn
-  that starts there or past it, no copy having come, is asked a tenth of the window later (_ask_from). A turn a person's message started
-  is never asked.
-- Each turn owns one card (card.py), fed from the stream; every outbound part carries the turn's
-  key. A turn that was sent an image and never read it is bounced once at Stop, naming the file;
-  a working turn answering a person that ends with nothing visible in the room bounces once,
-  naming what is owed (nothing that already landed under the turn's key is sent again); a final of exactly NO_REPLY
-  posts nothing, its card kept saying the room read the message and had nothing to add, ledgered `silent`, and the
-  quiet line before it goes when the room said nothing since, so one stands (a watched message's verdict owed by a
-  `watch_audit` room: the card says none came, and stays); it leaves no card when the turn had posted its answer with
-  `send` before it ended, or when nobody typed for it, Yerk AI itself having told the room (_no_card); a final
-  text that only reports a filing (`remember`, `schedule`, `hold`, `settings`) bounces once (stub); a final opening with
-  a note to itself before the answer (its plan for the reply, a rulebook tag) bounces once (note); in a room without
-  people, a final holding a mark the install retired ([gates] retired_marks) outside a fenced block bounces once
-  (retired); a fenced block the
-  room posted on an earlier day is turned back once, in `send` before it posts and in the final text at Stop (paste); a
-  document or a pasted block an owner's room ships with no claims sheet written that turn is turned back once the same
-  way (sheet); a person's message that folded into the result and was taken in, whose content (its numbers, a short
-  one's words) neither the final nor a `send` posted after it was taken in names, bounces once (fold).
-- A message from the harness itself (sender `yerk`: a worker's relay) runs like any other but is
-  not a human message for the clock line or the idle rule; it may cap its reply and name a line the
-  reply must carry, and it hears how its turn ended. The reminders and findings that waited for the room
-  while it worked come in one turn, written as one line, each ended as itself (Inbound.along, workers.together).
-"""
+- A message for a busy room goes to the process's stdin and is answered inside the running turn (the fold): the owner's into any turn, a
+  person's only into a turn of that same person (folds_into). Each `result` covers every message Claude Code replayed before it (covered_by).
+- A failed turn takes the action failures.toml gives it; an empty reply resumes the session once more, then starts fresh with a recap.
+- After `idle_seconds` the process closes and the next message resumes the session; a new model, effort or account closes it between turns (respec).
+- A session nearing Claude Code's own line compacts between turns, on a copy where one can be made (_ended, idle_compact, _precompact), taken in one
+  step (_take). Yerk AI's own turns can wait for one (copy_first) and be asked to hand over part way (_hand_over, _rest).
+- Each turn owns one card (card.py). At Stop a final is turned back once by each check it fails (stub_check to fold_check)."""
 from __future__ import annotations
 
 import calendar
@@ -94,7 +27,7 @@ from . import hidden, memory, nolink, pictures, transcribe, watch, words
 from .accounts import Account, Cooldowns, pick
 from .card import Card
 from .cgroups import Groups
-from .config import OWNER_AUDIENCE, STARTS, audience, change_override, fast_on, flag, override, owner_alone, pinned, room_id, write_private
+from .config import OWNER_AUDIENCE, STARTS, audience, change_override, fast_on, flag, kept_json, override, owner_alone, pinned, room_id, write_private
 from .context import MOVE_KEPT_DAYS, PACK, PACK_KEPT, carried, kept_pack, moved, packless
 from .hooks import record
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Side, Turn, answers, fast_reaches, made_for
@@ -213,10 +146,9 @@ def fit(text: str, cap: int, must: list[str]) -> str:
 
 
 def covered_by(replays: list[str], sent: list[str], found: set[int] | None = None) -> int:
-    """How many of the messages written to stdin (`sent`, oldest first, as `_write` handed them) a turn's replays carry: one
-    replay may carry every line waiting when a turn ends, joined with newlines (seen live on 2.1.316).
-    A replay that matches nothing at the cursor counts as one, as before; a message no replay carries is never counted.
-    `found` gets the index of each message a replay carries word for word (Room._taken's)."""
+    """How many of the messages written to stdin (`sent`, oldest first) a turn's replays carry: one replay may carry every line
+    waiting when a turn ends, joined with newlines. A replay that matches nothing at the cursor counts as one; a message no replay
+    carries is never counted. `found` gets the index of each message a replay carries word for word."""
     i, found = 0, set() if found is None else found
     for r in replays:
         j = i
@@ -464,17 +396,14 @@ class Room:
             return self.busy and any(m.sender != HARNESS for m in [*self.inflight, *self.pending])
 
     def owner_turn(self) -> list[Inbound]:
-        """The running turn's messages when it is the owner's own: it holds a message, and every one of them not the harness's
-        is the owner's, read under the lock in one go; else none. What needs the owner's own turn (Yerkd.owner_said, an
-        `owner_yes`) reads it, so a turn that holds a person's or a test webhook's message runs none of it, by construction:
-        a person's message never folds into the owner's turn (joins), only the owner's into a person's (folds_into). In a room
-        that answers anyone but the owner alone (config.owner_alone of its conf, read as who it answers is read) the turn must
-        hold a message of the owner's too: one of the harness's messages alone there (a relay, a job's result, a person's ask
-        run later by a harness turn) carries no yes the owner never gave. In the owner's own rooms it reads as it always has."""
+        """The running turn's messages when it is the owner's own, else none: every one not the harness's is the owner's, so what
+        needs the owner's own turn (Yerkd.owner_said, an `owner_yes`) never runs in one that holds a person's or a test webhook's
+        message."""
         with self.lock:
             turn = list(self.inflight)
             if not turn or not all(m.sender == "owner" for m in turn if m.sender != HARNESS):
                 return []
+            # one of the harness's messages alone (a relay, a job's result) carries no yes the owner never gave, in a room that answers others
             return turn if owner_alone(self.name, self.conf) or any(m.sender == "owner" for m in turn) else []
 
     def current_ids(self) -> set[str]:
@@ -492,18 +421,11 @@ class Room:
         return "ok" if t.outcome in ("ok", "empty", "compacted") else t.outcome
 
     def idle_compact(self, now: float | None = None, asked: bool = False) -> bool:
-        """The daemon's idle compaction (its reaper's minute): a room with no turn and nothing queued for `compact_after`
-        seconds, whose session holds `compact_at` of its window or more, compacts in the background, so the next message finds
-        it small instead of waiting minutes in its own turn for Claude Code's compaction. Once per growth: a try, kept or
-        failed, waits for a turn to grow the session again. Never when its next run starts a fresh session. True: started.
-        With the room's process alive a copy compacts (_fork_off), launched without fast mode, the room free, and is taken
-        (_take), so nobody waits on it (seen live: held 150 s on its own session, a message 66 s
-        in waited 84 s). With none alive to copy, a room whose next process runs with fast mode (usage credits) waits for a
-        turn, and any other starts its process first, the room held for that start only (_idle_start).
-        A room asked to move (`freshen`, yerk room freshen) copies whatever its session's size or its window while the ask may
-        make a copy (_forcing), once per growth as any other; `asked`: the command's own try, now, however short the room's
-        quiet. Never once who the room answers changed (its next run starts a new session)."""
+        """The daemon's idle compaction (its reaper's minute): a room with no turn and nothing queued for `compact_after` seconds,
+        its session at `compact_at` of its window or more, compacts on a copy in the background, once per growth, so the next
+        message finds it small. True: started. `asked`: `yerk room freshen`'s own try, now, whatever its size (_forcing)."""
         now = time.time() if now is None else now
+        # never then: its next run starts a new session
         fresh = self.fresh_next or (self.state / "rooms" / self.name / "fresh-next").is_file() or not self._answers_now()
         forced = self._forcing(now)
         with self.lock:
@@ -554,18 +476,9 @@ class Room:
         return fast_on(self.state, self.name) and str(override(self.state, self.name).get("model") or self.conf.get("model") or "") in FAST_MODELS
 
     def _ended(self) -> bool:
-        """Under the lock, a turn ended with nothing queued: a session within `compact_within` of its window under Claude Code's
-        own line (the window less RESERVE) compacts now, in the background as idle_compact does, not `compact_after` later, so
-        the next message finds it small instead of waiting in its own turn for Claude Code's (seen live: a turn ended at about
-        763,900 of 800,000 and the message 4 min 55 s later waited 2 min for one). Once per growth; never after /stop or the
-        daemon's stop, nor when the next run starts a fresh session. True: started, the room kept busy.
-        A turn that ends short of that but within `precompact_within` of the line compacts a copy instead (_precompact) and
-        the room stays free: False (seen live: a turn ended 37,362 under its line of 767,000,
-        and the message after it waited 126 s behind the 206 s compaction; earlier a turn had ended 61,754 under it with
-        305 s of quiet after, time for a copy's compaction, then ledgered at a median 161 s). While a copy compacts, the
-        turn-end compaction is the last resort: it waits for the copy as long as a turn still fits, `copy_room` or more
-        under the line (seen live: it ran at 917,284, 49,716 under the line, and the message
-        107 s later waited 14 s under its card)."""
+        """Under the lock, a turn ended with nothing queued: a session within `compact_within` of its window under Claude Code's own line (the
+        window less RESERVE) compacts now, so the next message never waits in its own turn for Claude Code's; one within `precompact_within`
+        compacts a copy and the room stays free: False. Once per growth; not after /stop or the daemon's stop, nor before a fresh session."""
         line = self.window - RESERVE
         if self.closing or self.stopped or self.fresh_next or (self.state / "rooms" / self.name / "fresh-next").is_file():
             return False
@@ -575,6 +488,7 @@ class Room:
             elif self._forcing(time.time()):     # yerk room freshen: a copy now, whatever the session's size (_today)
                 self._fork_off(MOVE_WHY)
             return False
+        # while a copy compacts this is the last resort: it waits as long as a turn still fits
         if self.fork is not None and line - self.context >= self.copy_room:
             log.info("room %s: a turn ended at %d of its %d tokens, Claude Code's line %d; a copy is compacting and a turn "
                      "still fits, so the session waits for it", self.name, self.context, self.window, line)
@@ -606,12 +520,9 @@ class Room:
         return self.procs
 
     def _fork_off(self, why: str = "a turn ended", at: int | None = None) -> None:
-        """Under the lock, a turn ended in the copy's band (_ended): the room's session copied (--fork-session) and compacted
-        off to the side, on the live process's own spec and account, so the copy's requests read the prompt cache the live
-        session warmed and its one hook (SessionStart compact: the recall pack again, on an old start) answers as the room's. One copy
-        per growth: none while one compacts or waits to be taken; never without a live process to copy from. A quiet room's
-        idle compaction comes here too (idle_compact), `why` saying so in the line, and a turn mid-turn (_midturn), `at`
-        the size its call started at, for the line, which else gives the last turn's end."""
+        """Under the lock, the room's session copied (--fork-session) and compacted off to the side, on the live process's own spec and
+        account, so the copy's requests read the prompt cache the live session warmed. One copy per growth: none while one compacts or waits
+        to be taken; never without a live process to copy from. `why` and `at` (the size its call started at) are for the log line."""
         if self.fork is not None or self.ready is not None or not (self.rp and self.rp.alive()):
             return
         live, self.tail, self.overtook, self.dropped, self.shrunk, self.midturn_of = self.rp, [], 0, "", False, ""
@@ -626,13 +537,9 @@ class Room:
             self._tried(self.forked)
 
     def _precompact(self, rp: RoomProcess, runs: int) -> None:
-        """The copy's /compact, the room free meanwhile: a turn that starts runs on the live session and the copy goes on.
-        Compacted, it is taken in one step under the lock (_take) at once when no turn runs, else held (`ready`) and taken
-        as the running turn ends, before a message waiting runs (_run). Dropped, its transcript copy with it, when its own
-        compaction failed, when a change ended it (`runs`: a settings change, /new, a held compaction, the daemon's stop;
-        _drop_fork), or when the next run starts a fresh session; the next turn's end may copy again. The live session never
-        waits on it (seen live: a message within a minute of each answer dropped nine copies in a row
-        while a copy took about two minutes, and the tenth turn's end compacted the live session with the room held)."""
+        """The copy's /compact, the room free meanwhile: the live session never waits on it. Compacted, it is taken in one step under
+        the lock (_take), at once when no turn runs, else as the running turn ends (`ready`, _run). Dropped, its transcript copy with
+        it, when its own compaction failed, a change ended it (`runs`, _drop_fork), or the next run starts a fresh session."""
         started, t, why = time.time(), None, ""
         try:
             rp.start(fork=True)
@@ -675,12 +582,9 @@ class Room:
                                       ("the live session compacted meanwhile", self.shrunk)) if hit), "")
 
     def _take(self, rp: RoomProcess, t: Turn, started: float) -> tuple[Any, ...]:
-        """Under the lock, a compacted copy becomes the room's session in one step, no model call made (adopt: bound, the
-        room's process from here); what the live session said since it was made waits for the copy's first message, once,
-        in the room's folder (`copy-tail`: a restart before that message keeps it), after a tail the live session was still
-        owed itself. The copy ends between turns as an idle process does, and the next message resumes its session, where that
-        process needs another launch: on today's start (_today), or with fast mode, which it was launched without, where that
-        reaches the spec the room last ran (`ran`; spec() mints a new token). The rest is _took's, unlocked."""
+        """Under the lock, a compacted copy becomes the room's session in one step, no model call made (adopt); what the live session said
+        since it was made waits for the copy's first message in the room's folder (`copy-tail`: a restart keeps it). Its process ends where
+        the next message needs another launch: on today's start (_today), or with fast mode. The rest is _took's, unlocked."""
         origin, path, owed = str(rp.fork_of or ""), self.state / "rooms" / self.name / "copy-tail", ""
         sid = Path(origin).stem if origin.endswith(".jsonl") else origin      # the session it copied, by its transcript after a hop
         with contextlib.suppress(OSError, ValueError, AttributeError):
@@ -708,23 +612,19 @@ class Room:
 
     def _today(self, rp: RoomProcess, sid: str, tail: str) -> int | None:
         """Under the lock, as a compacted copy of session `sid` is taken: whether it goes on, on the start built that day, and how many
-        changed lessons it was owed (None: it keeps the start `sid` began with). Asked (`yerk room freshen`), or owed more changed
-        rules than one message carries whole (`owes`, `carries`) in a room whose `freshen` is not false and that did not go back from
-        this before (moved.json's `back`: asking again, or a new session, ends that). Safe here and nowhere else: a start that changes
-        under a session voids its thinking and can fail its requests (engine.kept_start), and a compaction leaves none of it, so
-        Claude Code itself takes a changed start there (its CLI reference, "System prompt flags in resumed conversations"). It is the
-        same session as any copy taken, transcript, tail, account and all: only its kept start goes, so its next process takes the
-        current files (kept_start) and its first message is owed their pack. The way back is written first (moved.json, `tail` what
-        `sid` itself was still owed), the copy is bound after it and the ask goes last (_take): a stop or a full disk in between leaves
-        the room on `sid`, or on the copy as ever, never on less."""
+        changed lessons it was owed (None: it keeps the start `sid` began with). Asked (`yerk room freshen`), or owed more than one
+        message carries (`owes`, `carries`), unless `freshen` is false or it went back from this before (moved.json's `back`)."""
         folder = self.state / "rooms" / self.name
         lessons, size = self._owed(sid)
         if not self._marked() and not (0 < self.carries < size and flag(self.conf.get("freshen", True)) and not moved(self.state, self.name).get("back")):
             return None
         try:
+            # the way back first, the copy bound after it and the ask last (_take): a stop in between leaves the room on `sid` or on the copy,
+            # never on less
             write_private(folder / "moved.json", json.dumps({
                 "from": sid, "from_transcript": rp.fork_of if str(rp.fork_of).endswith(".jsonl") else str(rp.projects / f"{sid}.jsonl"),
                 "from_account": rp.account.name, "from_audience": rp.spec.audience, "to": rp.session_id, "at": time.time(), "tail": tail}))
+            # its next process takes the current files; safe at a compaction alone: a start that changes under a session voids its thinking
             for kept in (".md", ".json"):
                 (folder / STARTS / f"{rp.session_id}{kept}").unlink(missing_ok=True)
         except OSError as e:                      # never raised out of a take
@@ -759,10 +659,7 @@ class Room:
                 threading.Thread(target=old.close, name=f"precompact-old-{self.name}", daemon=True).start()
         finally:                                  # a row or a thread that failed costs its turn, never the room: the copy
             if end:                               # still ends and its session's lock is freed
-                try:
-                    rp.close()
-                finally:
-                    self.exited.set()
+                self._closed(rp)
                 log.info("room %s: the copy's process is closed; the next message resumes its session %s", self.name,
                          "with fast mode" if lessons is None else "on today's start")
 
@@ -786,10 +683,9 @@ class Room:
             rp.record(t, note=f"copy dropped after {time.time() - started:.0f} s: {why}")
 
     def _drop_fork(self, why: str) -> None:
-        """Under the lock, the live session is about to change (a settings change, /new, a held compaction, the daemon's
-        stop): a copy being compacted, or one compacted and waiting for the running turn's end, is stale from here, so it
-        ends now (a running one's thread drops it, saying `why`) instead of finishing a summary nobody takes. A turn that
-        starts is no change: it runs on the live session and the copy goes on (_precompact)."""
+        """Under the lock, the live session is about to change (a settings change, /new, a held compaction, the daemon's stop): a
+        copy being compacted, or one waiting for the running turn's end, is stale from here and ends now, `why` said in the log. A
+        turn that starts is no change: it runs on the live session and the copy goes on."""
         self.runs += 1
         if (rp := self.fork) is not None:
             self.fork, self.forked, self.dropped = None, None, why
@@ -808,12 +704,9 @@ class Room:
                               "ran": bool(self.midturn_of) and self.midturn_of == self.turn_key})
 
     def _tail(self) -> str:
-        """Under the lock, what the live session said since the copy was made, as the copy's first message carries it: one
-        heading (TAIL_HEAD), then each message and the room's reply with their times, word for word from the room's own
-        record. Past `copy_tail` chars the newest exchanges stay whole and the oldest are named by their day-log lines
-        (the daemon's cite), else by their times. "" when no turn overtook the copy. A copy made mid-turn (_midturn) has
-        the turn it was made in first, under TAIL_RAN and whole whatever its size, counted against `copy_tail`: the copy
-        holds that turn cut off, under a summary that says to pick it up, so its reply is what says it was answered."""
+        """Under the lock, what the live session said since the copy was made, as the copy's first message carries it: one heading
+        (TAIL_HEAD), then each message and reply with their times, word for word; past `copy_tail` characters the oldest are named by their
+        day-log lines. "" when no turn overtook the copy. A copy made mid-turn has that turn first, whole whatever its size (TAIL_RAN)."""
         def at(x: float) -> str:
             return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(x))
 
@@ -894,17 +787,14 @@ class Room:
             path.unlink(missing_ok=True)
 
     def _pack_due(self) -> str | None:
-        """The recall pack for the live process's next first message, built now (the daemon's, the turn in flight's own lines
-        left out), while its session is owed one and the pack was not written to this process yet: a rerun to the same process
-        goes bare, a new process for the session writes it again while the mark stands. None when none is owed; a mark for
-        another session is stale (a fresh start, /new) and goes."""
+        """The recall pack for the live process's next first message, built now, while its session is owed one and the pack was
+        not written to this process yet: a rerun to the same process goes bare, a new process for the session writes it again.
+        None when none is owed; a mark for another session is stale (a fresh start, /new) and goes."""
         assert self.rp
         path, sid = self.state / "rooms" / self.name / "pack-owed", self.rp.session_id
-        try:
-            owed = str(json.loads(path.read_text()).get("session_id") or "")
-        except (OSError, ValueError, AttributeError):
+        if not (owed := kept_json(path)):
             return None
-        if owed != sid:
+        if str(owed.get("session_id") or "") != sid:
             path.unlink(missing_ok=True)
             return None
         if self.pack is None or self.packed is self.rp:
@@ -945,9 +835,7 @@ class Room:
         """The tail a taken copy's first message carries (_take), for session `sid`; a file for another session is stale (a
         fresh start, /new) and goes."""
         path = self.state / "rooms" / self.name / "copy-tail"
-        try:
-            held = json.loads(path.read_text())
-        except (OSError, ValueError):
+        if not (held := kept_json(path)):
             return None
         if str(held.get("session_id")) != sid or not held.get("text"):
             path.unlink(missing_ok=True)
@@ -992,16 +880,9 @@ class Room:
         return ""
 
     def copy_first(self, mid: str, now: float | None = None) -> str:
-        """Why Yerk AI's own next turn (`mid`: a note, a watch's finding, a worker's report) waits, "" when it starts: the session
-        holds `copy_first_at` of its window or more and a copy of it compacts or waits to be taken, so the turn runs on the small
-        session that copy becomes. With no copy yet, in a session a turn grew since its last compaction, the copy starts here
-        (_fork_off; with no process alive to copy, the room's starts first, the room held for that start alone: _idle_start). Asked
-        by the pump, which holds those turns, with the room idle (Workers.copying): nobody waits for one, and each that runs while a
-        copy compacts grows the live session (seen live: ten in 73 s took it from 878,889 to 942,184, nearer Claude Code's line than
-        `copy_room`, so the copy was dropped after 77 s and the session compacted with the room held, a message waiting 75 s). A
-        person's message never comes here: it runs at once (submit), the copy goes on, and the turn that waits comes after it. One
-        copy for one turn and COPY_FIRST_MOST seconds at most: past that, or once its copy failed or was dropped, the turn starts
-        on the live session."""
+        """Why Yerk AI's own next turn (`mid`) waits, "" when it starts: the session holds `copy_first_at` of its window or more and a copy of
+        it compacts or waits to be taken, so the turn runs on the small session that copy becomes; with none yet one starts here. One copy for
+        one turn and COPY_FIRST_MOST seconds at most. Asked by the pump with the room idle: a person's message never comes here."""
         if not self.copy_first_at or not self.window or self.context < self.copy_first_at * self.window:
             return ""
         now, waits, start = time.time() if now is None else now, "a copy of its session compacts first", False
@@ -1168,10 +1049,9 @@ class Room:
                 "Reply now with the answer, or one plain line on where it stands.")
 
     def stub_check(self, active: bool, text: str | None) -> tuple[str, str] | None:
-        """The Stop hook's third rule, no judge (2026-10-21: "Filed." and a canned rule line went out in place of answers):
-        the result's last call is one of FILING and its final text, all the room sees, reports it, the answer above the call
-        (a text block over STUB_CHARS and twice the final's length) or never written (a final under STUB_CHARS opening
-        with words.FILED). It bounces once, quoting the final's start: (the bounce, what was found), or None."""
+        """The Stop hook's third rule, no judge: the result's last call is one of FILING and its final text, all the room sees, reports
+        it, the answer above the call (a text block over STUB_CHARS and twice the final's length) or never written (a final under
+        STUB_CHARS opening with words.FILED). It bounces once, quoting the final's start: (the bounce, what was found), or None."""
         with self.evidence.lock:
             trail = list(self.evidence.trail)
         calls = [i for i, (kind, _) in enumerate(trail) if kind == "tool"]
@@ -1185,10 +1065,9 @@ class Room:
         return (words.STUB.format(head=" ".join(text.split())[:80]), found) if found else None
 
     def filing_check(self, active: bool, text: str | None, docs: Path | None = None) -> tuple[str, str] | None:
-        """The Stop hook's rule after the stub rule, no judge (2026-11-09, the owner: a rule rewritten, then "Filed: ..." told
-        back): in a result that called one of FILING, a final holding a filing report (words.FILING_REPORT: a line opening Filed
-        or Logged, "the rule now says", a rules file's cite restated) bounces once with the Claude docs' readability sentence,
-        read off the fetched page under `docs`, the rest of the answer kept: (the bounce, what was found), or None."""
+        """The Stop hook's rule after the stub rule, no judge: in a result that called one of FILING, a final holding a filing
+        report (words.FILING_REPORT) bounces once with the Claude docs' readability sentence, read off the fetched page under
+        `docs`, the rest of the answer kept: (the bounce, what was found), or None."""
         from . import shape
         with self.evidence.lock:
             trail = list(self.evidence.trail)
@@ -1203,11 +1082,9 @@ class Room:
                 f"a filing report: {' '.join(line.split())[:80]}")
 
     def note_check(self, active: bool, text: str | None) -> tuple[str, str] | None:
-        """The Stop hook's rule after the stub rule, no judge (seen live: a turn with no thinking wrote its plan for the
-        reply above the answer, and the room posted both whole): the final's first paragraph, at most NOTE_CHARS, is a note to
-        itself when it holds a rulebook tag (RULEQUOTE), or, with a paragraph after it, a directive at a sentence start
-        (DIRECTIVE) and a reply-shape word (SHAPE) and no second-person word (YOU), since advice to the owner on their own
-        message says you or your. It bounces once, quoting the note's start: (the bounce, what was found), or None."""
+        """The Stop hook's rule after the stub rule, no judge: the final's first paragraph, at most NOTE_CHARS, is a note to itself when it holds a
+        rulebook tag (RULEQUOTE), or, with a paragraph after it, a directive (DIRECTIVE) and a reply-shape word (SHAPE) and no second-person word
+        (YOU: advice to the owner says you). It bounces once, quoting the note's start: (the bounce, what was found), or None."""
         if active or not text or text.strip() == words.NO_REPLY or self.note_bounced:
             return None
         p1, *rest = re.split(r"\n\s*\n", text.strip())
@@ -1230,11 +1107,9 @@ class Room:
         return (words.BOARD.format(found=found), found) if n else None
 
     def retired_check(self, active: bool, text: str | None, marks: tuple[str, ...]) -> tuple[str, str] | None:
-        """The rule after the board rule, no judge, in every room without people (an owner room, the machine room; a room
-        with people keeps the board rule alone): a final holding one of the install's retired `marks` (yerkd.toml [gates]
-        retired_marks, none by default, and then it never bounces) anywhere in a line outside a fenced block (an unclosed one
-        runs to the end, as memory.fenced reads it) bounces once, saying how many lines and which marks: (the bounce, what
-        was found), or None."""
+        """The rule after the board rule, no judge, in every room without people: a final holding one of the install's retired
+        `marks` (yerkd.toml [gates] retired_marks, none by default) in a line outside a fenced block (an unclosed one runs to the
+        end) bounces once, saying how many lines and which marks: (the bounce, what was found), or None."""
         if active or not text or not marks or self.retired_bounced or self.conf.get("people"):
             return None
         plain = re.sub(f"{memory.FENCE}.*?(?:{memory.FENCE}|\\Z)", lambda m: "\n" * m[0].count("\n"), text.replace("\ufe0f", ""), flags=re.S)
@@ -1245,11 +1120,9 @@ class Room:
 
     def paste_check(self, active: bool, text: str | None,
                     earlier: Callable[[], dict[str, tuple[str, str]]]) -> tuple[str, str] | None:
-        """The paste rule, no judge, in the `send` tool before it posts and as the Stop hook's fifth rule, one flag for both
-        (2026-10-22: a block posted the evening before went out again through `send`, word for word, its "tomorrow" and its
-        times that day's): a fenced block that memory.fenced() makes equal to one `earlier` holds (the daemon's view of the
-        room's earlier days, asked for only when the text holds three backticks) is turned back once, naming when it first
-        went out: (the bounce, what was found), or None."""
+        """The paste rule, no judge, in the `send` tool before it posts and at Stop, one flag for both: a fenced block that
+        memory.fenced() makes equal to one the room posted on an `earlier` day (asked for only when the text holds three
+        backticks) is turned back once, naming when it first went out: (the bounce, what was found), or None."""
         if active or not text or self.paste_bounced or memory.FENCE not in text:
             return None
         view = earlier()
@@ -1265,11 +1138,9 @@ class Room:
         return str(self.conf.get("privacy", "owner")) == "owner" and not self.conf.get("people")
 
     def sheet_check(self, active: bool, text: str | None, file: str = "", stop: bool = False) -> tuple[str, str] | None:
-        """The sheet rule, no judge, in an owner's room (a person's room keeps the shadow row), in `send` before it posts and
-        at Stop (`stop`), one flag for both (2026-10-22: eight sends in the owner's name in one morning with no claims sheet,
-        each logged, none stopped): a document (evidence.DOCUMENT) or a pasted block (evidence.pasted) with no sheet written
-        this turn (evidence.sheet_written, the shadow rule's test, also looking beside the file, else in the work folder) is
-        turned back once, saying what the sheet is and where it goes: (the refusal, what was found), or None."""
+        """The sheet rule, no judge, in an owner's room (a person's room keeps the shadow row), in `send` before it posts and at Stop
+        (`stop`), one flag for both: a document (evidence.DOCUMENT) or a pasted block with no claims sheet written this turn
+        (evidence.sheet_written) is turned back once, saying what the sheet is and where it goes: (the refusal, what was found), or None."""
         doc, paste = [Path(file).name] if file.lower().endswith(DOCUMENT) else [], bool(text) and pasted(str(text))
         if active or self.sheet_bounced or not self.in_owner_name() or not (doc or paste):
             return None
@@ -1285,20 +1156,15 @@ class Room:
 
     def said_check(self, active: bool, text: str | None, said: Callable[[], str] = str,
                    owner: tuple[str, ...] = ()) -> tuple[str, str, str] | None:
-        """The person and quote rules, no judge, in an owner's room and a person's (an owner's room with people keeps the
-        shadow rows), in `send` before it posts and at Stop, one flag for both (2026-10-22: what a colleague said, decided or
-        wrote went out from turns that read nothing): a third person's words, decision or wants (evidence.people) or a quote no
-        read, prompt or earlier reply holds (evidence.quotes; `said` gives the session's earlier replies, asked for past the
-        guards) from a turn with no reading call (evidence.read_any) is turned back once, naming whose: (the refusal, its shadow
-        rule, what was found), or None. `owner`: the names the owner's words go by, their own only in their rooms; a person's room is
-        pointed at its own sources (words.SAID_HERE), never a file outside its layer. A turn a message of which asks for made-up
-        writing (evidence.fiction: a story, a poem, a scene) is left alone: its dialogue is no third person's words."""
+        """The person and quote rules, no judge, in `send` before it posts and at Stop, one flag for both: a third person's words, decision or wants
+        (evidence.people) or a quote nothing holds (evidence.quotes) from a turn with no reading call is turned back once, naming whose: (the
+        refusal, its shadow rule, what was found), or None. `said`: the session's earlier replies; `owner`: the names the owner's words go by."""
         mine, person = self.in_owner_name(), str(self.conf.get("privacy", "owner")) != "owner"
         if active or self.said_bounced or not text or not (mine or person) or read_any(self.evidence):
             return None
         with self.lock:
             asked = "\n".join(str(getattr(m, "text", "")) for m in self.inflight if getattr(m, "sender", "") != HARNESS)
-        if fiction(asked):
+        if fiction(asked):  # made-up writing asked for: its dialogue is no third person's words
             return None
         owner = owner if mine else ()        # in a person's room the owner is a third person: their words need a read too
         found = [(who, "person-refused", d) for who, d in people(text, self.evidence, owner)]
@@ -1307,16 +1173,13 @@ class Room:
             return None
         self.said_bounced = True
         who, rule, detail = found[0]
+        # a person's room is pointed at its own sources, never a file outside its layer
         return (words.SAID if mine else words.SAID_HERE).format(name=who[:1].upper() + who[1:]), rule, detail
 
     def fold_check(self, active: bool, text: str | None) -> tuple[str, str] | None:
-        """The Stop hook's last rule, no judge (seen live: a number fixed 0.8 s after the question it corrected folded
-        into that turn, and the one reply covering both answered the first and never said the second): a person's message
-        that folded into this result and was taken in (its marked text in a replay of the result being read), whose content
-        tokens (fold_tokens) the final carries none of, bounces once, quoting it: (the bounce, what was found), or None. A
-        fold Claude Code runs as its next result is that result's own message, never checked; nor is a final of NO_REPLY.
-        A `send` of this turn posted at or after the fold's take-in time (`took`) that carries one of its tokens answered it
-        already (the fold's line asks for that when the work left is long), so it passes too; one posted before never does."""
+        """The Stop hook's last rule, no judge: a person's message that folded into this result and was taken in, whose content tokens (fold_tokens)
+        neither the final nor a `send` posted after it was taken in (`took`) carries, bounces once, quoting it: (the bounce, what was found), or
+        None. A fold Claude Code runs as its next result is that result's own message, never checked; nor is a final of NO_REPLY."""
         if active or not text or text.strip() == words.NO_REPLY or self.fold_bounced:
             return None
         with self.lock:
@@ -1356,6 +1219,13 @@ class Room:
             m = self.seen.get(prompt.strip())
             return (m.sender, m.prev_human) if m else ("unknown", self.last_human)
 
+    def _closed(self, rp: RoomProcess) -> None:
+        """`rp` closed, and `exited` set whatever its close raised: a start waits for it (the closing one holds its session's lock)."""
+        try:
+            rp.close()
+        finally:
+            self.exited.set()
+
     def reap_idle(self, now: float | None = None, force: bool = False) -> bool:
         """Close the process after idle_seconds without a turn (at once with `force`, still never
         mid-turn); the session stays bound."""
@@ -1366,18 +1236,14 @@ class Room:
                 return False
             rp, self.rp = self.rp, None
             self.exited.clear()
-        try:
-            rp.close()
-        finally:
-            self.exited.set()
+        self._closed(rp)
         log.info("room %s: idle process closed, session %s kept", self.name, rp.session_id)
         return True
 
     def respec(self, why: str = "the room's model, effort or account changed", before: list[RoomProcess] | None = None) -> bool:
-        """The room's model, effort or account changed, or a file its add-ons read at their start alone did (a person's
-        /login, its browser.env): never mid-turn. With no turn running the process closes now, else when the turn ends (True);
-        the next message resumes the same session on the new spec (another account: as a hop does). `before`: filled with every
-        process of the room's that is up as this is asked (_up), for a caller that waits until each is over (gone)."""
+        """The room's model, effort or account changed, or a file its add-ons read at their start alone did: never mid-turn. With no turn
+        running the process closes now, else when the turn ends (True); the next message resumes the same session on the new spec. `before`:
+        filled with every process of the room's that is up as this is asked (_up), for a caller that waits until each is over (gone)."""
         with self.lock:
             self.stale = self.busy
             rp, self.rp = (None, self.rp) if self.busy else (self.rp, None)
@@ -1388,18 +1254,13 @@ class Room:
             if rp:
                 self.exited.clear()
         if rp:
-            try:
-                rp.close()
-            finally:
-                self.exited.set()
+            self._closed(rp)
         return later
 
     def reconnect(self, servers: list[str], why: str) -> str:
-        """Each of `servers`, the room's add-ons that read a file at their start alone (a person's room's browser.env, which a
-        make just wrote), started again in its live process, mid-turn too (RoomProcess.reconnect), so they read it now; a
-        copy compacting off to the side runs its add-ons on the old file and is dropped (_drop_fork). "" once every one is
-        back; else why not, and the process closes at its turn's end, or now with no turn running (respec), so its next turn
-        starts them on the file."""
+        """Each of `servers`, the room's add-ons that read a file at their start alone (a person's room's browser.env), started again in its
+        live process, mid-turn too, so they read it now; a copy compacting off to the side runs its add-ons on the old file and is dropped. ""
+        once every one is back; else why not, and the process closes at its turn's end, or now with no turn running (respec)."""
         with self.lock:
             rp = self.rp if self.rp is not None and self.rp.alive() else None
             if rp is not None:
@@ -1410,10 +1271,9 @@ class Room:
         return not_back
 
     def renew(self) -> None:
-        """/new: the room's next run (the next message, or a running turn's messages still waiting) starts a
-        fresh session (memory stays: its start is built as every start is) with the room's recap line. The
-        line is also the daemon's own file, `fresh-next` beside the room's override, with its label (_said_for), so a restart
-        before the next message keeps both. A standing ask (`freshen`) goes: the owner asked for a clean session, on today's start."""
+        """/new: the room's next run starts a fresh session (memory stays: its start is built as every start is) with the room's
+        recap line, kept in the daemon's own file, `fresh-next`, with its label (_said_for), so a restart before the next message
+        keeps both. A standing ask (`freshen`) goes: the owner asked for a clean session."""
         with self.lock:
             self._drop_fork("/new: the next run starts a fresh session")
             self.fresh_next, self.fresh_for = NEW_RECAP.format(last=self.last_reply or "nothing yet"), self._said_for("")
@@ -1423,12 +1283,9 @@ class Room:
             write_private(self.state / "rooms" / self.name / "fresh-next", json.dumps({"recap": self.fresh_next, "for": self.fresh_for}))
 
     def freshen(self) -> tuple[bool, str]:
-        """`yerk room freshen ROOM`: the room's next compacted copy goes on, on today's start (_today), whatever it is owed and whatever
-        its `freshen` key says; the line says how many changed lessons it is owed. Refused, saying why, with no bound session (its
-        next message starts fresh already), when nothing changed since that session's start and it holds no pack (context.packless),
-        with /new pending, and when asked already. Else the mark (<room>/freshen, 0600, the time in it), which survives a
-        restart, and a copy compacts by the idle compaction's road: now when no turn runs, nothing waits and no copy is in
-        flight (idle_compact, asked), else as the running turn ends (_ended); a copy in flight is the one that goes on so."""
+        """`yerk room freshen ROOM`: the room's next compacted copy goes on, on today's start (_today), whatever it is owed and whatever its
+        `freshen` key says. Refused, saying why, with no bound session, nothing changed since its start, /new pending, or asked already. Else
+        the mark (<room>/freshen, its time in it), which survives a restart, and a copy compacts now, or as the running turn ends."""
         folder = self.state / "rooms" / self.name
         sid = str((SessionTable(self.state / "sessions.json").get(self.name) or {}).get("session_id") or "")
         (lessons, size), kept = self._owed(sid), folder / STARTS / f"{sid}.md"      # no kept start: its next process takes today's
@@ -1446,16 +1303,9 @@ class Room:
         return True, f"{words.FRESHEN_OWED.format(n=lessons, s='s' * (lessons != 1))}\n{how}"
 
     def back(self, now: float | None = None, if_unanswered: bool = False) -> tuple[bool, str]:
-        """`yerk room freshen ROOM --back`: a room that went on, on a day's start, asked or by itself, goes back to the session it was
-        moved from (moved.json), never mid-turn, and only while the move stands (no `back` in it, younger than MOVE_KEPT_DAYS).
-        The room is held meanwhile: a copy in flight ends, the live process closes as respec closes it, the session table binds
-        `from` with its transcript, then a fresh start asked before it goes, a tail `from` itself was still owed is owed to it again,
-        a standing ask goes, and last `back` is written, which stands: the room keeps that start until it is asked again or begins a
-        new session (_today, _left). The answer says how many turns the room answered since the move (the ledger's, by room and time), since the
-        old session does not hold them. The next message resumes the old session on its own kept start, as any resume does. A
-        room asked and not moved: the ask is withdrawn.
-        `if_unanswered` (--if-unanswered): refused with nothing changed once the room has answered a turn since the move, counted
-        in the one hold of the lock that then holds the room: an ended turn has its row by then, and none starts in between."""
+        """`yerk room freshen ROOM --back`: a room that went on, on a day's start goes back to the session it was moved from (moved.json), never
+        mid-turn and only while the move stands (MOVE_KEPT_DAYS); asked and not moved: the ask is withdrawn. The answer says how many turns it
+        answered since, which the old session does not hold. `if_unanswered`: refused with nothing changed once it has answered one."""
         folder = self.state / "rooms" / self.name
         with self.lock:
             rec = moved(self.state, self.name, now)
@@ -1470,6 +1320,7 @@ class Room:
                         if hit), "")
             if why:
                 return False, why
+            # counted in the hold of the lock that then holds the room: an ended turn has its row by then, and none starts in between
             if if_unanswered and (n := self.ledger.answered_since(self.name, float(rec.get("at") or 0))):
                 return False, words.BACK_ANSWERED.format(n=n)
             self.busy = True                      # a message meanwhile waits, and runs right after (as _compact_held's)
@@ -1479,10 +1330,7 @@ class Room:
                 self.exited.clear()
         try:
             if rp:
-                try:
-                    rp.close()
-                finally:
-                    self.exited.set()
+                self._closed(rp)
             self.gone(up, 20)                     # `from`'s own process, when it is still closing: it holds that session's lock
             SessionTable(self.state / "sessions.json").bind(self.name, sid := str(rec["from"]), str(rec.get("from_account") or ""),
                                                             transcript=str(rec.get("from_transcript") or ""), audience=str(rec.get("from_audience") or ""))
@@ -1491,6 +1339,7 @@ class Room:
                 (folder / name).unlink(missing_ok=True)
             if rec.get("tail"):
                 write_private(folder / "copy-tail", json.dumps({"session_id": sid, "text": rec["tail"]}))
+            # last, and it stands until the room is asked again or begins a new session (_today, _left)
             write_private(folder / "moved.json", json.dumps({**{k: v for k, v in rec.items() if k not in ("stands", "until", "tail")}, "back": time.time()}))
             n, self.context = self.ledger.answered_since(self.name, float(rec.get("at") or 0)), self.ledger.last_context(sid)
             log.info("room %s: back on session %s, moved from on %s; the room answered %d turn(s) since the move", self.name, sid,
@@ -1517,10 +1366,9 @@ class Room:
         return True
 
     def _take_fresh(self) -> tuple[str | None, str]:
-        """The recap the next run starts a fresh session with (a refusal fallback's, or /new's, from its file
-        after a restart), taken once: the file goes with it. With it, who the session whose reply it carries was made for
-        (renew: _said_for, kept with it in the file), "" when it carries none or comes from a file from before the label was
-        kept (the bare line, read as ever)."""
+        """The recap the next run starts a fresh session with (a refusal fallback's, or /new's, from its file after a restart),
+        taken once: the file goes with it. With it, who the session whose reply it carries was made for (_said_for), "" when it
+        carries none or comes from a file from before the label was kept."""
         path = self.state / "rooms" / self.name / "fresh-next"
         with self.lock:
             recap, said, self.fresh_next, self.fresh_for = self.fresh_next, self.fresh_for, None, ""
@@ -1545,13 +1393,9 @@ class Room:
         return row is None or answers(made_for(row), now)
 
     def _answers_run(self, answering: str) -> bool:
-        """At every pass of a run, before it starts or writes to a process (the run's first, the empty reply's resume, the
-        fresh retry, a hop, a dead process, a rerun, a compaction's): the room answers who the run's sessions are made for
-        (`answering`: who the run began on, until a change). The run's top (D7) held the live process to it, and every
-        process started in the run since was made for it. The people tool changes the conf in place during the owner's turn.
-        The live process too, whatever `answering` says: one made for others than the room answers now is a change, so a change
-        and its change back inside one pass never hide it. A spec with no audience (built by hand, never by the daemon's
-        spec_for) is unstamped: never a change, here or at the write."""
+        """Asked at every pass of a run, before it starts or writes to a process: whether the room still answers who the run's sessions
+        are made for (`answering`). The live process counts too, whatever `answering` says, so a change and its change back inside one
+        pass never hide it. A spec with no audience (built by hand, never by the daemon's spec_for) is never a change."""
         now = audience(self.name, self.conf)
         with self.lock:
             rp = self.rp if self.rp is not None and self.rp.alive() else None
@@ -1571,11 +1415,9 @@ class Room:
         return self.reply_for if self.last_reply else otherwise
 
     def _fresh_recap(self, otherwise: str) -> tuple[str | None, str]:
-        """At the top of every run, before a recap or a seed is taken: when who the room answers changed (_answers_now), the
-        session made for the others and all it would carry go (_new_audience) and the run starts fresh with AUDIENCE_RECAP,
-        which carries nothing of it; else the recap _take_fresh gives, if any. With it, who it may be given to (the write
-        compares it): /new's line, the audience of the session whose reply it carries; else `otherwise`. First, whatever sessions
-        exist, who it answers goes on record (memory.heard_now, D4), so no read of this run's is of a change not on record."""
+        """At the top of every run, once who the room answers is on record (memory.heard_now) and before a recap or a seed is taken:
+        when that changed, all the session made for the others would carry goes (_new_audience) and the run starts fresh with
+        AUDIENCE_RECAP; else the recap _take_fresh gives, if any. With it, who it may be given to, which the write compares."""
         try:
             memory.heard_now(self.state, room_id(self.name, self.conf), audience(self.name, self.conf))
         except OSError as e:                      # its record stays as it was; the run goes on
@@ -1587,13 +1429,9 @@ class Room:
         return AUDIENCE_RECAP, otherwise
 
     def _new_audience(self, keep: RoomProcess | None = None) -> None:
-        """Who the room answers changed: none of the earlier session reaches the next. Each file that would carry its words
-        (CARRY: a copy's tail, /new's or a refusal's recap) and an ask to
-        move go unread, a copy in flight is dropped, the live process closes as respec closes it, and the last reply and the
-        size are forgotten. Its memory stays, read as the room reads it now; the way back (moved.json) stays for back to refuse.
-        `keep`: the live process, started for another audience than its run's recap was chosen for, nothing written to it yet
-        (the run's write): it stays, the rest goes as ever. The change goes on record first (memory.heard_now, D4; "same" when
-        the run's top put it there): a line filed with no mark before it is given only to the audience on record then (memory.heard)."""
+        """Who the room answers changed: none of the earlier session reaches the next. The change goes on record first (memory.heard_now); each file
+        that would carry its words (CARRY) goes unread, a copy in flight is dropped, the live process closes, and the last reply and the size are
+        forgotten. Its memory stays, read as the room reads it now. `keep`: the live process, nothing written to it yet: it stays."""
         folder = self.state / "rooms" / self.name
         try:
             memory.heard_now(self.state, room_id(self.name, self.conf), audience(self.name, self.conf))
@@ -1609,19 +1447,13 @@ class Room:
             if rp:
                 self.exited.clear()
         if rp:
-            try:
-                rp.close()
-            finally:
-                self.exited.set()
+            self._closed(rp)
         log.info("room %s: who it answers changed: the next run starts a new session, nothing of the earlier one carried", self.name)
 
     def aside(self, question: str) -> Side:
-        """/btw: one side question, asked of the room's live process beside its turn or between two (RoomProcess.side), and never
-        a turn: nothing is queued, written as a message or read off the turn's events, so the turn, its card and the message
-        after it are as if nobody had asked. It is asked with this session's earlier ones (`sides`: SIDE_KEPT, each for
-        SIDE_FOR s), which Claude Code keeps nowhere; /new, a new session and a change of who the room answers forget them.
-        With the room asleep its process starts first (_wake), unless its next run starts a new session or it has none: that
-        one's start is a message's to make. Off the loop: it waits for the answer, minutes at most, holding nothing meanwhile."""
+        """/btw: one side question, asked of the room's live process beside its turn or between two (RoomProcess.side), and never a turn: nothing is
+        queued or read off the turn's events. It goes with this session's earlier ones (`sides`), which Claude Code keeps nowhere. With the room
+        asleep its process starts first (_wake), unless its next run starts a new session. Off the loop: it waits for the answer."""
         end, woke = time.monotonic() + SIDE_START, False
         while True:
             fresh = bool(self.fresh_next or (self.state / "rooms" / self.name / "fresh-next").is_file()
@@ -1673,11 +1505,9 @@ class Room:
             threading.Thread(target=self._run, name=f"room-{self.name}", daemon=True).start()
 
     def stop(self) -> bool:
-        """/stop: the running turn ends now and for good (L82): never rerun, hopped or retried fresh, its
-        messages ledgered stopped, so a restart does not run them again. Only the live process is touched
-        (L136); between two runs of the turn (a hop, a rerun's wait, a retry) no next run starts and nothing
-        is written again. False when no turn runs (`turning`): a compaction, a take-back or a process's start that holds the room
-        (busy) goes on to its end."""
+        """/stop: the running turn ends now and for good: never rerun, hopped or retried fresh, its messages ledgered stopped, so
+        a restart does not run them again. Only the live process is touched; between two runs of the turn no next run starts.
+        False when no turn runs (`turning`): a compaction or a process's start that holds the room goes on to its end."""
         with self.lock:
             if not self.busy or not self.turning:
                 return False
@@ -1695,12 +1525,9 @@ class Room:
             self.halt.set()
 
     def shutdown(self, asked: bool = False) -> bool:
-        """A daemon stop (SIGTERM): the room's process ends now, a turn mid-run cut with it. Its messages stay `running` in the
-        ledger, never a `failed` row and never a notice, and each is marked with the turn's key, its attempts back to what they
-        were before this run (Ledger.cut), so the next start takes the turn up again and tells its session what was cut
-        (discord.py _reopen), however many stops come; `asked`, this room asked for this stop itself: that is counted. A crash
-        marks nothing: its messages run once more, marked as a redelivery, and are ended at two tries. Nothing starts or is
-        written after this. True when a turn was cut."""
+        """A daemon stop (SIGTERM): the room's process ends now, a turn mid-run cut with it. Its messages stay `running` in the ledger, never
+        a `failed` row and never a notice, marked with the turn's key (Ledger.cut), so the next start takes the turn up again and tells its
+        session what was cut, however many stops come; one this room asked for itself (`asked`) is counted. True when a turn was cut."""
         with self.lock:
             self.closing, rp, busy = True, self.rp, self.busy
             self.halt.set()
@@ -1719,13 +1546,9 @@ class Room:
 
     # the room's thread
     def _write(self, msg: Inbound, recap: str | None = None, folded: bool = False, part: bool = False) -> str:
-        """`folded`: submit's path, a turn being read. The fold's line goes ahead of the text, decided here and never kept on
-        the message, so the same message written again (a rerun, its own turn after a failed one) goes bare; a message from
-        the channel the room watches says how it is answered (words.THERE) and goes bare too. Its seconds are since the
-        message written before it (the person's previous one, unless the turn is a relay's); it names who sent it by class
-        (the owner, a person), never by name. A message with others `along` is one line with them, each still pending and in flight as
-        itself (`part`: such a one, its text handed back for that line): joined as covered_by takes a replay apart. One of them with no
-        text adds nothing to that line, so no replay is waited for that would carry it: in flight alone, it ends with the line (_results)."""
+        """`folded`: submit's path, a turn being read. The fold's line goes ahead of the text, decided here and never kept on the message, so
+        the same message written again goes bare; it names who sent it by class (the owner, a person), never by name. A message with others
+        `along` is one line with them, each still pending and in flight as itself (`part`: such a one, its text handed back for that line)."""
         assert self.rp
         if folded and not msg.text.startswith(words.THERE):
             above = self.inflight[-1].received if self.inflight else (msg.prev_human or msg.received)
@@ -1734,7 +1557,7 @@ class Room:
             if msg.sender == "owner" and next((m.sender for m in self.inflight if m.sender != HARNESS), "owner") != "owner":
                 recap = f"{recap[:-1]}{words.FOLDED_OWNER_IN}]"     # into a person's turn: what that turn cannot do
             self.folds.append(msg)
-        if msg.text or not part:
+        if msg.text or not part:  # one with no text adds nothing to that line: no replay is waited for, and it ends with the line (_results)
             self.pending.append(msg)
         self.inflight.append(msg)
         for f in msg.files:
@@ -1790,10 +1613,9 @@ class Room:
         self._fast_said(rp, words.FAST_NO_ANSWER if lost else "", at_start=True)
 
     def _fast_said(self, rp: RoomProcess, note: str = "", at_start: bool = False) -> None:
-        """What Claude Code answered this process's own /fast on (engine.RoomProcess._fast_on), or the notice it streams once
-        a turn while the account is out of usage credits (`note`): a refusal is said in the room once, in one line, until fast
-        mode is on again; the reply still comes, at standard speed. Its answer is read `at_start` only: a later result's
-        state (cooldown, its rate limit's pause) is no refusal."""
+        """What Claude Code answered this process's own /fast on, or the notice it streams once a turn while the account is out of
+        usage credits (`note`): a refusal is said in the room once, in one line, until fast mode is on again; the reply still
+        comes, at standard speed. Its answer is read `at_start` only: a later result's state (cooldown) is no refusal."""
         self.fast_state = rp.fast_state or self.fast_state
         refused = note or (rp.fast_said if at_start and rp.fast_said and rp.fast_state != "on" else "")
         if rp.fast_said and rp.fast_state == "on" and not note:
@@ -1919,13 +1741,9 @@ class Room:
         self._sign("taken", [m.id for m in new if m.sender != HARNESS])
 
     def _midturn(self, turn: Turn) -> None:
-        """A call of the running turn started at more tokens than any before it in the turn (`reached`, from its message_start;
-        the turn's thread, unlocked). Past the start of the copy's band (_ended's own) the copy starts at that call, not at
-        the turn's end, which a turn that grows across the whole band in one go reaches only for the held compaction (the
-        96 hours measured: 7 of 1,189 turns grew over 100,000, one ended 7,544 under the held line). Once a turn,
-        and never while a copy compacts or waits, the daemon stops, the turn was stopped, a compaction holds the room, the
-        next run starts a fresh session or no process is alive to copy from; `log` says it would have and starts nothing.
-        The turn copied runs on past the copy: it overtakes it, and its exchange comes first in the copy's tail (_said)."""
+        """A call of the running turn started at more tokens than any before it in the turn (`reached`; the turn's thread, unlocked). Past the start
+        of the copy's band the copy starts at that call: a turn that grows across the whole band in one go would reach only the held compaction.
+        Once a turn; `log` says it would have and starts nothing. The turn runs on past the copy, and its exchange comes first in its tail."""
         with self.lock:
             self.midturn_at = n = turn.reached
             line = self.window - RESERVE
@@ -1943,30 +1761,26 @@ class Room:
                 self.overtook, self.midturn_of = 1, self.turn_key
 
     def _ask_from(self, batch: list[Inbound]) -> float:
-        """The size from which the turn of `batch`, about to start, is asked to hand over: `handover_at` of the window. One that starts
-        there or past it had no copy (it failed, or took over COPY_FIRST_MOST), so it is asked once it has grown by a tenth of the
-        window: at its first step it would end there, and post, and what it left would do the same, for as long as the copies fail.
-        One taken up again after a restart cut it (begun) is asked from `handover_at` on: what it leaves has a copy made for it."""
+        """The size from which the turn of `batch`, about to start, is asked to hand over: `handover_at` of the window, or a tenth of the
+        window past its own start where it starts there with no copy: asked at its first step it would end there, and what it left would do
+        the same, for as long as the copies fail. One taken up again after a restart cut it (begun) is asked from `handover_at` on."""
         level = self.handover_at * self.window
         if not level or self.context < level or any(begun(self.ledger, m) for m in batch):
             return level
         return self.context + self.window / 10
 
     def _hand_over(self, turn: Turn) -> None:
-        """A turn Yerk AI's own messages started has a call that started at `ask_from` or more (_ask_from): it is asked, once, to
-        finish the step it is on and end (words.HAND_OVER), so it ends far from Claude Code's line, and the rest goes on as a turn of
-        its own (_rest). Seen live: such turns grew by up to 759,231 tokens, and one ended past the copy's whole band, the room held.
-        The line goes to stdin as a fold does, and Claude Code takes it in as that step's tool ends. Written at a tool step alone,
-        never as the call starts: a call that uses no tool is the turn's last, and a line written into it runs after the turn as a
-        result of its own (both seen live on 2.1.354), which on a big session would be asked again, and again. To the room it is no
-        fold: no line of a person's ahead of it, no mark, no word of it owed in the reply (fold_check). A person's message folded
-        into the turn, before it or after, changes nothing."""
+        """A turn Yerk AI's own messages started has a call that started at `ask_from` or more: it is asked, once, to finish the step it
+        is on and end (words.HAND_OVER), so it ends far from Claude Code's line, and the rest goes on as a turn of its own (_rest). The
+        line goes to stdin as a fold does, but to the room it is none: no mark, no word of it owed in the reply (fold_check)."""
         with self.lock:
             if self.handed is not None or not self.reading or self.stopped or self.closing or not (self.rp and self.rp.alive()):
                 return
             self.handed_at = n = turn.reached     # its cap the turn's own, so a report's line is still held to it (_results)
             self.handed = line = Inbound(f"handover-{self.turn_key}", HARNESS, words.HAND_OVER, cap=min((m.cap for m in self.inflight), default=0))
             self.seen[line.text.strip()] = line
+            # at a tool step alone, never as the call starts: a call that uses no tool is the turn's last, and a line written into it runs
+            # after the turn as a result of its own
             self._write(line)
         log.info("room %s: a turn of Yerk AI's own started a call at %d of its %d tokens, asked to end after this step", self.name, n, self.window)
         self._note(words.HANDING_OVER)
@@ -2008,10 +1822,9 @@ class Room:
         return Fits(made, lambda: not made or answers(made, audience(self.name, self.conf)))
 
     def fits_kept(self, made: str | None) -> Fits:
-        """The comparison of words whose session's audience a row keeps, not a live process (the session table's row at a tool
-        call's token check, a delivery's row after a restart): `made` and who the room answers now the same; none on file (None,
-        "": a row from before the field) read as made for the owner alone (engine.answers), so they post in a room that answers
-        the owner alone and never in one that answers people. Where no audience is known, none of the words is posted."""
+        """The comparison of words whose session's audience a row keeps, not a live process: `made` and who the room answers now
+        the same; none on file (None, "": a row from before the field) read as made for the owner alone (engine.answers), so they
+        post in a room that answers the owner alone and never in one that answers people."""
         kept = str(made or "")
         return Fits(kept, lambda: answers(kept, audience(self.name, self.conf)))
 
@@ -2022,11 +1835,9 @@ class Room:
         return lambda: all(f() for f in each)
 
     def _guard(self, key: str, fits: Callable[[], bool] | None = None) -> None:
-        """Before a post of the running session's words under `key` (its reply; with `fits`, _card_fits, a post of its card:
-        the silent card, the owed one): the comparison handed to the channel, which makes it on its own loop inside the post's
-        coroutine right before each send (DiscordChannel.post_check), where join_added changes who the room answers, so the
-        two never interleave; a difference posts nothing of the session's (OtherAudience; a notice's own line alone). A
-        channel with no guard posts as it did."""
+        """Before a post of the running session's words under `key` (its reply; with `fits`, a post of its card): the comparison handed to the
+        channel, which makes it on its own loop right before each send (DiscordChannel.post_check), where join_added changes who the room answers,
+        so the two never interleave; a difference posts nothing of the session's (OtherAudience). A channel with no guard posts as it did."""
         if (check := getattr(self.channel, "post_check", None)) is not None:
             check(self.name, key, fits or self.fits(self.rp.spec.audience if self.rp else ""))
 
@@ -2175,10 +1986,9 @@ class Room:
             return
 
     def _drain(self) -> list[Inbound]:
-        """Under the lock, the turn's batch just written and read from now: each message that waited meanwhile (it came while
-        the process started or the room was held) and would have folded had the turn been reading (folds_into, not alone,
-        the session made for whom the room answers) is written into it now as a fold, in order, never past a message of its
-        own sender still waiting; the rest wait for their own turn."""
+        """Under the lock, the turn's batch just written and read from now: each message that waited meanwhile and would have
+        folded had the turn been reading (folds_into, not alone, the session made for whom the room answers) is written into it
+        now as a fold, in order, never past a message of its own sender still waiting; the rest wait for their own turn."""
         drained: list[Inbound] = []
         if not (self.rp and self.rp.alive() and answers(self.rp.spec.audience, audience(self.name, self.conf))):
             return drained
@@ -2195,11 +2005,9 @@ class Room:
         return drained
 
     def _end(self, resend: list[Inbound], plain: str, why: str, state: str = "failed") -> None:
-        """A turn that ends unanswered: its card kept saying what was owed, its messages ledgered `state`. A message
-        that folded into a failed turn after it started (seen live: a greeting during a 36-step job) is no part
-        of its failure: it runs next, in order, as its own turn, its card saying so; /stop stops them all. A copy made in
-        this turn (_midturn) goes: it holds the turn cut off under a summary that says to pick it up, and no reply says
-        it ended."""
+        """A turn that ends unanswered: its card kept saying what was owed, its messages ledgered `state`. A message that folded
+        into a failed turn after it started is no part of its failure: it runs next, in order, as its own turn; /stop stops them
+        all. A copy made in this turn (_midturn) goes: it holds the turn cut off, and no reply says it ended."""
         resend = [m for m in resend if not asks(m)] or resend      # Yerk AI's line in it is no message to answer or run again
         own = [m for m in resend if m.id in self.answering or state != "failed"] or resend[:1]
         asked = own[0].text if own else ""
@@ -2330,12 +2138,9 @@ class Room:
             self._new_card()
 
     def _no_card(self, ids: list[str], covered: list[Inbound]) -> tuple[str, list[str]]:
-        """Why a quiet end (a final of exactly NO_REPLY) leaves no card, and the posts that answered its messages: the turn had
-        posted its answer, its own sends still standing in this room (Ledger.turn_posts; one the owner's command line made
-        meanwhile has this turn's key and no session's words, OWN: not the turn's), or nobody typed for it: every message it
-        covered came from Yerk AI itself (a note, a watch's finding, a worker's report, an answer that came back) and none of them
-        asks for its card (Inbound.card). ("", []): the card is kept saying how it ended, so a message somebody typed never looks
-        unread, and always where a verdict was owed."""
+        """Why a quiet end (a final of exactly NO_REPLY) leaves no card, and the posts that answered its messages: the turn had posted its answer,
+        its own sends still standing in this room (one the owner's command line made meanwhile, OWN, is not the turn's), or nobody typed for it:
+        every message is Yerk AI's own and none asks for its card. ("", []): the card is kept, so a message somebody typed never looks unread."""
         if self._owed_verdict(ids):
             return "", []
         if said := [str(r["message_id"]) for r in self.ledger.turn_posts(self.name, self.turn_key) if r["audience"] != OWN]:

@@ -91,12 +91,9 @@ def down(e: BaseException) -> bool:
 
 
 def let_in(ows: list[dict[str, Any]], guild: Any, owner: Any, bot: Any, roles: list[Any], person: Any, allow: int) -> list[dict[str, Any]]:
-    """The new_room tool's channel: of the like channel's overwrites @everyone's (the guild's id), the bot's own managed
-    role's and the owner's member overwrite alone, each as found; the bot's own member overwrite always, by its user id,
-    BOT_ALLOW and any allow found for that id with deny 0, where that id's was or else after them (a like channel that lets
-    the bot in by a plain role, or one with nothing for it, still gives a channel the bot sees); then the person's, `allow`
-    with deny 0 in place of any found for that id, or for a test the owner plays joined to the owner's (its allow and
-    `allow`, its deny less every bit `allow` gives). One overwrite an id; no other member or role of that channel is let in."""
+    """The new_room tool's channel, one overwrite an id: of the like channel's, @everyone's (the guild's id), the bot's managed role's and the
+    owner's alone, each as found; the bot's own by its user id always, so it sees a channel made like one it is let into by a plain role; then
+    the person's, `allow` with deny 0, or for a test the owner plays joined to the owner's. No other member or role is let in."""
     keep, me = {(str(guild), 0), (str(owner), 1), *((str(r), 0) for r in roles)}, (str(bot), 1)
     was = next((int(o["allow"]) for o in ows if (str(o["id"]), int(o["type"])) == me), 0)
     bots: dict[str, Any] = {"id": str(bot), "type": 1, "allow": str(BOT_ALLOW | was), "deny": "0"}
@@ -108,12 +105,9 @@ def let_in(ows: list[dict[str, Any]], guild: Any, owner: Any, bot: Any, roles: l
 
 
 def as_like(t: dict[str, Any], like: dict[str, Any]) -> dict[str, Any]:
-    """The template as a room made like `like` takes it: one whose shell is trusted (config.trusted) gives the template's
-    `trusted` keys as well, those it has, neither dropped nor set over: its tools and its own sandbox table, the denies and
-    the network allowlist written for its shell (config.unwalled let that table hold nothing else), so the new room runs
-    the same tools inside the same ones from its first process, with no line written into rooms.toml after it and no
-    restart to read one. Any other room's are dropped and set as the template says, and so are a template's with no such
-    key (the owner's)."""
+    """The template as a room made like `like` takes it: one whose shell is trusted (config.trusted) gives the template's `trusted` keys as well,
+    those it has (its tools and its own sandbox table, config.unwalled's), so the new room runs the same tools inside the same denies and allowlist
+    from its first process. Any other room's are dropped and set as the template says, as are a template's with no such key (the owner's)."""
     keep = [k for k in t.get("trusted", []) if k in like] if trusted(like) else []
     return t | {"drop": [k for k in t["drop"] if k not in keep], "set": {k: v for k, v in t["set"].items() if k not in keep}}
 
@@ -149,11 +143,9 @@ def toml_lines(head: str, table: dict[str, Any]) -> list[str]:
 
 async def history(http: Any, log: memory.DailyLog, room: str, channel: str, roles: dict[str, str], files: Path | None,
                   since: datetime = SINCE, dry: bool = False) -> dict[str, int]:
-    """The one import: a channel's or thread's messages since `since`, oldest first, each filed by DailyLog.capture
-    under the room's id and class, with the role `roles` gives its author (else other) and the author's handle as
-    the daemon files a live line; attachments up to MAX_FILE saved into `files` (0700, each 0600) and named in the
-    line, or with no `files` named with their size only. By message id and file name, so a second run only tops up.
-    `first` and `last` are the ids of the first and last message read (a Discord id holds its time)."""
+    """The one import: a channel's or thread's messages since `since`, oldest first, each filed by DailyLog.capture under the room's id and class,
+    with the role `roles` gives its author (else other); attachments up to MAX_FILE saved into `files` (0700, each 0600) and named in the line, or
+    with no `files` with their size only. By message id and file name, so a second run only tops up. `first`, `last`: the ids of the ends read."""
     msgs: list[dict[str, Any]] = []
     while page := await http.logs_from(channel, 100, before=msgs[-1]["id"] if msgs else None):
         keep = [m for m in page if datetime.fromisoformat(m["timestamp"]) >= since]
@@ -190,15 +182,12 @@ async def login(priv: Path, d: dict[str, Any]) -> discord.Client:
 
 
 async def add(a: argparse.Namespace, say: Callable[[str], None] = print) -> int:
-    """Each step said as it is done, or as it would be with --dry-run; the block loads and passes the daemon's people
-    guard before anything changes. A second run finds what the first made, keeps it, and tops the history up. No
-    `source`: a new room, nothing read or filed; `hook` false: no test webhook; `who` and `owner`: the person template's
-    sentence on who the person is and the owner's name, else its placeholders; `voice_text`: the voice itself. A room made
-    like one whose shell is trusted takes that room's tools and its own sandbox table too (as_like). `fresh`, the
-    new_room tool's road: no file of the room it is made like is read (the template's [new] persona and rulebook), its own
-    name or folders in a value it gives stop it, the channel lets in @everyone's overwrite, the bot, the owner and the
-    person alone (let_in), and a failure after the channel is made deletes it and puts what it wrote back (`a.undone`, and
-    `a.cut` false when rooms.toml's block could not be). `a.step`: what a fault failed at, which the tool's line names."""
+    """Each step said as it is done, or as it would be with --dry-run; the block loads and passes the daemon's people guard before
+    anything changes. A second run finds what the first made, keeps it, and tops the history up. No `source`: a new room, nothing read
+    or filed; `hook` false: no test webhook; `who` and `owner`: the person template's sentence on who the person is and the owner's
+    name, else its placeholders; `voice_text`: the voice itself. `fresh`, the new_room tool's road: no file of the room it is made like
+    is read, its own name or folders in a value it gives stop it, the channel lets in let_in's alone, and a failure after the channel is
+    made takes back what it wrote (undo: `a.undone`, `a.cut`). `a.step`: what a fault failed at, which the tool's line names."""
     priv, state, dry, hooking = private_dir(a.private), state_dir(a.state), a.dry_run, getattr(a, "hook", True)
     fresh, made, done, wrote, laid, a.step = bool(getattr(a, "fresh", False)), "", False, "", False, "discord"
     conf = load_toml(priv / "yerkd.toml")
@@ -368,10 +357,9 @@ async def unmake(priv: Path, cid: str) -> str:
 
 
 async def undo(http: Any, cid: str, priv: Path, state: Path, lay: Path | None, wrote: str) -> tuple[str, bool]:
-    """What the new_room tool made before a failure, taken back: the channel it made, by its id ("deleted", else "kept"
-    when Discord would not); `wrote`, the text this call appended to rooms.toml, cut by that text wherever it stands and
-    every other line kept as it is (True, and True when it wrote none), or nothing cut when that text is not there exactly
-    once (False: the file was rewritten since); and the layer it made moved to the trash as setup's put-back moves one."""
+    """What the new_room tool made before a failure, taken back: the channel by its id ("deleted", else "kept" when Discord would not);
+    `wrote`, the text this call appended to rooms.toml, cut wherever it stands (True, as when it wrote none), or nothing cut when it is not
+    there exactly once (False: the file was rewritten since); and the layer it made, moved to the trash as setup's put-back moves one."""
     from .setup import trash
     try:
         await http.delete_channel(cid)
@@ -415,13 +403,11 @@ async def chats_of(http: Any, guild: str) -> list[dict[str, Any]]:
 
 
 async def imports(a: argparse.Namespace) -> int:
-    """`yerk import discord:<id>`: a chat's whole history into the day logs through the one import above, with no room
-    made; `discord-guild:<id>`: every chat on the server but those a room covers (its channel or watch) and those in
-    [import] skip. A line is filed under discord:<id>, labelled with the chat's name, class private, unless [import]
-    classes in yerkd.toml gives the id "shared" or "room:<a room's id>" (that room's id and class, so behind its wall,
-    its people `person`); a chat a room covers is filed as that room files it. Each chat is said as it is done, one
-    that fails said and the rest carried on. --dry-run reads and counts and writes nothing: on a server, the inventory
-    (a chat it cannot read counted by Discord's own thread count where there is one); on one chat, also every line.
+    """`yerk import discord:<id>`: a chat's whole history into the day logs through the one import above, no room made; `discord-guild:<id>`:
+    every chat on the server but those a room covers (its channel or watch) and those in [import] skip. A line is filed under discord:<id>,
+    labelled with the chat's name, class private, unless [import] classes in yerkd.toml gives the id "shared" or "room:<a room's id>" (that
+    room's id and class, so behind its wall, its people `person`); a chat a room covers is filed as that room files it. Each chat is said as
+    it is done, one that fails said and the rest carried on. --dry-run reads and counts and writes nothing (on one chat, also every line).
     `imessage:<chat.db>` and `gmail`: a person's texts and mail, as files; `openclaw:<workspace dir>`: a box's notes (sources.py)."""
     if a.source.partition(":")[0] in ("imessage", "gmail", "openclaw"):
         from . import sources

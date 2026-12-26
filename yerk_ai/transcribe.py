@@ -1,29 +1,12 @@
-"""The transcribe tool: a voice note or recording in a room's own folders (its inbox holds what was sent) becomes text with
-a timestamp per segment, saved beside the audio as NAME.transcript.txt and returned to the room. Domain tools live outside
-the harness as MCP servers (NON-GOALS); this one is a tool on Yerk's own MCP server because the daemon has the network
-and a room's shell has none. It is the one transcription engine (decision 15), in the shape of the box's
-tools/transcribe-2pass: ffmpeg cuts the audio into CHUNK-second mono mp3s, under both providers' 25 MB upload cap; pass 1
-sends them to OpenAI's whisper-1 in parallel (verbose_json) and drops a segment only when it is near silence twice over
-(DROP: whisper's "thanks for watching" over a quiet stretch); with a Groq key, pass 2 sends the same chunks to Groq's
-whisper-large-v3-turbo, and a segment whose words the two passes disagree on past DIFFER is marked uncertain with both
-readings, so a room says it as unsure instead of repeating a made-up word as fact; where pass 1 wrote no words and
-pass 2 heard some, pass 2's lines stand in, marked (fill). With a Meta key, Meta's Muse in DIARIZATION mode says who
-talks when (the box tool's third engine): WAV windows of WINDOW seconds every STEP, MUSE_PARALLEL at once, short enough
-that Meta answers before it cuts a request at about 2 min; a window's letters (A, B) hold for that request only, so they
-are matched across windows by the speaking time they share in each overlap (reconcile); a voice silent through an
-overlap gets a new letter after it, so a short splice of each voice's speech from both sides of that break goes to Muse
-in two orders, a third when those disagree, and a letter two put with one earlier voice takes its letter again (bridge). Each pass-1 segment takes
-the letter covering most of it, so the words and their times stay whisper-1's. One voice writes no letters. The keys
-are files in the private folder, the first line of each, read per call and never logged or returned:
-OpenAI's is the install's one ([memory] embeddings_key, default secrets/openai.key), Groq's is secrets/groq.key, Meta's
-secrets/meta.key. Every paid call is one spend row at the provider's list price (decision 32), and a recording whose
-estimate passes GATE_USD waits for the owner's yes. The estimate is the chunks' and the windows': a bridge is a fraction
-of a cent and cannot be known before the windows are in. With a Gemini key (secrets/gemini.key), Gemini hears how each
-line was said (tone): each chunk's mp3 goes to it with that chunk's lines, numbered, and it answers the numbers of the lines
-whose delivery carries more than their words (a laugh, a joke, sarcasm, a stressed word) with a note each; a note goes on its
-line only when every word it stresses or quotes is in that line (mark), so the words and their times stay whisper-1's and a
-note naming words of its own is left out, counted. Its spend row is the tokens its answer says it used.
-"""
+"""The transcribe tool: a voice note or recording in a room's own folders becomes text with a timestamp per segment, saved beside the audio as
+NAME.transcript.txt and returned to the room. The daemon runs it because it has the network and a room's shell has none.
+
+- ffmpeg cuts the audio into CHUNK-second mp3s; pass 1 is OpenAI's whisper-1. With a Groq key pass 2 hears the same chunks, and a segment the two
+  disagree on is marked uncertain, so a room says it as unsure instead of repeating a made-up word as fact.
+- With a Meta key, Muse says who talks when, in windows whose letters are matched by the speaking time they share (reconcile) and joined across a
+  silence (bridge). With a Gemini key, how each line was said (tone). The words and their times stay whisper-1's.
+- The keys are files in the private folder, read per call and never logged or returned. Every paid call is one spend row, and a recording whose
+  estimate passes GATE_USD waits for the owner's yes."""
 from __future__ import annotations
 
 import base64
@@ -218,11 +201,9 @@ def tokens(text: str) -> list[tuple[str, str]]:
 
 
 def fill(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """One chunk's lines where pass 1 wrote no words (whisper-1 can write ♪ through minutes of a call): a pass-2 segment
-    with words that shares more time with such pass-1 segments than with ones that have words takes their place, marked
-    `second_only`, and a wordless pass-1 segment it overlaps goes; when pass 1 has no word in the whole chunk (marks, or no
-    segment at all), every pass-2 segment with words does. Returns the chunk's lines in time order and the rest of pass 2,
-    for check to read against the pass-1 segments left."""
+    """One chunk's lines where pass 1 wrote no words (whisper-1 can write ♪ through minutes of a call): a pass-2 segment with words that
+    shares more time with such segments than with ones that have words takes their place, marked `second_only`; when pass 1 has no word in the
+    whole chunk, every pass-2 segment with words does. Returns the chunk's lines in time order and the rest of pass 2, for check to read."""
     said = [bool(tokens(f["text"])) for f in first]
 
     def lean(s: dict[str, Any]) -> float:          # its seconds over wordless pass-1 segments less its seconds over the others
@@ -270,12 +251,9 @@ def turns(data: dict[str, Any], offset: float) -> list[dict[str, Any]]:
 
 
 def reconcile(per: list[list[dict[str, Any]]], at: list[float]) -> tuple[list[dict[str, Any]], int, list[list[dict[str, Any]]]]:
-    """Each window's turns (seconds from the recording's start, the window's own letters; the windows start at `at`) as
-    one list in the recording's letters, how many letters after the recording's first voices got a new letter, matched by
-    none, and each window's turns in the recording's letters. Window 1's letters are the recording's. A later window's
-    letters are matched to the ones they share the most speaking time with inside its overlap with the window before,
-    both clipped to it, the pairs taken by that time, most first, one to one; a letter left over gets the next letter
-    unused. A turn inside an overlap is kept from the earlier window only."""
+    """Each window's turns (the window's own letters; the windows start at `at`) as one list in the recording's letters, how many got a new letter,
+    matched by none, and each window's turns in the recording's letters. A later window's letters are matched to the ones they share the most
+    speaking time with inside its overlap with the window before, one to one. A turn inside an overlap is kept from the earlier window only."""
     out, prev = list(per[0] if per else []), per[0] if per else []
     used, new, each = {t["speaker"] for t in out}, 0, per[:1]
     for i in range(1, len(per)):
@@ -315,10 +293,9 @@ def speaker(s: dict[str, Any], heard: list[dict[str, Any]]) -> str | None:
 
 
 def clip(said: list[dict[str, Any]], near: float) -> list[tuple[float, float]]:
-    """A voice's dense speech near `near` as (start, end) pieces in time order, about CLIP seconds in at most PIECES, the
-    same stretch never twice: its turns of DENSE seconds, nearest first, each from its start and at most PIECE long; then a
-    longer turn's first PIECE seconds; then turns of SHORT seconds or more, padded PAD each side. A piece cut from the middle
-    of a long turn holds its pauses, and a short one alone Muse often does not hear."""
+    """A voice's dense speech near `near` as (start, end) pieces in time order, about CLIP seconds in at most PIECES, the same stretch
+    never twice: its turns of DENSE seconds, nearest first; then a longer turn's first PIECE seconds; then turns of SHORT seconds or
+    more, padded. A piece cut from the middle of a long turn holds its pauses, and a short one alone Muse often does not hear."""
     def rank(t: dict[str, Any]) -> tuple[int, float]:
         n = t["end"] - t["start"]
         return 0 if DENSE[0] <= n <= DENSE[1] else 1 if n > DENSE[1] else 2, abs((t["start"] + t["end"]) / 2 - near)
@@ -334,11 +311,9 @@ def clip(said: list[dict[str, Any]], near: float) -> list[tuple[float, float]]:
 
 
 def breaks(heard: list[dict[str, Any]], each: list[list[dict[str, Any]]], at: list[float]) -> list[tuple[Voices, Voices]]:
-    """Where a voice may have come back under a new letter, as (the voices before, the letters minted there): a window,
-    past the first one that heard any voice, with letters that matched nothing. The voices before are the ones the BACK
-    windows before it heard and any earlier one with FAR seconds of speech, clipped nearest its start from what the
-    windows before it heard; a minted letter is clipped from it on, nearest the end of the minute it shares with the
-    window before. A clip under LEAST seconds is left out, and a break left with none on a side is not bridged."""
+    """Where a voice may have come back under a new letter, as (the voices before, the letters minted there): a window with letters that matched
+    nothing. The voices before are the ones the BACK windows before it heard and any earlier one with FAR seconds of speech, clipped nearest its
+    start; a minted letter is clipped from it on. A clip under LEAST seconds is left out, and a break left with none on a side is not bridged."""
     def of(x: str, windows: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
         return [t for w in windows for t in w if t["speaker"] == x]
     talk, seen, out = Counter[str](), set[str](), []
@@ -357,10 +332,9 @@ def breaks(heard: list[dict[str, Any]], each: list[list[dict[str, Any]]], at: li
 
 
 def splice(voices: Voices, wavs: list[Path], at: list[float], into: Path) -> tuple[list[tuple[str, float, float]], float]:
-    """The voices' clips as one WAV as the windows are (mono, 16 kHz, 16-bit), each piece read from the window it starts
-    in, which holds it (a piece is under a minute long), SPACE[0] seconds of silence after each piece and SPACE[1] more
-    after each voice; a piece past the end of the audio is filled with silence. Returns each voice's (letter, start, end)
-    in it, and its seconds."""
+    """The voices' clips as one WAV as the windows are (mono, 16 kHz, 16-bit), each piece read from the window it starts in,
+    SPACE[0] seconds of silence after each piece and SPACE[1] more after each voice; a piece past the end of the audio is filled
+    with silence. Returns each voice's (letter, start, end) in it, and its seconds."""
     def size(seconds: float) -> int:               # bytes of that audio
         return 2 * round(seconds * 16000)
     pcm, spans = bytearray(), []
@@ -395,11 +369,9 @@ def usable(got: dict[str, str | None] | None, apart: list[set[str]]) -> TypeGuar
 
 def join(found: list[tuple[Voices, Voices]], tries: list[list[dict[str, str | None] | None]],
          apart: list[set[str]]) -> tuple[dict[str, str], list[str]]:
-    """{letter: the earliest letter of the group it joins} for each minted letter that two used splices of its break
-    (`tries`, each break's splices' letters) each put with voices of exactly one group, the same group in both, unless a
-    window heard it apart from a letter of that group; and the letters left unsure. One that two heard with no earlier
-    voice is a new voice, in neither. The breaks are taken in window order, so a join made at an earlier one counts at a
-    later one."""
+    """{letter: the earliest letter of the group it joins} for each minted letter that two used splices of its break (`tries`) each put with
+    voices of exactly one group, the same in both, unless a window heard it `apart` from a letter of that group; and the letters left unsure.
+    One that two heard with no earlier voice is a new voice, in neither. A join made at an earlier break counts at a later one."""
     root, unsure = dict[str, str](), list[str]()
     for (before, after), got in zip(found, tries):
         used = [g for g in got if usable(g, apart)]
@@ -419,11 +391,9 @@ def join(found: list[tuple[Voices, Voices]], tries: list[list[dict[str, str | No
 
 def bridge(heard: list[dict[str, Any]], each: list[list[dict[str, Any]]], at: list[float], wavs: list[Path], into: Path, secret: str,
            book: Book) -> tuple[dict[str, str], list[str]]:
-    """A voice's letters joined across a silence: each break's voices (breaks) spliced in two orders, the voices before
-    then the minted letters and the reverse, all sent to Muse at once; where those two leave a letter unsure and one of
-    them is used, a third order is sent once, with the voices before reversed (with one voice before, the same order again).
-    Returns join's joins and the letters left unsure. Each request answered is one spend row at Muse's price for its
-    seconds; a splice that cannot be cut, or a request that fails or runs long, joins nothing and is never an error."""
+    """A voice's letters joined across a silence: each break's voices (breaks) spliced in two orders, all sent to Muse at once; where
+    those two leave a letter unsure a third order is sent once. Returns join's joins and the letters left unsure. Each request answered
+    is one spend row; a splice that cannot be cut, or a request that fails, joins nothing and is never an error."""
     found, sent = breaks(heard, each, at), list[Path]()
     apart = [{x for x in {t["speaker"] for t in w} if sum(t["end"] - t["start"] for t in w if t["speaker"] == x) >= APART} for w in each]
 
@@ -480,9 +450,8 @@ def notes(data: dict[str, Any]) -> list[Any]:
 
 def mark(lines: list[dict[str, Any]], said: list[Any]) -> int:
     """Each note on the line its number names (1 is the first of `lines`) as `tone`: its words on one line, cut to TONE_CHARS,
-    then the words it says were stressed (a `stress` that is not a list is none). A note is left out when no line has its
-    number, it says nothing, or a word it stresses or quotes (QUOTED: double or single, straight or curly, one never closed
-    running to the end, read before the cut) is not in the line's words, since a read never says words of its own. Returns the count left out."""
+    then the words it says were stressed. Returns the count left out: no line has its number, it says nothing, or a word it
+    stresses or quotes is not in the line's words."""
     out = 0
     for x in said:
         n = x.get("n") if isinstance(x, dict) else None
@@ -493,7 +462,7 @@ def mark(lines: list[dict[str, Any]], said: list[Any]) -> int:
         say = " ".join(str(x.get("tone") or "").split())
         stress = [s for y in (x.get("stress") if isinstance(x.get("stress"), list) else []) if isinstance(y, str) and tokens(s := " ".join(y.split()))]
         quoted, say = ["".join(q) for q in QUOTED.findall(say)], say[:TONE_CHARS].strip(" ;,.")
-        if not (say or stress) or any(not {k for _, k in tokens(w)} <= have for w in stress + quoted):
+        if not (say or stress) or any(not {k for _, k in tokens(w)} <= have for w in stress + quoted):  # a read never says words of its own
             out += 1
             continue
         lines[n - 1]["tone"] = "; ".join(p for p in (say, words.TONE_STRESS.format(words=", ".join(stress)) if stress else "") if p)
@@ -501,10 +470,9 @@ def mark(lines: list[dict[str, Any]], said: list[Any]) -> int:
 
 
 def tone(parts: list[Path], per: list[list[dict[str, Any]]], secret: str, book: Book) -> tuple[int, list[int], str]:
-    """Each chunk's lines (`per`, the recording's times) read by Gemini for how they were said, in parallel, a chunk with no
-    line never sent, and its notes put on its lines (mark). Returns how many notes were left out, the chunks whose read
-    failed (from 1) and the first one's error. Each answer is one spend row for the tokens it says it used, else at its
-    estimate."""
+    """Each chunk's lines (`per`, the recording's times) read by Gemini for how they were said, in parallel, and its notes put on
+    its lines (mark). Returns how many notes were left out, the chunks whose read failed (from 1) and the first one's error. Each
+    answer is one spend row for the tokens it says it used, else at its estimate."""
     def one(i: int) -> list[Any] | Failed | None:
         if not per[i]:
             return None
@@ -542,19 +510,11 @@ def line(s: dict[str, Any]) -> str:
 def run(audio: Path, openai_key: Path, groq_key: Path, book: Book, owner_yes: bool = False, meta_key: Path | None = None,
         gemini_key: Path | None = None, *, scratch: Path | None = None, into: nolink.Folder | None = None,
         figures: bool = True) -> dict[str, Any]:
-    """The tool's whole call, blocking (the daemon runs it off the loop): {"ok": False, "error"} on any stop, else the
-    transcript's file, text and counts. Pass 2 runs when the Groq key is there; a chunk it failed on stays unchecked.
-    The speakers run when the Meta key is there; a window that failed leaves every line unlabelled, so no window starts
-    after it, and the file says why. A voice given a new letter after a silence is joined back to its earlier one where
-    Muse says so (bridge); a bridge that fails joins nothing. The tone runs when the Gemini key is there, beside the
-    speakers' last steps; a chunk it failed on has no notes, and the file's tone line says why, as it does with no key.
-    Its scratch (the chunks and the windows ffmpeg cuts) is a folder of its own made 0700 in `scratch`, the room's own
-    folder, which no shell of the room writes (the system's temp folder when none is given), never the audio's folder. The
-    audio's folder is held for the whole run (`into`, the daemon's, held from the room's own folder; else opened by its path
-    at the start): the audio opened O_NOFOLLOW through it once and ffmpeg given that open file, never its name, and the
-    transcript made new in it through its fd (nolink), so a swap of the folder meanwhile takes nothing out of it. `figures`
-    false (a room with people, config.owner_alone): the gate's refusal names no amount (OVER_GATE_PEOPLE)."""
+    """The tool's whole call, blocking: {"ok": False, "error"} on any stop, else the transcript's file, text and counts. Pass 2, the speakers
+    and the tone run where their key is there; a chunk or a window that failed goes without, and the file says why. The audio's folder is held
+    for the whole run (`into`). `scratch`: the room's own folder. `figures` false (a room with people): the gate's refusal names no amount."""
     try:
+        # read and written through its descriptor, never by its name again: a swap of the folder meanwhile takes nothing out of it
         folder = into or nolink.Folder(audio.parent, make=False)
     except OSError as e:
         return {"ok": False, "error": str(e)}

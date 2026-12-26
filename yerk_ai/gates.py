@@ -1,44 +1,14 @@
-"""The gates: rules in code that check each tool call a room or a worker makes before it runs, and hold, rewrite or refuse the
-risky ones. Code decides, so they block (DESIGN 8; decisions 8 and 18). A judge-model gate never blocks until it has proven
-itself in shadow (100 cases, under 1 in 10 false alarms, a known-good control passing).
+"""The gates: rules in code that check each tool call a room or a worker makes before it runs, and hold, rewrite or refuse the risky ones. A
+judge-model gate never blocks until it has proven itself in shadow. First answer wins, shell text read as what would really run (runs, unwrap):
 
-PreToolUse, first answer wins, shell text parsed quote-aware before any pattern runs (a `rm` in
-quotes, in a heredoc body or as a word in a string is not a delete; lifted/shellguard.py):
-- hardline: a command that never runs (a delete of the root, home or a system folder, mkfs, dd onto
-  a disk, a fork bomb, a shutdown; lifted/hardline.py) is denied and no approval releases it;
-- trash: a plain `rm` or `unlink` of named paths is rewritten to the trash command with the same
-  paths and runs; the room is not told. A room's (and its own `trash`) is a move into its work folder's
-  own trash instead (moved), and any delete it reads that reaches that trash is denied (KEPT). A delete in any other
-  shape is denied with the trash line for the model, and one outside the work folder with the way an owner room has
-  (the delete tool); an owner room whose list drops delete-outside moves a plain one out there into the same trash, what
-  deletes.why names (Yerk AI's own, the home, a mounted disk) still denied, and what stands on the workers' disk, which that
-  trash is not on (Yerkd.trash_refusal);
-  a trash command that then fails is told to the room in one line;
-- restart: a write to a file yerkd reads at start (yerkd.toml, rooms.toml, accounts.toml) or a
-  restart of yerkd is refused while the memory index rebuilds or a human turn is running, with one
-  plain line to the room;
-- people files: a write into a room with people's own files (its state folder, its layer, else the persona, rulebook and voice
-  files it names, people_hit) by another room with people is refused, and by an owner room's worker; from an owner room it is held
-  as an approval rule of its own (people-files), off in a room whose list drops it, its workers too; reading is free;
-- one reading: the hardline, approval and restart rules read a shell command as the delete rules do, as what would really run
-  (runs, unwrap), so a held command is held behind a wrapper, in a nested shell or by its full path too;
-- approval: an action named external (a send to another room, a job booked in another room or a worker started for
-  another room, an owner room's line to the machine room excepted, a note in another of the other assistant's channels, a public post, a login, money, a
-  message out through another tool, a text or an email in the owner's name, a delete for good outside the work folder, a write into the
-  files of a room with people, or a rule in yerkd.toml
-  [gates.external]; a script job's line too, read as it is booked: as_shell) is held, one plain
-  line to the room, until an approver says the word in the room's running turn; then that same call
-  (its normalised text, and a shell command's working folder) runs once, and any other call is held again. A job an
-  owner room books in a room the owner gave it their standing word for (`schedule`'s `standing`) is not held (STANDING).
-  In an owner room a plain go-ahead ("send it", "yes send", "go", is_go) is the word for its one held call under a [gates]
-  go_ahead rule (an email, by default), from a new message the room hears next after that call was shown (Ledger.go_ahead).
-  The word takes a hold shown inside approve_minutes, or, under a [gates] late_word rule (an email, by default; [] for none),
-  one shown however long ago when it is the next thing the room hears after it (Ledger.unanswered), a go-ahead only with nothing
-  else posted there since (Ledger.posted_since): "do it" may answer that. A word too late for the
-  room's last hold is told to its session (words.WORD_LATE), and a call held a second time past the window says so on its
-  card and in its reason (words.HELD_LATE, Ledger.shown_late), a go-ahead that came too late and was told nothing included.
-Every hold, release, standing pass, refusal and rewrite is a row in the ledger's `gates` table.
-"""
+- hardline: a command that never runs (a delete of the root, mkfs, a fork bomb, a shutdown; lifted/hardline.py): denied, and no approval releases it.
+- trash: a plain delete of named paths is rewritten to a move into a trash (moved); one in any other shape is denied with the trash line, and so
+  is one of what stands on the workers' disk, which that trash is not on (Yerkd.trash_refusal).
+- restart: a write to a file yerkd reads at its start, or a restart of it, is refused while the memory index rebuilds or a person's turn runs.
+- people files: a write into a room with people's own files (people_hit), refused to another such room, held as an approval from an owner room.
+- approval: an action named external (EXTERNAL, yerkd.toml [gates.external]) is held, its exact call shown to the room, until an approver says the
+  word in the room's running turn; then that same call runs once (Ledger.approve, and go_ahead for a plain "send it").
+Every hold, release, refusal and rewrite is a row in the ledger's `gates` table."""
 from __future__ import annotations
 
 import contextlib
@@ -160,10 +130,9 @@ class Settings:
 
 
 def settings(conf: dict[str, Any] | None) -> Settings:
-    """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), [gates.external.NAME] tool, command, action
-    and what, retired_marks (none by default; each without its emoji variation selector, so either way of writing a mark
-    matches), go_ahead and late_word (rule names). `external` holds every rule: what a room does without is its own (room_external), and
-    the old `off` is read no more, so every rule it names holds (words.GATES_OFF_OLD says so at the start and in the doctor)."""
+    """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), [gates.external.NAME] tool, command, action and what, retired_marks
+    (each without its emoji variation selector, so either way of writing a mark matches), go_ahead and late_word (rule names). `external` holds every
+    rule: what a room does without is its own (room_external). The old `off` is read no more, so every rule it names holds."""
     c = dict(conf or {})
     if not isinstance(marks := c.get("retired_marks", []), list) or not all(isinstance(m, str) for m in marks):
         raise SystemExit('yerkd.toml: [gates] retired_marks must be a list of marks, like retired_marks = ["☐", "🟦"]')
@@ -179,11 +148,9 @@ def settings(conf: dict[str, Any] | None) -> Settings:
 
 
 def room_external(external: dict[str, dict[str, str]], conf: dict[str, Any]) -> dict[str, dict[str, str]]:
-    """One room's approval rules, cut from the install's whole list (`external`: EXTERNAL and yerkd.toml's own
-    [gates.external.NAME] rules) by its rooms.toml table (`conf`, [defaults] inherited). A room with people (privacy not owner)
-    keeps every rule, `external` itself, whatever `conf` holds. An owner room does without the built-in rules its gates_off names
-    (its own or [defaults]'; none without the key): a named rule for another room ("other": a send, a job, a worker) is kept as
-    "people", still held toward a room with people or one it cannot name (external_hit); an install's own rule is never dropped."""
+    """One room's approval rules, cut from the install's whole list (`external`) by its rooms.toml table (`conf`, [defaults] inherited). A room with
+    people keeps every rule, whatever `conf` holds. An owner room does without the built-in rules its gates_off names: a named rule for another room
+    ("other") is kept as "people", still held toward a room with people or one it cannot name; an install's own rule is never dropped."""
     if str(conf.get("privacy", "owner")) != "owner":
         return external
     off = set(conf.get("gates_off", ()))
@@ -244,11 +211,9 @@ def shell(command: str) -> list[tuple[str, list[str], str]]:
 
 
 def runs(command: str) -> list[str]:
-    """Every simple command the text would really run, one line each, read as the delete rules read it (unwrap): wrappers
-    peeled, the strings a nested shell, eval, $(...) and backquotes run read again, a command behind xargs with the words
-    written after it, and the program by its name alone (`/usr/bin/git` is `git`). So one reading serves every gate, and a
-    held command is held behind `timeout`, in `bash -c`, after `then` or by its full path. [] when the text cannot be read
-    for certain: check_shell has refused that command already."""
+    """Every simple command the text would really run, one line each, read as the delete rules read it (unwrap): wrappers peeled, the strings
+    a nested shell, eval, $(...) and backquotes run read again, and the program by its name alone (`/usr/bin/git` is `git`), so a held command
+    is held in any of those shapes. [] when the text cannot be read for certain: check_shell has refused that command already."""
     return [shlex.join([os.path.basename(argv[0]), *argv[1:]]) for argv in unwrap.unwrap(command, whole=True) or [] if argv]
 
 
@@ -365,14 +330,9 @@ def named_at(path: str, cwd: str) -> str:
 
 
 def moved(paths: list[str], cwd: str, root: str, outside: bool = False) -> tuple[str, str]:
-    """A room's plain delete as Yerk's own trash: (the command, "") that moves each path, the name itself and never what a
-    link names, to its place under <root>/.trash/<day>/<time>-<id>/, with mkdir and mv alone, so it runs in every room's
-    shell and sandbox and never touches the owner's Trash, which a room's sandbox mounts read-only (trash-cli's `trash` then
-    retries its .trashinfo without end and never returns); a path inside one moved goes with it, and none left is `true`.
-    With `outside` (an owner room's, its paths asked of deletes.why first: check_shell) a path out of the work folder goes
-    there too, to outside/ and its whole path. ("", why) for the work folder itself, a path out of it on the way without
-    `outside`, one already in the trash, and a .trash that is not a real folder. The nightly sweep empties a day's folder
-    after the trash's days (retention)."""
+    """A room's plain delete as Yerk's own trash: (the command, "") that moves each path to its place under <root>/.trash/<day>/<time>-<id>/, with
+    mkdir and mv alone, so it runs in every room's shell and sandbox; none left is `true`. With `outside` (an owner room's) a path out of the work
+    folder goes there too. ("", why) for one that cannot be moved. The nightly sweep empties a day's folder after the trash's days."""
     top = os.path.realpath(root)
     trash = os.path.join(top, BIN)
     for d in (trash, day := os.path.join(trash, time.strftime("%Y-%m-%d"))):    # a link here would lead the move out
@@ -393,6 +353,7 @@ def moved(paths: list[str], cwd: str, root: str, outside: bool = False) -> tuple
     to = [os.path.join(at, os.path.relpath(q, top) if q.startswith(top + os.sep) else os.path.join("outside", q.lstrip("/"))) for q in srcs]
     if any(a == b or a.startswith(b + os.sep) for k, a in enumerate(to) for b in (*to[:k], *to[k + 1:])):   # the work folder's own outside/ beside one
         return "", "Refused: two of these would land on one place in the trash. Delete them in two commands."
+    # never the owner's Trash: a room's sandbox mounts it read-only, and trash-cli's `trash` then retries without end
     return " && ".join([shlex.join(["mkdir", "-p", "--", *sorted({os.path.dirname(t) for t in to})]),
                         *(shlex.join(["mv", "-T", "--", q, t]) for q, t in zip(srcs, to))]), ""
 
@@ -402,12 +363,9 @@ def plain_path(word: str) -> str:
 
 
 def shown(command: str, cwd: str, names: Iterable[str], lost: str = "") -> tuple[list[tuple[str, list[str], list[str]]], list[str], list[str]]:
-    """One shell line as the three readers of a write (restart_hit, own_gate_hit, people_hit) read it: (each command it would really
-    run (unwrap; a loop's once for each time round), as its program's name, its words and those as typed; each redirect's target, a
-    nested shell's too, one inside an interpreter's code only by a whole path or a guarded name, since any other word after a `>` there
-    is a comparison; each folder it may stand in: `cwd`, where each cd goes, and `lost` once one goes where the text does not say).
-    A word is as the shell writes it out: `{a,b}`, a variable the line itself sets or loops over, find's `{}`, and beside a pattern
-    each of `names`, the files a reader guards, that the disk holds there now."""
+    """One shell line as the three readers of a write (restart_hit, own_gate_hit, people_hit) read it: (each command it would really run, as its
+    program's name, its words and those as typed; each redirect's target; each folder it may stand in: `cwd`, where each cd goes, and `lost` once one
+    goes where the text does not say). A word is as the shell writes it out, a pattern with each of `names`, the files a reader guards, there now."""
     loops = {m[1]: re.sub("[\"']", "", m[2]).split() or [""] for m in _LOOPS.finditer(command)}
     vals = {m[1]: [m[3]] for m in _SETS.finditer(command)} | loops
     at, cmds = [cwd], list[tuple[str, list[str], list[str]]]()
@@ -449,11 +407,9 @@ def shown(command: str, cwd: str, names: Iterable[str], lost: str = "") -> tuple
 
 
 def landed(name: str, args: list[str], typed: list[str], at: list[str], mine: Callable[[str], str], names: Iterable[str], home: str = "") -> str:
-    """What a cp, install, rsync, ln or mv writes of the files one reader guards (`mine`: what it says of a path, "" for one it does
-    not guard; `names`, their own names): its target, read from each folder of `at`; each source by its name in that folder; and
-    what a source that is a folder holds of them. The target is the folder an option names, else the last word, and the one before
-    it too where an option between may own the last (`mv a DIR -S .bak`); of one word alone (ln), where it stands. An mv of the
-    folder those files are in moves them. A copy's last word as `typed` is read from that folder, `home`, too, wherever it stands."""
+    """What a cp, install, rsync, ln or mv writes of the files one reader guards (`mine`: what it says of a path, "" for one it does not guard;
+    `names`, their own names): its target (the folder an option names, else the last word), read from each folder of `at`; each source by its name
+    in that folder; and what a source that is a folder holds of them. An mv of the folder those files are in (`home`) moves them."""
     folder = folder_named(args) if name != "rsync" else ""
     words = left = [i for i, a in enumerate(args) if not a.startswith("-") and a != folder]
     ends = [(folder, words)] if folder else []
@@ -536,14 +492,9 @@ DAY = re.compile(r"(\d{4})-(\d\d)-(\d\d)|\b(" + "|".join(f"{m[:3]}(?:{m[3:]})?" 
 
 
 def clock_minutes(text: str, now: datetime, shell: bool = False) -> list[int]:
-    """Each clock time `text` writes for now's day, in order, as its minutes after now's minute (0 to 1439: one the clock has
-    passed comes round, so 0:05 at 23:59 is 6). A time is H:MM or HH:MM, with :SS, with AM or PM (a.m., p.m.), or H AM alone,
-    beside no letter, digit, `:`, `.`, `/`, `-` or `+` (11.28 is a version, 1:2:3:4 a ratio, +05:30 a zone's offset); an hour
-    1 to 11 with no AM or PM is
-    the nearer of h and h+12 to now. Left out: a link, an inline code span (a shell's backticks run a command), a shell
-    line's words after `date `, a length of time (0:12:30, or within 15 characters after took, for, in ...), a time another
-    zone than the room's follows, and one with another day's date beside it (25 characters before or 15 after, on its line;
-    today's is read). One pass blanks what is left out and one finds the times; each time's neighbours are a few characters."""
+    """Each clock time `text` writes for now's day, in order, as its minutes after now's minute (0 to 1439: one the clock has passed comes
+    round). A time is H:MM or HH:MM, with :SS, with AM or PM, or H AM alone; an hour with no AM or PM is the nearer of h and h+12 to now. Left
+    out: a link, a code span, a shell line's words after `date `, a length of time, one another zone or another day's date stands beside."""
     t = (NOT_SHELL if shell else NOT_TEXT).sub(lambda m: " " * len(m[0]), text)
     nowm, off, today = now.hour * 60 + now.minute, now.strftime("%z"), (now.year, now.month, now.day)
     own = {now.strftime("%Z").lower(), off, off[:3] + ":" + off[3:]}         # the room's own zone: its letters, its offset
@@ -564,13 +515,11 @@ def clock_minutes(text: str, now: datetime, shell: bool = False) -> list[int]:
 
 
 def ahead(tool: str, ti: dict[str, Any], now: datetime) -> list[int]:
-    """The minutes after now's minute of each clock time this call writes more than AHEAD_GRACE and at most AHEAD_MOST after
-    it, in order, [] for none: the clock note's check (daemon.pre_tool), never a refusal. A room's `[clock]` line is read once,
-    as its message came, and a turn runs on past it: a time set down then as passed was guessed. Only what the call writes
-    is read: a command (Monitor and PowerShell come as Bash), a Write's content, an Edit's new text less a time its old text
-    holds too, never a code file's (its times are literals), the memory tool's line and a job's text (their `due`, `until`
-    and `when` are plans by nature). `now`: the time in the room's own zone."""
+    """The minutes after now's minute of each clock time this call writes more than AHEAD_GRACE and at most AHEAD_MOST after it,
+    [] for none: the clock note's check (daemon.pre_tool), never a refusal. A turn runs on past the `[clock]` line its message
+    came with, so a time set down then as passed was guessed. `now`: the time in the room's own zone."""
     key = AHEAD_READS.get(tool)
+    # only what the call writes, never a code file's: its times are literals
     if not key or tool in ("Write", "Edit") and str(ti.get("file_path") or "").lower().endswith(CODE_FILES):
         return []
     kept = set(clock_minutes(str(ti.get("old_string") or ""), now)) if tool == "Edit" else set()
@@ -578,14 +527,9 @@ def ahead(tool: str, ti: dict[str, Any], now: datetime) -> list[int]:
 
 
 def own_gate_hit(tool: str, ti: dict[str, Any], folder: Path, cwd: str) -> str | None:
-    """Would this call of a worker's write one of its own gate files (GATE_FILES in its folder)? -> the file's name, else None.
-    The worker gate reads worker.json on every call, so a worker that rewrote it would set its own rules. A file tool by its
-    path; a shell command with a write to the file evident in its text (shown): a redirect into it, a program that changes what
-    it names (WRITERS, sed -i, perl -i) with the file among its words, a copy, a move or a link that lands on it (landed), or
-    code given to an interpreter that names the file and writes (WRITES_IN_CODE). Reading it is free by any program, and so is
-    naming it: `echo "--- worker.json ---"; cat worker.json` is a worker's commonest first command, and of 17,017 real worker
-    commands the 31 that named a gate file were all reads (2026-11-10). The unit binds the same files read-only
-    (workers.Systemd.sandbox): that is the wall, this its plain line, so a write this text does not show is refused there."""
+    """Would this call of a worker's write one of its own gate files (GATE_FILES in its folder)? -> the file's name, else None. The worker gate
+    reads worker.json on every call, so a worker that rewrote it would set its own rules. A shell command counts when a write to the file is evident
+    in its text (shown, landed); reading or naming it is free. The unit binds the same files read-only: that is the wall, this its plain line."""
     mine, at = {str(p) for f in GATE_FILES for p in (folder / f, (folder / f).resolve())}, [cwd]
 
     def gate_file(word: str) -> str:
@@ -610,11 +554,9 @@ def own_gate_hit(tool: str, ti: dict[str, Any], folder: Path, cwd: str) -> str |
 
 
 def people_hit(tool: str, ti: dict[str, Any], protected: dict[str, list[str]], cwd: str, own: Iterable[str] = ()) -> str | None:
-    """Would this call write a room with people's own files (`protected`: each such room's paths by its name, Yerkd.people_paths),
-    which only Yerk's own tools change? -> that room's name, else None. Read as own_gate_hit reads a worker's gate file (shown,
-    landed). A word is theirs when it is one of the paths or lies under one, as written or where its links lead; a relative one
-    is read from each folder the command may stand in. One of `own`, the calling room's, is never a hit. Reading any of it is
-    free by any program."""
+    """Would this call write a room with people's own files (`protected`: each such room's paths by its name), which only Yerk's own tools
+    change? -> that room's name, else None. Read as own_gate_hit reads a worker's gate file. A word is theirs when it is one of the paths or
+    lies under one, as written or where its links lead. One of `own`, the calling room's, is never a hit. Reading any of it is free."""
     def forms(path: str) -> tuple[str, str]:
         return os.path.normpath(path), os.path.realpath(path)
     theirs = [(room, q) for room, paths in protected.items() for p in paths for q in forms(p)]
@@ -683,13 +625,10 @@ def as_shell(tool: str, ti: dict[str, Any]) -> tuple[str, dict[str, Any]]:
 
 def external_hit(tool: str, ti: dict[str, Any], room: str, s: Settings,
                  rooms: dict[str, dict[str, Any]] | None = None, theirs: str = "") -> tuple[str, str, str] | None:
-    """(rule, what in plain words, the call in one line) for an action named external, else None. With `rooms`
-    (rooms.toml's) a send names a room by its channel too (room_named); without, by its name only. A rule for another
-    room ("other") holds a call that names any room but its own; one an owner room dropped ("people", room_external) holds
-    it toward a room with people or a room it cannot name, and passes another owner room. `theirs`: the room with people whose
-    own files the call writes (people_hit), held as people-files when no other rule holds the call: a mail names itself first.
-    A script job's line (as_shell) is read by the shell's rules before any rule on the booking itself, so the owner's standing word
-    on jobs booked in another room covers no mail, text or payment in one."""
+    """(rule, what in plain words, the call in one line) for an action named external, else None. With `rooms` a send names a room by its channel too. A
+    rule for another room ("other") holds a call that names any room but its own; one an owner room dropped ("people") holds it toward a room with
+    people or one it cannot name. `theirs`: the room with people whose own files the call writes, held as people-files when no other rule holds it."""
+    # read by the shell's rules first: the standing word on jobs booked in another room covers no mail, text or payment in one
     if (line := as_shell(tool, ti))[0] != tool and (timed := external_hit(*line, room, s, rooms, theirs)):
         return timed[0], f"{timed[1]}, on a timer", timed[2]
     parts = shell(str(ti.get("command") or "")) if tool == "Bash" else []
@@ -756,13 +695,9 @@ SHOW = 1500        # the most of a held call's exact text one message shows; lon
 
 def held(what: str, call: str, word: str, exact: str = "", go: bool = False, cut: float | None = None,
          late: str = "") -> tuple[str, str]:
-    """(for the model, for the room). The room sees the exact text the word would release, the call as
-    the approval matches it (call_key), so nobody is asked for a yes on words they have not read: inline
-    when it fits one message, else a line saying the file below holds it. A room with people is shown the
-    call's content in plain words instead (plain); the exact call stays in the ledger. `go`: a go-ahead may release it. `cut`: when
-    this same call was let through before a restart cut it, said first in both, since it may have gone through already. `late`:
-    the line of a call shown before, never released and past the window (words.HELD_LATE), said first in both as well, so a
-    second hold of it is never one with no reason."""
+    """(for the model, for the room). The room sees the exact text the word would release, the call as the approval matches it (call_key), so nobody
+    is asked for a yes on words they have not read: inline when it fits one message, else as a file; a room with people sees its content in plain
+    words. `go`: a go-ahead may release it. `cut`: a restart cut this same call. `late`: one shown before, past the window."""
     first = [x for x in (words.HELD_AGAIN.format(time=words.day_clock(cut)) if cut is not None else "", late) if x]
     line = f"{words.WORKING} {''.join(x + chr(10) for x in first)}{words.HELD.format(what=what, word=word)}"
     if exact:
@@ -797,13 +732,9 @@ def is_go(prompt: str, sender: str, s: Settings) -> bool:
 
 
 def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) -> dict[str, Any]:
-    """A worker's PreToolUse (workers.py writes the hook): the room's gates on what it would run, with
-    deletes held to the worker's own folder. One that stands on the workers' disk (its spec's `ground`; `folder` is its record,
-    where its gate files are) has them held to its ground, and a plain one moved into the ground's own .trash as a room's is
-    (moved): it stays on that disk, never in the owner's Trash, and returns with the disk full. A worker has nobody to say the
-    word, so an external action, a write to Yerk AI's config or a restart of it is refused, never held; so is a write to its own gate files (own_gate_hit)
-    or into a room with people's own files (people_hit, an owner room's worker's, unless its room's list drops people-files), an MCP tool it was not given (given) and an
-    add-on call that carries the owner's word, `confirmed` (need 83)."""
+    """A worker's PreToolUse (workers.py writes the hook): the room's gates on what it would run, with deletes held to the worker's own folder or
+    its ground. A worker has nobody to say the word, so what a room's gate holds is refused here: an external action, a write to Yerk AI's config,
+    its own gate files or a room with people's files, a tool it was not given and a call that carries the owner's word (`confirmed`)."""
     g = dict(spec.get("gate") or {})
     s = Settings(trash=tuple(g.get("trash") or find_trash()),
                  external={str(k): dict(v) for k, v in dict(g.get("external") or EXTERNAL).items()})
@@ -820,6 +751,7 @@ def worker_check(payload: dict[str, Any], folder: Path, spec: dict[str, Any]) ->
         v = Verdict("worker", "deny", f"Refused: {seen} holds this worker's login or its processes' environment, and a worker "
                                       "from a room with people never reads it. Go on with the brief without it.")
     if v is None and tool == "Bash":
+        # on the workers' disk a plain delete goes to its ground's own .trash, never the owner's: it stays on that disk
         v = check_shell(str(ti.get("command") or ""), cwd, s, root=stands, work_trash=bool(spec.get("ground")))
         if v and v.new_input is not None:
             v.new_input = {**ti, **v.new_input}

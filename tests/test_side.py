@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 import pytest
+from helpers import Driven
 from test_discord import Client, OWNER, ROOM_CH
 from test_slash import PERSON, STRANGER, It
 
@@ -272,7 +273,7 @@ def test_t3b_a_message_that_comes_while_the_asleep_room_starts_runs_right_after(
 
 def process(tmp_path) -> RoomProcess:
     spec = RoomSpec(room="r1", model="m", cwd=tmp_path, tools=["Read"])
-    return RoomProcess(spec, Account("one", tmp_path / "cfg"), tmp_path, ledger=Ledger(tmp_path / "l.sqlite"),
+    return Driven(spec, Account("one", tmp_path / "cfg"), tmp_path, ledger=Ledger(tmp_path / "l.sqlite"),
                        failures=FailureTable.load(table("failures.toml")))
 
 

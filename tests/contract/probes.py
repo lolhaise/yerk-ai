@@ -64,9 +64,9 @@ def summary(turn: Turn) -> dict[str, Any]:
 def hello(a: argparse.Namespace) -> dict[str, Any]:
     env = Env(a)
     spec = RoomSpec(room="probe-hello", model=env.model, cwd=scratch(env, "hello"))
-    with env.room(spec, from_dir(a.config_dir), "hello.jsonl") as rp:
+    with contextlib.closing(env.room(spec, from_dir(a.config_dir), "hello.jsonl")) as rp:
         sid = rp.start(fresh=True)
-        turn = rp.ask(HELLO, timeout=180)
+        turn = rp.read_turn(rp.send(HELLO), timeout=180)
     return {"ok": turn.outcome == "ok", "session_id": sid, **summary(turn), "ledger_row": env.ledger.rows(1)[0]}
 
 
@@ -109,7 +109,7 @@ def fold(a: argparse.Namespace) -> dict[str, Any]:
         name = f"fold-{i + 1}.jsonl"
         spec = RoomSpec(room=f"probe-fold-{i + 1}", model=env.model, cwd=scratch(env, "fold"),
                         tools=["Bash"], allow=["Bash(sleep *)"], settings=a.fold_settings or {})
-        with env.room(spec, from_dir(a.config_dir), name) as rp:
+        with contextlib.closing(env.room(spec, from_dir(a.config_dir), name)) as rp:
             rp.start(fresh=True)
             t1 = rp.send(FOLD_1)
             time.sleep(a.delay)
@@ -134,12 +134,12 @@ def fold(a: argparse.Namespace) -> dict[str, Any]:
 
 
 def ask_word(env: Env, spec: RoomSpec, account: Account, resume: str, variant: str, word: str) -> dict[str, Any]:
-    with env.room(spec, account, f"resume-{variant}.jsonl") as rp:
+    with contextlib.closing(env.room(spec, account, f"resume-{variant}.jsonl")) as rp:
         try:
             rp.start(resume=resume)
         except SessionBusy:
             return {"variant": variant, "ok": False, "note": "session busy"}
-        turn = rp.ask("What was the code word I gave you? Reply with it only.", timeout=180)
+        turn = rp.read_turn(rp.send("What was the code word I gave you? Reply with it only."), timeout=180)
         tail = rp.stderr_tail(400).strip()
     return {"variant": variant, "ok": word in turn.text, **summary(turn), "stderr_tail": tail[-300:]}
 
@@ -190,9 +190,9 @@ def blocks(a: argparse.Namespace) -> dict[str, Any]:
             rp = Variant(spec, from_dir(a.config_dir), env.state, ledger=env.ledger, failures=env.failures,
                          log=env.logs / f"blocks-{len(runs) + 1}.jsonl")
             rp.drop = list(s.get("drop", []))
-            with rp:
+            with contextlib.closing(rp):
                 rp.start(fresh=True)
-                turn = rp.ask(a.message or HELLO, timeout=180)
+                turn = rp.read_turn(rp.send(a.message or HELLO), timeout=180)
             runs.append({"run": len(runs) + 1, "setup": name, "rep": rep + 1, "blocked": turn.fallback_model is not None,
                          **summary(turn), "argv": [x for x in rp.argv() if not x.startswith("/")]})
     table = {n: f"{sum(r['blocked'] for r in runs if r['setup'] == n)} of {a.reps}" for n in setups}
@@ -649,9 +649,9 @@ def resume(a: argparse.Namespace) -> dict[str, Any]:
     word = f"{random.choice(WORDS)}-{random.randint(100, 999)}"
     src, dst = from_dir(a.config_dir), from_dir(a.to_config_dir)
     spec = RoomSpec(room="probe-resume", model=env.model, cwd=scratch(env, "resume"))
-    with env.room(spec, src, "resume-0-start.jsonl") as rp:
+    with contextlib.closing(env.room(spec, src, "resume-0-start.jsonl")) as rp:
         sid = rp.start(fresh=True)
-        first = rp.ask(f"Remember this code word: {word}. Reply only OK.", timeout=180)
+        first = rp.read_turn(rp.send(f"Remember this code word: {word}. Reply only OK."), timeout=180)
     found = sorted(src.config_dir.glob(f"projects/*/{sid}.jsonl"))
     out: dict[str, Any] = {"word": word, "session_id": sid, "start": summary(first), "transcript_in_source": bool(found), "attempts": []}
     attempts: list[dict[str, Any]] = out["attempts"]

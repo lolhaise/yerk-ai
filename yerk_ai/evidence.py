@@ -3,31 +3,15 @@
 # follow the workspace hooks this harness replaces; the code is new.
 """Records what each turn read (the evidence ledger), and after each reply checks what it claims against what it read (the Stop check).
 
-Every tool call of a turn is recorded from the room's own stream (the tool_use and its
-tool_result): what it read (a path, a query, a command) and the text that came back. The turn's
-prompts, the context the prompt hook added and the session-start file count as read too. The
-store is bounded by characters and drops the OLDEST result text first, never a later hit (DESIGN 5 and 8; L185, L175).
+Every tool call of a turn is recorded from the room's own stream: what it read and the text that came back, with the turn's prompts, the context the
+prompt hook added and the session-start file. The store is bounded by characters and drops the OLDEST result text first, never a later hit.
 
-After each reply the Stop check runs one rule and LOGS what it would bounce, never blocks
-(shadow mode, until 100 cases show under 1 in 10 false alarms):
-- figure: the reply quotes a figure that is on file in the memory tree, that no read of the turn
-  carries and that the room did not post in a reply earlier in its session (the check read that reply).
-A second, decision 25 ("the check is the read"), reads the reply sentence by sentence: a claim
-about what code does or lacks needs a test or probe run in the turn, a claim about what is running
-needs a status read, a claim about what was decided needs a memory read, a claim about a file's
-contents needs a read of a file. A claim with none is ledgered with the sentence and the tools the
-turn ran. A question, a hedge or a proposal ("would", "could", "might", "I think") is not a claim.
-A third, the stance rule (claim 3), ledgers each reply to the owner's pushback: held, conceded or folded.
-A fourth, the sheet rule, ledgers once a turn that sent a document or pasted a block with no claims
-sheet written or named in the turn (check_sheet), in a person's room; an owner's room is refused once instead.
-A fifth, the person rule, ledgers a sentence telling what someone said, wants, knows, decided or asked, or where they
-were, from a turn with no reading call (check_person); a sixth, the quote rule, a quoted span given as someone's or a
-document's words that nothing the turn read, was given or posted earlier carries (check_quote). Neither counts a sentence about
-the owner or the room itself, or one written as the room's own note ("from my notes, not their words"); since 2026-10-23 an
-owner's room refuses the rest once a result when the turn made no reading call (Room.said_check), a person's room logs.
-The taste judge at the end (taste_prompt, taste_runner, taste_judge) is no rule of this check: nothing calls it after a
-reply; `yerk eval taste` (taste_eval.py) replays it over the owner's complaints and the replies they accepted.
-"""
+The rules LOG what they would bounce, never block (shadow mode, until 100 cases show under 1 in 10 false alarms): a figure on file that no read of the
+turn carries (check); a claim about code, what runs, what was decided or a file with no such read (check_claims); the stance on the owner's pushback
+(stance); a document sent with no claims sheet (check_sheet); a person's words (check_person) and a quote (check_quote) nothing carries. An owner's
+room refuses the last three once instead (Room.sheet_check, said_check). A question, a hedge or a proposal is not a claim.
+
+The taste judge at the end is no rule of this check: `yerk eval taste` (taste_eval.py) replays it."""
 from __future__ import annotations
 
 import json
@@ -577,10 +561,9 @@ def calls(reply: str) -> list[str]:
 
 
 def receipts(ev: Evidence, short: Callable[[str], str] = str, most: int = 20) -> list[str]:
-    """The cites a turn's calls stand on, each once, in order, `most` at most: the recall hits the prompt hook handed it (never
-    the session-start file's, which every turn of a session carries), then each call that reads: a Read or read_memory as its
-    file and first line, any other by the file:line cites in what it returned (recall's hits, grep's lines), five a call, else
-    by what it read (a query, a url, a command). `short` names a path as a room cites it (memory.cite)."""
+    """The cites a turn's calls stand on, each once, in order, `most` at most: the recall hits the prompt hook handed it (never the
+    session-start file's, which every turn of a session carries), then each call that reads: a Read or read_memory as its file and first line,
+    any other by the file:line cites in what it returned, five a call, else by what it read. `short` names a path as a room cites it."""
     with ev.lock:
         given, made = list(ev.recalled), list(ev.calls.values())
     out = [m.group(1) for g in given for m in CITED.finditer(g)]

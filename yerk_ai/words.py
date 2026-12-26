@@ -392,7 +392,6 @@ RULE_MOVED = ("not filed: another filing changed the rules while this one's chec
 # the nightly read's misses (shape.store, doctor.lessons) to the room that owns each lesson, on its next message (context.news)
 RULES_MISSES = "Lessons of yours the rule check refuses; file each again with its job before your answer:"
 RULES_MISSES_AT_MOST = 3       # lines a turn, oldest lesson first
-TOPICS_MOVED = "{n} rule{s} moved to rules-topics.md\nfrom rules-overflow.md, once\neach loads when its topic comes up"
 SCIENCE_NOT_BUILT = "rooms' Python libraries not built"      # science.py: the reason, uv's own last line, under it
 PART_CUT = "{part}: {n} line{s} dropped\nto fit its {cap:,} in {room}"     # at session start: whole lines of its own, no framing
 FILED = re.compile(r"^\W*(?:filed|saved|from now on,? every room)\b", re.I)   # a final reporting a filing (stub)
@@ -512,7 +511,7 @@ PROBLEMS_MORE = "and {n} more problems from workers in the last 7 days"
 # a brief named another room's work folder as a source, the start said nothing, and the worker ran one source short)
 WORKER_UNSEEN = ("this worker cannot see {paths}, and it runs without them: of the rooms' folders a worker sees only its own "
                  "room's work folder, {work}")
-GONE, STRAY, NONE_RUNNING = "gone, no result", "unknown worker {id} running", "workers: none running"
+GONE, NONE_RUNNING = "gone, no result", "workers: none running"
 
 
 def problem(r: dict[str, Any], most: int) -> str:

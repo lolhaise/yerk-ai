@@ -527,7 +527,9 @@ def test_the_maps_line_on_a_start_says_one_without_a_pack_holds_none_and_an_old_
 
 def test_the_map_has_a_table_of_its_own_for_the_first_messages_pack(tmp_path, capsys):
     t = context.pack_table(EXAMPLE_PRIVATE, tmp_path, ROOM)
-    assert t["line"] == 6000 and t["status"] in ("ok", "empty") and t["size"] == len(context.first_pack_text(EXAMPLE_PRIVATE, tmp_path, ROOM))
+    conf, b = rooms(EXAMPLE_PRIVATE)[ROOM], context.room_budgets(EXAMPLE_PRIVATE, tmp_path)
+    pack = context.first_pack(EXAMPLE_PRIVATE, conf, b, *context.packs(EXAMPLE_PRIVATE, tmp_path, ROOM, conf=conf, budgets=b)).text
+    assert t["line"] == 6000 and t["status"] in ("ok", "empty") and t["size"] == len(pack)
     assert cli.main(["map", ROOM, "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert "First message, as built now" in out and out.index("Session start, in load order") < out.index("First message, as built now")

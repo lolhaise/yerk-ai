@@ -128,10 +128,9 @@ def fetch(url: str, form: dict[str, str] | None, head: dict[str, str]) -> dict[s
 
 
 def instagram(url: str, cookies: Path, most: int, until: float = 600.0) -> dict[str, Any]:
-    """An Instagram profile's reels, newest first, by Instagram's web API with the saved account's cookies, as
-    transcripts.listing answers: its id by web_profile_info, then its reels a PAGE at a time, PAGES apart, until `most`, the
-    last page or `until` seconds have passed (what was listed kept), each reel's id instagram-<code> as from_file names its
-    link, so the browser's file of the profile and this list share each reel's file. {"ok": False, "error"} in words when it cannot."""
+    """An Instagram profile's reels, newest first, by Instagram's web API with the saved account's cookies, as transcripts.listing answers:
+    its id by web_profile_info, then its reels a PAGE at a time, PAGES apart, until `most`, the last page or `until` seconds have passed (what
+    was listed kept), each reel's id instagram-<code> as from_file names its link. {"ok": False, "error"} in words when it cannot."""
     if not (m := USER.fullmatch(watch.urlsplit(url).path or "/")) or m.group(1).lower() in NOT_USER:
         return {"ok": False, "error": words.SIGNIN_NO_PROFILE}     # a link to no profile's page (explore, a post's own)
     name, have = m.group(1), jar(cookies, "instagram.com")
