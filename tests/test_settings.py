@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from test_room import until
 
+from fake_channel import Guarded
 from yerk_ai import cli, config, words, workers
 from yerk_ai.accounts import Account, Cooldowns
 from yerk_ai.config import EXAMPLE_PRIVATE, load_toml, table
@@ -33,7 +34,7 @@ def no_first_pack(monkeypatch):
     monkeypatch.setattr("yerk_ai.daemon.Yerkd.first_pack", lambda self, room: "")
 
 
-class Chan:
+class Chan(Guarded):
     def __init__(self):
         self.replies = []
 

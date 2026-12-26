@@ -195,7 +195,6 @@ def test_the_ask_tool_is_the_owner_rooms_alone_and_says_each_wall_in_words(tmp_p
     assert ask("Is the shared printer on?") == {"ok": False, "error": words.ASK_NO_WATCH}
     y.room_confs["example-room"] = {**y.room_confs["example-room"], "watch": f"discord:{WATCHED}"}
     assert ask("   ") == {"ok": False, "error": words.ASK_NOTHING}
-    assert ask("Is the shared printer on?") == {"ok": False, "error": words.WATCH_NO_DISCORD}
 
     class Asks(ConsoleChannel):
         def __init__(self, fail=""):

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from fake_channel import Guarded
 from yerk_ai import cli, context, retention, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
@@ -33,7 +34,7 @@ OLD = "a start built long ago, its recall pack in it\n"
 NOW, LATER, COPYING = (f"{words.FRESHEN_OWED.format(n=0, s='s')}\n{x}" for x in (words.FRESHEN_NOW, words.FRESHEN_LATER, words.FRESHEN_COPYING))
 
 
-class Chan:
+class Chan(Guarded):
     def __init__(self):
         self.replies = []
 
@@ -1101,6 +1102,14 @@ def test_new_before_any_message_dates_the_way_back_from_the_fresh_sessions_start
 ANSWERED_N = "not taken back: the room answered {n} turn(s) since the move, which the session it was moved from does not hold"
 
 
+def quiet(room):
+    """Nothing of the room's works any more: neither a thread of its own (a move closes the process it left in one, behind its answer) nor a process."""
+    for t in [t for t in threading.enumerate() if t.name.startswith(("room-", "compact-", "precompact-", "side-"))]:      # conftest's rooms_over: each test's own
+        t.join(20)
+        assert not t.is_alive(), t.name
+    until(lambda: all(rp.over() for rp in room.procs))
+
+
 def on_file(state: Path) -> dict[str, bytes]:
     """The room's folder, each file by its name and bytes, and the session table."""
     return {str(p.relative_to(state)): p.read_bytes() for p in [*folder(state).rglob("*"), state / "sessions.json"] if p.is_file()}
@@ -1154,6 +1163,7 @@ def test_back_if_unanswered_goes_back_as_back_does_when_none_answered(y, tmp_pat
     for name in ("pack-owed", "copy-tail"):
         (f / name).write_text(json.dumps({"session_id": to, "text": name}))
     room.shutdown()
+    quiet(room)
     d.ledger.close()
     shutil.copytree(one, two)
     said, left = [], []
@@ -1167,6 +1177,8 @@ def test_back_if_unanswered_goes_back_as_back_does_when_none_answered(y, tmp_pat
         left.append((files, rec, row))
         d.ledger.close()
     assert said[0] == said[1] == (0, words.BACK_DONE.format(n=0) + "\n", "")
+    a, b = left[0][0], left[1][0]
+    assert {f: (a.get(f), b.get(f)) for f in a.keys() | b.keys() if a.get(f) != b.get(f)} == {}          # which file, when one differs
     assert left[0] == left[1] and left[0][2]["session_id"] == left[0][1]["from"]
 
 

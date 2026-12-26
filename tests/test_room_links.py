@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 from test_discord import Attachment
 
+from fake_channel import Guarded
 from yerk_ai import files, memory, nolink, pictures, taste, voice_note, words
 from yerk_ai.accounts import Account, Cooldowns
 from yerk_ai.channels.discord import DiscordChannel
@@ -23,7 +24,7 @@ from yerk_ai.lifted.classify import FailureTable
 from yerk_ai.room import Room
 
 
-class Chan:
+class Chan(Guarded):
     def open_card(self, *a, **k):
         pass
 

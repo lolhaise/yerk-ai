@@ -34,7 +34,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Coroutine, ParamSpec
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Coroutine, ParamSpec
 from zoneinfo import ZoneInfo
 
 from . import (beat, cgroups, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
@@ -60,6 +60,9 @@ from .texting import check as tcheck, hands as thands, holds as tholds, intake a
     sender as tsender, writer as twriter
 from .texting import discord as tdiscord
 from . import abilities, addons, setup, words   # STYLE.md: what a room reads
+
+if TYPE_CHECKING:
+    from .channels.discord import DiscordChannel
 
 log = logging.getLogger("yerk.daemon")
 YERK_TOOLS = ["mcp__yerk__send", "mcp__yerk__hold", "mcp__yerk__recall", "mcp__yerk__read_memory",
@@ -421,7 +424,7 @@ class Yerkd:
             if not self.owner(name):
                 self.people_paths[name] = self.own_files(name)
 
-    def room_serve(self, name: str, conf: dict[str, Any], dc: Any) -> None:
+    def room_serve(self, name: str, conf: dict[str, Any], dc: DiscordChannel) -> None:      # its type: that it has all of room.Channel is checked
         """Room `name` on the Discord adapter `dc`: its own channel, the one it watches, the people and the sites it answers there.
         One with no discord:<channel id> runs nowhere."""
         kind, _, cid = str(conf.get("channel", "")).partition(":")
@@ -1047,8 +1050,6 @@ class Yerkd:
             return words.SAVED_NOT_ROOM
         if not self.owner(room):
             return words.SAVED_SHARED
-        if getattr(self.channels.get(room), "offer", None) is None:
-            return words.SAVED_NO_DISCORD
         with self.rooms[room].lock:
             turn = list(self.rooms[room].inflight)
         bad = next((m for m in turn if m.sender != "owner" or not paycards.digits(m.id)), None) if turn else Inbound("", "", "")
@@ -1398,15 +1399,14 @@ class Yerkd:
             return {"ok": False, "error": "nothing to send: give text, a file, or both"}
         ch, src = self.channels[room], self.rooms.get(caller) or self.rooms[room]
         fits = src.fits_kept(made) if caller == room and made is not None else None   # made for whom: the calling session's row
-        check = getattr(ch, "post_check", None) if fits is not None else None
 
         def compared(k: str) -> str:                          # each post to its own channel (the text, a voice note, the words
-            if check is not None and fits is not None:        # after it, a file with its caption, a refusal's notice) under
-                check(room, k, fits)                          # its own key: compared on the loop inside that post's coroutine
+            if fits is not None:                              # after it, a file with its caption, a refusal's notice) under
+                ch.post_check(room, k, fits)                  # its own key: compared on the loop inside that post's coroutine
             return k                                          # right before its send
         if file and not self.may_send(caller if caller in self.rooms else room, Path(file)):   # said under the comparison: a
             said = f"{words.NOT_DONE} {words.NOT_SENT.format(name=Path(file).name, why=words.file_why('outside'))}"   # difference
-            await (ch.notify(room, said, key=compared(f"x{uuid.uuid4().hex[:11]}-notice")) if check is not None else  # says Yerk's
+            await (ch.notify(room, said, key=compared(f"x{uuid.uuid4().hex[:11]}-notice")) if fits is not None else   # says Yerk's
                    ch.notify(room, said))                                                                           # own line
             return {"ok": False, "error": f"{file} is outside this room's folders; only files from them can be sent; " "the room was told"}
         if bounce := await self.turned_back(caller, room, text, file):
@@ -1480,16 +1480,14 @@ class Yerkd:
             return {"ok": False, "error": words.UNSEND_NOT_MESSAGE.format(given=words.no_paths(bad[0])[:120])}
         if len(text) > MAX:
             return {"ok": False, "error": words.UNSEND_TOO_LONG.format(n=len(text))}
-        if (take_back := getattr(self.channels.get(room), "take_back", None)) is None:
-            return {"ok": False, "error": words.WATCH_NO_DISCORD}
-        src = self.rooms[room]                                # the edit's words, with who the calling session was made for,
+        src, ch = self.rooms[room], self.channels[room]       # the edit's words, with who the calling session was made for,
         said = CardText.of(text, src.fits_kept(made)) if text else text   # its row's at the token check, never the room's process
         if text and (bounce := await self.turned_back(room, room, text, tool="unsend")):
             return {"ok": False, "error": bounce}
         done, missed = [], []
         for g, a in at.items():
             try:
-                done.append(await take_back(room, a, said))
+                done.append(await ch.take_back(room, a, said))
             except watch.Failed as e:
                 missed.append({"message": g, "why": str(e)})
         log.info("unsend: %s, %d %s, %d not", room, len(done), "edited" if text else "deleted", len(missed))
@@ -1704,11 +1702,8 @@ class Yerkd:
         said = f"{words.NOT_DONE} {words.PICTURE_NOT_MADE.format(model=model, why=why)}"
         if made is not None:
             ch = self.channels[room]
-            if (check := getattr(ch, "post_check", None)) is not None:
-                check(room, key := f"x{uuid.uuid4().hex[:11]}-notice", self.rooms[room].fits_kept(made))
-                await ch.notify(room, said, key=key)
-            else:
-                await ch.notify(room, said)
+            ch.post_check(room, key := f"x{uuid.uuid4().hex[:11]}-notice", self.rooms[room].fits_kept(made))
+            await ch.notify(room, said, key=key)
         return {"ok": False, "error": said, "told": made is not None}
 
     async def tool_render(self, room: str, path: str, width: int = render.WIDTH[2], scale: int = render.SCALE[2]) -> dict[str, Any]:
@@ -1737,6 +1732,7 @@ class Yerkd:
         pulled nor paid again. `path`: a video file of the room's own folders (watch.run_file); a Discord message's link: its first video (pull)."""
         if room not in self.rooms:
             return {"ok": False, "error": words.WATCH_NO_ROOM.format(room=room)}
+        ch = self.channels[room]                          # taken with the look at the room: it may be gone after a wait
         owner_yes = await asyncio.to_thread(self.said_yes, room, owner_yes, said)
         p = Path(path).expanduser().resolve() if path.strip() else None
         if p and url.strip():
@@ -1747,10 +1743,8 @@ class Yerkd:
             return {"ok": False, "error": words.WATCH_NOT_LINK.format(given=words.no_paths(url.strip())[:120])}
         more, at = "", None if p else watch.message(url)
         if at:
-            if (pull := getattr(self.channels.get(room), "pull", None)) is None:
-                return {"ok": False, "error": words.WATCH_NO_DISCORD}
             try:
-                p, more = await pull(room, *at, self.owner(room))
+                p, more = await ch.pull(room, *at, self.owner(room))
             except watch.Failed as e:
                 return {"ok": False, "error": str(e)}
 
@@ -1921,12 +1915,11 @@ class Yerkd:
         since others may read that channel (gates' ask-elsewhere); its answer stays there, where the owner reads it, so the turn goes on."""
         if not text:
             return {"ok": False, "error": words.ASK_NOTHING}
-        if (post := getattr(self.channels.get(room), "note" if channel else "ask", None)) is None:
-            return {"ok": False, "error": words.WATCH_NO_DISCORD}
+        ch = self.channels[room]
         if bounce := await self.turned_back(room, room, text, tool="ask"):
             return {"ok": False, "error": bounce}
         try:
-            r = await (post(room, text, channel) if channel else post(room, text))
+            r = await (ch.note(room, text, channel) if channel else ch.ask(room, text))
         except watch.Failed as e:
             log.info("ask: %s, %s%s", room, "its note not posted: " * bool(channel), str(e)[:160])
             return {"ok": False, "error": str(e)}
@@ -1944,11 +1937,9 @@ class Yerkd:
             return words.ASK_OWNER_ONLY
         if not str(ti.get("text") or "").strip():
             return words.ASK_NOTHING
-        if (look := getattr(self.channels.get(room), "elsewhere", None)) is None:
-            return words.WATCH_NO_DISCORD
         try:
             # inside the wait of the gate's curl (hooks.GATE_WAIT): a slow look is refused in words before Claude Code gives up on the call
-            await asyncio.wait_for(look(room, given), ASK_LOOK_WAIT)
+            await asyncio.wait_for(self.channels[room].elsewhere(room, given), ASK_LOOK_WAIT)
         except watch.Failed as e:
             return str(e)
         except Exception as e:                           # a look that broke or took too long: refused, never held, the hook alive
@@ -2106,10 +2097,8 @@ class Yerkd:
             return {"ok": False, "error": words.ATTACH_NOTHING}
         if given and at is None:
             return {"ok": False, "error": words.ATTACH_NOT_MESSAGE.format(given=words.no_paths(given)[:120])}
-        if (files := getattr(self.channels.get(room), "files", None)) is None:
-            return {"ok": False, "error": words.WATCH_NO_DISCORD}
         try:
-            mid, kept, big = await files(room, at, name, self.owner(room))
+            mid, kept, big = await self.channels[room].files(room, at, name, self.owner(room))
         except watch.Failed as e:
             log.info("attachments: %s, %s", room, str(e)[:160])
             return {"ok": False, "error": str(e)}
@@ -2700,10 +2689,9 @@ class Yerkd:
         if at is None:
             return {"ok": False, "line": line(words.SITE_NOT_MESSAGE if op == "site" else words.PEOPLE_NOT_MESSAGE,
                                               given=words.no_paths(given)[:120])}
-        if (read := getattr(self.channels.get(there), "site" if op == "site" else "author", None)) is None:
-            return {"ok": False, "line": line(words.WATCH_NO_DISCORD)}
+        ch = self.channels[there]
         try:
-            uid, handle = await read(there, *at)
+            uid, handle = await (ch.site if op == "site" else ch.author)(there, *at)
         except watch.Failed as e:
             return {"ok": False, "line": line(str(e))}
         kept, hooks = added(self.state, there), added(self.state, there, "sites")     # as they are now: one may be gone since Discord was asked
@@ -4154,8 +4142,7 @@ class Yerkd:
         if side.answer:
             from .channels.discord import SIDE_KEY          # late: discord.py's own names, as tool_send's
             ch, key = self.channels[room], f"{SIDE_KEY}{mid}"
-            if (check := getattr(ch, "post_check", None)) is not None:
-                check(room, key, r.fits(side.audience))
+            ch.post_check(room, key, r.fits(side.audience))
             try:
                 ids = await ch.send_text(room, f"> {short(question, words.SIDE_CUT)}\n{side.answer}", key=key, inbound=mid)
             except OtherAudience:
@@ -4342,6 +4329,21 @@ class Yerkd:
                                      whom="owner" if room.in_owner_name() else name, **row)
         return new
 
+    def stop_rules(self, name: str, room: Room, sid: str, active: bool, text: str | None) -> tuple[tuple[str, Callable[[], Any], str], ...]:
+        """What sends a final back once, in this order, each asked only when none before it did: the rule its row is written under, its check and
+        its line in the log. A check gives what the model is told and what was found, or nothing; the said check names its own rule in between."""
+        return (
+            ("stub", lambda: room.stub_check(active, text), "the final text only reports a filing (%s)"),
+            ("filing", lambda: room.filing_check(active, text, self.memory.docs), "the final reports a filing (%s)"),
+            ("note", lambda: room.note_check(active, text), "a note to yourself before the answer (%s)"),
+            ("board", lambda: room.board_check(active, text), "a status board in a room with people (%s)"),
+            ("retired", lambda: room.retired_check(active, text, self.gates.retired), "a retired mark in a room without people (%s)"),
+            # these three are the send tool's too (turned_back): one say a result in either place
+            ("paste", lambda: self.paste(room, text or "", active, name), "a fenced block posted on an earlier day (%s)"),
+            ("sheet", lambda: room.sheet_check(active, text, stop=True), "%s"),
+            ("", lambda: room.said_check(active, text, lambda: self.ledger.said(name, sid, room.evidence.started), self.owner_names), "%s"),
+            ("fold", lambda: room.fold_check(active, text), "a folded message the reply never names (%s)"))
+
     # the hooks
     def room_of(self, payload: dict[str, Any], auth: dict[str, str] | None = None) -> str | None:
         """The room a hook call belongs to: the binding that holds the call's token; for the install's
@@ -4370,27 +4372,25 @@ class Yerkd:
         """The line, and the held file after it, each under its own key, compared with the session's audience right before each send: a
         difference posts `in_place` and none of the session's words, and closes the hold (Ledger.hold_withheld). A hold is opened to the word
         here alone, once its line and its file went out (Ledger.hold_shown), so no word takes a hold whose call the room was not shown."""
-        ch = self.channels[room]
-        check = getattr(ch, "post_check", None) if fits is not None else None
-        key = f"g{uuid.uuid4().hex[:12]}" if check is not None else None
+        ch, key = self.channels[room], f"g{uuid.uuid4().hex[:12]}"
         closed: list[int] = []                         # the line's comparison failed: the adapter calls close, once
 
         def close() -> None:
             closed.append(1)
             if hold:
                 self.ledger.hold_withheld(hold)
-        if check is None or key is None:
+        if fits is None:
             await ch.notify(room, text)
         else:
-            check(room, key, fits)
+            ch.post_check(room, key, fits)
             await ch.notify(room, text, key=key, in_place=in_place, withheld=close)
         shown = not closed
         if file is not None:
             try:
-                if check is None or key is None:
+                if fits is None:
                     await ch.send_file(room, file, caption=words.HELD_FILE)
                 else:
-                    check(room, f"{key}-f", fits)
+                    ch.post_check(room, f"{key}-f", fits)
                     await ch.send_file(room, file, caption=words.HELD_FILE, key=f"{key}-f")
             except (OSError, ValueError) as e:            # send_file has already posted a visible notice
                 log.warning("room %s: the held call's text file did not go out: %s", room, e)
@@ -4526,52 +4526,16 @@ class Yerkd:
                     self.ledger.gate(room=name, session_id=sid, turn=room.turn_key, gate="silent", decision="bounce",
                                      tool="", rule="silent-ending", detail=reason[:300])
                     log.info("room %s: Stop bounced once: the turn ended with nothing visible", name)
-                elif (stub := room.stub_check(active, None if said is None else str(said))):
-                    reason, found = stub              # a shadow row so the morning diff counts every bounce
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="stub",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: the final text only reports a filing (%s)", name, found)
-                elif (told := room.filing_check(active, None if said is None else str(said), self.memory.docs)):
-                    reason, found = told              # counted the same way as a stub
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="filing",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: the final reports a filing (%s)", name, found)
-                elif (note := room.note_check(active, None if said is None else str(said))):
-                    reason, found = note              # counted the same way as a stub
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="note",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: a note to yourself before the answer (%s)", name, found)
-                elif (board := room.board_check(active, None if said is None else str(said))):
-                    reason, found = board             # counted the same way as a stub
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="board",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: a status board in a room with people (%s)", name, found)
-                elif (retired := room.retired_check(active, None if said is None else str(said), self.gates.retired)):
-                    reason, found = retired           # counted the same way as the board
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="retired",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: a retired mark in a room without people (%s)", name, found)
-                elif said and (paste := await self.paste(room, str(said), active, name)):
-                    reason, found = paste             # the send tool's words and flag: one bounce per result in either place
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="paste",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: a fenced block posted on an earlier day (%s)", name, found)
-                elif said and (sheet := room.sheet_check(active, str(said), stop=True)):
-                    reason, found = sheet             # the send tool's words and flag: one ask per result in either place
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="sheet",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: %s", name, found)
-                elif said and (hit := room.said_check(active, str(said), lambda: self.ledger.said(name, sid, room.evidence.started), self.owner_names)):
-                    reason, rule, found = hit         # the send tool's words and flag: one refusal per result in either place
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule=rule,
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: %s", name, found)
-                    refused = True
-                elif (fold := room.fold_check(active, None if said is None else str(said))):
-                    reason, found = fold              # counted the same way as a stub
-                    self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule="fold",
-                                       detail=found, reply_chars=len(str(said)))
-                    log.info("room %s: Stop bounced once: a folded message the reply never names (%s)", name, found)
+                else:
+                    for rule, check, line in self.stop_rules(name, room, sid, active, None if said is None else str(said)):
+                        if not (hit := await got if asyncio.iscoroutine(got := check()) else got):
+                            continue
+                        reason, found, refused = hit[0], hit[-1], len(hit) == 3
+                        rule = hit[1] if refused else rule
+                        self.ledger.shadow(t=round(time.time(), 3), room=name, session_id=sid, turn=room.turn_key, rule=rule, detail=found,
+                                           reply_chars=len(str(said)))      # so the morning diff counts every bounce
+                        log.info(f"room %s: Stop bounced once: {line}", name, found)
+                        break
             if room and name:
                 try:
                     await asyncio.to_thread(self.shadow_stop, name, room, str(payload.get("last_assistant_message") or ""), sid, refused, not reason)
@@ -4647,6 +4611,7 @@ class Yerkd:
         """The time now in the room's own zone: the clock note's reading (pre_tool), replaced in tests."""
         return datetime.now(ZoneInfo(str(self.room_confs.get(name, {}).get("timezone") or "UTC")))
 
+    @gates.one_call()
     def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any],
                  looked: str = "") -> tuple[dict[str, Any], str, str, int, Path | None]:
         """The PreToolUse gates in order: hardline, trash, restart, people-files, approval. (answer, line for the room, the line in its place
@@ -4949,7 +4914,7 @@ class Yerkd:
             except Exception:
                 log.exception("workers: the reconcile pass failed")
             try:
-                await self.jobs.reconcile()            # a script's run whose runner died with no end written
+                await self.jobs.reconcile()            # a run whose runner died with no end written, or before anyone heard of it
             except Exception:
                 log.exception("jobs: the look for a run cut off failed")
 

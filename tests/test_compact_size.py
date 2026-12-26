@@ -113,15 +113,15 @@ def test_no_answer_keeps_todays_numbers_and_the_room_goes_on(y, tmp_path, monkey
     room.rp.close()
 
 
-def test_a_message_sent_during_a_compaction_is_answered_after_it_in_order_with_one_row(y, tmp_path, monkeypatch, caplog):
+def test_a_message_sent_during_a_compaction_is_answered_after_it_in_order_with_one_row(y, tmp_path, monkeypatch, caplog, end_compaction):
     monkeypatch.setenv("FAKE_CLAUDE_CONTEXT", "180000")
-    monkeypatch.setenv("FAKE_CLAUDE_COMPACT_SLOW", "0.5")
     room = y.add_room(ROOM, chan := Chan())
     say(y, room, "1", "CONTEXT:200000 hello")
     wait_idle(room)
     threading.Thread(target=room.compact_now, daemon=True).start()   # held, as `yerk room compact` (an idle one runs on a copy)
     until(lambda: compactions(tmp_path) == 1)
-    say(y, room, "2", "and now?")                             # waits for the compaction and its ask, then runs
+    assert say(y, room, "2", "and now?") == "queued"          # waits for the compaction and its ask, then runs
+    end_compaction()
     wait_idle(room)
     assert chan.replies == ["echo: CONTEXT:200000 hello", "echo: and now?"]
     assert [(r["outcome"], r["context"]) for r in reversed(y.ledger.rows(10))][:2] == [("ok", 200000), ("compacted", 180000)]

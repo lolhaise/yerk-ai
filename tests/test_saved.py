@@ -367,19 +367,16 @@ def test_a_turn_with_anyone_elses_message_or_none_opens_nothing_and_sends_nothin
     assert offers(y) is None
 
 
-@pytest.mark.parametrize("case", ["family", "console", "install"])
-def test_a_shared_room_a_room_off_discord_and_the_installs_own_secret_are_refused(y, monkeypatch, case):
+@pytest.mark.parametrize("case", ["family", "install"])
+def test_a_shared_room_and_the_installs_own_secret_are_refused(y, monkeypatch, case):
     card(y)
     dc, room, client = on_discord(y)
     turn(room, ("1001", "owner"))
     if case == "family":
         monkeypatch.setitem(y.room_confs[ROOM], "privacy", "family")
-    if case == "console":
-        turn(y.add_room("example-quiet", ConsoleChannel()), ("1001", "owner"))
     seen = touched(monkeypatch)
-    got = via_server(y, monkeypatch, {"family": ROOM, "console": "example-quiet", "install": ""}[case], name="everyday")
+    got = via_server(y, monkeypatch, {"family": ROOM, "install": ""}[case], name="everyday")
     assert got == {"ok": False, "error": {"family": "not shown: this room is not the owner's alone, so it never asks for a saved secret",
-                                          "console": "not shown: this room is not on Discord, so no button reaches the owner from it",
                                           "install": "not shown: only a room asks for a saved secret, in a turn of the owner's own"}[case]}
     assert [p for p in seen if "secrets" in p] == [] and client.dms == [] and client.posts == []
 

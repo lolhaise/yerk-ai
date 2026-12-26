@@ -211,7 +211,7 @@ def test_log_only_writes_one_would_have_started_line_per_turn_and_the_turns_end_
         step(tmp_path, 2)
         say(y, room, "2", "GROW:150000,196000 CONTEXT:197000 again")
         wait_idle(room)
-        until(lambda: len(forks(tmp_path)) == 2)             # its end's copy: its process starts on the copy's thread, the room free
+        until(lambda: room.fork is None and compactions(tmp_path) == 2)      # its end's copy, made on a thread of its own: taken too, so none is under way
     assert len(lines(caplog, WOULD)) == 2 and not lines(caplog, MIDTURN)
     assert len(forks(tmp_path)) == 2 and len(lines(caplog, "a turn ended at")) == 2
     room.rp.close()

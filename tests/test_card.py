@@ -356,7 +356,7 @@ def test_the_models_own_words_have_a_width_of_their_own_and_every_other_line_hol
 
 def test_an_image_never_read_bounces_once_at_stop(tmp_path):
     room = Room.__new__(Room)
-    room.lock, room.rp, room.bounced = __import__("threading").Lock(), NS(read_paths=set()), False
+    room.lock, room.rp, room.bounced = __import__("threading").Lock(), NS(read_paths=set()), set()
     room.conf = {"privacy": "family"}            # any room: one read and not filed bounces too (test_pictures)
     (pic := tmp_path / "in" / "5" / "photo.png").parent.mkdir(parents=True)
     pic.write_bytes(b"example")
@@ -364,7 +364,7 @@ def test_an_image_never_read_bounces_once_at_stop(tmp_path):
     reason = room.stop_check(active=False)
     assert reason and "photo.png" in reason and "/in/5/photo.png" in reason
     assert room.stop_check(active=False) is None                       # once per result
-    room.bounced = False
+    room.bounced = set()
     assert room.stop_check(active=True) is None                        # Claude Code's own loop guard
     room.rp.read_paths.add(str(pic))
     pic.with_name("photo.seen.txt").write_text("seen in example\n")

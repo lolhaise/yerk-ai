@@ -491,19 +491,25 @@ def began_texts(start: Path) -> dict[str, str]:
 
 
 def owed(room_dir: Path, sid: str, private: Path, room: dict[str, Any], rules: Path, name: str) -> tuple[int, int]:
-    """What room `name`'s session `sid` is owed since the start it began with: how many lessons (new to it, changed or retired),
-    and the characters of the note a message would tell it all in, the hand-kept files' lines with them. A part its start kept no
-    text of is read by today's lines that start lacks. (0, 0) with no kept start: its next process takes today's."""
+    """What room `name`'s session `sid` is owed since the start it began with (owed_each): how many lessons, and how many characters in all."""
+    return owed_each(room_dir, sid, private, room, rules, name)[:2]
+
+
+def owed_each(room_dir: Path, sid: str, private: Path, room: dict[str, Any], rules: Path, name: str) -> tuple[int, int, int]:
+    """What `sid` is owed: how many lessons (new to it, changed or retired), the characters of the note a message would tell it all in, and those of
+    them that are its hand-kept files' lines. A part its start kept no text of is read by today's lines that start lacks. All 0 with no kept start:
+    its next process takes today's."""
     start = room_dir / STARTS / f"{sid}.md"
     try:
         have = set(start.read_text(errors="replace").splitlines())
     except OSError:
-        return 0, 0
+        return 0, 0, 0
     now, began = loaded(private, room, rules, name), began_texts(start)
     if now.get("rules", ("",))[0].startswith(lessons.LESSON_MARK) and not began.get("rules", "").startswith(lessons.LESSON_MARK):
         began.pop("rules", None)
     rows = differs(now, {k: began.get(k, "\n".join(x for x in text.splitlines() if x in have)) for k, (text, _) in now.items()})
-    return sum(k == "rules" for k, _, _ in rows), chars("\n".join([NEWS, *said_of(now, rows)])) if rows else 0
+    files = [r for r in rows if r[0] != "rules"]
+    return len(rows) - len(files), chars("\n".join([NEWS, *said_of(now, rows)])) if rows else 0, chars("\n".join(said_of(now, files)))
 
 
 def carries(budgets: dict[str, Any]) -> int:

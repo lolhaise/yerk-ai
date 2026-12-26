@@ -884,7 +884,7 @@ class Ledger:
         return bool(cur.rowcount)
 
     def job_run_cut(self, run_id: int, ended: float, delivery: str, note: str | None = None) -> bool:
-        """A script's run whose runner is gone closed as cut, only while it has no end: one its runner wrote meanwhile stands. True: closed here, now."""
+        """A run whose runner is gone closed as cut, only while it has no end: one its runner wrote meanwhile stands. True: closed here, now."""
         with self.lock:
             cur = self.db.execute("UPDATE job_runs SET ended = ?, exit = 'cut', result = 'cut', delivery = ?, note = COALESCE(?, note) "
                                   "WHERE id = ? AND ended IS NULL", (ended, delivery, note, run_id))

@@ -105,7 +105,7 @@ def finish(folder, x=None):
     (Path(folder) / "exit.json").write_text(json.dumps(x or CLEAN))
 
 
-async def stuck(room, text):
+async def stuck(room, text, **kw):
     """A room that does not answer."""
     await asyncio.sleep(3600)
 
@@ -495,9 +495,9 @@ def test_two_events_for_one_line_are_one_post_two_lines_before_one_look_two_and_
     d = daemon(tmp_path, monkeypatch)
     slow = d.chan.notify
 
-    async def notify(room, text):                                                 # a post takes a while, as a real one does
+    async def notify(room, text, **kw):                                           # a post takes a while, as a real one does
         await asyncio.sleep(0.1)
-        return await slow(room, text)
+        return await slow(room, text, **kw)
     d.chan.notify = notify
 
     async def go():

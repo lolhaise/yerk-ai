@@ -68,12 +68,21 @@ def rooms_over(monkeypatch):
 
 @pytest.fixture
 def end_turn(tmp_path, monkeypatch):
-    """A turn whose line says SLOW stays open in the stand-in for Claude Code until the test calls this (FAKE_CLAUDE_SLOW): what is done
-    while the turn runs has all the time it takes, and nobody waits out a clock. Every SLOW turn after that ends at once."""
+    """A turn whose line says SLOW or CHATTY stays open in the stand-in for Claude Code until the test calls this (FAKE_CLAUDE_SLOW): what is
+    done while the turn runs has all the time it takes, and nobody waits out a clock. Every such turn after that ends at once."""
     f = tmp_path / "turn-ends"
     monkeypatch.setenv("FAKE_CLAUDE_SLOW", str(f))
     yield f.touch
     f.touch()                                            # a failed test's turn ends too, before rooms_over waits for it
+
+
+@pytest.fixture
+def end_compaction(tmp_path, monkeypatch):
+    """The same of a compaction, the room's own or a copy's (FAKE_CLAUDE_COMPACT_SLOW): it runs on until the test calls this."""
+    f = tmp_path / "compaction-ends"
+    monkeypatch.setenv("FAKE_CLAUDE_COMPACT_SLOW", str(f))
+    yield f.touch
+    f.touch()
 
 
 @pytest.fixture(autouse=True)

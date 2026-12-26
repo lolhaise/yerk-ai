@@ -1,8 +1,10 @@
+import fcntl
 import json
 import os
 import re
 import shutil
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -153,6 +155,38 @@ def test_a_process_whose_end_was_asked_before_its_launch_is_never_launched(make,
         SessionLock(rp.lock.path).acquire()
     rp.close()
     SessionLock(rp.lock.path).acquire().release()
+
+
+def test_two_closes_at_the_same_moment_let_go_of_a_session_once(tmp_path, monkeypatch):
+    """A copy just taken has its old process closed on a thread of its own, and whoever else closes that one can meet it there (2026-12-26): the lock's
+    number was closed twice, and the second time it could be a file just opened."""
+    lock, shut, met = SessionLock(tmp_path / "s.lock").acquire(), [], threading.Event()
+    fd, flock, close, held = lock.fd, fcntl.flock, os.close, threading.Lock()
+
+    class Giving:                                             # says when the second one waits for the first
+        def __enter__(self):
+            if not held.acquire(blocking=False):
+                met.set()
+                held.acquire()
+
+        def __exit__(self, *a):
+            held.release()
+
+    def unlock(n, op):
+        if threading.current_thread() is other:
+            met.set()                                         # it came as far as the first: both hold the number
+        else:
+            other.start()
+            assert met.wait(20)
+        flock(n, op)
+    lock.giving, other = Giving(), threading.Thread(target=lock.release)
+    with monkeypatch.context() as m:
+        m.setattr(fcntl, "flock", unlock)
+        m.setattr(os, "close", lambda n: shut.append(n) if n in (fd, None) else close(n))
+        lock.release()
+        other.join(20)
+    close(fd)
+    assert shut == [fd] and lock.fd is None
 
 
 def test_a_process_is_over_once_it_has_ended_or_its_start_failed_and_a_copy_s_settings_file_goes_with_it(make, tmp_path):
@@ -340,14 +374,16 @@ def test_a_hook_error_keeps_the_same_flag_words_with_claude_codes_mark_or_withou
     assert turn.outcome == "ok" and turn.flags == ["hook_error:Stop hook error occurred"]
 
 
-def test_a_turn_ends_on_silence_never_on_length(make):
+def test_a_turn_ends_on_silence_never_on_length(make, end_turn):
     """A working turn was once cut at 15 minutes, and the owner wanted no such limit on a turn that
     is still working. The timeout is a silence window: a turn still streaming runs past it; a silent one ends."""
     with make() as rp:
         rp.start()
         assert rp.ask("hi", timeout=20).outcome == "ok"     # the process up: the 1 s window is the turn's alone
+        began = time.monotonic()
+        threading.Timer(1.3, end_turn).start()              # the turn talks on past the window, never quiet that long
         talking = rp.ask("CHATTY measure every roof", timeout=1.0)
-        assert talking.outcome == "ok" and "CHATTY" in talking.text      # about 2 s long, never 1 s quiet
+        assert talking.outcome == "ok" and "CHATTY" in talking.text and time.monotonic() - began > 1.0
         silent = rp.ask("HANG", timeout=1.0)
         assert silent.outcome == "timeout"
         rp.end_now()                       # the fake sleeps 60 s: no 15 s close() grace in teardown

@@ -16,6 +16,7 @@ from types import SimpleNamespace as NS
 import discord
 import pytest
 
+from fake_channel import Guarded
 import yerk_ai.channels.discord as dmod
 from yerk_ai import status, usage, words
 from yerk_ai.accounts import Account
@@ -38,7 +39,7 @@ def no_first_pack(monkeypatch):
     monkeypatch.setattr("yerk_ai.daemon.Yerkd.first_pack", lambda self, room: "")
 
 
-class Chan:
+class Chan(Guarded):
     """The room's side of the adapter: what the room said, and the cards it kept."""
     def __init__(self):
         self.replies, self.cards, self.notified = [], [], []

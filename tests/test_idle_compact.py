@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from fake_channel import Guarded
 from yerk_ai import status, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
@@ -30,7 +31,7 @@ LET_GO = ("under All user messages list only the messages sent since the last su
           "let go of what is finished", "Aim for about 4,000 words in all.")     # what that says a summary leaves out, and its length
 
 
-class Chan:
+class Chan(Guarded):
     def __init__(self):
         self.replies = []
 
@@ -253,18 +254,18 @@ def test_a_failed_idle_compaction_is_said_once_and_waits_for_the_next_turn(y, tm
     room.rp.close()
 
 
-def test_a_message_sent_during_a_held_compaction_is_answered_right_after_it_and_its_wait_logged(y, tmp_path, monkeypatch, caplog):
+def test_a_message_sent_during_a_held_compaction_is_answered_right_after_it_and_its_wait_logged(y, tmp_path, caplog, end_compaction):
     """`yerk room compact`'s, as the turn-end and overflow ones (a quiet room's runs on a copy: the next test)."""
-    monkeypatch.setenv("FAKE_CLAUDE_COMPACT_SLOW", "1.5")
     room = y.add_room(ROOM, chan := Cards())
     say(y, room, "1", "CONTEXT:200000 hello")
     wait_idle(room)
     with caplog.at_level(logging.INFO, logger="yerk.room"):
-        threading.Thread(target=room.compact_now, daemon=True).start()   # the compaction starts, and runs on for 1.5 s
+        threading.Thread(target=room.compact_now, daemon=True).start()   # the compaction starts, and runs on
         started(tmp_path)
         at = len(chan.cards)
         assert say(y, room, "2", "are you there?") == "queued"
         assert chan.cards[at:] == [("open", f"{words.WORKING} {words.COMPACTING}")]   # its card, from the moment it came
+        end_compaction()
         wait_idle(room)
     assert compactions(tmp_path) == 1 and chan.replies[-1] == "echo: are you there?"
     assert chan.cards[at:] == [("open", f"{words.WORKING} {words.COMPACTING}"), ("edit", f"{words.WORKING} {words.START}"),
@@ -407,9 +408,8 @@ def test_a_room_whose_process_is_over_with_nobody_having_closed_it_compacts_by_e
     room.rp.close()
 
 
-def test_a_message_sent_during_yerk_room_compact_is_answered_right_after_it(y, tmp_path, monkeypatch):
+def test_a_message_sent_during_yerk_room_compact_is_answered_right_after_it(y, tmp_path, end_compaction):
     """It was queued and then left until the next message came in: compact_now cleared `busy` and never ran the queue."""
-    monkeypatch.setenv("FAKE_CLAUDE_COMPACT_SLOW", "1.5")
     room = y.add_room(ROOM, chan := Chan())
     say(y, room, "1", "hello")
     wait_idle(room)
@@ -418,6 +418,7 @@ def test_a_message_sent_during_yerk_room_compact_is_answered_right_after_it(y, t
     t.start()
     started(tmp_path)
     assert say(y, room, "2", "are you there?") == "queued"
+    end_compaction()
     t.join(10)
     wait_idle(room, timeout=10)
     assert done == ["ok"] and chan.replies == ["echo: hello", "echo: are you there?"]
@@ -437,7 +438,7 @@ def test_the_sessions_size_comes_from_the_rooms_own_calls_and_a_restart_keeps_it
     room.rp.close()
 
 
-def started(tmp_path, timeout=10):
+def started(tmp_path, timeout=30):
     """Waits for a /compact to reach the fake claude (its mark is written before its slow wait)."""
     end = time.time() + timeout
     while not compactions(tmp_path) and time.time() < end:
@@ -467,8 +468,7 @@ def test_a_turn_that_ends_near_claude_codes_line_compacts_then_once_and_the_next
     room.rp.close()
 
 
-def test_a_message_waiting_when_the_turn_ends_runs_first_and_one_sent_during_the_compaction_has_its_card_at_once(y, tmp_path, monkeypatch, end_turn):
-    monkeypatch.setenv("FAKE_CLAUDE_COMPACT_SLOW", "1.5")
+def test_a_message_waiting_when_the_turn_ends_runs_first_and_one_sent_during_the_compaction_has_its_card_at_once(y, tmp_path, end_turn, end_compaction):
     room = y.add_room(ROOM, chan := Cards())
     say(y, room, "1", "SLOW CONTEXT:205000 a long job")
     say(y, room, "2", "and one more", alone=True)           # waiting when the turn ends: it runs at once, nothing added
@@ -479,6 +479,7 @@ def test_a_message_waiting_when_the_turn_ends_runs_first_and_one_sent_during_the
     at = len(chan.cards)
     assert say(y, room, "3", "are you there?") == "queued"
     assert chan.cards[at:] == [("open", f"{words.WORKING} {words.COMPACTING}")]   # from the moment it came
+    end_compaction()
     wait_idle(room)
     assert chan.replies == ["echo: SLOW CONTEXT:205000 a long job", "echo: and one more", "echo: are you there?"]
     assert chan.cards[at:] == [("open", f"{words.WORKING} {words.COMPACTING}"), ("edit", f"{words.WORKING} {words.START}"),
@@ -525,7 +526,7 @@ def band(y):
     y.budgets["session"]["precompact_within"] = 0.1
 
 
-def until(test, timeout=10):
+def until(test, timeout=30):                       # the bound is for what never comes: a busy machine takes its time
     end = time.time() + timeout
     while not test() and time.time() < end:
         time.sleep(0.02)

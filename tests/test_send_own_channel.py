@@ -91,7 +91,7 @@ def test_a_room_nobody_has_is_refused_with_the_rooms_names(tmp_path):
 
 def test_a_person_room_still_posts_to_itself_only_its_channel_id_included(tmp_path):
     y, _, own, quiet = rooms(tmp_path)
-    y.room_confs["example-quiet"] = {**y.room_confs["example-quiet"], "privacy": "family"}    # not one of the owner's rooms
+    y.room_confs["example-quiet"]["privacy"] = "family"       # not one of the owner's rooms, in the conf its Room reads
     assert asyncio.run(y.tool_send(f"discord:{QUIET}", "hi", "", "example-quiet", made=audience("example-quiet", y.room_confs["example-quiet"])))["ok"] and quiet.sent == ["hi"]
     for other in ("example-room", OWN, f"discord:{OWN}"):
         assert asyncio.run(y.tool_send(other, "hi", "", "example-quiet", made=audience("example-quiet", y.room_confs["example-quiet"]))) == {

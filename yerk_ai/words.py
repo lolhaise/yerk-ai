@@ -548,6 +548,7 @@ def died(result: str) -> str:
 # `yerk status --full`, never in the line
 JOB_FAILED, JOB_STOPPED = "job {name} failed: {why}", "job {name} {stopped}"
 JOB_CUT_NOTE = "its runner was gone before it could write how the run ended"     # a script run's note (Jobs.reconcile), in `yerk status --full`
+JOB_UNHEARD_NOTE = "its runner was gone before Yerk AI heard of the run, so nothing of it ran"      # an agent job's, or a reminder's that wrote no words
 JOB_RUNNING = "{name}: running"        # yerk status and the jobs list: a one-shot whose own run is going
 JOB_IDLE = "nothing of {name} is running; it last ran {last}, next {next}"     # `yerk jobs stop`, the tool's stop
 JOB_STOP = "stopped {name}'s {what} after {ran}; next fire {next}"
@@ -870,7 +871,6 @@ WATCH_FROM_AUTO_CAPTIONS = ("the transcript is the video's auto-generated captio
 WATCH_NO_CAPTIONS = "no captions on that page, so its sound was transcribed"
 WATCH_CAPTIONS_FAILED = "its captions could not be read ({why}), so its sound was transcribed"
 # a Discord message's link (the adapter's pull): why no video came from it, and the note on the rest it carries
-WATCH_NO_DISCORD = "this room is not on Discord, so no Discord message can be read for it"
 WATCH_NOT_ITS_CHANNEL = ("that message is outside the channels this room reads: watch takes a Discord message in this room's own "
                          "channel or the one it watches, and an owner's room one anywhere in its own server")
 WATCH_NO_MESSAGE = "that message is gone from Discord, or its link is cut short"
@@ -2084,8 +2084,15 @@ SWEPT_NOTE = ("# What the nightly sweep took\n\nThe sweep of {at} moved these ou
 NEVER_SWEPT = "A folder under work/ with a file named KEEP is never swept."   # RETENTION.md's last line, in a swept room's work/
 DOCTOR_OK, DOCTOR, NO_RUN = "doctor: clean", "doctor: {n} found, {first}", "no run in 24h"  # the daily check (doctor.py)
 OWED = ("rooms owed more changed rules than one message carries: {rooms}; each takes today's start at its next compaction, one that waits only "
-        "when you say so")      # one line for all, each OWED_ROOM, one kept out (its `freshen` key, a way back taken) with OWED_WAITS
-OWED_ROOM, OWED_WAITS = "{room} {n} lesson{s}", " (waits for `yerk room freshen {room}`)"
+        "when you say so")      # one line for all, each owed_room, one kept out (its `freshen` key, a way back taken) with OWED_WAITS
+OWED_LESSONS, OWED_FILES, OWED_WAITS = "{n} lesson{s}", "{n:,} characters of its rule files", " (waits for `yerk room freshen {room}`)"
+
+
+def owed_room(room: str, lessons: int, files: int) -> str:
+    """One room of OWED with what it is owed of either kind, a kind it is owed nothing of left out."""
+    return f"{room} " + " and ".join([OWED_LESSONS.format(n=lessons, s="s" * (lessons != 1))] * bool(lessons) + [OWED_FILES.format(n=files)] * bool(files))
+
+
 DOCTOR_NOT_YET = "doctor: not run yet, runs each night"     # no full run ever (a new install's first start): not a fault
 # its secret scan (doctor.leaks): a key, a password or a token in a file is out, so it is changed; a one-time code works once
 SECRET_LINES = "secret-shaped lines: {n} in {files}, first {first} ({kind}); `yerk doctor --scrub`, then rotate the key"
@@ -2577,7 +2584,6 @@ SAVED_NOTHING = "nothing is saved yet; the owner saves a card with /card and a l
 # a room that is the owner's alone; each refusal says why, and the answer names what was offered by name and part, never a value
 SAVED_NOT_ROOM = "not shown: only a room asks for a saved secret, in a turn of the owner's own"
 SAVED_SHARED = "not shown: this room is not the owner's alone, so it never asks for a saved secret"
-SAVED_NO_DISCORD = "not shown: this room is not on Discord, so no button reaches the owner from it"
 SAVED_TURN = "not shown: {why}; only a turn of the owner's own messages, typed in Discord, shows a saved secret"
 SAVED_WHY = {"person": "someone else's message is in this turn", "test-webhook": "a test webhook's message is in this turn",
              "yerk": "Yerk's own message is in this turn, from a job, a note or a worker's report",

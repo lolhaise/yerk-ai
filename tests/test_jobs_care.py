@@ -287,6 +287,8 @@ def test_a_run_whose_runner_died_is_closed_at_the_next_look_once_and_its_room_to
     j, sd, rec, ops, row = lone(setup, tmp_path, "dead", "long")
     dead, left, goes, young = (started(setup.ledger, n, ago) for n, ago in (("dead", 200), ("left", 190), ("long", 9000), ("dead", 5)))
     others = [started(setup.ledger, "think", 9000, "agent"), started(setup.ledger, "later", 9000, "note")]     # a worker's to end, and a room's
+    setup.ledger.job_run_set(others[0], worker="aaaa01")
+    j.told.add(others[1])
     sd.active.add("yerk-job-long.service")
     t0 = time.time()
     asyncio.run(j.reconcile())
@@ -337,6 +339,102 @@ def test_a_dead_run_is_closed_while_a_later_run_goes_in_the_same_unit(setup, tmp
     assert row(dead)[:3] == ("cut", "cut", "alert") and row(later) == kept and len(ops.notified) == 1
 
 
+# the same of an agent job's run and of a note's: their runner died before the daemon heard of them
+THINK = '[jobs.think]\nkind = "agent"\nschedule = "*:00"\ntz = "UTC"\nroom = "r"\nmessage = "look at the list"\n'
+WATER = '[jobs.water]\nkind = "note"\nschedule = "*:00"\ntz = "UTC"\nroom = "r"\nmessage = "water the ferns"\n'
+
+
+def unheard(ledger, tmp_path, job, kind, ago, words="water the ferns"):
+    """The row jobs.run writes for a run it is about to hand over, a note's words in its folder, and no word to the daemon after it."""
+    rid, folder = started(ledger, job, ago, kind), tmp_path / f"{job}-{ago}"
+    folder.mkdir()
+    ledger.job_run_set(rid, folder=str(folder))
+    if words:
+        (folder / "message").write_text(words)
+    return rid
+
+
+def test_an_agent_jobs_run_the_daemon_never_heard_of_is_closed_at_the_look_and_said_as_a_failed_run_and_one_in_hand_never_is(setup, tmp_path, monkeypatch):
+    """Its row had no end for good (2026-12-26). In hand: one with a worker, one whose worker is being started as the look comes by, however long that takes."""
+    s = setup
+    j, w, sd, priv, state, rec, ops = care(s, tmp_path, THINK)
+    dead, works, starts, young = (unheard(s.ledger, tmp_path, "think", "agent", ago) for ago in (900, 800, 700, 5))
+    s.ledger.job_run_set(works, worker="aaaa01")
+    row = lambda rid: tuple(s.ledger.job_run_get(rid)[k] for k in ("exit", "result", "delivery", "message_ids", "note"))  # noqa: E731
+    seen = []
+
+    async def slow(*a, **k):                                         # the worker's start is on its way: two looks come by
+        await j.reconcile()
+        await j.reconcile()
+        seen.append([row(rid) for rid in (dead, works, starts, young)])
+        return {"ok": False, "error": "no account is free"}
+    monkeypatch.setattr(w, "start", slow)
+    asyncio.run(j.handle("", {"action": "fire", "name": "think", "run": starts}))
+    assert seen == [[("cut", "cut", "alert", "n1", W.JOB_UNHEARD_NOTE), OPEN, OPEN, OPEN]] and j.firing == set()
+    assert ops.notified[0] == ("ops", f"{W.NOT_DONE} job think failed: it was killed") and rec.notified == rec.sent == []
+    said = len(ops.notified)
+    for look in (j.reconcile, j.reattach, j.reconcile):
+        asyncio.run(look())
+    assert len(ops.notified) == said and [row(rid) for rid in (works, young)] == [OPEN] * 2
+
+
+def test_a_reminder_the_daemon_never_heard_of_is_told_at_the_look_once_and_one_in_hand_never_again(setup, tmp_path, monkeypatch):
+    """No start told it either, since its row said of no delivery that it waits (2026-12-26). In hand: one told already, by this process or the one before
+    it, and any until the start's own walk is over, which would tell it a second time."""
+    s = setup
+    j, w, sd, priv, state, rec, ops = care(s, tmp_path, WATER)
+    asked = []
+    monkeypatch.setattr(w, "ask", lambda room, msg: asked.append((room, msg)))
+    first = unheard(s.ledger, tmp_path, "water", "note", 900)
+    asyncio.run(j.reconcile())
+    assert asked == [] and s.ledger.job_run_get(first)["delivery"] is None                 # the start's walk is still to come
+    asyncio.run(j.reattach())
+    waits, young = unheard(s.ledger, tmp_path, "water", "note", 800), unheard(s.ledger, tmp_path, "water", "note", 5)
+    s.ledger.job_run_set(waits, delivery=jobs.WAITING)                                     # one the process before told: that walk's
+    for _ in range(3):
+        asyncio.run(j.reconcile())
+    [(room, msg)] = asked
+    assert room == "r" and msg.id == jobs.told_id({"id": first, "kind": "note"}) and "water the ferns" in msg.text
+    assert [s.ledger.job_run_get(i)["delivery"] for i in (first, waits, young)] == [jobs.WAITING, jobs.WAITING, None]
+    msg.then("answered", ["m7"], 9)                                                      # its turn's end is its end, as of any reminder's
+    run = s.ledger.job_run_get(first)
+    assert (run["exit"], run["delivery"], run["message_ids"]) == ("done", "delivered", "m7") and run["ended"] and ops.notified == rec.notified == []
+
+
+def test_a_reminder_whose_words_were_never_written_is_closed_and_said_as_a_failed_run(setup, tmp_path, monkeypatch):
+    s = setup
+    j, w, sd, priv, state, rec, ops = care(s, tmp_path, WATER)
+    asyncio.run(j.reattach())
+    monkeypatch.setattr(w, "ask", lambda room, msg: pytest.fail("there is nothing to tell"))
+    rid = unheard(s.ledger, tmp_path, "water", "note", 900, words="")
+    for _ in range(2):
+        asyncio.run(j.reconcile())
+    assert s.ledger.job_run_get(rid)["note"] == W.JOB_UNHEARD_NOTE and ops.notified == [("ops", f"{W.NOT_DONE} job water failed: it was killed")]
+
+
+@pytest.mark.parametrize("kind", ["agent", "note"])
+def test_a_run_taken_up_while_the_look_reads_the_unit_list_or_whose_runner_still_goes_is_left_alone(setup, tmp_path, monkeypatch, kind):
+    s = setup
+    j, w, sd, priv, state, rec, ops = care(s, tmp_path, THINK + WATER)
+    monkeypatch.setattr(w, "ask", lambda room, msg: pytest.fail("told while in hand"))
+    asyncio.run(j.reattach())
+    rid = unheard(s.ledger, tmp_path, name := {"agent": "think", "note": "water"}[kind], kind, 900)
+    sd.active.add(f"yerk-job-{name}.service")
+    asyncio.run(j.reconcile())                                       # its runner still waits for the daemon to hear it
+    assert s.ledger.job_run_get(rid)["ended"] is None
+    sd.active.clear()
+    lists = []
+
+    def going():
+        lists.append(1)
+        if len(lists) == 2:
+            j.firing.add(rid) if kind == "agent" else j.told.add(rid)
+        return set()
+    sd.going = going
+    asyncio.run(j.reconcile())
+    assert len(lists) == 2 and s.ledger.job_run_get(rid)["ended"] is None and ops.notified == []
+
+
 def test_a_stop_by_hand_that_a_look_falls_into_is_a_stop_and_no_failure(setup, tmp_path):
     j, sd, rec, ops, row = lone(setup, tmp_path, "nightly")
     rid = started(setup.ledger, "nightly", 9000)
@@ -374,11 +472,11 @@ def test_a_start_and_a_look_that_meet_close_and_tell_each_cut_run_once(setup, tm
     runs = [started(setup.ledger, n, 9000) for n in ("one", "two")]
     real, met = ops.notify, []
 
-    async def notify(room, text):                                     # the minute's look comes by while the start tells the first of the two
+    async def notify(room, text, **kw):                               # the minute's look comes by while the start tells the first of the two
         if not met:
             met.append(1)
             await j.reconcile()
-        return await real(room, text)
+        return await real(room, text, **kw)
     ops.notify = notify
     asyncio.run(j.reattach())
     assert sorted(ops.notified) == [("ops", f"{W.NOT_DONE} job {n} failed: it was killed") for n in ("one", "two")]

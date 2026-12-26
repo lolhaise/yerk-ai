@@ -200,9 +200,8 @@ def test_a_room_rooms_toml_could_not_give_people_is_given_none_by_asking(tmp_pat
     assert tool(y) == {"ok": True, "line": words.PEOPLE_NOW.format(also="")}
 
 
-def test_a_room_with_no_layer_of_its_own_is_refused_and_a_console_room_reads_no_message(tmp_path):
-    """A family room whose files sit in the private folder's top (context.walls) is refused by the layer rule; a room on no
-    Discord channel cannot look a message up."""
+def test_a_room_with_no_layer_of_its_own_is_refused(tmp_path):
+    """A family room whose files sit in the private folder's top (context.walls) is refused by the layer rule."""
     priv, state = tmp_path / "private", tmp_path / "state"
     shutil.copytree(EXAMPLE_PRIVATE, priv)
     head, _, rest = (priv / "rooms.toml").read_text().partition("[rooms.example-quiet]")
@@ -212,10 +211,6 @@ def test_a_room_with_no_layer_of_its_own_is_refused_and_a_console_room_reads_no_
     y.add_room("example-quiet", ConsoleChannel())
     asked(y.rooms["example-quiet"])
     assert asyncio.run(y.tool_people("example-quiet", "add", "501", ASK)) == {"ok": False, "line": words.PEOPLE_LAYER}
-    y2, dc, ch, room, _ = start(tmp_path / "two")
-    y2.channels["her-room"] = ConsoleChannel()
-    asked(room)
-    assert tool(y2, "add", "501") == {"ok": False, "line": words.WATCH_NO_DISCORD}
 
 
 def test_a_start_never_stops_on_the_file_and_joins_no_one_where_rooms_toml_now_forbids_it(tmp_path, caplog):

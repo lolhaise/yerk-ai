@@ -1140,3 +1140,70 @@ def test_p6_a_session_row_whose_audience_belongs_to_another_session_is_compared_
         room_.shutdown()
     assert got is not None and got["audience"] == "", got
     assert _posted(client) == [] and out == {"ok": False, "error": words.POST_OTHERS}, (out, _posted(client))
+
+
+# No channel without its guard (2026-12-26): each road asked for the comparison with a getattr, so a channel without one was posted to with none made
+ROADS = ("a send", "a send's refusal", "a picture not made", "a gate's line", "a side question's answer", "a job's output", "a job's alert", "a reply")
+
+
+@pytest.mark.parametrize("road", ROADS)
+def test_a_channel_without_the_comparison_is_posted_nothing_a_session_or_a_job_made(tmp_path, monkeypatch, road):
+    """Every channel has `post_check` (room.Channel), and each road that carries a session's or a job's words asks it before its post: on one that has
+    none, no word of them goes out. The channel here takes every post and keeps it."""
+    from test_gates import Rec, call, setup
+
+    from yerk_ai.engine import Side
+
+    class Open(Rec):
+        posted: list[tuple[object, ...]] = []
+
+        @property
+        def post_check(self):                             # as an attribute that is not there: getattr's own default, a plain read's AttributeError
+            raise AttributeError("post_check")
+
+        async def _kept(self, *a, **k):
+            self.posted.append(a)
+            return ["m1"]
+        send_text = notify = send_file = edit_post = _kept
+
+        def reply(self, *a, **k):
+            self.posted.append(a)
+            return ["m1"]
+    y, room, _ = setup(tmp_path)
+    room.channel = y.channels["example-room"] = ch = Open()
+    ch.posted, made, mids = [], audience("example-room", y.room_confs["example-room"]), iter(("901", "902"))
+    run = {"id": 0, "job": "nightly", "room": "example-room", "made": made}
+
+    async def aside(r, question):
+        return Side(answer="a made-up answer", audience=made)
+    monkeypatch.setattr(y, "_aside", aside)
+
+    def asked():
+        if road == "a gate's line":                       # posted beside the hook's answer, its fault the log's
+            return call(y, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git push origin main"}})
+        if road == "a reply":
+            room._guard("tk-1")
+            return ch.reply("example-room", "a made-up reply", [])
+        return asyncio.run({"a send": lambda: y.tool_send("example-room", "a made-up line", "", "example-room", made=made),
+                            "a send's refusal": lambda: y.tool_send("example-room", "", "/nowhere/made-up.txt", "example-room", made=made),
+                            "a picture not made": lambda: y.picture_not_made("example-room", made, "a-model", "a made-up reason"),
+                            "a side question's answer": lambda: y.room_side("example-room", "what is on the list?", next(mids)),
+                            "a job's output": lambda: y.jobs.post(run, "a made-up line", "job-1-out"),
+                            "a job's alert": lambda: y.jobs.alert(None, "a made-up line", 0, "example-room")}[road]())
+    try:
+        asked()
+    except AttributeError as e:                           # the job's two and the gate's line keep it to the log
+        assert "post_check" in str(e)
+    assert ch.posted == []
+    monkeypatch.setattr(Open, "post_check", lambda self, room, key, fits: None)          # and with it there, each road posts what it was asked to
+    asked()
+    assert len(ch.posted) == 1
+
+
+def test_the_page_beside_a_channel_hands_its_comparison_on(tmp_path, monkeypatch):
+    y, room_, d, *_ = _send_room(tmp_path, monkeypatch)
+    try:
+        y.page.mirror(d).post_check("her-room", "k1", fits := room_.fits("someone's"))
+        assert d.checks[("her-room", "k1")] is fits
+    finally:
+        room_.shutdown()

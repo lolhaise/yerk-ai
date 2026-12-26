@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from fake_channel import Guarded
 from yerk_ai import hooks
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO
@@ -96,7 +97,7 @@ MAIN: dict = json.loads(r'''{
 }''')
 
 
-class Chan:
+class Chan(Guarded):
     def __init__(self):
         self.replies = []
 

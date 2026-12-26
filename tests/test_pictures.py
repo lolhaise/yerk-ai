@@ -128,7 +128,7 @@ def test_a_picture_read_and_not_filed_bounces_once_in_every_room(tmp_path):
     for name, mid in (("example-room", "m-1"), ("her-room", "m-2")):
         p = str(picture(tmp_path, name, mid))
         room = y.rooms[name]
-        room.to_open, room.rp, room.bounced = {p: "photo.png"}, NS(read_paths={p}), False
+        room.to_open, room.rp, room.bounced = {p: "photo.png"}, NS(read_paths={p}), set()
     own, hers = y.rooms["example-room"], y.rooms["her-room"]
     reason = own.stop_check(active=False)
     assert reason and "photo.png" in reason and "Call seen on " in reason and "give your answer again" in reason
@@ -136,7 +136,7 @@ def test_a_picture_read_and_not_filed_bounces_once_in_every_room(tmp_path):
     said = hers.stop_check(active=False) or ""
     assert "photo.png" in said and "Call seen on " in said and "owner" not in said             # a person's room too
     assert hers.stop_check(active=False) is None
-    own.bounced = False
+    own.bounced = set()
     pictures.file("example-room", Path(next(iter(own.to_open))), WORDS, "a chat", y.memory.tz)
     assert own.stop_check(active=False) is None                              # filed: nothing to say
 
@@ -154,14 +154,14 @@ def test_a_picture_read_outside_what_was_sent_never_bounces_the_hands_screenshot
     older = picture(tmp_path, "example-room", "m-0")                          # an earlier message's picture, read again
     others = [str(p.resolve()) for p in [*hands, work / "loose.png", tmp_path / "elsewhere.jpg", older]]
     own = y.rooms["example-room"]
-    own.to_open, own.rp, own.bounced = {}, NS(read_paths=set(others)), False
+    own.to_open, own.rp, own.bounced = {}, NS(read_paths=set(others)), set()
     assert own.unfiled() == [] and own.stop_check(active=False) is None and not own.bounced
     sent = str(picture(tmp_path, "example-room", "m-1"))                      # with a picture the owner sent in the same result
     own.to_open, own.rp = {sent: "photo.png"}, NS(read_paths={*others, sent})
     assert own.unfiled() == [("photo.png", sent)]
     reason = own.stop_check(active=False)
     assert reason and sent in reason and not any(p in reason for p in others)
-    own.bounced = False
+    own.bounced = set()
     pictures.file("example-room", Path(sent), WORDS, "a chat", y.memory.tz)
     assert own.stop_check(active=False) is None and not any(pictures.sidecar(Path(p)).exists() for p in others)
 
@@ -174,7 +174,7 @@ def test_in_a_persons_room_too_only_a_picture_sent_in_this_result_bounces(tmp_pa
     (loose := tmp_path / "rooms" / "her-room" / "work" / "loose.png").write_bytes(PNG)
     others = [str(older), str(loose.resolve())]
     hers = y.rooms["her-room"]
-    hers.to_open, hers.rp, hers.bounced = {}, NS(read_paths=set(others)), False
+    hers.to_open, hers.rp, hers.bounced = {}, NS(read_paths=set(others)), set()
     assert hers.unfiled() == [] and hers.stop_check(active=False) is None and not hers.bounced
     sent = str(picture(tmp_path, "her-room", "m-1"))
     hers.to_open, hers.rp = {sent: "photo.png"}, NS(read_paths={*others, sent})

@@ -905,8 +905,7 @@ def test_a_copy_still_starting_when_a_room_is_made_never_comes_up_on_the_wall_fr
     engine.SessionLock(box.state / "locks" / f"{copy.session_id}.lock").acquire().release()     # what it took is free
 
 
-def test_a_copy_already_up_has_ended_before_a_new_room_is_answered_however_long_that_takes(box, monkeypatch):
-    monkeypatch.setenv("FAKE_CLAUDE_COMPACT_SLOW", "60")
+def test_a_copy_already_up_has_ended_before_a_new_room_is_answered_however_long_that_takes(box, monkeypatch, end_compaction):
     y = box.start()
     r, live = started(y)
     copy = forked(r)
@@ -1052,10 +1051,9 @@ def test_a_copy_taken_while_the_reaper_closes_the_process_it_was_made_from_leave
 
 
 @pytest.mark.parametrize("copy_is", ["up, its end slow", "in the middle of its launch"])
-def test_a_message_right_after_the_new_wall_is_asked_for_runs_on_it_and_neither_holds_the_new_room_up_nor_is_ended(box, monkeypatch, copy_is):
+def test_a_message_right_after_the_new_wall_is_asked_for_runs_on_it_and_neither_holds_the_new_room_up_nor_is_ended(box, monkeypatch, end_compaction, copy_is):
     """Its process started after the ask, so its wall names the new room: only those from before are waited for. And what a copy of before
     writes as it is launched is never what that process is launched with."""
-    monkeypatch.setenv("FAKE_CLAUDE_COMPACT_SLOW", "60")
     y, ch = box.start(), box.chans[CHANNEL[WALLED]]
     r, first = started(y)
     if copy_is.startswith("up"):

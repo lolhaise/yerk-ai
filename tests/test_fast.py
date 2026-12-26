@@ -11,6 +11,7 @@ import pytest
 from helpers import Driven
 from test_idle_compact import COMPACT, IDLE, band, compactions, compacts, echoed, reap, say, until, wait_idle
 
+from fake_channel import Guarded
 from yerk_ai import words
 from yerk_ai.accounts import Account
 from yerk_ai.config import override, table
@@ -230,7 +231,7 @@ def launched_or_none(tmp_path):
     return launched(tmp_path) if (tmp_path / "argv.jsonl").is_file() else []
 
 
-class Chan:
+class Chan(Guarded):
     def __init__(self):
         self.replies, self.notices = [], []
 

@@ -138,7 +138,6 @@ def test_the_ask_tool_with_a_channel_leaves_the_note_and_the_turn_goes_on(tmp_pa
 
     def ask(text, channel="#garden club", room="example-room"):
         return asyncio.run(y.tool_ask(room, text, channel))
-    assert ask(NOTE) == {"ok": False, "error": words.WATCH_NO_DISCORD}
     y.channels["example-room"] = ch = Notes()
     assert ask("   ") == {"ok": False, "error": words.ASK_NOTHING}
     assert ask(f"  {NOTE}  ", "  #garden club ") == {"ok": True, "asked": "Helper", "channel": "Garden Club", "message": "1001",

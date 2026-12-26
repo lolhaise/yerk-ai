@@ -172,8 +172,6 @@ def test_each_miss_is_said_in_words_and_nothing_is_touched(tmp_path):
         assert unsend(y, ["902"]) == {"ok": False, "error": why}
         assert 902 in shelves[OWN].msgs
     assert y.ledger._select("SELECT kind FROM outbound", ()) == []
-    y.add_room("example-room", ConsoleChannel())
-    assert unsend(y, ["901"]) == {"ok": False, "error": words.WATCH_NO_DISCORD}
 
 
 def test_a_gates_hold_notice_its_held_file_and_a_texting_card_are_the_codes_posts_and_stay_as_the_owner_saw_them(tmp_path):

@@ -22,8 +22,8 @@ message and a success result echoing the text. Variations:
   FAKE_CLAUDE_MARK.<name>), then the plain echo; {sid} in a fixture is the session id
 - a line containing TOO_LONG_ONCE: "Prompt is too long" (invalid_request) until a /compact
 - the line /compact, with or without words after it: a compact_boundary as 2.1.304 streams it (post_tokens FAKE_CLAUDE_POST, else 20000), then a
-  compaction result; each one appends a line to FAKE_CLAUDE_MARK.compacted. FAKE_CLAUDE_COMPACT_SLOW=S waits S seconds
-  first; FAKE_CLAUDE_COMPACT_FAIL=1: Claude Code's failed-compaction status and an error result, no boundary
+  compaction result; each one appends a line to FAKE_CLAUDE_MARK.compacted. FAKE_CLAUDE_COMPACT_SLOW=<a file>: it runs on until
+  that file is there, 60 s at most (a test's end_compaction); FAKE_CLAUDE_COMPACT_FAIL=1: Claude Code's failed-compaction status and an error result, no boundary
 - a control request (get_context_usage), its line appended to FAKE_CLAUDE_ASKS: FAKE_CLAUDE_CONTEXT=N answers
   fixtures/context_usage.json (a 2.1.321 answer, its id and picture cut) with totalTokens N, "recorded" as recorded,
   "silent" never, "exit" ends the process, "closed" closes its stdout and stays up until stdin closes (the moment between a process's
@@ -54,7 +54,7 @@ message and a success result echoing the text. Variations:
   in nothing, so a line written into the turn is a message of its own after it, as one written into a turn's last call is on 2.1.354.
   FAKE_CLAUDE_LOOKS=N: with nothing left, going on is one tool call all the same (a look), which adds N, before its NO_REPLY
 - a line containing AUTO_COMPACT: before its answer, Claude Code's own compaction inside the turn as 2.1.316 streams it:
-  status compacting, FAKE_CLAUDE_COMPACT_SLOW seconds, status null (compact_result success), a compact_boundary (trigger
+  status compacting, the wait of FAKE_CLAUDE_COMPACT_SLOW, status null (compact_result success), a compact_boundary (trigger
   auto, post_tokens FAKE_CLAUDE_POST, else 20000)
 - a line containing SLOW: waits up to 1.5 s for another line; if one comes, it is replayed and
   answered in the same result (a fold); a control request meanwhile is answered and the wait goes on. FAKE_CLAUDE_SLOW=<a file>:
@@ -72,7 +72,8 @@ message and a success result echoing the text. Variations:
   replay event, one uuid), and answered once with "echo: " plus that text: the stream Claude Code 2.1.316 gave for the
   lines waiting when a turn ended (seen live once: three one-character messages in one replay)
 - a line containing READ_ALONG: the answer is NO_REPLY on a line of its own (a room reading along, nothing to add)
-- a line containing CHATTY: a stream event every 0.3 s for about 2 s, then the answer
+- a line containing CHATTY: a stream event every 0.05 s, never quiet for long, until FAKE_CLAUDE_SLOW's file is there, 20 s at
+  most, then the answer; an EMPTY_ONCE that comes back empty says nothing first
 - a line containing KEEP_ALIVE: what 2.1.333 on streams while a turn says nothing else, {"type": "keep_alive"} every 0.2 s
   for FAKE_CLAUDE_KEEP_ALIVE seconds (default 3), a control request meanwhile answered, then the plain echo;
   FAKE_CLAUDE_KEEP_ALIVE_AS (a JSON object) is streamed in its place
@@ -291,6 +292,14 @@ def side(rid, question):
     return out({"type": "control_response", "response": {**ok, "response": {"response": f"side: {question}", "synthetic": False}}})
 
 
+def held_open(name, most, says=lambda: None):
+    """What runs on until the test ends it: the file the variable `name` holds is there, or `most` seconds are over; `says` meanwhile."""
+    end, told = time.monotonic() + most, os.environ.get(name)
+    while told and not os.path.exists(told) and time.monotonic() < end:
+        says()
+        time.sleep(0.05)
+
+
 def close_stdout():
     """The stream ends; the process stays until stdin closes."""
     os.close(1)
@@ -384,7 +393,7 @@ def answer(text):
         if mark:
             with open(f"{mark}.compacted", "a") as f:
                 f.write("compact\n")
-        time.sleep(float(os.environ.get("FAKE_CLAUDE_COMPACT_SLOW") or 0))
+        held_open("FAKE_CLAUDE_COMPACT_SLOW", 60)
         if os.environ.get("FAKE_CLAUDE_COMPACT_FAIL"):
             out({"type": "system", "subtype": "status", "status": None, "compact_result": "failed", "compact_error": "fake", "session_id": sid})
             return result("Error during compaction: fake", error=True)
@@ -429,7 +438,7 @@ def answer(text):
              "key": "stop-hook-error", "text": "Stop hook error occurred \u00b7 ctrl+o to see"})
     if "AUTO_COMPACT" in text:                 # Claude Code's own, past its line: the events 2.1.316 streamed for one, 2026-11-05
         out({"type": "system", "subtype": "status", "status": "compacting", "session_id": sid, "uuid": str(uuid.uuid4())})
-        time.sleep(float(os.environ.get("FAKE_CLAUDE_COMPACT_SLOW") or 0))
+        held_open("FAKE_CLAUDE_COMPACT_SLOW", 60)
         out({"type": "system", "subtype": "status", "status": None, "compact_result": "success", "session_id": sid})
         out({"type": "system", "subtype": "compact_boundary", "session_id": sid, "uuid": str(uuid.uuid4()),
              "compact_metadata": {"trigger": "auto", "post_tokens": int(os.environ.get("FAKE_CLAUDE_POST") or 20000)}})
@@ -636,10 +645,9 @@ while True:
         time.sleep(60)
     if "MERGE" in text and stdin.waits(0.5):
         time.sleep(0.2)                        # a line came: the rest of the burst lands too, still unread
-    if "CHATTY" in text:     # keeps talking for about 2 s in 0.3 s steps: a silence window must not cut it
-        for _ in range(7):
-            out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "."}}})
-            time.sleep(0.3)
+    if "CHATTY" in text and not ("EMPTY_ONCE" in text and mark and not os.path.exists(mark)):     # keeps talking: a silence window must not cut it
+        held_open("FAKE_CLAUDE_SLOW", 20, lambda: out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {
+            "type": "text_delta", "text": "."}}}))
     if "KEEP_ALIVE" in text:
         end, beat = time.monotonic() + float(os.environ.get("FAKE_CLAUDE_KEEP_ALIVE") or 3), \
             json.loads(os.environ.get("FAKE_CLAUDE_KEEP_ALIVE_AS") or '{"type": "keep_alive"}')

@@ -766,7 +766,7 @@ def test_a_video_sent_in_arrives_with_the_line_that_it_is_seen_only_through_watc
 
 def test_a_video_sent_in_and_never_watched_bounces_once_at_stop_and_only_a_watch_call_on_it_sees_it(monkeypatch):
     room = Room.__new__(Room)
-    room.lock, room.pending, room.inflight, room.to_open, room.seen, room.bounced, written = threading.Lock(), [], [], {}, {}, False, []
+    room.lock, room.pending, room.inflight, room.to_open, room.seen, room.bounced, written = threading.Lock(), [], [], {}, {}, set(), []
     room.rp = NS(read_paths=set(), send=written.append)
     files = [{"name": "clip.mov", "type": "video/quicktime", "size": 10, "path": f"/in/{INBOX}/clip.mov", "ok": True},
              {"name": "gone.mov", "type": "video/quicktime", "size": 10, "ok": False, "error": "not staged"}]
@@ -783,7 +783,7 @@ def test_a_video_sent_in_and_never_watched_bounces_once_at_stop_and_only_a_watch
     monkeypatch.setattr(rp, "_note", lambda obj: None)
     rp._read()               # a Read of a video opens nothing and transcribe hears only its sound, so both still bounce
     assert rp.read_paths == {f"/in/{INBOX}/third.mov", f"/in/{INBOX}/memo.m4a", f"/in/{INBOX}/photo.png"}
-    room.bounced, room.rp.read_paths = False, {f"/in/{INBOX}/clip.mov"}         # the engine adds a watch call's path
+    room.bounced, room.rp.read_paths = set(), {f"/in/{INBOX}/clip.mov"}         # the engine adds a watch call's path
     assert room.stop_check(active=False) is None
 
 
@@ -902,7 +902,15 @@ def test_a_discord_message_is_read_only_where_the_room_reads_and_an_owners_room_
     assert calls == [] and runs(bin_) == [] and not (work / "inbox").exists() and not (work / "videos").exists()
 
 
-def test_a_message_not_there_a_channel_shut_to_the_bot_no_files_and_a_room_off_discord_are_each_said_in_words(tmp_path, monkeypatch, clips):
+def test_a_room_that_goes_while_its_watch_waits_is_answered_and_raises_nothing(tmp_path, monkeypatch, clips):
+    """A call of a turn /stop ended runs on, and its room may be gone (Yerkd.room_drop) before the look for the owner's word is back."""
+    y, *_ = on_discord(tmp_path, monkeypatch, clips)
+    real = y.said_yes
+    monkeypatch.setattr(y, "said_yes", lambda *a: (y.channels.pop("example-room"), real(*a))[1])
+    assert ask(y, link(OWN, 404)) == {"ok": False, "error": words.WATCH_NO_MESSAGE}
+
+
+def test_a_message_not_there_a_channel_shut_to_the_bot_and_no_files_are_each_said_in_words(tmp_path, monkeypatch, clips):
     y, work, bin_, shelves = on_discord(tmp_path, monkeypatch, clips)
     calls = hearing(monkeypatch)
     shelves[OWN].msgs[8] = NS(id=8, attachments=[])
@@ -912,10 +920,8 @@ def test_a_message_not_there_a_channel_shut_to_the_bot_no_files_and_a_room_off_d
     assert ask(y, link(NEAR, 1)) == {"ok": False, "error": words.WATCH_NOT_READABLE}
     shelves[OWN].msgs[9] = NS(id=9, attachments=[Attachment("cut.mp4", b"x", "video/mp4", fail=True)])
     assert ask(y, link(OWN, 9)) == {"ok": False, "error": words.WATCH_NOT_SAVED.format(name="cut.mp4", why="OSError: cdn said no")}
-    y.add_room("example-room", ConsoleChannel())
-    assert ask(y, link(OWN, 8)) == {"ok": False, "error": words.WATCH_NO_DISCORD}
     assert calls == [] and runs(bin_) == [] and not (work / "videos").exists()
-    for said in (words.WATCH_NO_DISCORD, words.WATCH_NOT_ITS_CHANNEL, words.WATCH_NO_MESSAGE, words.WATCH_NOT_READABLE,
+    for said in (words.WATCH_NOT_ITS_CHANNEL, words.WATCH_NO_MESSAGE, words.WATCH_NOT_READABLE,
                  words.WATCH_DISCORD_DOWN, words.WATCH_NO_VIDEO, words.WATCH_NO_FILES, words.WATCH_TOO_BIG, words.WATCH_NOT_SAVED,
                  words.WATCH_MORE):                                                         # in the prompting guide's shape
         assert shape.offenses(said) == [], said
