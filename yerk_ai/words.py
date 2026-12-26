@@ -645,6 +645,8 @@ WATCH_HELD ="{n} more {findings} held back {since}; the newest is below. "
 WATCH_KIND = "script that tells the room, at most {wakes} turns an hour"     # yerk jobs list, yerk schedule list
 JOB_CARD = "its card stays when the room has nothing to add"     # ... after the kind of a job with card = true
 JOB_NOW = "each run starts at once, past the line"               # ... and of an agent job with now = true
+# a sync leaves another install's timers of the same user alone (jobs.anothers), and its names with them
+JOB_ANOTHERS = "a job of another install of yours ({private}) has this name, and systemd keeps one timer a name; give this one another"
 TELL_NO_ROOM = "room {room!r} is not in rooms.toml, so the watch (deliver = \"tell\") has no room to tell"
 # where the owner is (location.py): an owner room's per-message line, and the day's places as one day-log line. The line
 # comes with every message once the table names a place: a room handed none cannot tell a phone outside every named place

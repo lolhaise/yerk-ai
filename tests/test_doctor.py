@@ -486,6 +486,14 @@ def test_a_rooms_own_settings_file_that_does_not_read_is_one_orange_line_with_wh
         f.write_text(broken)
         assert doctor.main(priv, state) == 1 and capsys.readouterr().out == f"{words.WORKING} {line}\n", broken
         assert f.read_text() == broken                       # said, never mended by guess
+    (g := state / "rooms" / "second-room" / "override.json").parent.mkdir(parents=True)
+    with (priv / "rooms.toml").open("a") as h:               # each such room is named, never the first alone
+        h.write('\n[rooms.second-room]\nid = "2"\nmodel = "sonnet"\ntimezone = "UTC"\n')
+    g.write_text("[]")
+    assert doctor.main(priv, state) == 1
+    assert [x for x in capsys.readouterr().out.splitlines() if "override.json" in x] == [f"{words.WORKING} {line}", f"{words.WORKING} {line}".replace("example-room", "second-room")]
+    shutil.copy(EXAMPLE_PRIVATE / "rooms.toml", priv / "rooms.toml")
+    shutil.rmtree(g.parent)
     for fine in ('{"effort": "high"}', "{}"):
         f.write_text(fine)
         assert doctor.main(priv, state) == 0 and capsys.readouterr().out == CLEAN

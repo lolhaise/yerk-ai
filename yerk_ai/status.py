@@ -115,7 +115,7 @@ def collect(private: Path, state: Path, accounts: list[Account], cooldowns: Cool
                        "gone": running is not None and not w["waiting"] and w["unit"] not in running}
                       for w in ledger.workers(running=True)]
     try:
-        back = jobs.readback(jobs.load(private / jobs.FILE, now)[0], timers or jobs.Systemd(), now)
+        back = jobs.readback(jobs.load(private / jobs.FILE, now)[0], timers or jobs.Systemd(), now, private)
         out["jobs"] = sorted(({"name": n, "next": r["next"]} for n, r in back.items()
                               if r.get("next") and 0 <= r["next"] - now <= SOON), key=lambda j: j["next"])
     except (OSError, subprocess.SubprocessError, ValueError):

@@ -246,6 +246,40 @@ def test_sync_is_idempotent_shows_the_diff_and_cleans_a_removed_job(tmp_path):
     assert jobs.phone("x" * 60) == "x" * 37 + "\N{HORIZONTAL ELLIPSIS}" and jobs.phone("short") == "short"
 
 
+def test_a_test_with_no_stand_in_for_systemd_fails_and_reaches_no_timer_of_this_machine():
+    for would in (lambda s: s.enable_now("yerk-job-x.timer"), lambda s: s.reload(), lambda s: s.write("yerk-job-x.timer", ""), lambda s: s.remove("yerk-job-x.timer")):
+        with pytest.raises(pytest.fail.Exception, match="a test would"):
+            would(jobs.Systemd())
+
+
+def test_a_sync_leaves_the_timers_of_another_install_of_the_same_user_alone_and_takes_over_those_of_a_folder_that_is_gone(tmp_path):
+    """2026-12-26: a sync on a made-up private folder took out all 137 timers of the install that ran, since every generated unit counted as its own."""
+    sd, line = FakeSystemd(tmp_path / "units"), '[jobs.{}]\nkind = "script"\nschedule = "*:0/30"\ntz = "UTC"\nroom = "r"\ncommand = "true"\n'
+    path = {n: write_jobs(tmp_path / n / "jobs.toml", "".join(line.format(x) for x in names)) for n, names in (
+        ("it's 5 % of $mine", ("brief", "both")), ("theirs", ("both", "tea")))}
+    mine, theirs = path.values()
+    env = lambda f: Env("/opt/yerk/bin/python", Path("/opt/yerk"), f.parent, tmp_path / "state")  # noqa: E731
+    units = lambda: {f.name: f.read_text() for f in sd.folder.iterdir()}  # noqa: E731
+    jobs.sync(mine, sd, env(mine))
+    before = units()
+    p, back = jobs.sync(theirs, sd, env(theirs))
+    assert (p.added, p.changed, p.removed, list(p.errors)) == (["tea"], [], [], ["both"]) and set(back) == {"both", "tea"}
+    assert jobs.diff_lines(p)[1:] == ["! both: cannot be scheduled: " + W.JOB_ANOTHERS.format(private=mine.parent)]
+    assert before.items() <= units().items() and set(sd.enabled) == {f"yerk-job-{n}.timer" for n in ("brief", "both", "tea")}
+    for f, own in ((mine, {"brief", "both"}), (theirs, {"both", "tea"})):                       # nor does either name the other's as in no jobs file
+        assert {r["name"] for r in jobs.schedule_list(f, sd)["jobs"]} == own and "NOT IN" not in "\n".join(jobs.status_lines(f, sd))
+    jobs.schedule_remove(theirs, sd, env(theirs), "both")                                        # out of this file alone
+    assert before.items() <= units().items() and jobs.plan(mine, sd, env(mine)).unchanged == ["brief", "both"]
+    (tmp_path / "moved").mkdir()                                                                 # the folder moved: its timers follow it, and those of
+    moved = mine.rename(tmp_path / "moved" / "jobs.toml")                                        # a folder with no jobs file any more go, as ever
+    p, _ = jobs.sync(moved, sd, env(moved))
+    assert (p.changed, p.removed) == (["brief", "both"], []) and before.keys() < units().keys()
+    theirs.unlink()
+    assert jobs.sync(moved, sd, env(moved))[0].removed == ["tea"] and sd.ours() == ["both", "brief"]
+    sd.write("yerk-job-odd.service", f'{jobs.HEADER}odd.\nEnvironment="YERK_PRIVATE=\'"\n')       # a unit edited by hand, no folder in it
+    assert jobs.plan(moved, sd, env(moved)).removed == ["odd"]
+
+
 TWO_JOBS = ('[jobs.kettle]\nkind = "script"\nschedule = "*:0/5"\ntz = "UTC"\nroom = "r"\ncommand = "true"\n\n'
             '[jobs.lamp]\nkind = "agent"\nschedule = "Mon..Fri 09:00"\ntz = "America/Toronto"\nroom = "r"\nmessage = "m"\n')
 
@@ -1918,7 +1952,8 @@ def test_a_hand_edited_jobs_add_on_its_room_has_not_is_named_at_the_sync_and_nev
     p, _ = jobs.sync(path, sd, Env(ENV.python, ENV.repo, priv, ENV.state))
     assert p.added == ["good"] and sd.ours() == ["good"]
     assert p.errors == {"odd": "this room has no add-on tool 'mcp__mailbox__send'; its add-on tools: mcp__mailbox__search"}
-    p, _ = jobs.sync(path, sd, ENV)                                    # where the rooms file cannot be read: left to the fire
+    (priv / "rooms.toml").unlink()
+    p, _ = jobs.sync(path, sd, Env(ENV.python, ENV.repo, priv, ENV.state))      # where the rooms file cannot be read: left to the fire
     assert p.errors == {} and sorted(sd.ours()) == ["good", "odd"]
 
 

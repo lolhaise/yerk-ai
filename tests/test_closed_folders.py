@@ -374,5 +374,6 @@ def test_yerk_schedule_where_the_jobs_file_is_read_only_ends_in_one_line_and_tri
         assert cli.main(argv) == 1 and capsys.readouterr() == ("", words.JOB_NOT_FROM_HERE + "\n")
     assert cli.main([*add, "--json"]) == 1 and json.loads(capsys.readouterr().out) == {"ok": False, "error": words.JOB_NOT_FROM_HERE}
     assert {p: p.read_bytes() for p in private.rglob("*") if p.is_file()} == was and not (tmp_path / "state").exists() and sd.calls == []
+    assert cli.main(["schedule", "list", *at]) == 0 and words.JOB_NOT_FROM_HERE not in "".join(capsys.readouterr()) and sd.calls == []       # reading stays free
     monkeypatch.setattr(os, "statvfs", real)
     assert not cli._read_only(private) and not cli._read_only(tmp_path / "gone" / "private")     # a folder that is not there is asked where it would be

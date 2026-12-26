@@ -8,6 +8,9 @@
   checkout. `yerk pictures backfill ROOM --root FOLDER` still writes beside your pictures, in that folder alone. A branch a worker
   cuts from `origin/main` no longer follows it by itself, since that is kept in a file it cannot write now.
 - `yerk schedule add` in a worker's shell says in one line that the room books the job.
+- `yerk jobs sync`, and `yerk schedule add` or `remove`, on a second private folder took out every timer of the first install of the same
+  user, and gave no word of it. Each now touches its own install's timers alone. A job with a name another install has is not scheduled,
+  and says so.
 - `yerk doctor` names a room whose own settings file, `override.json`, is there and does not read, and says what to do. Until now
   yerkd said it in its log alone.
 
