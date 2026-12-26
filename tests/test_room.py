@@ -861,7 +861,7 @@ def test_every_account_out_of_the_pinned_model_runs_the_turn_on_the_rooms_own_mo
     (tmp_path / "rooms" / "r" / "override.json").write_text(json.dumps({"model": "m"}))      # put on m; rooms.toml says usual
     monkeypatch.setenv("FAKE_CLAUDE_FAIL_DIRS", f"{tmp_path / 'cfg1'},{tmp_path / 'cfg2'}")
     monkeypatch.setenv("FAKE_CLAUDE_FAIL_MODEL", "m")                                        # both out of m; usual answers
-    reset = int(time.time()) + 6
+    reset = int(time.time()) + 3600
     monkeypatch.setenv("FAKE_CLAUDE_RESETS", str(reset))
     chan = Chan()
     room = make(chan, conf={"model": "usual"})
@@ -878,7 +878,8 @@ def test_every_account_out_of_the_pinned_model_runs_the_turn_on_the_rooms_own_mo
     wait_idle(room)
     row = rows_of(ledger)[-1]
     assert (row["account"], row["model"], row["out_of"], row["hop"]) == ("one", "usual", "m", None) and len(argvs(tmp_path)) == 3
-    time.sleep(max(0.0, reset + 0.5 - time.time()))
+    now = time.time
+    monkeypatch.setattr(time, "time", lambda: now() + 3601)                                   # an hour on: past the reset
     monkeypatch.delenv("FAKE_CLAUDE_FAIL_DIRS")                                              # the limit lifted with its reset
     send(room, ledger, "3", "back?")
     wait_idle(room)

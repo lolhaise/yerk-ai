@@ -354,16 +354,25 @@ def test_a_decision_says_the_mode_it_was_made_in_and_only_dry_writes_one_line_of
     assert sorted(p.name for p in (tmp_path / "state" / "texting").iterdir()) == ["dry", "writer-cwd", "writer-mcp.json"]
 
 
+def passes(monkeypatch: pytest.MonkeyPatch, led: Ledger) -> list[Any]:
+    """The writer's loop at a quick pace, each pass of it counted (one look for rows a pass: the list holds one person)."""
+    monkeypatch.setattr(writer, "EVERY", 0.05)
+    looks, rows = [], led.texting_rows
+    monkeypatch.setattr(led, "texting_rows", lambda *a: looks.append(a) or rows(*a))
+    return looks
+
+
 def test_a_fault_after_the_call_is_never_a_second_call(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_JSON", answer(decision="none"))
     w, led = setup(tmp_path, monkeypatch)
     monkeypatch.setattr(led, "texting_set", lambda *a, **k: 1 / 0)
-    r = deciding(led)
+    r, looks = deciding(led), passes(monkeypatch, led)
 
     async def go() -> None:
         t = asyncio.ensure_future(w.run())
-        await until(lambda: len(calls(tmp_path)) == 1)
-        await asyncio.sleep(4.5)                              # two more passes of the loop
+        await until(lambda: calls(tmp_path) and not w.later, 20)      # the call made and its fault over
+        n = len(looks)
+        await until(lambda: len(looks) > n + 2 and not w.later, 20)   # two more whole passes of the loop, and what they took is over
         t.cancel()
     asyncio.run(go())
     assert len(calls(tmp_path)) == 1 and int(r["id"]) in w.busy

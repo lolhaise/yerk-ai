@@ -26,7 +26,8 @@ message and a success result echoing the text. Variations:
   first; FAKE_CLAUDE_COMPACT_FAIL=1: Claude Code's failed-compaction status and an error result, no boundary
 - a control request (get_context_usage), its line appended to FAKE_CLAUDE_ASKS: FAKE_CLAUDE_CONTEXT=N answers
   fixtures/context_usage.json (a 2.1.321 answer, its id and picture cut) with totalTokens N, "recorded" as recorded,
-  "silent" never, "exit" ends the process; unset, the error 2.1.321 holds for a process that cannot count. An mcp_reconnect
+  "silent" never, "exit" ends the process, "closed" closes its stdout and stays up until stdin closes (the moment between a process's
+  last line and its end, held open); unset, the error 2.1.321 holds for a process that cannot count. An mcp_reconnect
   is answered as 2.1.321 answers one: success for a server its --mcp-config names, "Server not found: NAME" for any other;
   FAKE_CLAUDE_RECONNECT "fail" gives the error of a server that died at its new start, "silent" no answer
 - a side_question control request (/btw), its line appended to FAKE_CLAUDE_ASKS too, answered as 2.1.354 answers one (probed
@@ -56,7 +57,8 @@ message and a success result echoing the text. Variations:
   status compacting, FAKE_CLAUDE_COMPACT_SLOW seconds, status null (compact_result success), a compact_boundary (trigger
   auto, post_tokens FAKE_CLAUDE_POST, else 20000)
 - a line containing SLOW: waits up to 1.5 s for another line; if one comes, it is replayed and
-  answered in the same result (a fold); a control request meanwhile is answered and the wait goes on
+  answered in the same result (a fold); a control request meanwhile is answered and the wait goes on. FAKE_CLAUDE_SLOW=<a file>:
+  no clock ends the wait but that file, there once the test has done what it does while the turn runs (20 s at most)
 - a line containing HOLD_OPEN: the turn stays open until another line comes, however late, and that line is replayed and
   answered in the same result (a fold on the line's arrival, never on a clock); a control request meanwhile is answered and
   the turn stays open
@@ -289,6 +291,14 @@ def side(rid, question):
     return out({"type": "control_response", "response": {**ok, "response": {"response": f"side: {question}", "synthetic": False}}})
 
 
+def close_stdout():
+    """The stream ends; the process stays until stdin closes."""
+    os.close(1)
+    while stdin.readline():
+        pass
+    os._exit(0)
+
+
 def control(line, msg):
     if asks := os.environ.get("FAKE_CLAUDE_ASKS"):
         with open(asks, "a") as f:
@@ -311,6 +321,8 @@ def control(line, msg):
     how = os.environ.get("FAKE_CLAUDE_CONTEXT", "")
     if how == "exit":
         sys.exit(0)
+    if how == "closed":
+        close_stdout()
     answer = {"type": "control_response", "response": {"subtype": "error", "request_id": msg.get("request_id"), "error":
               "get_context_usage is not supported in this context (onGetContextUsage callback not registered)"}}
     if how.isdigit() or how == "recorded":
@@ -595,17 +607,19 @@ while True:
         if end[1] == "EXIT":                                # or by that signal sent to itself
             sys.exit(int(end[2]))
         os.kill(os.getpid(), signal.Signals[end[2]])
-    if "CLOSE_STDOUT" in text:                              # the stream ends; the process stays until stdin closes
-        os.close(1)
-        while stdin.readline():
-            pass
-        os._exit(0)
+    if "CLOSE_STDOUT" in text:
+        close_stdout()
     if text.strip().startswith("/fast"):
         fast_command(text)
         continue
-    slow = time.monotonic() + 1.5
-    while "SLOW" in text and stdin.waits(slow - time.monotonic()) and (more := stdin.readline()):
-        if (extra := json.loads(more)).get("type") == "control_request":     # a side question or a size, mid-turn
+    told = os.environ.get("FAKE_CLAUDE_SLOW")
+    slow = time.monotonic() + (20 if told else 1.5)
+    while "SLOW" in text and not (told and os.path.exists(told)):
+        if not stdin.waits(0.02 if told else slow - time.monotonic()):
+            if stdin.over or time.monotonic() >= slow:
+                break
+            continue
+        if (extra := json.loads(more := stdin.readline())).get("type") == "control_request":     # a side question or a size, mid-turn
             control(more, extra)
             continue
         replay(extra)

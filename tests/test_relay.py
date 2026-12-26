@@ -886,12 +886,25 @@ def test_the_discord_library_yerk_uses_works_through_the_relay_unchanged(tmp_pat
 
 
 def test_a_connection_that_drops_identifies_again_and_is_ready_again(tmp_path, monkeypatch):
+    waits, hook = [], discord.Client.before_identify_hook
+
+    async def noted(seconds):
+        waits.append(seconds)
+
+    async def at_once(self, shard_id, *, initial=False):
+        """The library's own wait before every identify but its first, noted and not slept."""
+        with monkeypatch.context() as m:
+            m.setattr(asyncio, "sleep", noted)
+            await hook(self, shard_id, initial=initial)
+    monkeypatch.setattr(discord.Client, "before_identify_hook", at_once)
+
     async def go(w):
         async with Stock(w.relay, monkeypatch).up(KEY_A) as s:
             first = w.relay.wires.live[sha(KEY_A)]
             await first.ws.close(code=4000)
-            await until(lambda: s.ready == 2, "a second on_ready, five seconds of it the library's own wait before it identifies again", 15)
+            await until(lambda: s.ready == 2, "a second on_ready", 15)
             assert w.relay.wires.live[sha(KEY_A)] is not first and not s.running.done()
+            assert waits == [5.0] and w.relay.wires.patience >= 2 * 5.0                            # the relay waits longer for it than that
             assert len(w.fake.identified) == 1 and w.fake.resumed == []                            # the bot's own session is one and stays
     drive(tmp_path, go)
 

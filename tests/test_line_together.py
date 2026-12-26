@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import logging
 import re
+import threading
 import time
 import types
 
@@ -76,6 +77,19 @@ async def ends(y, *runs):  # noqa: F811
     return [get(r)[0] for r in runs], [get(r)[1] for r in runs]
 
 
+async def quiet(y):  # noqa: F811
+    """The room's line told to its end. Each turn is waited for by its own thread, however long a busy machine takes over it (one clock of
+    20 s over all of them ran out there): the clock here runs only while no turn does, over a line that stands still."""
+    room, end = y.rooms[ROOM], time.monotonic() + 20
+    while (y.workers.pump(ROOM), room.busy or y.workers.waiting[ROOM])[1]:
+        if turn := next((t for t in threading.enumerate() if t.name == f"room-{ROOM}"), None):
+            await asyncio.to_thread(turn.join, 120)
+            assert not turn.is_alive(), "a turn that does not end"
+            end = time.monotonic() + 20
+        assert time.monotonic() < end, "a line that waits and no turn runs"
+        await asyncio.sleep(0.02)
+
+
 def ids_of(y):  # noqa: F811
     """The messages of each turn the room ended, in order."""
     return [str(r["inbound"]).split(",") for r in sorted(y.ledger.rows(200), key=lambda r: r["id"]) if r["inbound"]]
@@ -118,7 +132,7 @@ def test_sixty_that_wait_over_a_restart_are_all_told(tmp_path, monkeypatch):
 
     async def after(y, box):  # noqa: F811
         await y.jobs.reattach()
-        await seen(lambda: (y.workers.pump(ROOM), not y.workers.waiting[ROOM] and not y.rooms[ROOM].busy)[1])
+        await quiet(y)
         told = [y.ledger.job_run_get(r["id"])["delivery"] for r in runs]
         assert told == ["delivered"] * 60, f"{told.count(jobs.WAITING)} were never told again"
         assert box.said() == [one(*((r, f"word {i}") for i, r in enumerate(runs)))]
@@ -139,7 +153,7 @@ def test_a_start_puts_the_whole_line_back_before_any_of_it_goes_on_so_the_turn_i
         y.rooms[ROOM].handover_at = 0.65                              # a room whose long turns are asked to end takes a cut turn first (cut_first)
         await y.jobs.reattach()
         assert not y.workers.filling
-        await seen(lambda: (y.workers.pump(ROOM), not y.workers.waiting[ROOM] and not y.rooms[ROOM].busy)[1])
+        await quiet(y)
         assert box.said() == [text(runs[2], "cut has words", LIMIT), one((runs[0], "old has words"), (runs[1], "mid has words"))]
     played(tmp_path, monkeypatch, before, after)
 
@@ -194,7 +208,7 @@ def test_a_workers_report_an_ask_and_one_a_restart_cut_among_them_keep_their_pla
             y.ledger.inbound_set(ids["cut"], state="running", attempts=1)
             for n in line.split():
                 y.jobs.tell(runs[n]) if n in runs else y.workers.ask(ROOM, Inbound(ids[n], "yerk", f"the {n}", cap=1500, alone=True))
-        await seen(lambda: (y.workers.pump(ROOM), not y.workers.waiting[ROOM] and not y.rooms[ROOM].busy)[1])
+        await quiet(y)
         assert ids_of(y) == [[ids[n] for n in turn.split()] for turn in heard]
         assert text(runs["cut"], "cut has words", LIMIT) in box.said()
     played(tmp_path, monkeypatch, play)
@@ -213,7 +227,7 @@ def test_one_set_for_others_than_the_room_answers_now_is_never_joined(tmp_path, 
             assert {r["made"] for r in new} == {audience(ROOM, y.rooms[ROOM].conf)} != {r["made"] for r in old}
             y.jobs.tell(new[1]), y.jobs.tell(new[0])
             caplog.set_level(logging.INFO, logger="yerk.workers")
-        await seen(lambda: (y.workers.pump(ROOM), not y.workers.waiting[ROOM] and not y.rooms[ROOM].busy)[1])
+        await quiet(y)
         assert ids_of(y) == [*([jobs.told_id(r)] for r in old), [jobs.told_id(r) for r in new]]
         assert [m.split()[2] for m in caplog.messages if m.startswith("harness turn")] == [",".join(t) for t in ids_of(y)], "each asked by itself"
         assert [x.split("\n\n")[-1] for x in box.said()[:3]] == [words.NOTE_HELD, words.FOUND_HELD, words.NOTE_HELD]
@@ -228,7 +242,7 @@ def test_one_set_for_others_in_a_room_that_answers_the_owner_alone_now_is_never_
             runs = [waits(y, tmp_path, n, f"{n} has words", ago, **row) for n, ago, row in (
                 ("old", 9000, {}), ("theirs", 6000, {"made": "0123456789abcdef"}), ("watch-new", 3000, {}))]
             assert [bool(y.jobs.tell(r).get("held")) for r in runs] == [False, True, False]
-        await seen(lambda: (y.workers.pump(ROOM), not y.workers.waiting[ROOM] and not y.rooms[ROOM].busy)[1])
+        await quiet(y)
         assert box.said() == [one((runs[0], "old has words"), (runs[2], "watch-new has words")), words.NOTE_HELD]
     played(tmp_path, monkeypatch, play)
 
@@ -265,7 +279,7 @@ def test_past_thirty_thousand_characters_the_rest_comes_next_and_none_is_cut(tmp
             runs = [waits(y, tmp_path, f"watch-{i}", said[i], 9000 - i) for i in range(9)]
             for r in reversed(runs):
                 y.jobs.tell(r)
-        await seen(lambda: (y.workers.pump(ROOM), not y.workers.waiting[ROOM] and not y.rooms[ROOM].busy)[1])
+        await quiet(y)
         assert box.said() == [one(*zip(runs[:7], said[:7])), one(*zip(runs[7:], said[7:]))]
         assert sum(len(text(r, x)) for r, x in zip(runs[:7], said)) <= 30000 < sum(len(text(r, x)) for r, x in zip(runs[:8], said))
         assert {y.ledger.job_run_get(r["id"])["delivery"] for r in runs} == {"delivered"} and copies == [jobs.told_id(runs[0]), jobs.told_id(runs[7])]
@@ -342,7 +356,7 @@ def test_a_restart_before_their_reply_was_posted_brings_the_same_ones_back_toget
         since = waits(y, tmp_path, "since", "one more", 12000, delivery=jobs.WAITING)
         y.rooms[ROOM].handover_at = 0.65                              # its cut turn goes first (cut_first)
         await y.jobs.reattach()
-        await seen(lambda: (y.workers.pump(ROOM), not y.workers.waiting[ROOM] and not y.rooms[ROOM].busy)[1])
+        await quiet(y)
         cut = "\n" + cut_line(parts='"The hose is on the left."')
         assert 30000 - len(cut) < sum(len(text(r, words_of[r["job"]])) for r in runs) <= 30000
         again, last = [cut_said(x) for x in box.said()[1:]]

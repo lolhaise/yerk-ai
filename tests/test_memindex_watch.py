@@ -77,19 +77,19 @@ def test_an_idle_index_makes_no_pass_and_a_change_is_searchable_inside_one_inter
     s = tree(tmp_path)
     env = {k: v for k, v in os.environ.items() if k not in ("YERK_PRIVATE", "YERK_STATE")}
     p = subprocess.Popen([sys.executable, "-m", "yerk_ai.memindex", "--private", str(s.root.parent), "--state",
-                          str(tmp_path / "state"), "--interval", "1"], cwd=REPO, env=env,
+                          str(tmp_path / "state"), "--interval", "0.3"], cwd=REPO, env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        # nothing to do: the time of the last pass holds still for twice --interval
+        # nothing to do: the time of the last pass holds still for more than twice --interval
         end = time.monotonic() + 30
         last, since = synced(s), time.monotonic()
-        while time.monotonic() - since < 2.5:
+        while time.monotonic() - since < 0.8:
             assert time.monotonic() < end, "yerk-index keeps walking the tree with nothing to do"
-            time.sleep(0.1)
+            time.sleep(0.05)
             now = synced(s)
             if now is None or now != last:
                 last, since = now, time.monotonic()
-        # a line appended to a day log wakes it: searchable well inside one --interval
+        # a line appended to a day log wakes it: searchable at once, where with no watch it would wait a minute (BACKSTOP)
         with (s.root / "daily" / "2026-01-05.md").open("a") as f:
             f.write("- 09:02 a person: the zebrafinch nests by the window\n")
         assert searchable(s, "zebrafinch") < 0.8

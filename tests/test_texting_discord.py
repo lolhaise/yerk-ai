@@ -524,11 +524,11 @@ def test_the_timeout_sends_sigterm_first_and_waits_for_the_stand_in_to_clean_up(
 def test_a_stand_in_that_ignores_sigterm_is_killed_inside_7_s(tmp_path):
     import time
     dm = stub(tmp_path, ignore=True)
-    r = tdiscord.Reader(dm, node=sys.executable, timeout=1.0)
+    r = tdiscord.Reader(dm, node=sys.executable, timeout=1.0, stop=1.0)          # 5 s as shipped (the test above)
     t0 = time.monotonic()
     assert asyncio.run(r.read(C1)) == {"refused": "timeout"}
     took = time.monotonic() - t0
-    assert (dm.parent / "marker").read_text() == "term" and 1.0 + 4.0 < took < 1.0 + 7.0, took
+    assert (dm.parent / "marker").read_text() == "term" and 1.0 + 1.0 <= took < 1.0 + 7.0, took
 
 
 def test_stopped_is_one_of_dm_mjs_own_words_with_its_line():

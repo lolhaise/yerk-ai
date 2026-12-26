@@ -150,7 +150,7 @@ def daemon(tmp_path):
     return d
 
 
-def run(tmp_path, monkeypatch, kind):
+def run(tmp_path, monkeypatch, end_turn, kind):
     stdin = tmp_path / "stdin.jsonl"
     for k, v in (("YERK_CLAUDE", FAKE), ("FAKE_CLAUDE_RECORD", tmp_path / "argv.jsonl"), ("FAKE_CLAUDE_MARK", tmp_path / "mark"),
                  ("FAKE_CLAUDE_STDIN", stdin)):
@@ -188,6 +188,7 @@ def run(tmp_path, monkeypatch, kind):
     until(lambda: room.reading)
     opened.set()
     until(lambda: room.ready is not None)
+    end_turn()
     wait_idle(room)
     assert room.rp.session_id == copy == SessionTable(tmp_path / "sessions.json").get(ROOM)["session_id"]   # adopted
     say(y, room, "4", "CONTEXT:21000 the copy's first message")
@@ -208,8 +209,8 @@ def run(tmp_path, monkeypatch, kind):
 
 
 @pytest.mark.parametrize("kind", list(KINDS))
-def test_an_old_session_through_a_restart_an_adoption_and_a_compaction_gives_mains_bytes(tmp_path, monkeypatch, kind):
-    got = run(tmp_path, monkeypatch, kind)
+def test_an_old_session_through_a_restart_an_adoption_and_a_compaction_gives_mains_bytes(tmp_path, monkeypatch, end_turn, kind):
+    got = run(tmp_path, monkeypatch, end_turn, kind)
     if out := os.environ.get("YERK_MAKE_FIXTURES"):
         made = json.loads(Path(out).read_text()) if Path(out).is_file() else {}
         Path(out).write_text(json.dumps({**made, kind: got}, indent=1, sort_keys=True))

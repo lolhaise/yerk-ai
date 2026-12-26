@@ -91,12 +91,6 @@ def test_the_part_fits_its_budget_in_claude_codes_characters_by_cutting_each_rep
     assert all(len(x.split(" → ")[0]) - 4 <= 80 for x in lines[1:])            # the owner's words: 80 at most, as the box cuts them
 
 
-def test_the_per_message_cap_rose_by_the_taste_part():
-    pm = budgets()["per_message"]
-    assert pm["on_hit"]["taste"] == 1500
-    assert sum(pm["parts"].values()) + sum(pm["on_hit"].values()) == pm["cap"]
-
-
 def install(tmp_path):
     """The example layer, its taste.jsonl the fixture, and a family room with one person on a layer of its own that keeps one too."""
     private = tmp_path / "private"

@@ -341,15 +341,13 @@ def test_status_shows_fast_mode_only_while_it_is_on(room, tmp_path):
 
 
 
-def test_the_compaction_copy_never_runs_in_fast_mode(tmp_path, monkeypatch):
+def test_the_compaction_copy_never_runs_in_fast_mode(tmp_path, monkeypatch, caplog):
     """The lead's decision of 2026-11-11: the copy a fast room compacts off to the side launches with no fast setting and
     is never sent /fast on, whatever the room's setting: fast replies were asked for, not a fast compaction billed to credits."""
-    import logging
-    import time
-
     from yerk_ai.config import EXAMPLE_PRIVATE
     from yerk_ai.daemon import Yerkd
     from yerk_ai.room import Inbound
+    caplog.set_level(logging.INFO, logger="yerk.room")
     for k, v in (("YERK_CLAUDE", FAKE), ("FAKE_CLAUDE_RECORD", tmp_path / "argv.jsonl"), ("FAKE_CLAUDE_MARK", tmp_path / "mark"),
                  ("FAKE_CLAUDE_STDIN", tmp_path / "stdin.jsonl")):
         monkeypatch.setenv(k, str(v))
@@ -361,19 +359,15 @@ def test_the_compaction_copy_never_runs_in_fast_mode(tmp_path, monkeypatch):
     assert fast(y, "on")["ok"]
     room = y.add_room(ROOM, Chan())
     y.ledger.inbound_add("1", ROOM, "console", "owner", 20)
-    taken = []
-    logging.getLogger("yerk.room").addFilter(lambda r: taken.append(r.getMessage()) or True)
     room.submit(Inbound("1", "owner", "CONTEXT:195000 hello"))   # ends in the copy's band: a copy compacts
-    end = time.time() + 20
-    while not any("compacted on a copy" in m for m in taken) and time.time() < end:
-        time.sleep(0.05)
+    until(lambda: any("compacted on a copy" in m for m in caplog.messages))
     assert [fork for fork, _ in launches] == [False, True]         # the room's process, then the copy
     assert "fastMode" in launches[0][1] and "fastMode" not in launches[1][1]
     assert lines(tmp_path) == ["/fast on", "CONTEXT:195000 hello", COMPACT]   # no /fast on ahead of the copy's /compact
 
 
 @pytest.fixture
-def take(y, tmp_path, monkeypatch):
+def take(y, tmp_path, monkeypatch, end_turn):
     """A room that takes a compacted copy (test_idle_compact's band, its gate here), on `setting`: "on" (/fast on, Fable
     5.2), "off" (Fable 5.2 alone) or "opus" (Opus 5.5, the setting planted). A turn ends in the band and one more runs on
     the live session while the copy's /compact is held (the copy's tail); the copy is taken with no turn running, or
@@ -408,6 +402,9 @@ def take(y, tmp_path, monkeypatch):
         else:
             wait_idle(room)
         opened.set()
+        if waiting:
+            until(lambda: room.ready is not None)         # compacted while that turn runs: taken as it ends
+            end_turn()
         until(lambda: any("copy taken" in str(r["note"]) for r in y.ledger.rows(5)))
         wait_idle(room)
         return room, chan, next(r["session_id"] for r in y.ledger.rows(9) if "copy taken" in str(r["note"])), launches

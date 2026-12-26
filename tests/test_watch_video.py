@@ -215,7 +215,6 @@ def test_the_tool_is_preloaded_allowed_in_every_room_and_its_own_words_send_a_vi
                                    "no captions is transcribed from its sound", "A video file sent to you, which "
                                    "Read cannot open, is watched the same way from `path`", "[attachment] line", "nothing is pulled"))
     assert "are not the video. An answer given off them says so." in said and shape.offenses(said) == []
-    assert "`watch`" not in context.MECHANICS.read_text()
     assert card.step("mcp__yerk__watch", {"url": REEL, "frames": 6}) == "watching a video on www.instagram.com"   # the host, never the link
     assert card.step("mcp__yerk__watch", {"path": f"/s/inbox/{INBOX}/clip.mov"}) == "watching the video clip"   # its name, never its path
 

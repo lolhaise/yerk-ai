@@ -1,15 +1,14 @@
 """Checks the contract probes in tests/contract/probes.py, short real Claude Code runs that show it still behaves as Yerk AI expects. The cases:
 one probe run as a person or a timer runs it, against the fake binary, with its raw event log and ledger row; the upgrade drill with its verdict
-and its line in drills.jsonl; and the package's command line, which no longer has either since the probes moved there from `yerk probe`."""
+and its line in drills.jsonl."""
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 
-from yerk_ai import cli, words
+from yerk_ai import words
 from contract import probes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,10 +46,3 @@ def test_the_upgrade_drill_records_the_version_runs_three_probes_and_upgrades_no
     assert ran == [(n, "/acct/four", "/acct/four", 1) for n in ("hello", "fold", "resume")]   # one account, one fold
     line = json.loads((tmp_path / "drills.jsonl").read_text())
     assert line["version"] == "2.1.301 (Claude Code)" and line["probes"] == {"hello": True, "fold": True, "resume": False}
-
-
-def test_the_package_command_line_has_neither_probe_nor_drill(capsys):
-    for argv in (["probe", "hello", "--config-dir", "x"], ["drill", "--config-dir", "x"]):
-        with pytest.raises(SystemExit) as e:
-            cli.main(argv)
-        assert e.value.code == 2 and "invalid choice" in capsys.readouterr().err

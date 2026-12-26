@@ -509,7 +509,9 @@ class RoomProcess:
         self.named: set[str] = set()           # the add-ons this process start named as lost (lost), each once
 
     def alive(self) -> bool:
-        return self.proc is not None and self.proc.poll() is None
+        """Whether it can still take a line. One whose stream has ended (_read leaves `sides` None) is over, gone from the system yet or not:
+        a line written to it is read by nobody, and the turn finds that end first."""
+        return self.proc is not None and self.sides is not None and self.proc.poll() is None
 
     def argv(self) -> list[str]:
         s = self.spec

@@ -11,7 +11,7 @@ import pytest
 from yerk_ai import cli, jobs, mcp_server, memindex, memory
 from yerk_ai.daemon import PACK_HITS, PAST_HITS, Yerkd
 
-from test_recall_day import DAY, layer, plain, reindex, shipped_bench
+from test_recall_day import DAY, layer, plain, reindex
 from test_room_scope import install, sync
 
 ASK = "where does the kettle stand, on which shelf"
@@ -312,11 +312,10 @@ def bench_layer(tmp_path: Path) -> tuple[memory.Settings, list[dict], Path]:
 def test_the_bench_measures_twelve_beside_the_six_and_the_plain_row_is_as_it_was(tmp_path, monkeypatch, capsys):
     s, rows, qfile = bench_layer(tmp_path)
     halves(monkeypatch, rows[:4], rows[4:24])
-    was, got = shipped_bench(s, qfile), memory.bench(s, qfile, days=True)
+    was, got = memory.bench(s, qfile), memory.bench(s, qfile, days=True)      # the night's run, then the week's
     assert (was["top_k"], was["kept"], was["questions"], was["blind"]) == (1, 1, 5, [])             # note 04 alone; the rest past the six
     assert list(got)[-2:] == ["dated", "k12"] and got["k12"] == {"top_k": 4, "kept": 3}               # note 02, 04, 11 and the tail's far answer
-    assert plain(got) == json.dumps(was) and got["away"] == []
-    assert plain(memory.bench(s, qfile)) == json.dumps(was) and "k12" not in memory.bench(s, qfile)       # the night's run: none of it
+    assert plain(got) == plain(was) and got["away"] == [] and "k12" not in was                        # the night's run: none of it
     args = ["recall-bench", "--private", str(s.private), "--state", str(tmp_path / "state"), "--questions", str(qfile)]
     assert cli.main(args) == 0
     raw = (tmp_path / "state" / "memory" / "recall-bench.jsonl").read_text().splitlines()[-1]

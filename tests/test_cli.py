@@ -22,7 +22,7 @@ def yerk(*args):
 
 def test_help_lists_the_commands():
     r = yerk("--help")
-    assert r.returncode == 0 and "map" in r.stdout and "retention" in r.stdout and "probe" not in r.stdout   # tests/contract/
+    assert r.returncode == 0 and "map" in r.stdout and "retention" in r.stdout
 
 
 @state_read_only

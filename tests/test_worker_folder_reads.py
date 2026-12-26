@@ -350,6 +350,9 @@ def test_w19c_a_people_workers_add_on_never_runs_in_a_folder_its_shell_named_thr
     if case == "control":
         assert where == str(work.resolve()) and said[1:] == ["the worker's own notes"], f"the road was not driven: {said}"
         return
+    err = capsys.readouterr().err                         # the add-on spoke, or its one line on stderr is the refusal at the link
+    assert said or err.splitlines() == [f"add-on '/bin/sh' did not start: {nolink.Linked()}"], (
+        f"the road was not driven: the add-on said nothing (stderr {err!r})")
     assert not where.startswith(str(p.private.resolve())), ("a people room's worker's add-on, run by the daemon as the owner "
                                                             "outside the worker's unit, was started in a folder of the owner's "
                                                             "that the worker's shell named through a link in its own folder")

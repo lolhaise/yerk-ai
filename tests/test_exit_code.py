@@ -66,8 +66,8 @@ def test_a_stream_that_ends_while_its_process_stays_up_says_still_running_and_no
     monkeypatch.setattr(engine, "EXIT_WAIT", 0.2)               # the short wait, shorter: the stand-in stays up until its stdin closes
     rp = proc()
     turn = rp.read_turn(rp.send("CLOSE_STDOUT the plan for the week"), 20, record=False)
-    assert rp.alive() and dict(row_of(rp, rp.record(turn))) == {"outcome": "exited", "failure": "fatal", "action": "stop",
-                                                                "source": "none", "note": "exited: still running"}
+    assert not rp.over() and dict(row_of(rp, rp.record(turn))) == {"outcome": "exited", "failure": "fatal", "action": "stop",
+                                                                   "source": "none", "note": "exited: still running"}
 
 
 def test_the_exit_comes_after_the_rooms_own_note_and_before_a_restore_line_each_joined_by_a_semicolon(proc, monkeypatch, tmp_path):

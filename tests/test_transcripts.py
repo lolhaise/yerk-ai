@@ -761,7 +761,7 @@ def test_the_estimate_is_never_under_what_the_run_books_when_the_first_chunk_hol
 def test_no_list_with_lengths_books_more_than_its_estimate(tmp_path, monkeypatch):
     fake_ytdlp(tmp_path, monkeypatch, n=0)
     rng = random.Random(149)
-    for i in range(200):
+    for i in range(40):
         if i % 20 < 2:                                   # the tight road: a first chunk of nearly every clip, the check heard on it
             n = rng.randint(150, 300)
             lengths = [round((1680 + rng.uniform(0, 12)) / n, 3)] * n

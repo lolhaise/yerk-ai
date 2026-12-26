@@ -2,7 +2,10 @@
 never stale against the code. The check, decision 16, has the same shape as the budget test's [code] ceiling."""
 import ast
 import tomllib
+from functools import lru_cache
 from pathlib import Path
+
+import pytest
 
 from yerk_ai import cli, hooks, owndocs
 from yerk_ai.config import PACKAGE, REPO, ROOM_KEYS, ROOM_WORDS, YERKD_WORDS
@@ -52,15 +55,20 @@ def test_every_event_a_room_registers_is_described_and_every_described_one_regis
     assert set(hooks.settings_for("http://127.0.0.1:1/hook", "header")) == set(hooks.EVENTS)
 
 
-def test_every_key_described_is_one_the_package_names_outside_the_tables():
+@pytest.fixture(scope="module")
+def package():
+    """Each file of the package, parsed and walked once for the two tests here that read all of it: its tree, and every node of it."""
+    return {f: (tree := ast.parse(f.read_text()), list(ast.walk(tree))) for f in sorted((REPO / "yerk_ai").rglob("*.py"))}
+
+
+def test_every_key_described_is_one_the_package_names_outside_the_tables(package):
     """A described key the code no longer names would be a stale line in settings.md: each rooms.toml key and each yerkd.toml
     section and key (an upper-case placeholder aside) is a string the package holds outside the two word tables."""
     named: set[str] = set()
-    for f in sorted((REPO / "yerk_ai").rglob("*.py")):
-        tree = ast.parse(f.read_text())
-        tables = [a for a in ast.walk(tree) if isinstance(a, ast.Assign) and any(getattr(t, "id", "") in ("ROOM_WORDS", "YERKD_WORDS") for t in a.targets)]
+    for _, nodes in package.values():
+        tables = [a for a in nodes if isinstance(a, ast.Assign) and any(getattr(t, "id", "") in ("ROOM_WORDS", "YERKD_WORDS") for t in a.targets)]
         skip = {id(n) for a in tables for n in ast.walk(a)}
-        named |= {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in skip}
+        named |= {n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in skip}
     want = set(ROOM_WORDS) | set(YERKD_WORDS) | {k for ks in YERKD_WORDS.values() for k in ks if not k.isupper()}
     assert sorted(want - named) == [] and ROOM_KEYS == frozenset(ROOM_WORDS)
 
@@ -139,33 +147,37 @@ def loads_yerkd(n: ast.AST, paths: set[str]) -> bool:
     return (held(n.args[0]) or "") in paths or any(isinstance(c, ast.Constant) and c.value == YERKD for c in ast.walk(n.args[0]))
 
 
-def yerkd_reads() -> dict[tuple[str, str], set[str]]:
+def yerkd_reads(package) -> dict[tuple[str, str], set[str]]:
     """Every yerkd.toml (section, key) the package reads by name, with where: `r.get("k")` or `r["k"]` on what load_toml
     returns for yerkd.toml, or on a section of it (through dict(), cast(), `or {}`), held in a name, a `self.` attribute
     or a parameter a call hands it to; a key read on the file itself is a section, (key, ""). A function is a scope of
     its own (a def inside one sees its names), and a name bound to one of these and to anything else in a scope is left
     out, never guessed. A key built at run time is not seen."""
-    files = {f: ast.parse(f.read_text()) for f in sorted((REPO / "yerk_ai").rglob("*.py"))}
     defs: dict[tuple[str, str], tuple[Path, ast.FunctionDef | ast.AsyncFunctionDef]] = {}
-    for f, t in files.items():
-        for d in ast.walk(t):
+    for f, (_, nodes) in package.items():
+        for d in nodes:
             if isinstance(d, DEFS):
                 defs.setdefault((f.stem, d.name), (f, d))
             elif isinstance(d, ast.ClassDef):                 # a class called is its __init__ called
                 defs.update({(f.stem, d.name): (f, b) for b in d.body if isinstance(b, ast.FunctionDef) and b.name == "__init__"})
     imported = {(f.stem, a.asname or a.name): (str(i.module).rsplit(".", 1)[-1], a.name)
-                for f, t in files.items() for i in ast.walk(t) if isinstance(i, ast.ImportFrom) and i.level for a in i.names}
-    mods = {f.stem for f in files}
+                for f, (_, nodes) in package.items() for i in nodes if isinstance(i, ast.ImportFrom) and i.level for a in i.names}
+    mods = {f.stem for f in package}
     reads: dict[tuple[str, str], set[str]] = {}
     passed: dict[int, dict[str, str]] = {}                   # id(def): the parameters a call hands the file ("") or a section
     calls: list[tuple[tuple[str, str], str, str]] = []
 
+    @lru_cache(None)                                            # a scope is scanned again for each call that hands it something
+    def of(scope: ast.AST) -> tuple[list[ast.AST], set[str]]:
+        """A scope's own nodes, and the names in it bound to a path that spells out yerkd.toml."""
+        nodes = own(scope)
+        return nodes, {h for s in nodes if isinstance(s, ast.Assign) for t in s.targets
+                       if (h := held(t)) and any(isinstance(c, ast.Constant) and c.value == YERKD for c in ast.walk(s.value))}
+
     def scan(f: Path, scope: ast.AST, outer: dict[str, str]) -> None:
         a = getattr(scope, "args", None)
         params = {p.arg for p in [*a.posonlyargs, *a.args, *a.kwonlyargs]} if a else set()
-        nodes = own(scope)
-        paths = {h for s in nodes if isinstance(s, ast.Assign) for t in s.targets
-                 if (h := held(t)) and any(isinstance(c, ast.Constant) and c.value == YERKD for c in ast.walk(s.value))}
+        nodes, paths = of(scope)
         base = {k: v for k, v in outer.items() if k not in params} | passed.get(id(scope), {})
         env = dict(base)
 
@@ -216,12 +228,12 @@ def yerkd_reads() -> dict[tuple[str, str], set[str]]:
                 scan(f, d, env)
             elif isinstance(d, ast.ClassDef):                   # self.X across the methods: the file, when every binding loads it
                 meths = [b for b in d.body if isinstance(b, DEFS)]
-                sets = [(h, s.value) for b in meths for s in own(b) if isinstance(s, ast.Assign) for t in s.targets if (h := held(t))]
+                sets = [(h, s.value) for b in meths for s in of(b)[0] if isinstance(s, ast.Assign) for t in s.targets if (h := held(t))]
                 attrs = {h: "" for h, _ in sets if h.startswith("self.") and all(loads_yerkd(v, set()) for g, v in sets if g == h)}
                 for b in meths:
                     scan(f, b, attrs)
 
-    for f, t in files.items():
+    for f, (t, _) in package.items():
         scan(f, t, {})
     done = set()
     while calls:
@@ -233,12 +245,12 @@ def yerkd_reads() -> dict[tuple[str, str], set[str]]:
     return reads
 
 
-def test_every_yerkd_key_the_package_reads_is_described():
+def test_every_yerkd_key_the_package_reads_is_described(package):
     """The other direction (2026-10-24, the cold read of #122): `[discord] guild`, which `yerk setup-room` reads, was on no
     page, so settings.md's claim to every key was false while the test above, which asks only that a described key is
     named somewhere, passed. Each yerkd.toml section and key the package reads by name is on settings.md, its file and line
     named when one is not; and the scan still sees the reads it was built on, so a scan gone blind cannot pass."""
-    reads, described = yerkd_reads(), described_yerkd()
+    reads, described = yerkd_reads(package), described_yerkd()
     blind = {("discord", "guild"), ("watch", "assistants"), ("backup", "keep"), ("memory", "root"),
              ("texting", "discord")} - set(reads)                # 2026-12-06: read in texting/discord.py, called as tdiscord
     assert not blind, f"the scan no longer sees {sorted(blind)}: mend yerkd_reads if the code still reads them, else drop them here"

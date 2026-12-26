@@ -466,11 +466,20 @@ def test_what_waits_for_a_servers_install_counts_as_text_and_its_own_server_does
     async def go(w):
         w.fake.servers[A][0]["topic"] = "x" * 300_000                                              # its server is longer than a wire may be behind
         hold = w.fake.hold.setdefault(f"GET /guilds/{A}", asyncio.Event())
+        reads, reading = [], w.relay.read
+
+        async def read_whole(server, path, *load):
+            got = await reading(server, path, *load)
+            reads.append(path)
+            return got
+        w.relay.read = read_whole
         for n, code in ((3, None), (4, 4000)):
+            reads.clear()
             await w.a.connect(identify=False)
             await w.a.send(2, {"token": KEY_A})
-            await until(lambda: w.relay.wires.waiting and w.relay.held > 300_000, "what is read of its server")
+            await until(lambda: {f"/guilds/{A}/channels", f"/guilds/{A}/threads/active"} <= {*reads}, "what is read of its server, whole")
             [waiting], read = w.relay.wires.waiting.values(), w.relay.held
+            assert read > 300_000
             for _ in range(n):
                 await w.fake.push("CHANNEL_UPDATE", {**channel(A_ROOM, A), "topic": "y" * 30_000})
             await until(lambda: w.a.code or len(waiting.meanwhile) == n, "them")

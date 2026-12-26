@@ -12,6 +12,7 @@ import re
 import shutil
 import tomllib
 from dataclasses import replace
+from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1537,11 +1538,16 @@ NO_ABILITY = {
 VIA = {"pdflatex": "render.py"}     # looked up through a variable: render.engine's default program, which(prog)
 
 
+@lru_cache(None)                    # the package is asked five times: parsed once
+def which_of(text: str) -> frozenset[str]:
+    return frozenset(c.args[0].value for c in ast.walk(ast.parse(text)) if isinstance(c, ast.Call)
+                     and isinstance(c.func, ast.Attribute) and c.func.attr == "which" and isinstance(c.func.value, ast.Name)
+                     and c.func.value.id == "shutil" and c.args and isinstance(c.args[0], ast.Constant) and isinstance(c.args[0].value, str))
+
+
 def looked_up(sources: dict[str, str]) -> set[str]:
     """Each program name a source looks up as shutil.which("NAME")."""
-    return {c.args[0].value for text in sources.values() for c in ast.walk(ast.parse(text)) if isinstance(c, ast.Call)
-            and isinstance(c.func, ast.Attribute) and c.func.attr == "which" and isinstance(c.func.value, ast.Name)
-            and c.func.value.id == "shutil" and c.args and isinstance(c.args[0], ast.Constant) and isinstance(c.args[0].value, str)}
+    return {name for text in sources.values() for name in which_of(text)}
 
 
 def drift(sources: dict[str, str], tab: dict) -> tuple[set[str], set[str]]:

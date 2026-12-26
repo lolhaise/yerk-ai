@@ -28,7 +28,7 @@ from yerk_ai.ledger import MIGRATIONS, Ledger
 from yerk_ai.room import Inbound
 
 
-def test_a_stop_mid_turn_leaves_the_messages_open_marked_with_the_turn_and_untried_and_the_next_start_runs_them_once(env):
+def test_a_stop_mid_turn_leaves_the_messages_open_marked_with_the_turn_and_untried_and_the_next_start_runs_them_once(env, end_turn):
     make, ledger, tmp = env
     chan = Chan()
     room = make(chan)
@@ -45,6 +45,7 @@ def test_a_stop_mid_turn_leaves_the_messages_open_marked_with_the_turn_and_untri
     row = ledger.inbound_get("1")                     # the turn's key on it, and the run it was cut in is no try of it
     assert (row["state"], row["cut_turn"], row["attempts"]) == ("running", key, 0) and chan.notices == [] and chan.replies == []
     assert room.rp is None or not room.rp.alive()
+    end_turn()
     again = make(chan)                                # the next start: the adapter's recovery pass runs it once (_reopen)
     again.submit(Inbound("1", "owner", "SLOW please\n[redelivered after a restart]", attempt=0))
     wait_idle(again)

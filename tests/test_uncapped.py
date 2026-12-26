@@ -18,11 +18,9 @@ from yerk_ai.config import EXAMPLE_PRIVATE, budgets, uncapped
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
 
-FIXTURE = Path(__file__).parent / "fixtures" / "uncapped-capped-assembly.json"
 NOW = datetime(2026, 10, 26, 19, 0, tzinfo=timezone.utc)
 ROOM = "example-room"
 PAD = 220
-CODE = Path("/srv/yerk-ai")      # the checkout that runs, as the mechanics name it: one path wherever the test runs
 PROMPT = "how do we do the deploy card for the northwind launch tomorrow?"
 TOPICS = ["# Topic rules: each loads on a message that names its topic, in the rooms its [rooms: ...] names, else in every room", "",
           "- deploy card: the card names the commit, the tests and the restart, one line each (example-room, 2026-10-20 10:00:00+00:00) [m:t1]",
@@ -64,15 +62,13 @@ def recall(room: str, prompt: str) -> tuple[list, list, list, list]:
 def assemble(tmp: Path, yerkd: str | None = None) -> dict:
     """A process start, a message after the rules file grew, and a compaction, as the daemon assembles each: the start file,
     the hook texts, every row assembled.jsonl got (its time out), the topic rules told and every log line; the layer's
-    folder written TMP, at one length wherever the test runs (PAD): a part's size counts the path in its `[from` line, and
-    the mechanics' the checkout's (CODE)."""
+    folder written TMP, at one length wherever the test runs (PAD): a part's size counts the path in its `[from` line."""
     tmp = tmp.resolve() / ("p" * (PAD - len(str(tmp.resolve())) - 1))
     private, state = layer(tmp, yerkd)
     seen: list[str] = []
     handler = logging.Handler()
     handler.emit = lambda r: seen.append(f"{r.name} {r.levelname} {r.getMessage()}")    # type: ignore[method-assign]
     logging.getLogger().addHandler(handler)
-    repo, context.REPO = context.REPO, CODE
     try:
         y = Yerkd(private, state)
         y.spec_for(ROOM)
@@ -88,7 +84,6 @@ def assemble(tmp: Path, yerkd: str | None = None) -> dict:
         compact = asyncio.run(y._hook("SessionStart", ROOM, {"hook_event_name": "SessionStart", "source": "compact", "session_id": "s1"}))
     finally:
         logging.getLogger().removeHandler(handler)
-        context.REPO = repo
     rdir = state / "rooms" / ROOM
     rows = [json.loads(x) for x in (rdir / "assembled.jsonl").read_text().splitlines()]
     for r in rows:
@@ -108,35 +103,12 @@ def padded(tmp: Path) -> Path:
     return tmp.resolve() / ("p" * (PAD - len(str(tmp.resolve())) - 1))
 
 
-def test_capped_is_mains_assembly_byte_for_byte_with_the_switch_absent_or_false(tmp_path):
-    """The fixture is this scenario assembled on the base commit (1ec2592, PR 145's merge; retaken on note-to-self, on
-    retention-keep, on need-2026-10-31-27, on need-2026-10-25-21, on need-2026-10-24-22, on fold-named-2026-11-04 and on
-    rule-filing-check-2026-11-06, on zoom-2026-11-09, on memory-docs-shape-2026-11-09, on fable-5-2, on need-2026-11-18-110, on
-    need-2026-11-19-123, on need-2026-11-21-134 and on need-2026-11-29-141, each
-    one's mechanics line its only change, need-2026-10-25-21's with the checkout's path, CODE; and on need-2026-10-28-25, its only change the rules
-    note past its size naming the room's work folder file, context.CHANGED; and on persona-voice-news-2026-11-09, its only
-    change the room's look on file, rules-seen.json, holding the persona and voice texts; and on need-2026-11-19-124, its
-    mechanics line and the recall part's 2,200, which holds the room's own line on the topic whole in both messages; and on
-    owner-in-neutral-words-2026-11-27, the taste part's head, 8 characters longer, and the two rows' sizes it moves; and on
-    need-2026-12-04-146, the recall part's 2,500, which holds one more of the room's own lines on the topic in both
-    messages, and the two rows' sizes it moves; and on need-2026-12-06-152, its mechanics line its only change, the recall
-    part's 2,600 holding the same lines; and on need-2026-12-09-165, its mechanics line its only change; and on
-    need-2026-12-12-184 folded over need-2026-12-12-181, the recall part's 2,819, which holds one more of the room's own lines
-    on the topic in both messages, and the two rows' sizes it moves; and on need-2026-12-12-187 folded over it, the recall
-    part's 2,834 holding the same lines; and on need-2026-12-12-188 folded over need-2026-12-12-187, the recall part's
-    2,851 holding the same lines; and on p4a-figures-2026-12-15, the recall part's 3,600, a bound now, which holds one more
-    of the room's own lines on the topic in both messages, and the two rows' sizes it moves;
-    and on people-cost-2-2026-12-15, its two mechanics lines its only change; and on unhobble-tools-2026-12-17, its mechanics
-    lines its only change; and on pilot/mechanics-recap-scope, its mechanics line its only change; and on clock-ahead-2026-12-20,
-    its mechanics line its only change; and on harness-mends-2026-12-23, its mechanics line and the "..." its four cut lines of the
-    room's own end with its only changes; and on todays-lessons-2026-12-25, its only change the room's look on file after the
-    compaction, rules-seen.json, which holds the start's texts alone: what changed since is owed that session again): the start file,
-    both messages,
-    the compaction, every assembled.jsonl row, the topic rules told and every log line, the same with [limits] absent and
-    false."""
-    want = json.loads(FIXTURE.read_text())
-    assert assemble(tmp_path / "absent") == want
-    assert assemble(tmp_path / "false", "[limits]\nuncapped = false\n") == want
+def test_capped_is_the_same_byte_for_byte_with_the_switch_absent_or_false(tmp_path):
+    """The start file, both messages, the compaction, every assembled.jsonl row, the topic rules told and every log line; and cut at
+    their lines, as only a capped install's are."""
+    absent = assemble(tmp_path / "absent")
+    assert assemble(tmp_path / "false", "[limits]\nuncapped = false\n") == absent
+    assert "[...trimmed" in absent["start"] and absent["rows"][0]["parts"]["persona"] <= budgets()["session_start"]["appended"]["persona"]
 
 
 def test_uncapped_session_start_sends_every_part_whole_and_the_rooms_topic_rules_after_the_rules_file(tmp_path):

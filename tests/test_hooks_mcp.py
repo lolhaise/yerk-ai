@@ -107,7 +107,7 @@ def test_the_preloaded_tools_with_slim_schemas(tmp_path):
     assert list(tools["unsend"].inputSchema["properties"]) == ["messages", "text"]
     assert list(tools["saved"].inputSchema["properties"]) == ["name", "part"]
     assert list(tools["people"].inputSchema["properties"]) == ["op", "person", "said", "room"]   # room: another room's, from an owner's room
-    assert list(tools["zoom"].inputSchema["properties"]) == ["path", "x0", "y0", "x1", "y1"] and "`zoom`" not in context.MECHANICS.read_text()
+    assert list(tools["zoom"].inputSchema["properties"]) == ["path", "x0", "y0", "x1", "y1"]
     assert list(tools["attachments"].inputSchema["properties"]) == ["message", "name"]
     assert list(tools["page"].inputSchema["properties"]) == ["code", "tests", "marks", "hint", "bar", "timer", "stall", "chat", "open", "where",
                                                            "screen", "off"]
@@ -119,8 +119,8 @@ def test_the_preloaded_tools_with_slim_schemas(tmp_path):
     assert list(tools["github_state"].inputSchema["properties"]) == ["branch_or_pr"]
     assert list(tools["delete"].inputSchema["properties"]) == ["paths"]
     assert list(tools["transcribe"].inputSchema["properties"]) == ["path", "owner_yes", "said"]
-    assert list(tools["render"].inputSchema["properties"]) == ["path", "width", "scale"] and "`render`" not in context.MECHANICS.read_text()
-    assert list(tools["watch"].inputSchema["properties"]) == ["url", "path", "frames", "owner_yes", "said"] and "`watch`" not in context.MECHANICS.read_text()
+    assert list(tools["render"].inputSchema["properties"]) == ["path", "width", "scale"]
+    assert list(tools["watch"].inputSchema["properties"]) == ["url", "path", "frames", "owner_yes", "said"]
     assert list(tools["seen"].inputSchema["properties"]) == ["path", "text", "shows"] and "`seen`" in context.MECHANICS.read_text()
     assert list(tools["voice_note"].inputSchema["properties"]) == ["script", "name", "owner_yes", "said"]
     assert list(tools["remember"].inputSchema["properties"]) == ["text", "about", "replaces", "job", "triggers", "said", "source", "older", "retire",

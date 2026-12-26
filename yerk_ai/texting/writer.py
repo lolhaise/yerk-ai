@@ -33,6 +33,7 @@ PROMPT = Path(__file__).with_name("writer.md")
 TOOLS = ["recall", "read_memory"]
 THREAD = 30                  # the thread rows a pack carries, every chat of the person merged by time
 LATE = 300.0                 # seconds between a text's own time and its arrival that mark it late
+EVERY = 2.0                  # seconds between two looks for a row to decide (the check's too)
 USAGE = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 KINDS = (("image/", "a photo"), ("video/", "a video"), ("audio/", "a voice message"))
 PHOTOS = ("image/heic", "image/heif", "image/jpeg", "image/png")      # the photos in their texts that are looked at
@@ -234,7 +235,7 @@ class Writer:
                             task.add_done_callback(self.later.discard)
             except (OSError, ValueError) as e:
                 log.warning("texting: the reply list did not load: %s", e)
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(EVERY)
 
     async def decide(self, row: dict[str, Any], step: Callable[[dict[str, Any]], Awaitable[None]] | None = None) -> None:
         async with self.slots:
