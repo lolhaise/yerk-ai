@@ -617,9 +617,10 @@ def build(daemon: "Yerkd", port: int, hook: Handler, control: Handler | None = N
     @mcp.tool()
     async def delete(paths: list[str], *, ctx: Context) -> str:
         """Deletes files or folders outside this room's work folder when the owner orders it: for good, not to the trash, so the
-        disk space comes back (your shell's `rm` out there is refused, or only moves the file to your trash). `paths`: whole,
-        real paths from /. It runs at once unless this room keeps the hold: then the owner reads it first, and once they say
-        the word, call it again the same and it runs once. Returns what went, what failed and why, and the space freed."""
+        disk space comes back (your shell's `rm` out there is refused, or only moves the file to your trash). The copies your
+        own trials left on the workers' disk go this way too, never a worker's folder there. `paths`: whole, real paths from /.
+        It runs at once unless this room keeps the hold: then the owner reads it first, and once they say the word,
+        call it again the same and it runs once. Returns what went, what failed and why, and the space freed."""
         return json_out(await daemon.tool_delete(caller_room(ctx), paths))
 
     @mcp.tool()

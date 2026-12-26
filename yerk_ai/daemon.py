@@ -3396,20 +3396,35 @@ class Yerkd:
         return {"ok": True, "awake": awake, "at": at, "as_of": note, "messages": found[:n], **({"more": True} if len(found) > n else {})}
 
     def own_paths(self) -> list[Path]:
-        """Yerk AI's own, which no delete touches: its code, its state and private folders, the memory, its backups, each account's folder, the
-        folder workers' grounds are in ([workers] scratch: a worker may stand there now, and the sweep empties it), and the files of
-        each room with people (people_paths), a layer of its own outside the private folder too."""
+        """Yerk AI's own, which no delete touches: its code, its state and private folders, the memory, its backups, each account's folder and the files of
+        each room with people (people_paths), a layer of its own outside the private folder too. The workers' folders on a disk of their own are
+        asked apart (workers_disk): of what stands there they alone are Yerk AI's."""
         from . import backup                # not at the top: backup reads this module's neighbours
         return [REPO, self.private, self.state, self.memory.root, backup.settings(self.private, self.state)[0], *(a.config_dir for a in self.accounts),
-                *([at] if (at := workers.scratch(dict(self.conf.get("workers", {})), self.state)) else []), *(Path(p) for ps in self.people_paths.values() for p in ps)]
+                *(Path(p) for ps in self.people_paths.values() for p in ps)]
+
+    def workers_disk(self) -> Path | None:
+        """The folder workers' grounds are in ([workers] scratch), None without one: no delete takes that folder, a worker's folder in it (a
+        worker may stand there now, and the sweep empties it) or what is in one (deletes.ground). What else stands there is no worker's: an
+        owner room's shell writes that disk too, and the copies its own trials left there go by the delete tool, on the same hold."""
+        return workers.scratch(dict(self.conf.get("workers", {})), self.state)
 
     def delete_refusal(self, room: str, paths: list[str]) -> str:
         """Why a delete of `paths` from `room` cannot go, "" when it can: asked at the gate, so the owner is never asked to
         approve one that would not run, and again by the tool."""
         if not self.owner(room):
             return words.DELETE_OWNER_ROOMS
-        mounted, own = deletes.mounts(), self.own_paths()
-        return next((w for p in paths if (w := deletes.why(p, own, Path.home(), mounted, self.keep))), "" if paths else words.DELETE_NO_PATHS)
+        mounted, own, disk = deletes.mounts(), self.own_paths(), self.workers_disk()
+        return next((w for p in paths if (w := deletes.why(p, own, Path.home(), mounted, self.keep, disk))), "" if paths else words.DELETE_NO_PATHS)
+
+    def trash_refusal(self, path: str) -> str:
+        """Why a plain delete of `path`, outside the work folder, is never moved into the trash of an owner room without the delete-outside rule,
+        "" when it may be: what no delete takes (deletes.why), and whatever stands on the workers' disk, since that trash is on another, where
+        a move would copy what was kept off it. The line names the delete tool, which frees it where it stands."""
+        disk = self.workers_disk()
+        if why := deletes.why(path, self.own_paths(), Path.home(), deletes.mounts(), self.keep, disk):
+            return why
+        return words.DELETE_DISK.format(path=path) if disk is not None and disk in Path(path).parents else ""
 
     async def tool_delete(self, room: str, paths: list[str]) -> dict[str, Any]:
         """The `delete` tool: whole paths outside the room's work folder deleted for good by the daemon (deletes.run), from an owner's
@@ -3421,7 +3436,7 @@ class Yerkd:
             if (room, key := gates.call_key(deletes.TOOL, {"paths": paths})) not in self.released:
                 return {"ok": False, "error": words.DELETE_NOT_RELEASED}
             self.released.discard((room, key))
-        r = await asyncio.to_thread(deletes.run, paths, self.own_paths(), Path.home(), self.keep)
+        r = await asyncio.to_thread(deletes.run, paths, self.own_paths(), Path.home(), self.keep, self.workers_disk())
         how, rp = "deleted" if r["ok"] else "partly" if r["deleted"] else "failed", self.rooms[room].rp
         self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="delete", decision=how,
                          tool=deletes.TOOL, rule="delete-outside", detail=f"{len(r['deleted'])} of {len(paths)}, {r['freed']} freed: "
@@ -4615,7 +4630,7 @@ class Yerkd:
             free = self.owner(name) and "delete-outside" not in s.external       # his list drops it: a delete out there goes unasked
             v = gates.check_shell(str(ti.get("command") or ""), cwd, s, root=work, work_trash=True,      # its own trash (gates.moved)
                                   way="" if not self.owner(name) else words.DELETE_WAY_FREE if free else words.DELETE_WAY,
-                                  outside=(lambda p: deletes.why(p, self.own_paths(), Path.home(), deletes.mounts(), self.keep)) if free else None)
+                                  outside=self.trash_refusal if free else None)
             if v and v.new_input is not None:
                 v.new_input = {**ti, **v.new_input}
         if v is None and (what := gates.restart_hit(tool, ti, self.private, cwd)):

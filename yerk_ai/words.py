@@ -1281,8 +1281,11 @@ DELETE_NOT_THERE = "nothing is at {path}"
 DELETE_TOP = "{path} is the root, a top folder or the home folder, which are never deleted"
 DELETE_KEPT = "{path} is never deleted: the owner keeps {kept} ([deletes] keep), and this is it, holds it or lies in it"
 DELETE_MOUNTED = "{path} is a mounted disk or holds one, which is never deleted"
-DELETE_OWN = ("{path} is Yerk AI's own or holds it (its code, state or private folder, the memory, its backups, an account's folder, the files of a "
-              "room with people)")
+DELETE_OWN = ("{path} is Yerk AI's own or holds it (its code, state or private folder, the memory, its backups, an account's folder, a worker's "
+              "folder on the workers' disk, the files of a room with people)")
+# a plain delete, by the shell of an owner room without the delete-outside rule, of what stands on the workers' disk beside the workers' folders
+DELETE_DISK = ("{path} is on the workers' disk and this room's trash is not, so a move there would copy it onto the disk it was kept off. "
+               "Call `delete` with the whole paths: it deletes for good, at once, and says the space freed.")
 DELETE_NOT_RELEASED = "not deleted: a delete runs only as the call the owner was shown held and said the word for, once"
 NOT_DELETED, DELETE_PARTLY = "not deleted: {why}", "{n} could not be deleted, the first {first}"
 DELETE_KIND = {"link": "a link", "folder": "a folder", "file": "a file, {size}"}

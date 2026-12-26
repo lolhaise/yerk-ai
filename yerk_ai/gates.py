@@ -2,7 +2,8 @@
 judge-model gate never blocks until it has proven itself in shadow. First answer wins, shell text read as what would really run (runs, unwrap):
 
 - hardline: a command that never runs (a delete of the root, mkfs, a fork bomb, a shutdown; lifted/hardline.py): denied, and no approval releases it.
-- trash: a plain delete of named paths is rewritten to a move into a trash (moved); one in any other shape is denied with the trash line.
+- trash: a plain delete of named paths is rewritten to a move into a trash (moved); one in any other shape is denied with the trash line, and so
+  is one of what stands on the workers' disk, which that trash is not on (Yerkd.trash_refusal).
 - restart: a write to a file yerkd reads at its start, or a restart of it, is refused while the memory index rebuilds or a person's turn runs.
 - people files: a write into a room with people's own files (people_hit), refused to another such room, held as an approval from an owner room.
 - approval: an action named external (EXTERNAL, yerkd.toml [gates.external]) is held, its exact call shown to the room, until an approver says the
@@ -247,7 +248,7 @@ def check_shell(command: str, cwd: str, s: Settings, root: str = "", way: str = 
     for one Bash command: `cwd` is where it runs, `root` the room's work folder (default `cwd`) that a delete must stay under,
     `way` what the refusal of a delete outside it adds (an owner room's: the delete tool), `work_trash` a room's: its plain
     delete, and its own `trash`, moved into the work folder's trash (moved), never the trash command. `outside`, an owner room's
-    without the delete-outside rule: why one path out there never goes ("" when it may: deletes.why), asked of each before
+    without the delete-outside rule: why one path out there never goes ("" when it may: Yerkd.trash_refusal), asked of each before
     anything moves; a plain delete of those it lets go is moved into the same trash, and one in any other shape is refused."""
     parts = shell(command)
     whole = mask(shellguard.strip_heredocs(command))           # a redirect or a fork bomb spans separators
