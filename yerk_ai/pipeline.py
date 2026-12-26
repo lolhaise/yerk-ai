@@ -749,10 +749,11 @@ class Pipeline:
         tok = await asyncio.to_thread(github.token, self.y.private)
         repo = await asyncio.to_thread(github.slug, REPO, str(self.conf().get("repo") or "")) if tok else ""
         took = False
-        for r in sorted(needs.load(self.y.state), key=lambda r: (str(r["day"]), int(r["n"]))) if tok and repo else ():
+        for r in sorted((r for r in needs.load(self.y.state) if r.get("state") == "stuck" and r.get("pr") and r.get("head")),
+                        key=lambda r: (str(r["day"]), int(r["n"]))) if tok and repo else ():
             if self.wide() and len(self.flight()) >= self.at_once():
                 break
-            if r.get("state") == "stuck" and r.get("pr") and r.get("head") and await self.late(r, tok, repo):
+            if await self.late(r, tok, repo):
                 if not self.wide():
                     return True
                 took = True
