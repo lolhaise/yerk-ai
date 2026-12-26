@@ -45,7 +45,7 @@ from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
 from .card import short
 from .channels import page
 from .channels.page import Page
-from .config import (EFFORTS, REPO, SHELLS, STARTS, RoomTable, account_and_model, account_named, added, assistants, audience, budgets, clamped_window, discord_id, fast_on,
+from .config import (EFFORTS, REPO, SHELLS, STARTS, RoomTable, account_and_model, account_named, added, assistants, audience, budgets, change_override, clamped_window, discord_id, fast_on,
                      flag, joined, load_toml, models, override, owner_alone, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools,
                      rooms, state_dir, table, trusted, uncapped, write_private, writes_own)
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Side, answers, fast_probe, made_for
@@ -784,7 +784,7 @@ class Yerkd:
             except Exception:
                 log.exception("not said in %s: %s", to, text)
         if (loop := self.workers.loop) is not None and loop.is_running():
-            asyncio.run_coroutine_threadsafe(post(machine), loop)
+            loop.call_soon_threadsafe(self.workers._spawn, post(machine))     # held there until it is done
         else:
             asyncio.run(post(machine))
 
@@ -794,7 +794,7 @@ class Yerkd:
         else here (a test). Each call is one line, none folded into another; Jobs.alert logs one that cannot go."""
         said = self.jobs.alert(None, text, 0, room, owners=True)
         if (loop := self.workers.loop) is not None and loop.is_running():
-            asyncio.run_coroutine_threadsafe(said, loop)
+            loop.call_soon_threadsafe(self.workers._spawn, said)
         else:
             asyncio.run(said)
 
@@ -1551,11 +1551,8 @@ class Yerkd:
         """The room's live page on or off now, with no restart, so no turn is cut: what add_room does at a start (its key,
         its channel mirrored to it) or its undoing, and `page` in the room's override, the daemon's own file over rooms.toml
         (which is never written), only while it differs from rooms.toml's, so the next start keeps it. True when it changed."""
-        over = override(self.state, name)
-        want = {k: v for k, v in over.items() if k != "page"} | ({"page": on} if on != flag(self.room_confs[name].get("page")) else {})
-        if want != over:
-            (self.state / "rooms" / name).mkdir(parents=True, exist_ok=True)
-            write_private(self.state / "rooms" / name / "override.json", json.dumps(want))
+        own = on != flag(self.room_confs[name].get("page"))
+        change_override(self.state, name, lambda over: over.update(page=on) if own else over.pop("page", None))
         if (name in self.page.sheets) == on or name not in self.rooms:
             return False
         room, ch = self.rooms[name], self.channels[name]
@@ -1877,11 +1874,14 @@ class Yerkd:
         if p:
             if (at := self.held_file(room, p)) is None:       # its folder held from the room's own: the list read through it alone
                 return {"ok": False, "error": words.TRANSCRIPTS_NO_FILE.format(name=p.name)}
+            self.transcribing[room] = (p.name, -1, made)       # claimed before the read's await, as a listing below is
             try:
                 with at:
                     got: dict[str, Any] = await asyncio.to_thread(transcripts.from_file, p, most, at)
             except OSError as e:
                 return {"ok": False, "error": words.TRANSCRIPTS_NOT_LISTED.format(why=words.no_paths(str(e))[:160] or words.WATCH_NO_WHY)}
+            finally:
+                self.transcribing.pop(room, None)
         elif links:
             given = [x.strip() for x in links if watch.is_link(str(x))]
             if not given:
@@ -2831,6 +2831,7 @@ class Yerkd:
             uid, handle = await read(there, *at)
         except watch.Failed as e:
             return {"ok": False, "line": line(str(e))}
+        kept, hooks = added(self.state, there), added(self.state, there, "sites")     # as they are now: one may be gone since Discord was asked
         p = {"id": str(uid), "name": handle, "day": f"{(now := datetime.now(self.memory.tz)):%b} {now.day}", "by": f"m:{m.id}"}
         if op == "site":
             if p["id"] in {s["id"] for s in hooks}:
@@ -2873,9 +2874,7 @@ class Yerkd:
         """`kept`, the people the owner had `room` answer by asking (`key` "sites": the sites' webhooks it answers as its
         person), into its override, and with rooms.toml's (`listed`) its `people` from the next message on: its conf, which
         its Room reads, and the adapter's (answer), its sites' webhooks with them (hear: none once it answers no person)."""
-        over = {**override(self.state, room), key: kept}
-        (self.state / "rooms" / room).mkdir(parents=True, exist_ok=True)
-        write_private(self.state / "rooms" / room / "override.json", json.dumps(over))
+        change_override(self.state, room, lambda over: over.update({key: kept}))
         self.join_added(room)
         if (answer := getattr(self.channels.get(room), "answer", None)) is not None:
             answer(room, people(room, self.room_confs[room]))
@@ -2994,8 +2993,7 @@ class Yerkd:
         now = datetime.now(self.memory.tz)
         kept.pop(like, None)
         new = [*kept.values(), *([{"like": like, "day": f"{now:%b} {now.day}", "by": f"m:{m.id}"}] if want == "on" else [])]
-        (self.state / "rooms" / room).mkdir(parents=True, exist_ok=True)
-        write_private(self.state / "rooms" / room / "override.json", json.dumps({**override(self.state, room), "makes": new}))
+        change_override(self.state, room, lambda over: over.update(makes=new))
         log.info("new_room: room %s makes rooms like %s with%s the owner's words each time, on m:%s", room, like, " no" * (want == "on"), m.id)
         return {"ok": True, "line": (words.MAKES_ON if want == "on" else words.MAKES_OFF).format(like=like, most=MAKES_A_DAY)}
 
@@ -3016,11 +3014,11 @@ class Yerkd:
         """A room made on the owner's standing word: counted for the day in `room`'s override, its one test sender given the
         word (senders), and the standing word for jobs `room` holds for `like` (standing) given to `made` too, by the same
         message; the line's end that says so."""
-        over, now, kept = override(self.state, room), datetime.now(self.memory.tz), self.standing(room)
+        now, kept = datetime.now(self.memory.tz), self.standing(room)
         jobs = {"standing": [*kept.values(), {"room": made, "day": f"{now:%b} {now.day}", "by": kept[like].get("by", "")}]} if like in kept else {}
         chat = {"room": made, "like": like, "day": f"{now:%b} {now.day}", "by": self.makes(room).get(like, {}).get("by", "")}
-        write_private(self.state / "rooms" / room / "override.json", json.dumps(
-            {**over, "made": [now.date().isoformat(), self.made_today(room) + 1], "senders": [*self.senders(room).values(), chat], **jobs}))
+        count, senders = self.made_today(room) + 1, [*self.senders(room).values(), chat]
+        change_override(self.state, room, lambda over: over.update(made=[now.date().isoformat(), count], senders=senders, **jobs))
         return words.MAKES_SENDER + (words.MAKES_JOBS.format(word=self.gates.word, like=like) if jobs else "")
 
     def senders(self, room: str) -> dict[str, dict[str, str]]:
@@ -3036,8 +3034,7 @@ class Yerkd:
         not there, so no word); with `back`, that entry put back, the make refused with nothing made."""
         kept = self.senders(room)
         got = kept.pop(to, None) if back is None else None
-        write_private(self.state / "rooms" / room / "override.json", json.dumps(
-            {**override(self.state, room), "senders": [*kept.values(), *([back] if back else [])]}))
+        change_override(self.state, room, lambda over: over.update(senders=[*kept.values(), *([back] if back else [])]))
         return got
 
     async def new_room(self, room: str, name: str, person: str, voice: str, who: str, like: str, word: bool = False) -> dict[str, Any]:
@@ -4174,8 +4171,7 @@ class Yerkd:
         now = datetime.now(self.memory.tz)
         kept.pop(there, None)
         new = [*kept.values(), *([{"room": there, "day": f"{now:%b} {now.day}", "by": f"m:{m.id}"}] if want == "on" else [])]
-        (self.state / "rooms" / room).mkdir(parents=True, exist_ok=True)
-        write_private(self.state / "rooms" / room / "override.json", json.dumps({**override(self.state, room), "standing": new}))
+        change_override(self.state, room, lambda over: over.update(standing=new))
         log.info("schedule: room %s books jobs in %s with %s, on the owner's m:%s", room, there,
                  "no word each time" if want == "on" else "the word each time again", m.id)
         return {"ok": True, "line": (words.STANDING_ON if want == "on" else words.STANDING_OFF).format(room=there, word=word)}
@@ -4204,20 +4200,12 @@ class Yerkd:
             return {"ok": False, "line": words.NOT_A_LEVEL.format(effort=level, levels=", ".join([*EFFORTS, "default"]))}
         if acct and not put:
             return {"ok": False, "line": words.NOT_AN_ACCOUNT.format(account=acct, accounts=", ".join([*names.values(), "default"]))}
-        before, over = room_settings(conf, self.state, room, self.models), override(self.state, room)
-        pin = pinned(self.state, room, [*names.values()])
-        for key, value in (("model", full if want else ""), ("effort", level), ("account", put)):
-            if value == "default":
-                over.pop(key, None)
-            elif value:
-                over[key] = value
-        if want or level or acct:
-            (self.state / "rooms" / room).mkdir(parents=True, exist_ok=True)
-            write_private(self.state / "rooms" / room / "override.json", json.dumps(over))
+        before, pin = room_settings(conf, self.state, room, self.models), pinned(self.state, room, [*names.values()])
+        asked = {k: v for k, v in (("model", full if want else ""), ("effort", level), ("account", put)) if v}
+        change_override(self.state, room, lambda over: [over.pop(k, None) if v == "default" else over.update({k: v}) for k, v in asked.items()])
         now, on = room_settings(conf, self.state, room, self.models), pinned(self.state, room, [*names.values()])
-        if (dropped := over.get("fast") is True and now["model"][0] not in FAST_MODELS):   # off Fable 5.2: fast mode goes with it
-            over.pop("fast")
-            write_private(self.state / "rooms" / room / "override.json", json.dumps(over))
+        if (dropped := fast_on(self.state, room) and now["model"][0] not in FAST_MODELS):   # off Fable 5.2: fast mode goes with it
+            change_override(self.state, room, lambda over: over.pop("fast", None))
         if ([v for v, _ in now.values()], on) != ([v for v, _ in before.values()], pin) and room in self.rooms:
             await asyncio.to_thread(self.rooms[room].respec)        # an idle process's close, off the loop
         log.info("settings: room %s on %s, effort %s, account %s", room, now["model"][0], now["effort"][0] or "default", on or "by order")
@@ -4230,26 +4218,24 @@ class Yerkd:
         itself, asked on the account the room is on now (engine.fast_probe, a local command), turns it on; the next reply's
         process then launches with it (Room.respec, as a changed effort does); off drops it the same way. Never "on" when
         Claude Code refused it: the line is its refusal, in plain words, and nothing is kept."""
-        want, over = choice.strip().lower(), override(self.state, room)
-        model, r = room_settings(self.room_confs[room], self.state, room, self.models)["model"][0], self.rooms.get(room)
+        def on_now() -> str:
+            return room_settings(self.room_confs[room], self.state, room, self.models)["model"][0]
+        want, model, r = choice.strip().lower(), on_now(), self.rooms.get(room)
         if want not in ("", "on", "off"):
             return {"ok": False, "line": words.FAST_CHOICES.format(choice=words.line(want, 20))}
         if not want:
             reported = [words.FAST_SAID.format(state=r.fast_state)] if r and r.fast_state else []
-            return {"ok": True, "line": "\n".join([words.FAST_NOW.format(setting="on" if over.get("fast") is True else "off"), *reported])}
-        if want == "on" and model not in FAST_MODELS:
-            return {"ok": False, "line": words.FAST_ONLY.format(model=words.model_name(model) if model else words.USUAL)}
-        if want == "on":
+            return {"ok": True, "line": "\n".join([words.FAST_NOW.format(setting="on" if fast_on(self.state, room) else "off"), *reported])}
+        if want == "on" and model in FAST_MODELS:
             acct = r.account_now() if r else self._account_for(room, model)
             state, said = await asyncio.to_thread(fast_probe, acct, model)
             log.info("fast: room %s asked on account %s: %s", room, acct.name, state or "no answer")
             if state != "on":
                 return {"ok": False, "line": words.FAST_NOT_ON.format(why=words.fast_why(said, acct.name))}
-        if (over.get("fast") is True) != (want == "on"):
-            over.pop("fast", None)
-            over.update({"fast": True} if want == "on" else {})
-            (self.state / "rooms" / room).mkdir(parents=True, exist_ok=True)
-            write_private(self.state / "rooms" / room / "override.json", json.dumps(over))
+        if want == "on" and (model := on_now()) not in FAST_MODELS:       # read after the wait: the room may be off it by now
+            return {"ok": False, "line": words.FAST_ONLY.format(model=words.model_name(model) if model else words.USUAL)}
+        if fast_on(self.state, room) != (want == "on"):
+            change_override(self.state, room, lambda over: over.update(fast=True) if want == "on" else over.pop("fast", None))
             if r:
                 await asyncio.to_thread(r.respec)          # an idle process's close, off the loop; a running turn ends as it began
         return {"ok": True, "line": words.FAST_ON_NEXT if want == "on" else words.FAST_OFF}

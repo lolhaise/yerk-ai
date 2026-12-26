@@ -217,6 +217,7 @@ class Writer:
                      "--setting-sources", "", "--no-session-persistence", *(["--model", self.model] if self.model else []),
                      "--effort", str(conf.get("effort") or "high")]
         self.busy: set[int] = set()
+        self.later: set[asyncio.Future[None]] = set()      # its decisions under way, each held until it is done
         self.slots = asyncio.Semaphore(self.parallel)
 
     async def run(self, state: str = "deciding", step: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
@@ -230,7 +231,8 @@ class Writer:
                     for r in self.ledger.texting_rows(key, state):
                         if want(r) and (rid := int(r["id"])) not in self.busy:
                             self.busy.add(rid)
-                            asyncio.ensure_future(self.decide(r, step))
+                            self.later.add(task := asyncio.ensure_future(self.decide(r, step)))
+                            task.add_done_callback(self.later.discard)
             except (OSError, ValueError) as e:
                 log.warning("texting: the reply list did not load: %s", e)
             await asyncio.sleep(2.0)

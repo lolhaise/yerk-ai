@@ -60,7 +60,7 @@ from typing import Any, Callable
 
 from . import backup, context, deploy, doctor, jobs, logins, memindex, memory, needs, pipeline, rehearse, retention, status, words, workers
 from .accounts import load_accounts
-from .config import flag, load_toml, room_id, rooms, trusted, write_private, writes_own
+from .config import change_override, flag, load_toml, room_id, rooms, trusted, write_private, writes_own
 from .engine import SessionTable, project_dir
 from .ledger import LINKED, OPEN
 
@@ -319,7 +319,7 @@ def folder(c: Case, go: bool) -> int:
             if had != kept:
                 n += 1
                 if go and kept:
-                    write_private(p, json.dumps(kept))
+                    change_override(c.state, c.room, lambda over: [over.pop(k) for k in set(over) - {"sites"}])
                 elif go:
                     p.unlink()
             continue

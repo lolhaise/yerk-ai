@@ -41,6 +41,8 @@ Every hold, release, standing pass, refusal and rewrite is a row in the ledger's
 from __future__ import annotations
 
 import contextlib
+import fnmatch
+import itertools
 import json
 import os
 import re
@@ -53,7 +55,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Iterator
 
 from . import unwrap, words
 from .lifted import shellguard
@@ -72,11 +74,14 @@ WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 GATE_FILES = ("worker.json", "settings.json", "mcp.json")       # a worker's own gate, in its folder (workers.py): its spec, hook and tools
 ALWAYS = ("problem",)          # the one Yerk AI tool every worker has: it writes to its own folder and needs no secret
 WRITERS = frozenset({"mv", "tee", "truncate", "dd", "rm", "unlink", "touch", "chmod", "chown", "shred"})   # change what they name
-COPIERS = frozenset({"cp", "install", "rsync", "ln"})               # write their last word, read the ones before it
+COPIERS = frozenset({"cp", "install", "rsync", "ln", "mv"})         # write where they land (landed), read the rest
 INTERPRETERS = ("python", "node", "perl", "ruby")                   # run the code among their words (-c, -e)
 REDIRECT = re.compile(r"(?:&>>?|>>?|>\|)\s*([^\s'\"<>|;&=()]+)")     # a redirect's target, a nested shell's too
 WRITES_IN_CODE = re.compile(r"""['"][wax]b?\+?['"]|['"]r\+b?['"]|\.write|write_text|write_bytes|writeFile|appendFile"""
                             r"""|\bos\.(?:replace|rename|remove|unlink|truncate)|\.unlink\(|\.rename\(|shutil\.|\btruncate\b""")
+_SETS = re.compile(r"""(?:^|[\s;&|(])(\w+)=(["']?)([^\s;&|()"'`]{1,400})\2(?=[\s;&|)]|$)""")     # D=/x, set by the line itself (shown)
+_LOOPS = re.compile(r"\bfor\s+(\w+)\s+in\s+([^;\n]{1,4000})")
+_PARTS = re.compile(r"(?<!\$)\{([^{}]*,[^{}]*)\}|\$\{(\w+)\}|\$(\w+)|(\{\})")             # {a,b}, ${D}, $D, find's {}
 # an add-on tool's own part made of reading words alone (list_messages, read_reply, browser_console_messages): it only reads. Any other
 # word in it, and it is taken for one that acts, as a browser's `browser_send` is, so a name nobody thought of holds
 _READ_OF = ("all|unread|new|recent|latest|my|by|for|from|in|id|ids|channel|thread|group|chat|direct|user|inbox|folder|labels?|messages?|mails?|emails?"
@@ -391,18 +396,104 @@ def moved(paths: list[str], cwd: str, root: str, outside: bool = False) -> tuple
                         *(shlex.join(["mv", "-T", "--", q, t]) for q, t in zip(srcs, to))]), ""
 
 
+def plain_path(word: str) -> str:
+    return os.path.expanduser(os.path.expandvars(word))
+
+
+def shown(command: str, cwd: str, names: Iterable[str], lost: str = "") -> tuple[list[tuple[str, list[str], list[str]]], list[str], list[str]]:
+    """One shell line as the three readers of a write (restart_hit, own_gate_hit, people_hit) read it: (each command it would really
+    run (unwrap; a loop's once for each time round), as its program's name, its words and those as typed; each redirect's target, a
+    nested shell's too, one inside an interpreter's code only by a whole path or a guarded name, since any other word after a `>` there
+    is a comparison; each folder it may stand in: `cwd`, where each cd goes, and `lost` once one goes where the text does not say).
+    A word is as the shell writes it out: `{a,b}`, a variable the line itself sets or loops over, find's `{}`, and beside a pattern
+    each of `names`, the files a reader guards, that the disk holds there now."""
+    loops = {m[1]: re.sub("[\"']", "", m[2]).split() or [""] for m in _LOOPS.finditer(command)}
+    vals = {m[1]: [m[3]] for m in _SETS.finditer(command)} | loops
+    at, cmds = [cwd], list[tuple[str, list[str], list[str]]]()
+
+    def out(w: str, deep: int = 0) -> Iterator[str]:
+        for m in _PARTS.finditer(w) if deep < 9 and len(w) <= 400 else ():
+            if each := m[1].split(",") if m[1] else vals.get(m[2] or m[3] or m[4]):
+                for part in each:
+                    yield from out(w[:m.start()] + part + w[m.end():], deep + 1)
+                return
+        d, n = os.path.split(w)                             # a guarded name written out is whole: read where it stands, never from `lost`
+        yield from [os.path.join(a, w) for a in at] if deep and n in names and not os.path.isabs(plain_path(w)) else [w]
+        yield from (q for g in names if re.search(r"[*?[]", n) and fnmatch.fnmatchcase(g, n) for a in at
+                    if os.path.lexists(q := os.path.join(a, plain_path(d), g)))
+
+    def said(given: Iterable[str]) -> list[str]:
+        return [x for w in given for x in itertools.islice(out(w), 500)]
+    for argv in filter(None, unwrap.unwrap(command, whole=True) or []):
+        name, used = os.path.basename(argv[0]), [n for n in loops if any(re.search(rf"\$\{{?{n}\b", a) for a in argv)]
+        for turn in itertools.islice(itertools.product(*(sorted(said(loops[n]), key=lambda v: os.path.basename(v) not in names) for n in used)), 200):
+            vals.update({n: [v] for n, v in zip(used, turn)})
+            args = said(argv[1:])
+            if name in _MOVERS:
+                to = plain_path(next((a for a in args if a == "-" or not a.startswith("-")), "~"))
+                at += [q for a in dict.fromkeys((cwd, at[-1])) if (q := os.path.join(a, to)) not in at]
+            if lost and (name in _MOVERS and (to == "-" or re.search(r"[$`*?[]", to)) or "-execdir" in args):
+                at.append(lost)
+            if name == "find":                              # what its {} is: where it starts, and the name it asks for
+                starts, asked = list(itertools.takewhile(lambda a: a[:1] not in "-(!", args)), dict(zip(args, args[1:]))
+                vals["{}"] = [os.path.join(d, asked.get("-name", asked.get("-iname", "*"))) for d in starts or ["."]]
+            elif hits := [w for w in args if os.path.basename(w) in names]:
+                vals["{}"] = hits                           # what an xargs after it is handed: its sources, with a -t DIR
+            if name in COPIERS and "xargs" in command and all(a.startswith("-") or a == folder_named(args) for a in args):
+                args += said(["{}"])
+            cmds.append((name, args, argv[1:]))
+        vals.update(loops)
+    code = said(m[1] for m in REDIRECT.finditer(shellguard.strip_heredocs(command)))
+    return cmds, [*said(unwrap.written(command) or []), *(w for w in code if os.path.isabs(plain_path(w)) or os.path.basename(w) in names)], at
+
+
+def landed(name: str, args: list[str], typed: list[str], at: list[str], mine: Callable[[str], str], names: Iterable[str], home: str = "") -> str:
+    """What a cp, install, rsync, ln or mv writes of the files one reader guards (`mine`: what it says of a path, "" for one it does
+    not guard; `names`, their own names): its target, read from each folder of `at`; each source by its name in that folder; and
+    what a source that is a folder holds of them. The target is the folder an option names, else the last word, and the one before
+    it too where an option between may own the last (`mv a DIR -S .bak`); of one word alone (ln), where it stands. An mv of the
+    folder those files are in moves them. A copy's last word as `typed` is read from that folder, `home`, too, wherever it stands."""
+    folder = folder_named(args) if name != "rsync" else ""
+    words = left = [i for i, a in enumerate(args) if not a.startswith("-") and a != folder]
+    ends = [(folder, words)] if folder else []
+    while left and not folder:
+        *froms, last = left
+        ends.append((args[last], froms) if froms else (".", words))
+        left = froms if args[last - 1].startswith("-") and "=" not in args[last - 1] else []
+    flat = name != "rsync" and any(re.fullmatch(r"-[A-Za-z]*T[A-Za-z]*|--no-t\S*" + r"|-[A-Za-z]*n[A-Za-z]*|--no-d\S*" * (name == "ln"), a) for a in args)
+    shut = [g for g in names if name == "rsync" and any(fnmatch.fnmatchcase(g, os.path.basename(a.partition("=")[2] or a)) for a in args)]   # --exclude
+    holds = {i: [(g, h) for g in names for h in dict.fromkeys(os.path.join(a, plain_path(args[i]), g) for a in at) if os.path.lexists(h)] for i in words}
+    for to, froms in ends:
+        for q in dict.fromkeys(os.path.join(a, plain_path(to)) for a in at):
+            if hit := mine(q):
+                return hit
+            for i in froms:
+                if hit := mine(into := os.path.join(q, own := os.path.basename(args[i].rstrip("/")))):
+                    return hit
+                tree = q if flat or own in ("", ".", "..") or name == "rsync" and args[i].endswith("/") else into       # where what it holds goes
+                for g, held in holds[i]:
+                    if hit := "" if g in shut else mine(os.path.join(tree, g)) or (mine(held) if name == "mv" else ""):
+                        return hit
+    *sources, last_ = [a for a in typed if not a.startswith("-")] or [""]
+    if not home or not sources or folder or name == "mv":
+        return ""
+    return mine(q := os.path.join(home, plain_path(last_))) or next((hit for a in sources if (hit := mine(os.path.join(q, os.path.basename(a))))), "")
+
+
+def named_in(word: str, at: Iterable[str], files: set[str]) -> str:
+    """The name of the one of `files` a word is, as written or where its links lead, read from each folder of `at`; "" for none."""
+    word = plain_path(word)
+    return next((q.name for a in ([""] if os.path.isabs(word) else at) if str(q := Path(a, word)) in files
+                 or os.path.normpath(q) in files or str(q.resolve()) in files), "")
+
+
 def restart_hit(tool: str, ti: dict[str, Any], private: Path, cwd: str = "") -> str | None:
     """Would this call restart yerkd, or write a file it reads only at start? -> what, else None. A shell command's write is
-    read as own_gate_hit reads one: a redirect into the file (a nested shell's too), or a program that changes what it names
-    (WRITERS, sed -i, perl -i), a copy whose target it is or code given to an interpreter that names the file and writes
-    (WRITES_IN_CODE) among what would really run (unwrap); a relative word is read against `cwd`, the command's folder, and
-    against the private folder, so a `cd` into it first is no way round."""
+    read as own_gate_hit reads one; a relative word it writes is read against the private folder too, wherever it stands."""
     targets = {str((private / f).resolve()) for f in RESTART_FILES} | {str(private / f) for f in RESTART_FILES}
     if tool in WRITE_TOOLS:
-        fp = str(ti.get("file_path") or ti.get("notebook_path") or "")
-        if fp and (fp in targets or str(Path(fp).expanduser().resolve()) in targets):
-            return f"a write to {Path(fp).name}"
-        return None
+        hit = named_in(str(ti.get("file_path") or ti.get("notebook_path") or ""), [cwd], targets)
+        return f"a write to {hit}" if hit else None
     if tool != "Bash":
         return None
     command = str(ti.get("command") or "")
@@ -410,28 +501,19 @@ def restart_hit(tool: str, ti: dict[str, Any], private: Path, cwd: str = "") -> 
         return "a restart of yerkd"       # what would really run: behind a wrapper, in a nested shell, by its full path
     if any(RESTART_BASH.search(norm) for _, _, norm in shell(command)):
         return "a restart of yerkd"
-
-    def places(word: str) -> list[Path]:
-        p = Path(os.path.expanduser(word))
-        return [p] if p.is_absolute() else [*([Path(cwd) / p] if cwd else []), private / p]
+    cmds, into, at = shown(command, cwd, RESTART_FILES, str(private))
 
     def start_file(word: str) -> str:
-        return next((q.name for q in places(word) if str(q) in targets or os.path.normpath(q) in targets or str(q.resolve()) in targets), "")
-    if hit := next((n for m in REDIRECT.finditer(shellguard.strip_heredocs(command)) if (n := start_file(m[1]))), ""):
+        return named_in(word, (*at, str(private)), targets)
+    if hit := next((n for w in into if (n := start_file(w))), ""):
         return f"a write to {hit}"
-    for argv in unwrap.unwrap(command, whole=True) or []:     # a heredoc body is data here too
-        name, args = (os.path.basename(argv[0]), argv[1:]) if argv else ("", [])
+    for name, args, typed in cmds:
         words = [a for a in args if not a.startswith("-")]
-        if name in COPIERS:      # its target, or the private folder with a source of a start-up file's name
-            there = len(words) > 1 and any(os.path.normpath(q) == os.path.normpath(private) for q in places(words[-1]))
-            hit = (start_file(words[-1]) if len(words) > 1 else "") or next((os.path.basename(a) for a in words[:-1]
-                                                                             if there and os.path.basename(a) in RESTART_FILES), "")
-        elif name in WRITERS or name in ("sed", "perl") and any(re.match(r"-[A-Za-z]*i|--in-place", a) for a in args):
-            hit = next((n for a in words if (n := start_file(a.removeprefix("of=") if name == "dd" else a))), "")
+        hit = landed(name, args, typed, at, start_file, RESTART_FILES, str(private)) if name in COPIERS else ""
+        if name in WRITERS or name in ("sed", "perl") and any(re.match(r"-[A-Za-z]*i|--in-place", a) for a in args):
+            hit = hit or next((n for a in words if (n := start_file(a.removeprefix("of=") if name == "dd" else a))), "")
         elif name.startswith(INTERPRETERS) and WRITES_IN_CODE.search(code := " ".join(args)):
             hit = next((n for w in re.findall(r"[^\s'\"<>|;&=(),]+", code) if (n := start_file(w))), "")
-        else:
-            hit = ""
         if hit:
             return f"a write to {hit}"
     return None
@@ -495,45 +577,32 @@ def ahead(tool: str, ti: dict[str, Any], now: datetime) -> list[int]:
 
 
 def own_gate_hit(tool: str, ti: dict[str, Any], folder: Path, cwd: str) -> str | None:
-    """Would this call of a worker's write one of its own gate files (GATE_FILES in its folder)? -> the file's name, else
-    None. The worker gate reads worker.json on every call, so a worker that rewrote it would set its own rules. A file tool
-    by its path; a shell command with a write to the file evident in its text: a redirect into it (a nested shell's too), a
-    program that changes what it names (WRITERS, sed -i, perl -i) with the file among its words, a copy whose target it is,
-    or code given to an interpreter that names the file and writes (WRITES_IN_CODE). Reading it is free by any program, and
-    so is naming it: `echo "--- worker.json ---"; cat worker.json` is a worker's commonest first command, and of 17,017
-    real worker commands the 31 that named a gate file were all reads (2026-11-10). The unit binds the same files
-    read-only (workers.Systemd.sandbox): that is the wall, this is its plain line, so a write this text does not show is
-    still refused, by the file system."""
-    mine = {str(p) for f in GATE_FILES for p in (folder / f, (folder / f).resolve())}
+    """Would this call of a worker's write one of its own gate files (GATE_FILES in its folder)? -> the file's name, else None.
+    The worker gate reads worker.json on every call, so a worker that rewrote it would set its own rules. A file tool by its
+    path; a shell command with a write to the file evident in its text (shown): a redirect into it, a program that changes what
+    it names (WRITERS, sed -i, perl -i) with the file among its words, a copy, a move or a link that lands on it (landed), or
+    code given to an interpreter that names the file and writes (WRITES_IN_CODE). Reading it is free by any program, and so is
+    naming it: `echo "--- worker.json ---"; cat worker.json` is a worker's commonest first command, and of 17,017 real worker
+    commands the 31 that named a gate file were all reads (2026-11-10). The unit binds the same files read-only
+    (workers.Systemd.sandbox): that is the wall, this its plain line, so a write this text does not show is refused there."""
+    mine, at = {str(p) for f in GATE_FILES for p in (folder / f, (folder / f).resolve())}, [cwd]
 
     def gate_file(word: str) -> str:
-        p = Path(os.path.expanduser(word))
-        return next((q.name for q in ([p] if p.is_absolute() else [Path(cwd) / p, folder / p])
-                     if str(q) in mine or os.path.normpath(q) in mine or str(q.resolve()) in mine), "")
-
-    def into(target: str, sources: list[str]) -> str:
-        """A copy's target: the file itself, or its folder with a source of a gate file's name."""
-        p = Path(os.path.expanduser(target))
-        there = any(os.path.normpath(q) == os.path.normpath(folder) for q in ([p] if p.is_absolute() else [Path(cwd) / p, folder / p]))
-        return gate_file(target) or next((os.path.basename(a) for a in sources if there and os.path.basename(a) in GATE_FILES), "")
+        return named_in(word, (*at, str(folder)), mine)
     if tool in WRITE_TOOLS:
         return gate_file(str(ti.get("file_path") or ti.get("notebook_path") or "")) or None
     if tool != "Bash":
         return None
-    command = shellguard.strip_heredocs(str(ti.get("command") or ""))
-    if hit := next((n for m in REDIRECT.finditer(command) if (n := gate_file(m[1]))), ""):
+    cmds, into, at = shown(str(ti.get("command") or ""), cwd, GATE_FILES, str(folder))
+    if hit := next((n for w in into if (n := gate_file(w))), ""):
         return hit
-    for argv in unwrap.unwrap(command, whole=True) or []:
-        name, args = (os.path.basename(argv[0]), argv[1:]) if argv else ("", [])
+    for name, args, typed in cmds:
         words = [a for a in args if not a.startswith("-")]
-        if name in COPIERS:
-            hit = into(words[-1], words[:-1]) if len(words) > 1 else ""
-        elif name in WRITERS or name in ("sed", "perl") and any(re.match(r"-[A-Za-z]*i|--in-place", a) for a in args):
-            hit = next((n for a in words if (n := gate_file(a.removeprefix("of=") if name == "dd" else a))), "")
+        hit = landed(name, args, typed, at, gate_file, GATE_FILES, str(folder)) if name in COPIERS else ""
+        if name in WRITERS or name in ("sed", "perl") and any(re.match(r"-[A-Za-z]*i|--in-place", a) for a in args):
+            hit = hit or next((n for a in words if (n := gate_file(a.removeprefix("of=") if name == "dd" else a))), "")
         elif name.startswith(INTERPRETERS) and WRITES_IN_CODE.search(code := " ".join(args)):
             hit = next((n for w in re.findall(r"[^\s'\"<>|;&=(),]+", code) if (n := gate_file(w))), "")
-        else:
-            hit = ""
         if hit:
             return hit
     return None
@@ -541,21 +610,18 @@ def own_gate_hit(tool: str, ti: dict[str, Any], folder: Path, cwd: str) -> str |
 
 def people_hit(tool: str, ti: dict[str, Any], protected: dict[str, list[str]], cwd: str, own: Iterable[str] = ()) -> str | None:
     """Would this call write a room with people's own files (`protected`: each such room's paths by its name, Yerkd.people_paths),
-    which only Yerk's own tools change? -> that room's name, else None. Read as own_gate_hit reads a worker's gate file: a file
-    tool by its path; a shell command with the write evident in its text: a redirect into one (quoted or not, a nested shell's
-    too: unwrap.written), a program that changes what it names (WRITERS, sed -i, perl -i) with one among its words, a copy or a
-    move that lands on one, or code given to an interpreter that names one and writes (WRITES_IN_CODE). A word is theirs when
-    it is one of the paths or lies under one, as written or where its links lead; a relative one is read against `cwd` and
-    against each folder the command goes to (cd, pushd). One of `own`, the calling room's, is never a hit. Reading any of it
-    is free by any program."""
+    which only Yerk's own tools change? -> that room's name, else None. Read as own_gate_hit reads a worker's gate file (shown,
+    landed). A word is theirs when it is one of the paths or lies under one, as written or where its links lead; a relative one
+    is read from each folder the command may stand in. One of `own`, the calling room's, is never a hit. Reading any of it is
+    free by any program."""
     def forms(path: str) -> tuple[str, str]:
         return os.path.normpath(path), os.path.realpath(path)
     theirs = [(room, q) for room, paths in protected.items() for p in paths for q in forms(p)]
     mine, at = [q for p in own for q in forms(p)], [cwd]
 
     def whose(word: str) -> str:
-        there = os.path.expanduser(os.path.expandvars(word))
-        for q in (q for a in at for q in forms(os.path.join(a, there))) if word else ():
+        word = plain_path(word)
+        for q in (q for a in (at[:1] if os.path.isabs(word) else at) for q in forms(os.path.join(a, word))) if word else ():
             if not any(q == m or q.startswith(m + os.sep) for m in mine) and (
                     room := next((r for r, t in theirs if q == t or q.startswith(t + os.sep)), "")):
                 return room
@@ -564,19 +630,12 @@ def people_hit(tool: str, ti: dict[str, Any], protected: dict[str, list[str]], c
         return whose(str(ti.get("file_path") or ti.get("notebook_path") or "")) or None
     if tool != "Bash":
         return None
-    command = str(ti.get("command") or "")
-    cmds = [(os.path.basename(argv[0]), argv[1:]) for argv in unwrap.unwrap(command, whole=True) or [] if argv]
-    for to in (next((a for a in args if not a.startswith("-")), "~") for name, args in cmds if name in _MOVERS):
-        at += [q for a in dict.fromkeys((cwd, at[-1])) if (q := os.path.join(a, os.path.expanduser(os.path.expandvars(to)))) not in at]
-    # a redirect as the shell reads it; one written inside an interpreter's own code by its whole path alone, since a relative
-    # word after a `>` there is any comparison (`awk '$1 > 5'` in a folder of theirs is a read)
-    into = [*(unwrap.written(command) or []), *(m[1] for m in REDIRECT.finditer(shellguard.strip_heredocs(command)) if m[1][0] in "/~")]
-    for name, args in cmds:
+    names = {os.path.basename(q) for _, q in theirs}
+    cmds, into, at = shown(str(ti.get("command") or ""), cwd, names)
+    for name, args, typed in cmds:
         words = [a for a in args if not a.startswith("-")]
-        if name in COPIERS or name == "mv":          # what it lands on: its last word, or a source's name in that folder
-            last = folder_named(args) if name != "rsync" else ""
-            last, froms = (last, words) if last else (words[-1], words[:-1]) if len(words) > 1 else (".", words)
-            into += [last] * (last != ".") + [os.path.join(last, os.path.basename(a.rstrip("/"))) for a in froms]
+        if name in COPIERS and (room := landed(name, args, typed, at, whose, names)):
+            return room
         if name in (*WRITERS, "mkdir", "rmdir") or name in ("sed", "perl") and any(re.match(r"-[A-Za-z]*i|--in-place", a) for a in args):
             into += [a.removeprefix("of=") for a in words if name != "dd" or a.startswith("of=")]
         elif name.startswith(INTERPRETERS) and WRITES_IN_CODE.search(code := " ".join(args)):
@@ -585,12 +644,11 @@ def people_hit(tool: str, ti: dict[str, Any], protected: dict[str, list[str]], c
 
 
 def folder_named(args: list[str]) -> str:
-    """The folder a cp, mv, ln or install names before its sources (-t DIR, --target-directory=DIR), "" when it names none."""
+    """The folder a cp, mv, ln or install names before its sources (-t DIR, -vtDIR, --target-directory=DIR or a short form of
+    that), "" when it names none."""
     for k, a in enumerate(args):
-        if a == "--target-directory" or re.fullmatch(r"-[A-Za-z]*t", a):
-            return args[k + 1] if k + 1 < len(args) else ""
-        if a.startswith(("--target-directory=", "-t")):
-            return a.partition("=")[2] if a.startswith("--") else a[2:]
+        if m := re.fullmatch(r"-[^-gmoSt]*t(.*)|--t[a-z-]*(?:=(.*))?", a):         # -g, -m, -o and -S take a value: a t in it is none
+            return m[1] or m[2] or (args[k + 1] if k + 1 < len(args) else "")
     return ""
 
 
