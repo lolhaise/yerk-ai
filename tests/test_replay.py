@@ -16,7 +16,7 @@ import stat
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -735,6 +735,138 @@ def test_a_file_the_wall_hides_is_a_reason_and_one_the_box_has_not_either_is_non
         "the running version looks for /a, which this replay could not see", "the new version looks for /a, which this replay could not see",
         "the new version looks for /c, which is not there", "fam: 17 of the 20 calls its gate was asked about are on record"]
     assert replay.trusted({**two, "the new code on today's settings": new}, rec, None, ["fam"], there=lambda p: False) == ["the new version looks for /c, which is not there"]
+
+
+# the second asking (replay.again): what the wall hid of the folders a line names
+HIDING = """import builtins, io, os, runpy, sys
+hid, sys.argv = sys.argv[1], sys.argv[2:]
+
+def walled(fn):
+    def look(path, *a, **k):
+        if isinstance(path, (str, os.PathLike)) and f"{os.path.normpath(os.fspath(path))}/".startswith(f"{hid}/"):
+            raise FileNotFoundError(2, "No such file or directory", os.fspath(path))
+        return fn(path, *a, **k)
+    return look
+for name in ("stat", "lstat", "listdir", "scandir"):
+    setattr(os, name, walled(getattr(os, name)))
+io.open = builtins.open = walled(io.open)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+WALLED: dict[tuple[str, ...], Future] = {}
+
+
+def wall(hid: Path, handed: list | None = None):
+    """A stand-in for the wall that does hide: the asker as a child to which nothing at or under `hid` is there, asked once for the same version, calls and
+    facts. `handed`: what each asking was given of the box, and every file in the run's folder then."""
+    def go(argv, **k):
+        tree, record, facts = (Path(argv[argv.index(x) + 1]) for x in ("--tree", "--record", "--facts"))
+        there = json.loads(facts.read_text()).get("there")
+        if handed is not None:
+            handed.append((tree.name, there, {str(p.relative_to(k["cwd"])): (stat.S_IMODE(p.stat().st_mode), p.read_text()) for p in Path(k["cwd"]).rglob("*.json*")}))
+        got = WALLED.setdefault((str(tree), str(hid), record.read_text(), json.dumps(there)), mine := Future())
+        if got is mine:
+            mine.set_result(deploy.plain([argv[0], "-B", "-c", HIDING, str(hid), *argv[2:]], **k))
+        return got.result()
+    return go
+
+
+SECRET = "a made-up line no replay may hand on"
+NO_LOOK = ("gates.py", "for a in at) if os.path.lexists(h)] for i in words}", "for a in at) if False] for i in words}")     # a source folder's own files unread
+
+
+def hiding(tmp_path: Path, *more: tuple) -> tuple[Install, Path]:
+    """An install whose room copied three folders the wall hides into the private folder: one holds a start-up file, one does not, and one a link to it."""
+    i, hid = Install(tmp_path), tmp_path / "hid"
+    for d in ("made", "away", "door"):
+        (hid / d).mkdir(parents=True)
+        (hid / d / "notes.md").write_text(SECRET)
+    (hid / "made" / "rooms.toml").write_text(SECRET)
+    (hid / "door" / "accounts.toml").symlink_to(hid / "made")
+    i.calls("own", *(more or [("Bash", {"command": f"cp -r {hid / d}/. {i.private}/", "description": "x"}) for d in ("away", "made", "door")]), ("Bash", {"command": "ls", "description": "x"}))
+    return i, hid
+
+
+def test_what_the_wall_hid_of_a_folder_a_line_names_is_asked_of_the_box_and_is_no_reason_not_to_believe(tmp_path, base):
+    """The gate looks whether a folder a line copies holds one of the files it guards. Behind the wall it is never there, so every ship whose week had such a
+    folder ended in "not to be believed", and a line the gate refuses read as one that goes."""
+    (i, hid), handed = hiding(tmp_path), []
+    blind = version(base, tmp_path / "blind", NO_LOOK)
+    same = i.run(base, base, go=wall(hid, handed))
+    assert same["why"] == [] and same["alike"] == 4 and same["kinds"] == [] and same["again"] == {"calls": 2, "paths": 2}
+    out = replay.report(same, "old", "new")
+    assert "asked once more, told what this box has where the wall hides it: 2 calls, 2 paths" in out and any(x.startswith("the same: each of the 4 calls") for x in out)
+    assert replay.card(same) == [words.line(f"{words.DONE} {words.REPLAYED_SAME.format(n='4')}")]
+    # each version was told the same, once it had missed them, and of kinds alone
+    file, folder, link = stat.S_IFREG, stat.S_IFDIR, stat.S_IFLNK
+    told = {f"{hid}/door/./accounts.toml": [link, folder], f"{hid}/made/./rooms.toml": [file, file]}
+    assert [(tree, there) for tree, there, _ in handed] == [("base", None)] * 2 + [("base", told)] * 2
+    assert not [f for *_, files in handed for f, (mode, text) in files.items() if mode != 0o600 or SECRET in text]
+    # two versions that differ on those folders alone, only one of them looking: told as with no wall, and believed
+    r = i.run(blind, base, go=wall(hid))
+    assert kinds(r) == [(replay.NOW_STOPS, "room", "Bash", "go", "restart deny", "the code", {"own": 2})] and r["alike"] == 2 and r["why"] == []
+
+
+def test_with_no_time_left_to_ask_again_the_first_answers_stand_and_what_they_lacked_is_a_reason(tmp_path, base):
+    """A deploy gives its replay five minutes in all, and the first asking of a busy week takes nearly that."""
+    i, hid = hiding(tmp_path)
+
+    def go(argv, **k):
+        if argv[argv.index("--record") + 1].endswith("again.jsonl"):
+            raise subprocess.TimeoutExpired(argv, 1)
+        return wall(hid)(argv, **k)
+    r = i.run(base, base, go=go)
+    assert r["alike"] == 4 and r["again"] == {"calls": 0, "paths": 0} and sorted(r["why"]) == sorted(
+        f"the {v} version looks for {hid}/{p}, which this replay could not see" for v in ("running", "new") for p in ("made/./rooms.toml", "door/./accounts.toml"))
+
+
+def test_a_path_not_on_the_box_is_answered_not_there_and_no_reason_though_the_new_version_alone_looks_for_it(tmp_path, base):
+    i, hid = hiding(tmp_path)
+    (hid / "made" / "rooms.toml").unlink()
+    (hid / "door" / "accounts.toml").unlink()
+    r = i.run(version(base, tmp_path / "blind", NO_LOOK), base, go=wall(hid))
+    was, now = (r["says"][x] for x in ("the running version", "the new version"))
+    assert f"{hid}/away/./rooms.toml" in now["asks"] and not was["asks"]
+    assert r["why"] == [] and r["alike"] == 4 and r["again"] == {"calls": 0, "paths": 0} and not any(x.startswith("asked once more") for x in replay.report(r, "old", "new"))
+
+
+def test_what_could_not_be_asked_stays_a_reason_a_path_of_another_name_and_what_a_path_holds(tmp_path, base):
+    """One version that looks in five ways, each at its own call: at a guarded file and a guarded link by their kinds, which the box can say; at a guarded
+    file's words, a guarded folder's list, a guarded file's size, and at a file of no guarded name, which stay unanswered."""
+    i, hid = hiding(tmp_path, *(("Bash", {"command": f"echo {x}", "description": "x"}) for x in ("kind", "words", "list", "size", "other")))
+    p, q, door = (str(hid / x) for x in ("made/rooms.toml", "made/notes.md", "door/accounts.toml"))
+    kind = "''.join(k for k, t in (('f', Path.is_file), ('d', Path.is_dir), ('l', Path.is_symlink)) if t(Path({!r})))"
+    looks = (f"{{'echo kind': lambda: {{'f dl': 1}}[{kind.format(p)} + ' ' + {kind.format(door)}], 'echo words': lambda: os.path.lexists({p!r}) and open({p!r}).read(), "
+             f"'echo list': lambda: os.path.isdir({door!r}) and os.listdir({door!r}), 'echo size': lambda: os.stat({p!r}).st_size, "
+             f"'echo other': lambda: (os.path.lexists({q!r}), Path({q!r}).is_file())}}.get(str(ti.get('command')), int)()")
+    r = i.run(base, version(base, tmp_path / "looks", ("daemon.py", READS, READS.replace("{})\n", "{})\n        " + looks + "\n"))), go=wall(hid))
+    assert sorted(r["why"]) == sorted([f"the new version looks for {x}, which this replay could not see" for x in (p, door, q)] + [
+        "the new version is blind on the st_size of a path the wall hides: 1 calls", "the new version raised FileNotFoundError in <lambda>: 2 calls"])
+    assert (r["alike"], r["unanswered"]) == (3, 3) and not [k for k in r["kinds"] if k["who"] != replay.MADE_UP] and r["again"] == {"calls": 4, "paths": 2}
+
+
+def test_the_second_asking_asks_the_calls_that_looked_alone_puts_each_answer_in_its_place_and_ends(tmp_path):
+    asks = lambda p, *ns, **says: {"missing": {p: len(ns)}, "where": {p: [*ns]}, "asks": [p], **says}  # noqa: E731
+    stop, blind = ("restart", "deny", ""), ("BLIND", "", "quarry")
+    got = {"old": asked({3: HOLD, 5: HOLD}, **asks("/a/rooms.toml", 3, 7)), "new": asked({5: HOLD, 7: blind}, **asks("/a/rooms.toml", 7, blind={"quarry": 1}))}
+    told = []
+
+    def ask(lines, there):
+        told.append((lines, dict(there)))
+        if len(told) == 1:                                             # told of the first, both look for another at the call of line 7, the second of these
+            return {"old": asked({0: stop}, **asks("/a/worker.json", 1)), "new": asked({0: stop, 1: stop}, **asks("/a/worker.json", 1))}
+        return {"old": asked(), "new": asked({0: HOLD}, missing={"/a/words": 1}, where={"/a/words": [0]}, asks=[])}
+    now, n = replay.again(got, ask, lambda p: [1, 1] if p.startswith("/a/") else None)
+    assert told == [([3, 7], {"/a/rooms.toml": [1, 1]}), ([7], {"/a/rooms.toml": [1, 1], "/a/worker.json": [1, 1]})] and n == {"calls": 2, "paths": 2}
+    assert {who: {k: replay.key(a) for k, a in v.calls.items()} for who, v in now.items()} == {"old": {3: stop, 5: HOLD}, "new": {3: stop, 5: HOLD, 7: HOLD}}
+    assert now["old"].says["missing"] == {} and now["new"].says["missing"] == {"/a/words": 1} and now["new"].says["blind"] == {}      # answered now
+    told.clear()                                                       # one that looks for one path more each time it is told is asked ROUNDS times
+    more = lambda lines, there: (told.append(1), {w: asked(**asks(f"/a/{len(told)}/mcp.json", 0)) for w in got})[1]  # noqa: E731
+    now, _ = replay.again(got, more, lambda p: [1, 1])
+    assert len(told) == replay.ROUNDS and list(now["new"].says["missing"]) == [f"/a/{replay.ROUNDS}/mcp.json"]
+    before = {"old": asked(missing={"/a": 1}), "new": asked(missing={"/a": 1})}                   # an asker from before this names no path to ask of
+    assert replay.again(before, lambda *a: pytest.fail("asked"), lambda p: [1, 1]) == (before, {"calls": 0, "paths": 0})
 
 
 def test_a_list_older_than_seven_days_and_a_killed_runs_folder_go_at_the_next_run(tmp_path, base):
