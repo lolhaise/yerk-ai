@@ -1328,8 +1328,8 @@ def test_a_line_written_while_the_daemon_was_down_is_told_once_at_the_re_attach_
         n.w.launcher.running = units.running
         n.w.begin(asyncio.get_running_loop())
         await n.w.reattach()
-        await asyncio.sleep(0.4)
-        return n
+        await until(lambda: runs["id"] in n.w.seen and n.w.teller.done() and not n.ledger.problems_untold(0))     # the look at the one that
+        return n                                                                  # runs is over, and so is the telling, each with its post on file
     second = asyncio.run(again())
     assert sorted(x.split("): ")[1].split(".")[0] for _, x in second.chan.notified) == ["the clock is wrong", "the disk is full"]
     assert second.ledger.worker_get(gone["id"])["exit"] == "timed out" and second.ledger.worker_get(runs["id"])["finished"] is None

@@ -25,7 +25,6 @@ import logging
 import os
 import shutil
 import struct
-import subprocess
 import sys
 import time
 import zipfile
@@ -39,6 +38,7 @@ from yerk_ai import context, mcp_server, render, words
 from yerk_ai.channels import page
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
+from helpers import timed_from, wrote
 
 EXAMPLE_PRIVATE = Path(__file__).resolve().parents[1] / "examples" / "private"
 SOFFICE = pytest.mark.skipif(not (shutil.which("soffice") or shutil.which("libreoffice")), reason="LibreOffice is not installed")
@@ -212,14 +212,7 @@ def test_a_libreoffice_that_fails_is_said_with_its_last_line_and_an_older_pdf_is
 def test_a_libreoffice_that_hangs_is_killed_with_its_group_at_the_timeout(tmp_path, monkeypatch):
     y, work, bin_ = room(tmp_path, monkeypatch, hang=True)
     monkeypatch.setattr(render, "RENDER_TIMEOUT", 0.5)
-    timed = subprocess.Popen.communicate
-
-    def once_it_hangs(self, *a, **k):                        # its time runs from here: the fake is up, its child's number written
-        end = time.monotonic() + 60
-        while not ((bin_ / "kid").is_file() and (bin_ / "kid").read_text()) and time.monotonic() < end:
-            time.sleep(0.02)
-        return timed(self, *a, **k)
-    monkeypatch.setattr(subprocess.Popen, "communicate", once_it_hangs)
+    timed_from(monkeypatch, lambda p: wrote(bin_ / "kid") != "")
     r = ask(y, docx(work / "report.docx", 1))
     assert r == {"ok": False, "error": words.RENDER_TIMED_OUT.format(name="report.docx", seconds=0.5)}
     kid = int((bin_ / "kid").read_text())                    # the fake's own child: only a group kill stops it

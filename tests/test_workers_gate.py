@@ -101,7 +101,7 @@ def test_a_worker_is_launched_with_the_gate_hook_on_every_tool_call(setup) -> No
         w.gate = {"trash": ["trash"], "private": str(s.tmp / "private")}
         w.begin(asyncio.get_running_loop())
         out = await w.start("r", 'FAKE report="gated"', account="one")
-        return out, await ended(s.ledger, out["id"])
+        return out, await ended(s.ledger, out["id"], relay="waiting")
     out, row = asyncio.run(go())
     folder = Path(out["staging"])
     hook = json.loads((folder / "settings.json").read_text())["hooks"]["PreToolUse"][0]
@@ -192,7 +192,7 @@ def test_an_add_on_the_room_gives_every_worker_is_one_of_its_tools_and_the_owner
                              "worker_addons": ["mailbox"], "mcp": {"mailbox": {"type": "stdio", "command": "mailbox"}}}
         w.begin(asyncio.get_running_loop())
         out = await w.start("r", 'FAKE report="x"', account="one")
-        await ended(s.ledger, out["id"])
+        await ended(s.ledger, out["id"], relay="waiting")
         return out
     folder = Path(asyncio.run(go())["staging"])
     spec = json.loads((folder / "worker.json").read_text())

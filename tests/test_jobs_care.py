@@ -18,7 +18,7 @@ import pytest
 from yerk_ai import cli, jobs
 from yerk_ai import words as W
 
-from test_jobs import ENV, FakeSystemd, Rec, manager, runner, script, write_jobs
+from test_jobs import ENV, FakeSystemd, Rec, manager, runner, script, settled, write_jobs
 from test_remember import daemon
 from test_workers import ended, setup, told  # noqa: F401  (the worker fixture: fake units, fake claude, a room)
 
@@ -668,7 +668,9 @@ def test_a_job_workers_relay_a_restart_cut_is_asked_again_with_its_line_and_deli
         w2.begin(asyncio.get_running_loop())
         await w2.reattach()
         await j2.reattach()                                # a job's own restart pass tells it nothing more
-        return await told(s.ledger, wid)
+        row = await told(s.ledger, wid)
+        await settled(j.ledger, rid)                       # the run's row, which the turn's end writes after the worker's
+        return row
     row = asyncio.run(go())
     (msg,) = asked
     if begun:                                              # the message gave way, never the ask or the line

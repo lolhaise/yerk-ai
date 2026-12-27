@@ -940,7 +940,7 @@ def test_t6_every_run_writes_its_spend_row_first_and_a_row_that_cannot_be_writte
     monkeypatch.setattr(y.ledger, "spend", broken)
     for args, row in (({"prompt": ASKED}, "drawing with gemini-3.1-flash-image"),
                       ({"prompt": "make the sky purple", "file": "/x/photo.png", "model": "openai/gpt-image-2"}, "editing with gpt-image-2")):
-        assert card.Row("t-1", LENT, card.step(LENT, args)).line() == f"{words.WORKING} {row}"
+        assert card.Row(LENT, card.step(LENT, args)).line() == f"{words.WORKING} {row}"
     line = not_made(words.PICTURE_NO_ROW)
     assert line == ("\N{LARGE RED CIRCLE} the picture was not made with google/gemini-3.1-flash-image: its row in the ledger "
                     "could not be written, so nothing was asked for")

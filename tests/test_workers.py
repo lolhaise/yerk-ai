@@ -156,11 +156,12 @@ def setup(tmp_path, monkeypatch):
 
 
 async def ended(ledger, wid, relay=True, timeout=20.0):
-    """The worker's row once it has finished (and its relay is settled, unless relay=False)."""
+    """The worker's row once it has finished (and its relay is settled, unless relay=False). A relay that waits is on its way,
+    settled in no room but one that is never idle (Busy): a test that means that state asks for it."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         r = ledger.worker_get(wid)
-        if r and r["finished"] and (not relay or r["relay"] in ("relayed", "skipped", "failed", "waiting", relay)):
+        if r and r["finished"] and (not relay or r["relay"] in ("relayed", "skipped", "failed", relay)):
             return r
         await asyncio.sleep(0.05)
     raise AssertionError(f"worker {wid} did not end: {ledger.worker_get(wid)}")
@@ -1124,7 +1125,7 @@ def test_status_lists_the_running_workers_exactly_as_the_ledger_has_them(setup):
         assert drift[1].endswith("NO UNIT RUNNING") and drift[2] == "unit yerk-worker-stray1: running, NOT IN THE LEDGER"
         for i in ids:
             await w.stop(i)
-        return [await ended(s.ledger, i) for i in ids]
+        return [await ended(s.ledger, i, relay="waiting") for i in ids]
     rows = asyncio.run(go())
     assert [r["exit"] for r in rows] == ["stopped", "stopped"]
     assert workers.status_lines(s.ledger, set()) == [W.NONE_RUNNING]
@@ -1141,7 +1142,7 @@ def test_a_worker_gets_only_its_own_accounts_token_path_one_mcp_server_no_subage
         w = s.make({"r": Busy()})
         w.begin(asyncio.get_running_loop())
         out = await w.start("r", 'FAKE report="env checked"', account="one")
-        return out, await ended(s.ledger, out["id"])
+        return out, await ended(s.ledger, out["id"], relay="waiting")
     out, row = asyncio.run(go())
     call = s.units.calls[0]
     launched = json.dumps([call["argv"], call["env"], call["post"]])
@@ -1208,7 +1209,7 @@ def test_ticks_become_card_rows_at_most_once_a_second_and_a_restart_keeps_the_wo
         w = s.make({"r": Busy()}, channel=dc)
         w.begin(dc.loop)
         out = await w.start("r", 'FAKE sleep=0.2 ticks=6 gap=0.12 report="Six ticks"', tasks=[f"step {i}" for i in range(6)])
-        return out["id"], await ended(s.ledger, out["id"])
+        return out["id"], await ended(s.ledger, out["id"], relay="waiting")
     wid, row = asyncio.run(go())
     assert sent and "step 0" in sent[0]
     gaps = [b[0] - a[0] for a, b in zip(edits, edits[1:])]
@@ -1292,7 +1293,7 @@ def test_a_worker_gets_only_the_read_only_yerk_tools_from_config_never_send_work
         w = s.make({"r": Busy()}, yerk_tools=conf)
         w.begin(asyncio.get_running_loop())
         out = await w.start("r", 'FAKE report="tools checked"', account="one")
-        return out, await ended(s.ledger, out["id"])
+        return out, await ended(s.ledger, out["id"], relay="waiting")
     out, row = asyncio.run(go())
     argv = json.loads((Path(out["staging"]) / "fake-record.json").read_text())["argv"]
     launched = " ".join(argv)
@@ -1413,15 +1414,20 @@ def test_a_brief_quoting_the_old_line_or_naming_a_tool_changes_nothing_in_the_pr
         assert prompt.endswith(brief.strip() + "\n") and own.count("- You have no room session") == 1
 
 
-def test_two_completions_within_a_minute_are_two_relays_in_order_never_merged(setup):
+def test_two_completions_within_a_minute_are_two_relays_in_order_never_merged(setup, end_turn):
+    """The second worker ends while the first one's relay turn still runs (SLOW, in its report's words, holds it open)."""
     s = setup
-    room = s.room()
+    room, told = s.room(), s.tmp / "first-told"
 
     async def go():
         w = s.make({"r": room})
         w.begin(asyncio.get_running_loop())
-        a = await w.start("r", 'FAKE report="First of two"', account="one")
-        b = await w.start("r", 'FAKE sleep=0.2 report="Second of two"', account="two")
+        a = await w.start("r", 'FAKE report="First of two, a SLOW one"', account="one")
+        b = await w.start("r", f'FAKE until={told} report="Second of two"', account="two")
+        await ended(s.ledger, a["id"], relay="sent")
+        told.touch()
+        await ended(s.ledger, b["id"], relay="waiting")
+        end_turn()
         return await ended(s.ledger, a["id"]), await ended(s.ledger, b["id"])
     a, b = asyncio.run(go())
     assert a["relay"] == b["relay"] == "relayed" and abs(b["finished"] - a["finished"]) < 60
@@ -1909,16 +1915,16 @@ def test_a_worker_runs_at_the_calls_effort_else_config_else_the_rooms_and_refuse
         w.begin(asyncio.get_running_loop())
         w.room_confs["r"]["effort"] = "max"
         a = await w.start("r", 'FAKE report="room effort"', account="one")
-        await ended(s.ledger, a["id"])
+        await ended(s.ledger, a["id"], relay="waiting")
         (s.tmp / "rooms" / "r").mkdir(parents=True)                       # the room's /effort: its override beats rooms.toml
         (s.tmp / "rooms" / "r" / "override.json").write_text(json.dumps({"effort": "medium"}))
         o = await w.start("r", 'FAKE report="live effort"', account="one")
-        await ended(s.ledger, o["id"])
+        await ended(s.ledger, o["id"], relay="waiting")
         w.conf.effort = "xhigh"
         b = await w.start("r", 'FAKE report="config effort"', account="one")
-        await ended(s.ledger, b["id"])
+        await ended(s.ledger, b["id"], relay="waiting")
         c = await w.start("r", 'FAKE report="call effort"', account="one", effort="high")
-        await ended(s.ledger, c["id"])
+        await ended(s.ledger, c["id"], relay="waiting")
         before = sorted(p.name for p in (s.tmp / "workers").iterdir())
         d = await w.start("r", 'FAKE report="bad effort"', account="one", effort="turbo")
         return a, o, b, c, d, before
@@ -1948,7 +1954,7 @@ def test_a_worker_gets_the_rooms_own_addon_tools_it_names_its_server_as_the_room
         w.begin(asyncio.get_running_loop())
         one = await w.start("r", 'FAKE report="browsed"', account="one", addons=["mcp__hands__browser"])
         both = await w.start("r", 'FAKE report="both"', account="one", addons=["hands"])
-        return one, both, await ended(s.ledger, one["id"]), await ended(s.ledger, both["id"])
+        return one, both, *[await ended(s.ledger, x["id"], relay="waiting") for x in (one, both)]
     one, both, row, _ = asyncio.run(go())
     folder = Path(one["staging"])
     argv = json.loads((folder / "fake-record.json").read_text())["argv"]
@@ -2019,7 +2025,7 @@ def test_a_worker_started_naming_no_add_on_gets_the_ones_its_room_gives_every_wo
         w.room_confs["q"] = COUNTING
         w.begin(asyncio.get_running_loop())
         out, bare = await w.start("r", 'FAKE report="read"', account="one"), await w.start("q", 'FAKE report="x"', account="one")
-        return out, await ended(s.ledger, out["id"]), bare, await ended(s.ledger, bare["id"])
+        return out, await ended(s.ledger, out["id"], relay="waiting"), bare, await ended(s.ledger, bare["id"], relay="waiting")
     out, row, bare, _ = asyncio.run(go())
     folder = Path(out["staging"])
     spec = json.loads((folder / "worker.json").read_text())
@@ -2047,7 +2053,7 @@ def test_a_default_the_room_cannot_give_is_skipped_and_the_worker_starts_but_nam
         w.room_confs["r"] = {**COUNTING, "worker_addons": [*defaults, "mcp__abacus__sum"]}
         w.begin(asyncio.get_running_loop())
         out = await w.start("r", 'FAKE report="x"', account="one")
-        await ended(s.ledger, out["id"])
+        await ended(s.ledger, out["id"], relay="waiting")
         return out, await w.start("r", 'FAKE report="x"', account="one", addons=defaults[:1])
     with caplog.at_level("WARNING", logger="yerk.workers"):
         out, named = asyncio.run(go())
@@ -2067,7 +2073,7 @@ def test_the_rooms_add_ons_and_the_ones_a_start_names_are_one_list_with_no_repea
                              "mcp": {**COUNTING["mcp"], "slate": {"type": "stdio", "command": "slate"}}}
         w.begin(asyncio.get_running_loop())
         out = await w.start("r", 'FAKE report="x"', account="one", addons=["mcp__abacus__sum"])
-        await ended(s.ledger, out["id"])
+        await ended(s.ledger, out["id"], relay="waiting")
         return out
     out = asyncio.run(go())
     folder = Path(out["staging"])

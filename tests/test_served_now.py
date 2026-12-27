@@ -61,6 +61,9 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
     monkeypatch.setattr(dmod, "MIN_EDIT", 0.05)
+    (tmp_path / "tmp" / "another-program").mkdir(parents=True)          # a walled room's shell is denied each entry of /tmp: a made-up one's,
+    monkeypatch.setattr(walls, "TMP", tmp_path / "tmp")                 # where nobody comes and goes between a test's two looks
+    monkeypatch.setattr(walls, "VAR_TMP", tmp_path / "absent-var-tmp")
     priv, state = home / "private", home / "state"
     shutil.copytree(EXAMPLE_PRIVATE, priv)
     (priv / "memory" / "extra").mkdir()

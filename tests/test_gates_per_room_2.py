@@ -404,8 +404,8 @@ def test_the_files_a_redirect_writes_are_read_as_the_shell_reads_them():
     for command, files in (("echo x > a 2>&1", ["a"]), ("echo x 2>b >'c d' >>\"e\"", ["b", "c d", "e"]), ("x &> f; y >| g; z >&h", ["f", "g", "h"]),
                            ("bash -c 'echo x > i' && (cd j; echo > k)", ["i", "k"]), ("awk '$1 > 5' l < m", []), ("cat > n <<'EOF'\nx > o\nEOF\ny > p", ["n", "p"]),
                            ("echo $(date > q) > /dev/null", ["q", "/dev/null"])):
-        assert unwrap.written(command) == files, command
-    assert unwrap.written("echo 'x > y") is None
+        assert unwrap.read(command).into == files, command
+    assert unwrap.read("echo 'x > y") is None
 
 
 # T9: a script put on a timer, a key file for a brief, and the disk's other name

@@ -19,6 +19,7 @@ import pytest
 from yerk_ai import words
 from yerk_ai.texting import discord as tdiscord, people
 
+from helpers import wrote
 from test_gates import Rec
 from test_texting_people import daemon
 
@@ -513,7 +514,21 @@ def stub(tmp_path: Path, ignore: bool) -> Path:
     return d / "dm.mjs"
 
 
-def test_the_timeout_sends_sigterm_first_and_waits_for_the_stand_in_to_clean_up(tmp_path):
+@pytest.fixture
+def once_it_listens(monkeypatch):
+    """A read's time runs from the moment its stand-in would hear SIGTERM (`started`, beside it): one killed as it came up wrote nothing."""
+    real = asyncio.create_subprocess_exec
+
+    async def start(*argv, **k):
+        run = await real(*argv, **k)
+        async with asyncio.timeout(60):
+            while not wrote(Path(argv[1]).parent / "started"):
+                await asyncio.sleep(0.01)
+        return run
+    monkeypatch.setattr(tdiscord.asyncio, "create_subprocess_exec", start)
+
+
+def test_the_timeout_sends_sigterm_first_and_waits_for_the_stand_in_to_clean_up(tmp_path, once_it_listens):
     dm = stub(tmp_path, ignore=False)
     r = tdiscord.Reader(dm, node=sys.executable, timeout=1.0)
     assert r.stop == 5.0 and tdiscord.TIMEOUT == 90.0
@@ -521,7 +536,7 @@ def test_the_timeout_sends_sigterm_first_and_waits_for_the_stand_in_to_clean_up(
     assert (dm.parent / "started").exists() and (dm.parent / "marker").read_text() == "term, cleaned up"
 
 
-def test_a_stand_in_that_ignores_sigterm_is_killed_inside_7_s(tmp_path):
+def test_a_stand_in_that_ignores_sigterm_is_killed_inside_7_s(tmp_path, once_it_listens):
     import time
     dm = stub(tmp_path, ignore=True)
     r = tdiscord.Reader(dm, node=sys.executable, timeout=1.0, stop=1.0)          # 5 s as shipped (the test above)

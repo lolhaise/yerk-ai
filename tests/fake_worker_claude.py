@@ -2,8 +2,8 @@
 """A stand-in for a worker's `claude -p` (the prompt on stdin, stream-json out), for the worker tests.
 
 The brief's FAKE line says what to do, e.g. `FAKE ticks=3 gap=0.2 sleep=0 report="All three done" exit=0`:
-wait `sleep` seconds, tick the TASKS.md rows one by one `gap` seconds apart, write REPORT.md (its
-first line `report`, then `pad` filler characters), print a result event and exit with `exit`.
+wait `sleep` seconds, and for the file `until` where one is named (60 s at most), tick the TASKS.md rows one by one `gap`
+seconds apart, write REPORT.md (its first line `report`, then `pad` filler characters), print a result event and exit with `exit`.
 `clock=1` runs the PostToolUse hook its --settings name once, as Claude Code does after a tool call, and `problem="..."` files
 that text through the `yerk` server its --mcp-config names, as a model's call does; what each answered is in the record.
 It records its argv and its environment's names (never values) to fake-record.json in its folder.
@@ -31,6 +31,9 @@ opts = dict(x.split("=", 1) for x in shlex.split(m.group(1))) if m else {}
 tasks = Path(re.search(r"Keep (\S+) as your checklist", prompt).group(1))
 report = Path(re.search(r"Write your report to (\S+?)\. Its first line", prompt).group(1))
 time.sleep(float(opts.get("sleep", 0)))
+end = time.monotonic() + 60
+while "until" in opts and not os.path.exists(opts["until"]) and time.monotonic() < end:
+    time.sleep(0.02)
 for _ in range(int(opts.get("ticks", 0))):
     time.sleep(float(opts.get("gap", 0)))
     lines = tasks.read_text().splitlines()

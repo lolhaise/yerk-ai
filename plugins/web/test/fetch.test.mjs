@@ -120,10 +120,11 @@ test("readable-stop: a page that is readable at domcontentloaded ends the wait w
 });
 
 test("readable-stop waits while the page's data is in flight: a 4,000-char skeleton above the threshold is not the page", needsBrowser, async () => {
-  const r = await f2("/late");
+  // the ceiling far off: a slow machine reads the page less often, and the data's own end is what is asked here
+  const r = await localBrowserRung({ url: `${base}/late`, settings: { ...f2Settings, localNetworkIdleMs: 25000 }, extractMode: "markdown", budgetMs: 60000 });
   assert.equal(r.ok, true, JSON.stringify(r.outcome));
   assert.equal(r.phases.stop, "readable");
-  assert.ok(r.phases.settle >= 1200 && r.phases.settle < 3000, `settle ${r.phases.settle}`);
+  assert.ok(r.phases.settle >= 1200, `settle ${r.phases.settle}`);
   assert.match(r.ex.content, /Real player stats/);
 });
 

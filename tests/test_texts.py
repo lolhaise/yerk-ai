@@ -11,6 +11,7 @@ import json
 import sys
 from pathlib import Path
 
+from helpers import awaited_from
 from test_gates import Rec, call, gated
 from test_page import add_on
 from yerk_ai import gates, mcp_server, texts, words
@@ -201,7 +202,9 @@ def test_a_text_that_did_not_go_is_told_apart_from_one_that_may_have(tmp_path, m
     assert send("refuse") == ({"ok": False, "maybe_sent": False, "error": words.TEXT_NOT_SENT.format(why=words.TEXT_WHY[-32602])},
                               ["status", "send"])
     assert send("maybe") == ({"ok": False, "maybe_sent": True, "error": words.TEXT_MAYBE}, ["status", "send"])
-    assert send("silent", send_timeout=0.3) == ({"ok": False, "maybe_sent": True, "error": words.TEXT_MAYBE}, ["status", "send"])
+    with monkeypatch.context() as m:                                              # the send's time runs once the bridge has it on file
+        awaited_from(m, lambda: "send" in [x for x, _ in asked(tmp_path / "bridge-silent.jsonl")])
+        assert send("silent", send_timeout=0.3) == ({"ok": False, "maybe_sent": True, "error": words.TEXT_MAYBE}, ["status", "send"])
     away = {"ok": False, "maybe_sent": False, "error": words.TEXT_NOT_SENT.format(why=words.TEXT_AWAY)}
     assert send("gone") == (away, [])                                             # the send was never written
     monkeypatch.setattr(texts, "HELLO", 0.3)

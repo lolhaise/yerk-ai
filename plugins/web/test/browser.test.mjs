@@ -489,7 +489,7 @@ test("a page's own words come back only inside the record: its title, a label, a
   await closeBrowser();
 });
 
-test("the browser closes after its idle time with no call, its profile kept, and the next open starts it again", async () => {
+test("the browser closes after its idle time with no call, its profile kept, and the next open starts it again", async (t) => {
   // its own idle window: 30 minutes unless set, so a filled form can wait on a person's yes; the fetch ladder keeps its 2
   assert.equal(resolveSettings({}).browserIdleCloseMs, 30 * 60 * 1000);
   assert.equal(resolveSettings({ browserIdleCloseMs: 5 }).browserIdleCloseMs, 60000);
@@ -498,14 +498,17 @@ test("the browser closes after its idle time with no call, its profile kept, and
   const b = fakeBrowser(structuredClone(FORM));
   await closeBrowser();
   const settings = { browserIdleCloseMs: 150, localIdleCloseMs: 60 * 60 * 1000 };
+  t.mock.timers.enable({ apis: ["setTimeout"] }); // the idle time passes as the test says, however long its calls take
   const first = await browse({ action: "open", url: "https://jobs.example.org/apply" }, { work, settings, deps: b.deps });
   const tab = /in tab (\d+)/.exec(first)[1];
-  await new Promise((r) => setTimeout(r, 100));
+  t.mock.timers.tick(100);
   await browse({ action: "read", tab }, { work, settings, deps: b.deps });
-  await new Promise((r) => setTimeout(r, 100));
+  t.mock.timers.tick(149);
   assert.equal(b.ctx.shut, undefined, "a call moved the idle time on");
-  await new Promise((r) => setTimeout(r, 300));
+  t.mock.timers.tick(1);
+  for (let k = 0; k < 1000 && !b.ctx.shut; k++) await new Promise((r) => setImmediate(r)); // the close is on its way
   assert.equal(b.ctx.shut, true);
+  t.mock.timers.reset();
   const gone = await browse({ action: "read", tab }, { work, settings, deps: b.deps });
   assert.match(gone.refused, /no tab \d+ in this room's browser; the room's browser closed after 150 ms with no call \(its sign-ins are kept\); open one first/);
   assert.ok(fs.existsSync(path.join(work, "browser", "profile")));

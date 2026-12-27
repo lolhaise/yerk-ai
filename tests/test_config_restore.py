@@ -96,7 +96,7 @@ def test_a_failed_turn_still_has_the_restore_as_its_note_and_the_line_after_a_ke
                          ledger=ledger, failures=FailureTable.load(table("failures.toml")), told=lambda room, text: told.append((room, text)))
         rp.start()
         try:
-            t = rp.read_turn(rp.send(f"hello {n}"), 20, record=False)
+            t = rp.read_turn(rp.send(f"hello {n}"), 20)
             rows.append((t.outcome, rp.record(t, note=COMPACTED_IN_TURN if n else None)))
         finally:
             rp.close()

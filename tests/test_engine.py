@@ -518,3 +518,20 @@ def test_a_compactions_adopted_copy_hears_every_rule_change_since_the_start_it_k
     (rdir / "starts" / "copy.json").write_text(json.dumps({"mechanics": context.mechanics(), "rules": "- a: one"}))
     said = context.news(path, "copy", tmp_path, {}, rules, 10_000, rdir / "work" / "changed.md")
     assert said == f"{context.NEWS}\nnew in rules.md: b: two"         # since the start it kept, though the parent had heard it
+
+
+LEFT = []                                      # the room's process one test leaves running, for the next one to look at
+
+
+def test_a_test_may_end_with_its_rooms_process_running_as_a_room_keeps_it_for_the_next_message(make):
+    rp = make()
+    rp.start()
+    LEFT.append(rp)
+    assert rp.alive()
+
+
+def test_and_that_process_is_over_once_that_test_is():
+    """conftest's engines_over ends it. Nothing else would: the room's end of its pipes stays open as long as anything holds the room."""
+    if not LEFT:
+        pytest.skip("looks at what the test before it left")
+    assert LEFT.pop().proc.poll() == -9
