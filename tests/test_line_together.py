@@ -473,7 +473,21 @@ def test_the_check_says_nothing_of_a_line_under_an_hour_old_and_names_each_room_
     waiting_run(led, "quick", 30, now, room="other")
     led.close()
     assert doctor.job_review(priv, state, now, units=Units(tmp_path / "units")) == [
-        f"{words.WORKING} room other: reminders and findings wait for its turn: 2, the oldest since {words.clock(now - HOUR - 60, now)}"]
+        f"{words.WORKING} room other: reminders and findings wait for its turn: 2, the oldest since {words.clock(now - HOUR - 59, now)}"]
+
+
+def test_a_finding_waits_from_the_end_of_its_run_and_never_from_its_start(tmp_path):
+    """A watch that worked for eighty minutes and ended five minutes ago has kept nobody waiting for eighty."""
+    now = time.time()
+    priv, state, led = review_tree(tmp_path, "")
+    slow = dict(kind="script", planned=now - 80 * 60, fired=now - 80 * 60, result="output", delivery=jobs.WAITING)
+    led.job_run_add(job="long", room="r", ended=now - 300, **slow)
+    waiting_run(led, "short", 10 * 60, now)
+    review = lambda: doctor.job_review(priv, state, now, units=Units(tmp_path / "units"))  # noqa: E731
+    assert review() == []
+    led.job_run_add(job="long", room="r", ended=now - HOUR - 120, **slow)                   # begun with the first, its finding there an hour before
+    led.close()
+    assert review() == [f"{words.WORKING} room r: reminders and findings wait for its turn: 3, the oldest since {words.clock(now - HOUR - 120, now)}"]
 
 
 def test_the_line_over_them_and_the_checks_line_put_the_words_first_and_hold_no_name_of_a_person():
