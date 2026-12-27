@@ -80,6 +80,21 @@ def test_t1_a_start_named_on_a_full_account_starts_on_the_first_other_free_one_u
     assert y.ledger.worker_get(second["id"])["moved"] == line and "moved" not in first
 
 
+def test_a_worker_whose_record_does_not_read_is_never_written_a_new_one_of_its_account_alone(tmp_path, monkeypatch):
+    """worker.json holds what a worker may do: its gate, its room, whom it answers. Cut off in the middle it read as an empty one, and a move to
+    another account wrote back that account and nothing else. Now a move leaves it, and its launch says why it did not start."""
+    y, _, _ = pool(tmp_path, monkeypatch)
+    out = start(y, NAMES[0])
+    row = y.workers.live[out["id"]]
+    f = Path(row["staging"]) / "worker.json"
+    f.write_text(cut := f.read_text()[:40])
+    y.workers.move(row, y.workers.accounts[1], W.WORKER_MOVED)
+    assert f.read_text() == cut and row["account"] == y.workers.accounts[1].name
+    calls = len(y.workers.launcher.calls)
+    assert "cannot be read" in go(y.workers._launch(row))
+    assert len(y.workers.launcher.calls) == calls and "cannot be read" in y.ledger.worker_get(out["id"])["exit_detail"]
+
+
 def test_t2_the_same_start_with_stay_waits_for_its_own_account_as_before_and_the_line_never_moves_it(tmp_path, monkeypatch):
     y, weeks, cards = pool(tmp_path, monkeypatch)
     start(y, "red-acct")

@@ -19,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from typing import Any, Callable
 
+import aiohttp
 import discord
 import pytest
 
@@ -288,6 +289,22 @@ def test_a_voice_message_discord_refuses_or_takes_plain_goes_as_the_audio_file_a
         return {"id": "4343", "flags": 0}
     client.http = NS(send_message=plain)
     assert asyncio.run(d.send_voice("test-room", ogg, meta, key="t3-s1")) == (["4343"], words.VOICE_PLAIN)
+
+
+def test_a_note_lost_on_the_connection_goes_once_more_as_the_same_voice_message_never_as_a_file_beside_it(tmp_path):
+    """Taken or not, nobody knows: asked again under its nonce, Discord gives back the one it took. A plain file beside it would be a second."""
+    d, client, ogg, meta = voice_room(tmp_path)
+    asked = []
+
+    async def send_message(channel_id, *, params):
+        asked.append((payload := json.loads(params.multipart[0]["value"]))["nonce"])
+        assert payload["flags"] == 8192 and params.multipart[1]["value"].read() == ogg.read_bytes()      # whole again, not from where the first stopped
+        if len(asked) == 1:
+            raise aiohttp.ServerDisconnectedError()
+        return {"id": "4444", "flags": 8192}
+    client.http = NS(send_message=send_message)
+    assert asyncio.run(d.send_voice("test-room", ogg, meta, key="t4-s1")) == (["4444"], "")
+    assert asked == ["t4-s1:0"] * 2 and client.chans[ROOM_CH].sent == []
 
 
 def test_send_takes_a_note_as_a_voice_message_and_its_words_after_it(tmp_path, capsys):

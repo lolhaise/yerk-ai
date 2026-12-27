@@ -23,7 +23,7 @@ import aiohttp
 import discord
 
 from . import context, memory, words
-from .channels.discord import REPLY_MAX, file_type, safe_name
+from .channels.discord import LOST, REPLY_MAX, file_type, safe_name
 from .config import REPO, added, budgets, load_toml, people, private_dir, room_id, rooms, state_dir, toml_value, trusted, write_private
 
 MAX_FILE = 25_000_000                               # bytes: a larger attachment is named in its line, not saved
@@ -474,6 +474,8 @@ async def imports(a: argparse.Namespace) -> int:
     except discord.HTTPException as e:
         raise SystemExit(f"Discord said no (403): Yerk's bot cannot read {a.source}; let it in and run this again" if e.status == 403
                          else f"Discord said {e.status} to {a.source}: {e.text}") from None
+    except LOST as e:
+        raise SystemExit(f"the connection to Discord dropped ({type(e).__name__}); run this again, what is filed is not filed twice") from None
     finally:
         await client.close()
     if kind == "discord-guild":

@@ -30,7 +30,7 @@ from typing import Any, Callable, NamedTuple
 
 from . import abilities, addons, deploy, status, words
 from .accounts import load_accounts
-from .config import EXAMPLE_PRIVATE, REPO, flag, kept_json, load_toml, rooms, table, write_private
+from .config import EXAMPLE_PRIVATE, REPO, flag, json_to_change, kept_json, load_toml, rooms, table, write_private
 from .engine import claude_bin
 
 WEB = REPO / "plugins" / "web"
@@ -645,8 +645,8 @@ def own_list(private: Path, say: Say = print) -> int:
 
 def journal(folder: Path) -> dict[str, Any]:
     """setup.json: each entry's files its on wrote, by path under the private folder, and the config files its on made where
-    none was (`made`, which off takes out whole again); never a value."""
-    return dict(kept_json(folder / JOURNAL))
+    none was (`made`, which off takes out whole again); never a value. The one record of them, so never an empty one for a bad one."""
+    return dict(json_to_change(folder / JOURNAL))
 
 
 def keep_journal(folder: Path, d: dict[str, Any]) -> None:
@@ -1070,7 +1070,7 @@ def told(folder: Path, changes: list[dict[str, Any]], line: str) -> None:
 
 
 def told_lines(folder: Path) -> list[dict[str, str]]:
-    return [x for x in kept_json(folder / TOLD, list) if isinstance(x, dict) and isinstance(x.get("room"), str) and isinstance(x.get("line"), str)]
+    return [x for x in json_to_change(folder / TOLD, list) if isinstance(x, dict) and isinstance(x.get("room"), str) and isinstance(x.get("line"), str)]
 
 
 def untold(folder: Path, said: dict[str, str]) -> None:

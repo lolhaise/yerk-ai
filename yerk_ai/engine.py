@@ -36,7 +36,7 @@ from typing import IO, Any, Callable
 from . import hidden, words
 from .accounts import Account, account_env
 from .cgroups import Groups, into
-from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, kept_json, write_private
+from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, json_to_change, kept_json, write_private
 from .ledger import Ledger
 from .lifted.classify import Failure, FailureTable
 from .transcribe import is_audio
@@ -261,7 +261,7 @@ class SessionTable:
         fd = os.open(self.path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
-            data = self.load()
+            data = dict(json_to_change(self.path))     # never load's empty table for one that does not read: every other room's row would go
             if drop:
                 data.pop(room, None)
             else:

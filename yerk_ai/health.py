@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env
-from .config import kept_json, write_private
+from .config import json_to_change, write_private
 from .engine import Turn, claude_bin
 from .ledger import Ledger
 from .lifted.classify import FailureTable
@@ -87,7 +87,7 @@ def check(accounts: list[Account], failures: FailureTable, ledger: Ledger, coold
           model: str = "haiku", timeout: float = 120, meters: Meters | None = None) -> list[dict[str, Any]]:
     """Run the health call on each account; returns the ledger rows written."""
     pins_path = state / "identities.json"
-    pins: dict[str, str] = kept_json(pins_path)
+    pins: dict[str, str] = json_to_change(pins_path)      # who each account was first seen as, the one record a changed login is told by
     rows = []
     for a in accounts:
         env = account_env(a)
