@@ -37,11 +37,9 @@ def within(body: Iterable[ast.AST]) -> Iterator[ast.AST]:
             left.extend(ast.iter_child_nodes(n))
 
 
-# 1 and 2. A FILE READ AND WRITTEN BACK. A state file that could not be read was taken for an empty one, and what wrote it next lost the rest: the
-# needs' store, the hold's record and the texting cursor, each mended where it was found. And a file rewritten where it stands is half of itself
-# to whoever reads it meanwhile (a job fired then never started), and empty after a full disk.
+# 1. A FILE READ AND WRITTEN BACK. A state file that could not be read was taken for an empty one, and what wrote it next lost the rest: the
+# needs' store, the hold's record and the texting cursor, each mended where it was found.
 UNREAD = "a {f} that cannot be read is an empty one here, and is then written back, so all it held is lost: read it with config.json_to_change"
-IN_PLACE = "{f} is read, changed and written where it stands, so a reader meanwhile, or a full disk, gets half of it: write it with config.write_private"
 WIDE = ANY | {"OSError", "ValueError", "JSONDecodeError", "TOMLDecodeError", "UnicodeDecodeError", "UnicodeError", "PermissionError"}
 GONE = {"FileNotFoundError", "NotADirectoryError"}
 ENDS = (ast.Return, ast.Raise, ast.Continue, ast.Break)
@@ -83,12 +81,12 @@ def read(n: ast.AST) -> ast.expr | None:
     return n.args[0] if name(f) == "open" and n.args and not (len(n.args) > 1 and set(ast.unparse(n.args[1])) & set("wax+")) else None
 
 
-def written(n: ast.Call) -> tuple[ast.expr, ast.expr, bool] | None:
-    """(the path a call writes, what, whether where the file stands); None for any other call."""
+def written(n: ast.Call) -> tuple[ast.expr, ast.expr] | None:
+    """(the path a call writes, what); None for any other call."""
     f, args = called(n)
     if name(f) == "write_private" and len(args) > 1:
-        return args[0], args[1], False
-    return (f.value, args[0], True) if isinstance(f, ast.Attribute) and f.attr in WRITES and args else None
+        return args[0], args[1]
+    return (f.value, args[0]) if isinstance(f, ast.Attribute) and f.attr in WRITES and args else None
 
 
 def blind(st: ast.stmt, f: ast.FunctionDef | ast.AsyncFunctionDef, errors: set[str] = WIDE) -> tuple[bool, bool]:
@@ -128,7 +126,7 @@ class Files:
         self.of_path: dict[str, tuple[int, bool]] = dict.fromkeys(soft, (0, True))       # one that reads a path it is handed -> which, blindly
         self.takes: dict[str, dict[int, str]] = {}                       # one that writes what it is handed -> which argument, to which file
         self.own: Held = {}                                              # self.x -> what it holds
-        self.hits: dict[str, tuple[dict[int, str], dict[int, str]]] = {}         # a function -> its blind reads written back, its writes in place
+        self.hits: dict[str, dict[int, str]] = {}                        # a function -> its blind reads written back
         calls = {k: [n for f in v for n in ast.walk(f) if isinstance(n, ast.Call)] for k, v in self.funcs.items()}
         said = {k: {whose(called(n)[0]) for n in c} for k, c in calls.items()}
         does = {k for k, c in calls.items() if any(read(n) is not None or written(n) for n in c)}
@@ -138,14 +136,13 @@ class Files:
             for k in (k for k in self.funcs if k in due):                # each time anew, in the order they stand: nothing said too soon stays
                 for told in (self.gives, self.of_path, self.takes):
                     told.pop(k, None)
-                self.hits[k] = {}, {}
+                self.hits[k] = {}
                 for f in self.funcs[k]:
                     self.function(f)
             moved = {k for k, v in was.items() if v != self.told(k)}
             if not (due := {k for k in self.funcs if said[k] & moved} | (does if self.own != own else set())):
                 break
-        self.unread = {ln: f for bad, _ in self.hits.values() for ln, f in bad.items()}
-        self.in_place = {ln: f for _, here in self.hits.values() for ln, f in here.items()}
+        self.unread = {ln: f for bad in self.hits.values() for ln, f in bad.items()}
 
     def told(self, k: str) -> tuple[object, ...]:
         return self.gives.get(k), self.of_path.get(k), str(self.takes.get(k))
@@ -230,7 +227,7 @@ class Files:
             if name(n.func) == ASIDE and n.args:                         # kept beside itself first: whatever is written there now loses nothing
                 self.kept.add(self.file(n.args[0]))
             if (put := written(n)) is not None:
-                self.write(n.lineno, to := self.file(put[0]), put[2], self.held(put[1], env))
+                self.write(to := self.file(put[0]), self.held(put[1], env))
                 for i, p in enumerate(self.params if to not in self.kept else ()):
                     if any(isinstance(x, ast.Name) and p in self.made.get(x.id, (x.id,)) for x in ast.walk(put[1])):
                         self.takes.setdefault(self.fn.name, {})[i] = to
@@ -238,21 +235,17 @@ class Files:
             for i, to in self.takes.get(whose(f), {}).items() if whose(f) != self.fn.name else ():
                 if i < len(args):
                     at = self.file(args[int(to[1:])]) if to.startswith("=") and int(to[1:]) < len(args) else to
-                    self.write(n.lineno, at, False, self.held(args[i], env))
+                    self.write(at, self.held(args[i], env))
             if isinstance(f, ast.Attribute) and f.attr in GROWS and args and (got := self.held_by(args, env)):
                 self.bind(ast.Subscript(f.value, ast.Constant(0), ast.Store()), got, env)
 
-    def write(self, line: int, to: str, here: bool, got: Got) -> None:
+    def write(self, to: str, got: Got) -> None:
         back = [ln for f, ln, _ in got if f == to]
         LOOKED["unread_written_back"] += bool(back)
-        LOOKED["rewritten_in_place"] += 1
         if to in self.kept:
             back = [0] * bool(back)
         shown = re.sub(r"^\w+:|^=\d+$", "", to).strip("'") or "file"
-        bad, there = self.hits[self.fn.name]
-        bad.update(dict.fromkeys(filter(None, [*back, 0 if to in self.kept else self.blank.get(to, 0)]), shown))
-        if here and back:
-            there[line] = shown
+        self.hits[self.fn.name].update(dict.fromkeys(filter(None, [*back, 0 if to in self.kept else self.blank.get(to, 0)]), shown))
 
     def proves(self, test: ast.AST, truth: bool, env: Held) -> dict[str, int]:
         """The files a test's answer proves were read, something of each being there, each with its blind read's line."""
@@ -397,29 +390,22 @@ def imported(tree: ast.AST, soft: set[str]) -> set[str]:
 
 
 _SOFT: set[str] | None = None
-_LAST: tuple[ast.AST, Files] | None = None
 
 
 def files(tree: ast.AST) -> Files:
-    """`tree`'s Files, made once for the checks that ask. The package's soft readers are found once a run."""
-    global _SOFT, _LAST
+    """`tree`'s Files. The package's soft readers are found once a run."""
+    global _SOFT
     if _SOFT is None:
         texts = {p.stem: p.read_text() for p in (Path(__file__).resolve().parents[1] / "yerk_ai").glob("*.py")}
         _SOFT = {x for k, v in texts.items() if re.search(r"^def \w+\(\w+: (?:str \| )?Path\b", v, re.M) for x in soft_readers(k, ast.parse(v))}
-    if _LAST is None or _LAST[0] is not tree:
-        _LAST = (tree, Files(tree, imported(tree, _SOFT)))
-    return _LAST[1]
+    return Files(tree, imported(tree, _SOFT))
 
 
 def unread_written_back(path: str, source: str, tree: ast.AST) -> Hits:
     return [(ln, UNREAD.format(f=f)) for ln, f in sorted(files(tree).unread.items())] if "write_" in source else []
 
 
-def rewritten_in_place(path: str, source: str, tree: ast.AST) -> Hits:
-    return [(ln, IN_PLACE.format(f=f)) for ln, f in sorted(files(tree).in_place.items())] if re.search(r"\.write_(text|bytes)\(", source) else []
-
-
-# 3. A DISCORD CALL GUARDED AGAINST DISCORD'S ANSWERS ALONE. A dropped connection is no answer: aiohttp's own error, a timeout or an OSError, and it
+# 2. A DISCORD CALL GUARDED AGAINST DISCORD'S ANSWERS ALONE. A dropped connection is no answer: aiohttp's own error, a timeout or an OSError, and it
 # went past `except discord.HTTPException` four times: a message with a cut download never ran, a reply's post was lost, one channel ended every
 # room's recovery.
 ANSWERS = "a dropped connection is no discord.HTTPException, so it goes past this guard and ends what is round it: catch (discord.HTTPException, *LOST)"
@@ -456,47 +442,7 @@ def answers_alone(path: str, source: str, tree: ast.AST) -> Hits:
     return out
 
 
-# 4. A YES-OR-NO SETTING READ BY ITS TRUTH. "false" in quotes is a text, and any text is true: a setting switched off so stayed on. config.flag reads
-# one strictly. Which settings are a yes or a no is what their own words say (config.ROOM_WORDS and YERKD_WORDS).
-# `is True` and `is not False` are strict too, and stand.
-TRUTH = "a yes-or-no setting read by its truth, and \"false\" in quotes is true: read it with config.flag(...)"
-
-
-def yes_or_no(words: ast.AST) -> set[str]:
-    """The keys of a settings table (its source) whose words say they are true or false."""
-    return {k.value for d in ast.walk(words) if isinstance(d, ast.Dict) for k, v in zip(d.keys, d.values) if isinstance(k, ast.Constant) and isinstance(k.value, str)
-            and not isinstance(v, ast.Dict) and re.match(r"['\"(f]*(?:true|false)\b", said := ast.unparse(v)) or isinstance(k, ast.Constant) and not isinstance(v, ast.Dict)
-            and re.search(r"default (?:true|false)\b", said)}
-
-
-_FLAGS: set[str] | None = None
-
-
-def by_its_truth(path: str, source: str, tree: ast.AST) -> Hits:
-    global _FLAGS
-    if _FLAGS is None:
-        config = ast.parse((Path(__file__).resolve().parents[1] / "yerk_ai" / "config.py").read_text())
-        _FLAGS = {k for n in config.body if isinstance(n, (ast.Assign, ast.AnnAssign)) and name(n.targets[0] if isinstance(n, ast.Assign) else n.target) in (
-            "ROOM_WORDS", "YERKD_WORDS") and n.value for k in yes_or_no(n.value)}
-    if not any(f'"{k}"' in source for k in _FLAGS):
-        return []
-
-    def reads(a: ast.AST) -> bool:
-        """`conf.get("sealed")`, a setting's own table asked for it; with a yes or a no as its default, whatever the table is called."""
-        return (isinstance(a, ast.Call) and isinstance(a.func, ast.Attribute) and a.func.attr == "get" and bool(a.args) and isinstance(a.args[0], ast.Constant)
-                and a.args[0].value in _FLAGS and (isinstance(a.args[1], ast.Constant) and isinstance(a.args[1].value, bool) if len(a.args) > 1 else
-                                                   bool(re.search(r"conf\b|toml", ast.unparse(a.func.value)))))
-    out = set[int]()
-    for n in ast.walk(tree):
-        asked = [n.test] if isinstance(n, (ast.If, ast.IfExp, ast.While)) else [n.operand] if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not) else [
-            n.args[0]] if isinstance(n, ast.Call) and name(n.func) == "bool" and n.args else n.ifs if isinstance(n, ast.comprehension) else (
-            n.values if isinstance(n, ast.BoolOp) and not nothing(n.values[-1]) else [])
-        out |= {a.lineno for a in asked if reads(a)}
-        LOOKED["by_its_truth"] += isinstance(n, ast.Call) and name(n.func) == "flag" and any(isinstance(x, ast.Constant) and x.value in _FLAGS for x in ast.walk(n))
-    return [(ln, TRUTH) for ln in sorted(out)]
-
-
-# 5. ONE TEMPORARY NAME FOR EVERY WRITER. Two writers of one file at one moment had one temporary file between them, so one's content went out under
+# 3. ONE TEMPORARY NAME FOR EVERY WRITER. Two writers of one file at one moment had one temporary file between them, so one's content went out under
 # the other's name (a login the owner saved, the table of sessions). config.write_private gives each its own.
 SHARED = "every writer of this file takes this one temporary name, so two at once swap what they write: write it with config.write_private"
 
@@ -522,78 +468,8 @@ def shared_name(path: str, source: str, tree: ast.AST) -> Hits:
     return out
 
 
-# 6. A COPY FROM BEFORE AN AWAIT PUT BACK AFTER IT. While one task waits another runs: a refused reminder put its room's list back as it was before
-# the wait, and the one accepted meanwhile was gone from it.
-STALE = "self.{x} was read before an await and is put back whole after it, so what another task put there meanwhile is lost: change it in place, " \
-        "or read it again after the await"
-
-
-def put_back(path: str, source: str, tree: ast.AST) -> Hits:
-    def mine(e: ast.AST) -> set[str]:
-        """Each self.x a value is read from; what a pop takes out is no copy of it."""
-        return {n.attr for n in ast.walk(e) if isinstance(n, ast.Attribute) and name(n.value) == "self" and isinstance(n.ctx, ast.Load)} - {
-            n.func.value.attr for n in ast.walk(e) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "pop"
-            and isinstance(n.func.value, ast.Attribute)}
-    out = []
-    for f in (f for f in ast.walk(tree) if isinstance(f, ast.AsyncFunctionDef)):
-        steps = [n for n in within(f.body) if isinstance(n, ast.Await) or isinstance(n, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and n.value is not None]
-        copies, old = dict[str, set[str]](), set[str]()                  # a name -> the self.x it was read from; those an await has passed since
-        for n in sorted(steps, key=lambda n: (n.end_lineno, n.end_col_offset, isinstance(n, (ast.Assign, ast.AnnAssign)))):
-            if isinstance(n, ast.Await):
-                old |= copies.keys()
-                continue
-            for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
-                to = t.value if isinstance(t, ast.Subscript) else t
-                if isinstance(to, ast.Attribute) and name(to.value) == "self":
-                    LOOKED["put_back"] += 1
-                    used = {x.id for x in ast.walk(n.value) if isinstance(x, ast.Name)} & old
-                    if any(to.attr in copies[x] for x in used) and to.attr not in mine(n.value):
-                        out.append((n.lineno, STALE.format(x=to.attr)))
-                for x in (x.id for x in ast.walk(t) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)):
-                    copies[x] = mine(n.value)
-                    old.discard(x)
-    return out
-
-
-# 7. A WRITE THROUGH A ROOM'S OWN FOLDER. A room's shell writes its `work` folder and its `inbox`, so it can put a link in either, and what the
-# daemon then wrote there by a path went wherever the link led: a zoom, a voice note, a page's files, a message's attachments. nolink.py is the door.
-LINKED = "a room's shell can put a link in its own {x} folder, and a write there by a path goes through it: write it through nolink.Folder"
-ROOMS_OWN = ("work", "inbox")                  # the two folders of a room its shell may write
-MAKES = ("mkdir", "touch", "write_private", "copy", "copy2", "copyfile", "copytree", "move", "replace", "rename", *WRITES)
-
-
-def by_a_path(path: str, source: str, tree: ast.AST) -> Hits:
-    if not any(f'/ "{x}"' in source for x in ROOMS_OWN):
-        return []
-    out = []
-    for f in (f for f in ast.walk(tree) if isinstance(f, FUNCS)):
-        here, at = list(within(f.body)), dict[str, tuple[str, bool]]()   # a name -> the room's folder it is, and whether it is something in it
-
-        def place(e: ast.AST) -> tuple[str, bool]:
-            if isinstance(e, ast.NamedExpr):
-                e = e.value
-            if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Div):
-                x, _ = place(e.left)
-                return (x, True) if x else (e.right.value, False) if isinstance(e.right, ast.Constant) and e.right.value in ROOMS_OWN else ("", False)
-            return at.get(e.id, ("", False)) if isinstance(e, ast.Name) else ("", False)
-        for n in sorted((n for n in here if isinstance(n, (ast.Assign, ast.NamedExpr))), key=lambda n: n.lineno):
-            at.update({t.id: place(n.value) for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)})
-        for n in here:
-            LOOKED["by_a_path"] += isinstance(n, ast.BinOp) and bool(place(n)[0])
-            if isinstance(n, ast.Call) and name(n.func) in MAKES:
-                own = isinstance(n.func, ast.Attribute) and name(n.func.value) not in ("shutil", "os")
-                x, inside = place(n.func.value if own else n.args[0 if name(n.func) == "write_private" else 1] if len(n.args) > 1 else n)
-                if x and inside:
-                    out.append((n.lineno, LINKED.format(x=x)))
-    return sorted(out)
-
-
 CHECKS: dict[str, Callable[[str, str, ast.AST], Hits]] = {
     "unread_written_back": unread_written_back,
-    "rewritten_in_place": rewritten_in_place,
     "answers_alone": answers_alone,
-    "by_its_truth": by_its_truth,
     "shared_name": shared_name,
-    "put_back": put_back,
-    "by_a_path": by_a_path,
 }

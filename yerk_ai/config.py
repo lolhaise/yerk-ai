@@ -789,7 +789,6 @@ def audience(name: str, conf: dict[str, Any]) -> str:
 
 
 OWNER_AUDIENCE = audience("", {})       # an owner room's: privacy owner, no people; a row from before audiences goes on there alone
-NOBODY = "nobody"                           # an audience no line, job or room has: what cannot say whom it was made for is no one's
 
 
 def owner_alone(name: str, conf: dict[str, Any]) -> bool:

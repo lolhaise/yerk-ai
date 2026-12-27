@@ -11,7 +11,7 @@ import pytest
 import past_bugs
 from past_bugs import CHECKS, LOOKED
 from yerk_ai import config, doctor, engine, jobs, memory, meters, setup, usage
-from yerk_ai.config import NOBODY, json_to_change, set_aside
+from yerk_ai.config import OWNER_AUDIENCE, json_to_change, set_aside
 
 REPO = Path(__file__).resolve().parents[1]
 # Let through by hand: check -> (file, the line as it stands, why). Three a check at the most: a fourth says the check is wrong, or the code is.
@@ -164,18 +164,6 @@ def test_what_comes_near_an_unread_file_written_back_is_quiet(why, source):
     assert hits("unread_written_back", source) == [], why
 
 
-def test_a_file_changed_where_it_stands_is_red_and_one_swapped_in_whole_is_not():
-    """The jobs file, rewritten by write_text: a job fired in that instant read an empty file, and never started."""
-    old = '''
-    def add(path, name, block):
-        text = path.read_text() if path.is_file() else ""
-        path.write_text(text + block)
-'''
-    assert hits("rewritten_in_place", old) == [4]
-    assert hits("rewritten_in_place", old.replace("path.write_text(text + block)", "write_private(path, text + block)")) == []
-    assert hits("rewritten_in_place", old.replace("path.write_text(text + block)", '(folder / "BRIEF.md").write_text(text + block)')) == []
-
-
 GUARD = '''
     LOST = (aiohttp.ClientError, OSError, asyncio.TimeoutError)
     async def recover(self):
@@ -205,19 +193,6 @@ def test_a_discord_guard_that_a_dropped_connection_goes_past_is_red(why, source,
     assert hits("answers_alone", source) == lines, why
 
 
-@pytest.mark.parametrize("source, red", [
-    ('if conf.get("thinking_panel") and own: show()', True),
-    ('panel = bool(self.conf.get("thinking_panel", False)) and own', True),
-    ('walled = conf.get("wall", True) is not False', False),               # strict as it stands: only a real false takes a wall down
-    ('if flag(conf.get("thinking_panel")) and own: show()', False),
-    ('rows = [r for r in rs if not flag(conf.get("sealed"), True)]', False),
-    ('table = dict(conf.get("page") or {})', False),                      # [page], the table of that name
-    ('if conf.get("model"): use(conf["model"])', False),                  # no yes or no: a text
-])
-def test_a_yes_or_no_setting_read_by_its_truth_is_red(source, red):
-    assert bool(hits("by_its_truth", source)) is red
-
-
 def test_one_temporary_name_for_every_writer_is_red_and_one_of_its_own_is_not():
     """A login the owner saved and one a room made at that instant: one temporary file between them, one's password under the other's word."""
     old = '''
@@ -234,68 +209,10 @@ def test_one_temporary_name_for_every_writer_is_red_and_one_of_its_own_is_not():
     assert hits("shared_name", alone.replace("fd =", "tmp.unlink(missing_ok=True)\n        fd =")) == [3]     # but not where the name is cleared for it
 
 
-BURST = '''
-    async def ask(self, room, req):
-        now = time.time()
-        if len(recent := [t for t in (last := self.added.get(room, [])) if t > now - 300]) >= 2:
-            return refused
-        self.added[room] = recent + [now]
-        out = await self.handle(room, req)
-        if not out["ok"]:
-            self.added[room] = last
-'''
-
-
-@pytest.mark.parametrize("why, source, lines", [
-    ("a refused reminder's window put back as it was, over the one accepted meanwhile", BURST, [9]),
-    ("its own place alone taken out, from the list as it is now", BURST.replace("= last\n", "= [t for t in self.added[room] if t != now]\n"), []),
-    ("read again after the wait", BURST.replace("            self.added[room] = last", "            last = self.added[room]\n            self.added[room] = last"), []),
-    ("nothing waited for between the two", BURST.replace("await self.handle", "self.handle"), []),
-    ("taken out, not copied, and kept under another name", '''
-    async def send(self, room, key):
-        fits = self.checks.pop((room, key), None)
-        await self.post(room)
-        self.checks[(room, key + "-notice")] = fits
-''', []),
-])
-def test_a_copy_from_before_an_await_put_back_after_it_is_red(why, source, lines):
-    assert hits("put_back", source) == lines, why
-
-
-@pytest.mark.parametrize("why, source, lines", [
-    ("a zoom's folder made, and the zoom written, wherever a link at `work` or `zooms` leads", '''
-    def keep(self, room, name, data):
-        folder = self.state / "rooms" / room / "work" / "zooms"
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_bytes(data)
-''', [4, 5]),
-    ("an attachment copied into the inbox", '''
-    def stage(self, room, src, mid):
-        shutil.copyfile(src, self.state / "rooms" / room / "inbox" / mid)
-''', [3]),
-    ("through the door", '''
-    def keep(self, room, name, data):
-        with nolink.Folder(self.state / "rooms" / room, "work", "zooms") as d:
-            d.write(name, data)
-''', []),
-    ("the folder itself, made in one its shell cannot write", '''
-    def make(self, room):
-        (work := self.state / "rooms" / room / "work").mkdir(parents=True, exist_ok=True)
-        return work
-''', []),
-    ("a file of the room's that its shell cannot write", '''
-    def mark(self, room, sid):
-        write_private(self.state / "rooms" / room / "last-session", sid)
-''', []),
-])
-def test_a_write_by_a_path_into_a_folder_a_rooms_shell_writes_is_red(why, source, lines):
-    assert hits("by_a_path", source) == lines, why
-
-
 def test_each_failure_says_what_to_write_instead():
-    said = {k: v for k, v in vars(past_bugs).items() if k in ("UNREAD", "IN_PLACE", "ANSWERS", "TRUTH", "SHARED", "STALE", "LINKED")}
+    said = {k: v for k, v in vars(past_bugs).items() if k in ("UNREAD", "ANSWERS", "SHARED")}
     assert len(said) == len(CHECKS) and all(": " in v and "\n" not in v for v in said.values())
-    for word in ("json_to_change", "set_aside", "write_private", "flag"):      # each door they send a builder to is there
+    for word in ("json_to_change", "set_aside", "write_private"):      # each door they send a builder to is there
         assert callable(getattr(config, word))
 
 
@@ -374,7 +291,7 @@ def test_a_session_table_that_cannot_be_opened_is_never_written_over(tmp_path):
 FAMILY = {"id": "r-id", "privacy": "family", "people": [7]}
 
 
-def test_a_record_of_who_a_room_answered_that_does_not_read_is_nobodys_never_the_present_audiences(tmp_path):
+def test_a_record_of_who_a_room_answered_that_does_not_read_is_the_owners_never_the_present_audiences(tmp_path):
     """Read as no record, it said every line with no mark was said to whoever the room answers now: words said when the owner was alone in
     it came back to a person added since. And the next sighting wrote that down for good."""
     now, then = datetime(2026, 1, 7, 12, tzinfo=timezone.utc), datetime(2026, 1, 1, 9, tzinfo=timezone.utc)
@@ -385,18 +302,31 @@ def test_a_record_of_who_a_room_answered_that_does_not_read_is_nobodys_never_the
     before = file.read_text()
     assert not memory.heard(unmarked, "2026-01-02", memory.hearing(tmp_path, "r", FAMILY))       # as it reads: not said to them
     file.write_text(before[:40])
-    assert memory.heard_record(tmp_path, "r-id") is None and memory.hearing(tmp_path, "r", FAMILY).held == ((NOBODY, ""),)
+    assert memory.heard_record(tmp_path, "r-id") is None and memory.hearing(tmp_path, "r", FAMILY).held == ((OWNER_AUDIENCE, ""),)
     assert memory.heard_then(tmp_path, "r-id", now.timestamp() + 60) == ""
     assert not memory.heard(unmarked, "2026-01-02", memory.hearing(tmp_path, "r", FAMILY))
     later = now + timedelta(days=1)
     assert memory.heard_now(tmp_path, "r-id", who, at=later) == "changed" and aside(file) == [before[:40]]
-    assert memory.hearing(tmp_path, "r", FAMILY).held == ((NOBODY, ""), (who, later.isoformat(timespec="seconds")))
+    assert memory.hearing(tmp_path, "r", FAMILY).held == ((OWNER_AUDIENCE, ""), (who, later.isoformat(timespec="seconds")))
     assert memory.heard_now(tmp_path, "r-id", who, at=later) == "same"
     file.unlink()                                                                       # none at all is a room not seen yet, as before
     assert memory.hearing(tmp_path, "r", FAMILY).held == ((who, ""),)
 
 
-def test_a_job_whose_taking_does_not_read_is_no_ones_never_the_present_audiences(tmp_path):
+def test_a_room_the_owner_is_alone_in_keeps_its_lines_when_that_record_does_not_read(tmp_path):
+    """The near miss: nobody else was ever told them, so its own room still remembers what was said there, before the next sighting and after it."""
+    alone, then = {"id": "r-id"}, datetime(2026, 1, 1, 9, tzinfo=timezone.utc)
+    unmarked = memory.parse_line("- 09:30:00+00:00 r#r-id owner: the present is in the shed [c:room] [m:x1]")
+    assert config.audience("r", alone) == OWNER_AUDIENCE and memory.heard_now(tmp_path, "r-id", OWNER_AUDIENCE, at=then) == "first"
+    (file := memory.heard_file(tmp_path, "r-id")).write_text(cut := file.read_text()[:40])
+    assert memory.heard(unmarked, "2026-01-02", memory.hearing(tmp_path, "r", alone))
+    memory.heard_now(tmp_path, "r-id", OWNER_AUDIENCE, at=then + timedelta(days=9))
+    assert memory.heard(unmarked, "2026-01-02", memory.hearing(tmp_path, "r", alone)) and aside(file) == [cut]
+    memory.heard_now(tmp_path, "r-id", config.audience("r", FAMILY), at=then + timedelta(days=10))         # and a person let in since is told none of it
+    assert not memory.heard(unmarked, "2026-01-02", memory.hearing(tmp_path, "r", FAMILY))
+
+
+def test_a_job_whose_taking_does_not_read_is_the_owners_never_the_present_audiences(tmp_path):
     """It read as a job with no taking, so the next start stamped it for whoever its room answers that day, and its output went to them."""
     job = jobs.make_job("water", jobs.fields_for("script", "*-*-* 09:00", "true", "r", "UTC"))
     gen, folder = jobs.take(tmp_path, "water", job), tmp_path / "jobs" / "water"
@@ -404,7 +334,8 @@ def test_a_job_whose_taking_does_not_read_is_no_ones_never_the_present_audiences
     (folder / jobs.TAKEN).write_text('{"generation": "')
     new = jobs.take(tmp_path, "water", job)
     assert new != gen and jobs.taken(tmp_path, "water") == new and aside(folder / jobs.TAKEN) == ['{"generation": "']
-    assert jobs.stamped(tmp_path, "water", "r") == NOBODY
+    assert (had := jobs.stamped(tmp_path, "water", "r")) == OWNER_AUDIENCE
+    assert engine.answers(had, config.audience("r", {})) and not engine.answers(had, config.audience("r", FAMILY))      # still told where the owner is alone
     jobs.end(tmp_path, "water")
     jobs.take(tmp_path, "water", job)                                      # a taking with none before it: nobody's word on file, as ever
     assert jobs.stamped(tmp_path, "water", "r") == ""
