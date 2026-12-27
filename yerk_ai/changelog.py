@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from . import words
-from .config import REPO
+from .config import REPO, write_private
 from .needs import git
 
 PAGE, FOLDER = "CHANGELOG.md", "changes"
@@ -77,7 +77,7 @@ def main(gather: bool = False, dry: bool = False, repo: Path | None = None) -> i
         print(f"{words.NOT_DONE} {why}", file=sys.stderr)
         return 1
     if ours and not dry:
-        (repo / PAGE).write_text("\n\n".join(parts) + "\n")
+        write_private(repo / PAGE, "\n\n".join(parts) + "\n", 0o644)
         for f in ours:
             (repo / f).unlink()
     n = f"{len(ours)} change{'s' * (len(ours) != 1)}"

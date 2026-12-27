@@ -14,7 +14,7 @@ from typing import Any
 
 from . import words
 from .accounts import Account
-from .config import kept_json, write_private
+from .config import json_to_change, kept_json, write_private
 
 WINDOWS = ("five_hour", "seven_day")
 
@@ -36,7 +36,7 @@ class Meters:
             if d.get("utilization") is not None:
                 row[w] = {"pct": round(float(d["utilization"]) * 100, 1), "resets": d.get("resetsAt")}
         with self.lock:
-            data = self.load()
+            data = json_to_change(self.path)
             data[account] = row
             write_private(self.path, json.dumps(data))
 

@@ -354,7 +354,7 @@ def test_an_edit_that_finds_its_card_deleted_forgets_it_logs_once_and_posts_no_o
             await d._edit("test-room")
     run(go())
     assert [m for m in caplog.messages if m.startswith("progress in test-room failed")] == [
-        "progress in test-room failed: 404 Not Found (error code: 10008): Unknown Message"]
+        "progress in test-room failed: NotFound: 404 Not Found (error code: 10008): Unknown Message"]
     assert "test-room" not in d.cards and d.ledger.cards_open("test-room") == []
     run(d._finish("test-room", "the answer", ["5"], DONE, key="t31"))
     assert [m.content for m in ch.sent] == ["working on it", "the answer"] and not card.deleted
@@ -929,8 +929,87 @@ def test_a_reaction_that_dies_on_the_connection_never_holds_the_message(dc, capl
     with caplog.at_level("WARNING", logger="yerk.discord"):
         run(d.on_message(Msg(ch, 5, "the words of message 5")))
     assert [m.id for m in room.got] == ["5"] and ch.sent == [] and ch.reactions == []
-    assert caplog.messages == ["room test-room: message 5 taken with no typing signal or reaction: "
-                               "ServerDisconnectedError: Server disconnected"] and unsaid(caplog)
+    assert caplog.messages == ["reaction on 5 failed: ServerDisconnectedError: Server disconnected"] and unsaid(caplog)
+
+
+DROPS = [aiohttp.ServerDisconnectedError(), asyncio.TimeoutError(), OSError(101, "Network is unreachable")]
+
+
+def cut(thing, name, error, times=99):
+    """`thing`'s method `name` dies on the connection the next `times` calls, then does what it did."""
+    was, left = getattr(thing, name), [times]
+
+    async def call(*a, **k):
+        if left[0] > 0:
+            left[0] -= 1
+            raise error
+        return await was(*a, **k)
+    setattr(thing, name, call)
+
+
+@pytest.mark.parametrize("drop", DROPS, ids=lambda e: type(e).__name__)
+def test_a_reply_that_is_in_the_room_stands_whatever_dies_on_the_connection_after_it(dc, monkeypatch, drop):
+    """The reply was posted; then its working card's delete, or its done mark, hit a dropped connection, no HTTPException: it left
+    _finish, the room called the turn crashed, and "the harness failed" stood under an answer the person could read."""
+    d, client, _ = dc
+    ch = client.chans[ROOM_CH]
+    run(d._open("test-room", "working on it", "turn"))
+    cut(d.cards["test-room"], "delete", drop)
+
+    async def add_reaction(self, e):
+        raise drop
+    monkeypatch.setattr(Partial, "add_reaction", add_reaction)
+    ids = run(d._finish("test-room", "the answer", ["5"], DONE, key="t30"))
+    assert ids == [str(ch.sent[-1].id)] and ch.sent[-1].content == "the answer"
+    assert [(r["state"], r["message_id"]) for r in d.ledger.deliveries("test-room")] == [("sent", ids[0])]
+    assert [c["message_id"] for c in d.ledger.cards_open("test-room")] == [str(ch.sent[0].id)]    # its card stands: the next start takes it
+
+
+def test_a_silent_turns_card_lost_on_the_connection_is_still_heard_of(dc):
+    """The near miss: a card that was to be the post itself, with nothing else in the room. That one is the turn's to hear of."""
+    d, client, _ = dc
+    run(d._open("test-room", "working on it", "turn"))
+    cut(d.cards["test-room"], "edit", aiohttp.ServerDisconnectedError())
+    with pytest.raises(aiohttp.ServerDisconnectedError):
+        run(d._finish("test-room", "", ["5"], DONE, kind="silent", card="nothing to add", key="t31", instead=True))
+
+
+@pytest.mark.parametrize("drop", DROPS, ids=lambda e: type(e).__name__)
+def test_a_file_whose_post_dies_on_the_connection_goes_once_more_under_its_nonce_then_is_said(dc, tmp_path, drop):
+    """It raised past send_file with the row left pending and the room told nothing. Now as a reply's: once more under the same nonce,
+    which Discord answers with the message it took; dead twice, the notice every other miss has."""
+    d, client, _ = dc
+    ch, f = client.chans[ROOM_CH], tmp_path / "rooms" / "test-room" / "work" / "report.pdf"
+    f.parent.mkdir(parents=True)
+    f.write_bytes(b"%PDF-1.4 drill")
+    ch.fail = [drop]
+    assert run(d.send_file("test-room", f, "the report", key="t32-s1")) == [str(ch.sent[0].id)]
+    assert len(ch.sent) == 1 and ch.nonces == [dmod.nonce_for("t32-s1:0")] * 2
+    ch.fail = [drop, drop]
+    with pytest.raises(ValueError, match="report.pdf did not go out"):
+        run(d.send_file("test-room", f, "the report", key="t33-s1"))
+    assert [r["state"] for r in d.ledger.deliveries("test-room") if r["key"] == "t33-s1:0"] == ["failed"]
+    assert ch.sent[-1].content.startswith(words.NOT_DONE) and "report.pdf" in ch.sent[-1].content
+
+
+def test_an_old_card_a_dropped_connection_keeps_never_holds_the_others(dc, monkeypatch, caplog):
+    """After a restart the old process's cards go. One whose delete died on the connection ended the sweep, so the rest stood at "working
+    on it"; it alone stays, its row open for the next start."""
+    d, client, room = dc
+    ch = client.chans[ROOM_CH]
+    for mid in ("901", "902"):
+        d.ledger.card_open(mid, "test-room", "turn")
+    was = Partial.delete
+
+    async def delete(self):
+        if self.mid == 901:
+            raise aiohttp.ServerDisconnectedError()
+        await was(self)
+    monkeypatch.setattr(Partial, "delete", delete)
+    with caplog.at_level("WARNING", logger="yerk.discord"):
+        run(d.recover(ROOM_CH, room))
+    assert ch.deleted == [902] and [c["message_id"] for c in d.ledger.cards_open("test-room")] == ["901"]
+    assert caplog.messages == ["room test-room: old card 901 not removed after the restart: ServerDisconnectedError: Server disconnected"]
 
 
 def test_a_message_whose_handing_over_raises_is_said_in_the_room_and_ended(dc, caplog):

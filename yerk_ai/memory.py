@@ -26,7 +26,7 @@ from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 from . import hidden, lessons, memindex, mentions, nolink, words
-from .config import INDEX_HEADER, REPO, RoomTable, audience as answering, flag, kept_json, load_toml, people, room_id, write_private
+from .config import INDEX_HEADER, NOBODY, REPO, RoomTable, audience as answering, flag, kept_json, load_toml, people, room_id, set_aside, write_private
 
 MARK = re.compile(r"\[m:([^\]\s]+)\]$", re.M)        # the message id that ends each captured line
 READ_MAX = 400                                       # read_memory: lines per call
@@ -236,7 +236,6 @@ def room_class(conf: dict[str, Any]) -> str:
 AUDIENCE = re.compile(r"[0-9a-f]{16}")      # config.audience's form: what a day-log line's [a:] mark carries (D1)
 HEARD_DIR = "heard"                         # under the state folder: each room's record of who it answered, by its id (heard_now)
 HEARD_LOCK = threading.Lock()               # one comparison of a record at a time: the start's, the people tool's, a run's
-NOBODY = "nobody"                           # an audience no line carries: a read that cannot say whom it answers gets no own line
 # who a read answers (hearing's audience), set at the call's one door and reset after it: Yerkd.control for a people worker's token
 # (its spec's), Yerkd.hook and mcp_server.read_as for a room session's (who its token's row was made for); "" the room's audience now
 HEARD_BY: contextvars.ContextVar[str] = contextvars.ContextVar("heard_by", default="")
@@ -294,14 +293,14 @@ def filed_under(room: str, conf: dict[str, Any] | None) -> str:
 
 
 def hearing(state: Path, room: str, conf: dict[str, Any] | None, audience: str = "") -> Heard | None:
-    """The Heard a read for `room` answers: `audience` when given (a worker's, its spec's), else who the room answers now
-    (config.audience of `conf`, which the people tool changes in place), with who held its lines when, from its record
-    (heard_record); with no record, who it answers now. None for a name that is no room."""
+    """The Heard a read for `room` answers: `audience` when given (a worker's, its spec's), else who the room answers now (config.audience of `conf`,
+    which the people tool changes in place), with who held its lines when, from its record (heard_record); with no record, who it answers now, and
+    with one that does not read, NOBODY: none can say whom a line with no mark was said to. None for a name that is no room."""
     if conf is None:
         return None
     now, rec = answering(room, conf), heard_record(state, room_id(room, conf))
     if not rec:
-        return Heard(audience or now, ((now, ""),))
+        return Heard(audience or now, ((NOBODY if rec is None else now, ""),))
     return Heard(audience or now, held_of(rec))
 
 
@@ -346,24 +345,29 @@ def heard_file(state: Path, rid: str) -> Path:
     return state / HEARD_DIR / f"{hashlib.sha256(rid.encode()).hexdigest()[:16]}.json"
 
 
-def heard_record(state: Path, rid: str) -> dict[str, Any]:
+def heard_record(state: Path, rid: str) -> dict[str, Any] | None:
     """Room `rid`'s record (heard_now): {"room", "first": {"audience", "at"}, "changes": [{"left", "now", "at"}, ...]}; {} when
-    there is none or it does not read as one."""
-    with suppress(OSError, ValueError):
+    there is none; None when one is there and does not read as one, which is never a room not seen yet."""
+    try:
         rec = json.loads(heard_file(state, rid).read_text())
-        if isinstance(rec, dict) and isinstance(rec.get("first"), dict) and isinstance(rec.get("changes"), list) and all(
-                isinstance(c, dict) for c in rec["changes"]):
-            return rec
-    return {}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) and isinstance(rec.get("first"), dict) and isinstance(rec.get("changes"), list) and all(
+        isinstance(c, dict) for c in rec["changes"]) else None
 
 
 def heard_now(state: Path, rid: str, now: str, at: datetime | None = None, alone: str = "") -> str:
-    """Who room `rid` answers, `now` (config.audience), put on its record: its first sighting ("first"), nothing written when it is its last
-    audience ("same"), else the change and its time ("changed"). `alone`, the start's: the room's audience with no people listed; a change seen
-    there from any other is two, the span since the record's last entry held by NOBODY, since no one can say whom its lines were said to."""
+    """Who room `rid` answers, `now` (config.audience), put on its record: its first sighting ("first"), nothing written when it is its last audience
+    ("same"), else the change and its time ("changed"). `alone`, the start's: the room's audience with no people listed; a change seen there from any
+    other is two, the span since the record's last entry NOBODY's. One that does not read is set aside, and all before `at` is NOBODY's."""
     when = (at or datetime.now(timezone.utc)).isoformat(timespec="seconds")
     with HEARD_LOCK:
-        if not (rec := heard_record(state, rid)):
+        if (rec := heard_record(state, rid)) is None:
+            set_aside(heard_file(state, rid))
+            rec, told = {"room": rid, "first": {"audience": NOBODY, "at": when}, "changes": [{"left": NOBODY, "now": now, "at": when}]}, "changed"
+        elif not rec:
             rec, told = {"room": rid, "first": {"audience": now, "at": when}, "changes": []}, "first"
         else:
             last = rec["changes"][-1] if rec["changes"] else {**rec["first"], "now": rec["first"].get("audience")}

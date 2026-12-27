@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 
 from . import words
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env
-from .config import kept_json, write_private
+from .config import json_to_change, kept_json, write_private
 from .engine import claude_bin
 
 FILE = "usage.json"
@@ -141,7 +141,7 @@ def readings(accounts: list[Account], state: Path, refresh: bool = True, now: fl
     # two cards at once: the second reads the first's answers. A read that does not ask (the deploy's proof, `--json`)
     # never waits on one that does: the file is only ever replaced whole (write_private)
     with _lock if refresh else contextlib.nullcontext():
-        kept = last(state)
+        kept = rows(json_to_change(state / FILE))
         seen = {**kept, **{a.name: f for a in accounts if refresh and (f := _failed.get((str(state), a.name)))
                            and float(f["at"]) > float(kept.get(a.name, {}).get("at") or 0)}}
         stale = [a for a in accounts if not 0 <= now - float(seen.get(a.name, {}).get("at") or 0) < FRESH]
@@ -181,7 +181,7 @@ def keep(accounts: list[Account], state: Path, tried: dict[str, float], clock: C
         _unread[key] = why                               # a line Claude Code words anew left every account unread for days, unsaid
         log.log(logging.WARNING if why else logging.INFO, "usage: account %s: %s", a.name, f"no live reading: {why}" if why else "read again")
     with _lock:                                          # a card's live ask files under it too: its newer reading stays
-        kept = last(state)
+        kept = rows(json_to_change(state / FILE))
         had = kept.get(a.name)
         if had and ("error" in r or "error" not in had) and (float(had.get("at") or 0) > now or "error" in r and "error" not in had):
             return
@@ -214,7 +214,12 @@ def back(cooldowns: Cooldowns, got: dict[str, dict[str, Any]]) -> list[tuple[str
 
 def last(state: Path) -> dict[str, dict[str, Any]]:
     """Each account's last live reading in <state>/usage.json whatever its age, the file read whole, asking nothing."""
-    return {k: v for k, v in kept_json(state / FILE).items() if isinstance(v, dict)}
+    return rows(kept_json(state / FILE))
+
+
+def rows(got: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """FILE's readings, each a table; anything else in it is none."""
+    return {k: v for k, v in got.items() if isinstance(v, dict)}
 
 
 def room_use(rows: list[dict[str, Any]], room: str, days: float, since: float, until: float, first: float | None,

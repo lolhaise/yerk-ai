@@ -133,6 +133,18 @@ def test_t2a_a_message_whose_words_match_the_earlier_line_gets_no_topic_hit_of_i
     assert not [t for t in topics if CANARY in t["text"]], topics
 
 
+def test_a_recall_setting_that_says_false_in_quotes_is_off(tmp_path, monkeypatch):
+    """`topic_recall = "false"` is a text, and any text is true: a room whose recall was switched off so was handed it all the same."""
+    y, _, _ = two_audiences(tmp_path, monkeypatch)
+    ask = "what do you know about the copper kettle on the porch?"
+    names, topics, _, _ = y.recall_for(ROOM, ask)
+    assert names and topics
+    y.room_confs[ROOM].update(topic_recall="false", mention_recall="False")
+    assert y.recall_for(ROOM, ask)[:3] == ([], [], [])
+    y.room_confs[ROOM].update(topic_recall="true", mention_recall=True)
+    assert y.recall_for(ROOM, ask)[:2] == (names, topics)
+
+
 def test_t2b_a_message_asking_about_the_thing_gets_no_deep_line_of_the_earlier_audience(tmp_path, monkeypatch):
     y, _, _ = two_audiences(tmp_path, monkeypatch)
     deep, _, _, _ = y.recall_for(ROOM, "what do you know about the copper kettle?")

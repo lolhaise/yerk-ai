@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from .. import words
-from ..config import write_private
+from ..config import json_to_change, write_private
 from ..ledger import Ledger
 from .bridge import BridgeDown, BridgeError, is_tapback, when_of
 from .hands import DOWN, MAYBE, REFUSED, job, parts
@@ -210,9 +210,12 @@ class Sender:
         due = now.date() - timedelta(days=now.hour < 8)
         if self.day is None:
             try:
-                self.day = date.fromisoformat(json.loads(self.day_file.read_text())["day"])
-            except (OSError, ValueError, KeyError, TypeError):
+                self.day = date.fromisoformat(json_to_change(self.day_file)["day"])
+            except (ValueError, KeyError, TypeError):
                 self.day = due - timedelta(days=1)           # the first start: this day's line only
+            except OSError as e:                             # there, and not opened: never taken for a first start, read again at the next pass
+                log.warning("texting: the day of the last daily line could not be read: %s", e)
+                return
         while self.day < due:
             self.day = max(self.day + timedelta(days=1), due - timedelta(days=6))
             self.day_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

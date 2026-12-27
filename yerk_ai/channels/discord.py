@@ -36,7 +36,7 @@ from discord.http import handle_message_parameters
 from discord.utils import snowflake_time, time_snowflake
 
 from .. import addons, cuts, files as extracted, nolink, pictures, status, transcribe, watch, words
-from ..config import EFFORTS, audience, kept_json, owner_alone, room_id, uncapped, write_private
+from ..config import EFFORTS, audience, json_to_change, owner_alone, room_id, uncapped, write_private
 from ..ledger import OPEN, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
@@ -1081,14 +1081,14 @@ class DiscordChannel:
         for cid in self.names.values():
             try:
                 guilds.add(int((self.client.get_channel(cid) or await self.client.fetch_channel(cid)).guild.id))
-            except (discord.HTTPException, AttributeError) as e:
-                log.warning("discord: no guild for channel %s, no commands there: %s", cid, e)
+            except (discord.HTTPException, *LOST, AttributeError) as e:
+                log.warning("discord: no guild for channel %s, no commands there: %s", cid, fault(e))
         for g in sorted(guilds):
             try:
                 await self.client.http.bulk_upsert_guild_commands(self.client.application_id, g, commands())
                 log.info("discord: %d slash command(s) registered in guild %s", len(words.COMMANDS), g)
-            except discord.HTTPException as e:
-                log.warning("discord: slash commands not registered in guild %s: %s", g, e)
+            except (discord.HTTPException, *LOST) as e:
+                log.warning("discord: slash commands not registered in guild %s: %s", g, fault(e))
 
     async def on_interaction(self, it: Any) -> None:
         """A slash command: the owner's only, in a room only; anyone else, or any other channel, gets one ephemeral line. A tap on
@@ -1238,8 +1238,13 @@ class DiscordChannel:
                 for c in self.ledger.cards_open(room.name):        # their turns ended with the old process
                     if c["kind"] == "worker" or c["message_id"] in mine:   # a worker outlives the daemon: its card stays
                         continue
-                    with contextlib.suppress(discord.HTTPException):
+                    try:
                         await ch.get_partial_message(int(c["message_id"])).delete()
+                    except LOST as e:                      # it stands in the room yet: its row stays open for the next start, the rest go
+                        log.warning("room %s: old card %s not removed after the restart: %s", room.name, c["message_id"], fault(e))
+                        continue
+                    except discord.HTTPException:
+                        pass
                     self.ledger.card_close(c["message_id"], "removed after a restart")
                 await self._unrecorded(ch, room.name)
             except Exception as e:                         # the messages are still walked
@@ -1290,7 +1295,7 @@ class DiscordChannel:
         now = time_snowflake(self.began)
         async for m in ch.history(limit=20):
             if m.author.id == self._me() and m.id < now and m.content in ours and not self.ledger.is_posted(room, str(m.id)):
-                with contextlib.suppress(discord.HTTPException):
+                with contextlib.suppress(discord.HTTPException, *LOST):
                     await m.delete()
                     log.info("room %s: a card no row named was removed after the restart", room)
 
@@ -1483,6 +1488,9 @@ class DiscordChannel:
                     m = await ch.send(content=caption[:MAX], file=discord.File(str(snap), filename=name), nonce=nonce_for(key))
             except discord.HTTPException as e:
                 why = refusal(e, upload_limit(ch))
+            except LOST as e:                     # taken or not: its row stays as it is, and the next start looks for it in the room first
+                log.warning("room %s: file %s lost on the connection again, left for the next start: %s", room, name, fault(e))
+                return
         if m is None:
             self.ledger.delivery_set(key, state="failed", error=f"not confirmed before a restart; {why}")
             if fits is not None:                  # its notice names the file: the row's comparison, under the notice's key
@@ -1574,23 +1582,23 @@ class DiscordChannel:
         row = self.ledger.inbound_get(str(mid))
         if cid not in self.names.values() or (row is not None and row["channel"] != str(cid)):
             return
-        ch = self.client.get_channel(cid) or await self.client.fetch_channel(cid)
-        pm = ch.get_partial_message(int(mid))
         try:
+            ch = self.client.get_channel(cid) or await self.client.fetch_channel(cid)
+            pm = ch.get_partial_message(int(mid))
             if remove:
                 await pm.remove_reaction(remove, self.client.user)
             if emoji:                             # "": a mark taken off alone (unwait)
                 await pm.add_reaction(emoji)
-        except discord.HTTPException as e:
-            log.warning("reaction on %s failed: %s", mid, e)
+        except (discord.HTTPException, *LOST) as e:   # a mark, never a reason to call the reply it stands under failed (_finish)
+            log.warning("reaction on %s failed: %s", mid, fault(e))
 
     async def _open(self, room: str, text: str, kind: str) -> None:
         async with self._lock(room):              # a stream edit already waiting stays, shown only as its own comparison holds
             self.edited.pop(room, None)
             try:
                 card = await (await self._channel(room)).send(text[:MAX])
-            except discord.HTTPException as e:
-                log.warning("card in %s failed: %s", room, e)
+            except (discord.HTTPException, *LOST) as e:
+                log.warning("card in %s failed: %s", room, fault(e))
                 return
             self.cards[room], self.shown[room] = card, text
             self._typing_end(room)                # the card exists: the typing signal stops here
@@ -1624,8 +1632,8 @@ class DiscordChannel:
                     return
                 try:
                     await card.edit(content=text[:MAX])
-                except discord.HTTPException as e:
-                    log.warning("progress in %s failed: %s", room, e)
+                except (discord.HTTPException, *LOST) as e:
+                    log.warning("progress in %s failed: %s", room, fault(e))
                     if isinstance(e, discord.NotFound):   # deleted by anyone: forgotten, never edited again (2026-11-07)
                         self.cards.pop(key, None)
                         for d in (self.shown, self.edited, self.want):
@@ -1831,7 +1839,7 @@ class DiscordChannel:
 
     def offers(self) -> list[dict[str, Any]]:
         """The rows of OFFERS: each live offer of a saved secret, by its token; none with no state folder."""
-        rows = kept_json(self.state / "secrets" / OFFERS, list) if self.state else []
+        rows = json_to_change(self.state / "secrets" / OFFERS, list) if self.state else []
         return [r for r in rows if isinstance(r, dict) and isinstance(r.get("token"), str) and isinstance(r.get("due"), (int, float))]
 
     def keep_offers(self, rows: list[dict[str, Any]]) -> None:
@@ -2091,8 +2099,8 @@ class DiscordChannel:
                 else:
                     try:
                         card = await ch.send(text[:MAX])
-                    except discord.HTTPException as e:
-                        log.warning("worker card in %s failed: %s", room, e)
+                    except (discord.HTTPException, *LOST) as e:
+                        log.warning("worker card in %s failed: %s", room, fault(e))
                         return None
                     self.cards[key], self.shown[key] = card, text
                     self.ledger.outbound(room=room, channel=str(ch.id), kind="worker-card", message_id=str(card.id),
@@ -2176,8 +2184,10 @@ class DiscordChannel:
                     if msg is not None:           # (Ledger.delivered_for): its message is told no second time, nothing is redelivered
                         await msg.delete()
                         self.ledger.card_close(str(msg.id), how or "replaced by the reply")
-            except discord.HTTPException as e:
-                log.warning("card in %s failed: %s", room, e)
+            except (discord.HTTPException, *LOST) as e:
+                log.warning("card in %s failed: %s", room, fault(e))
+                if instead and not isinstance(e, discord.HTTPException):   # the card was to be the post: with it lost nothing is in the room, so
+                    raise                         # the turn hears of it; under a reply that is up, it is a card left standing and no more
         cid = self.names[room]
         for mid in inbound:
             if mid.isdigit():                     # a Discord message; the harness's own (a relay) has no reaction
@@ -2195,8 +2205,8 @@ class DiscordChannel:
             await (await self._channel(room)).get_partial_message(int(mid)).delete()
         except discord.NotFound:
             pass                                  # gone already
-        except discord.HTTPException as e:
-            log.warning("quiet card %s in %s not removed: %s", mid, room, e)
+        except (discord.HTTPException, *LOST) as e:
+            log.warning("quiet card %s in %s not removed: %s", mid, room, fault(e))
             return                                # it still stands: its row stays kept
         self.ledger.card_close(mid, "superseded by the next quiet card")
 
@@ -2340,6 +2350,8 @@ class DiscordChannel:
                     if str(part.get("name", "")).startswith("files["):
                         part["content_type"] = "audio/ogg"
                 data = await self.client.http.send_message(ch.id, params=params)
+        except LOST:                              # taken or not: never sent as a second, plain file. send_file asks once more under its nonce
+            raise
         except discord.HTTPException as e:
             if e.status == 413 or getattr(e, "code", None) == 40005:
                 raise                                 # too large as voice is too large as a file: send_file says so
@@ -2377,7 +2389,7 @@ class DiscordChannel:
             snap = outbox / f"{time.strftime('%Y%m%d-%H%M%S')}-{key}-{name}"
             shutil.copyfile(path, snap)           # a later rewrite of the source cannot change what goes out
         m = None
-        if why is None:
+        for tries in (1, 2) if why is None else ():       # a send that dies on the connection goes once more under its nonce, as _deliver's do
             try:
                 async with self._lock(room):
                     await self._debug_pause("before-post")
@@ -2387,8 +2399,13 @@ class DiscordChannel:
                                ch.send(content=caption[:MAX] or None, file=discord.File(str(snap or path), filename=name),
                                        nonce=nonce_for(f"{key}:0")))
                     await self._debug_pause("after-post")
+                break
             except discord.HTTPException as e:
                 why = refusal(e, upload_limit(ch))
+                break
+            except LOST as e:
+                log.warning("room %s: file %s lost on the connection (%s), try %d of 2", room, name, fault(e), tries)
+                why = words.ASK_DOWN if tries == 2 else None
             except OtherAudience:                         # since the session made it: none of it posted, now or after a restart
                 self.ledger.delivery_set(f"{key}:0", state="failed", error=words.POST_OTHERS)
                 raise

@@ -2321,7 +2321,7 @@ class Workers:
             spec["addons_unit"] = f"{UNIT}{wid}{ADDONS_UNIT}"
         spec["mcp_config"] = str(mcp_config(self.state, room, yerk, d / "mcp.json", {n: bridge(d, n) for n in given[0]} if people else given[0],
                                             str(d / MEMORY_TOKEN) if wid in self.tokens else "", folder=str(d)))
-        (d / "worker.json").write_text(json.dumps(spec, indent=1))
+        write_private(d / "worker.json", json.dumps(spec, indent=1))
         if people:                                          # one at a time: its room's own worker starting from here, read
             self.starting[room] = wid                       # with the ledger (handle, Jobs.fire) before any await; its row
         try:                                                # is written with no await after the waits below
@@ -2439,13 +2439,14 @@ class Workers:
         was, d = str(row["account"]), Path(row["staging"])
         by = " and ".join(str(r["id"]) for r in self.live.values() if r["account"] == was and not r.get("waiting") and not self.needy(r))
         row.update(account=to.name, moved=line.format(was=was, by=by or "others", to=to.name))
-        spec = {**self.launcher._spec(d), "account": to.name}
-        if spec.get("people"):
-            spec["token_file"] = token = own_token(to)
-            shell = json.loads((d / "settings.json").read_text())
-            shell["sandbox"]["filesystem"]["denyRead"] = [token] if token else []
-            (d / "settings.json").write_text(json.dumps(shell, indent=1))
-        (d / "worker.json").write_text(json.dumps(spec, indent=1))
+        if spec := self.launcher._spec(d):                   # one that does not read is left as it is, and its launch says so (_launch)
+            spec["account"] = to.name
+            if spec.get("people"):
+                spec["token_file"] = token = own_token(to)
+                shell = json.loads((d / "settings.json").read_text())
+                shell["sandbox"]["filesystem"]["denyRead"] = [token] if token else []
+                write_private(d / "settings.json", json.dumps(shell, indent=1))
+            write_private(d / "worker.json", json.dumps(spec, indent=1))
         if row.get("waiting"):
             self.ledger.worker_set(str(row["id"]), account=to.name, moved=row["moved"])
         log.info("worker %s: %s", row["id"], row["moved"])
@@ -2508,11 +2509,14 @@ class Workers:
             env["YERK_TOKEN_FILE"] = token
         me = [sys.executable, "-P", "-m", "yerk_ai.workers"]    # -P: nothing in the folder can shadow an import
         try:
-            if self.launcher.hides(spec := self.launcher._spec(d)):
+            if not (spec := self.launcher._spec(d)):         # what it may do is written there: with none it would start as another
+                await self.complete(wid, failed="its record (worker.json) cannot be read")
+                return "its record (worker.json) cannot be read"
+            if self.launcher.hides(spec):
                 env = self.launcher.own(d, env, spec)
                 # said in its spec, here and never at the start: a worker in line launches under the setting of this moment, and
                 # the daemon runs no git in a folder a hidden unit wrote (hid)
-                (d / "worker.json").write_text(json.dumps({**spec, "hidden": True}, indent=1))
+                write_private(d / "worker.json", json.dumps({**spec, "hidden": True}, indent=1))
             if spec.get("people"):                           # its room's browser folder opened from the room's own folder (nolink):
                 try:                                         # a link there refuses the start; its unit hides the folder, nothing held
                     nolink.Folder(self.state / "rooms" / self.launcher._bound(spec), "work", "browser", make=False).close()

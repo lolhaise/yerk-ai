@@ -30,7 +30,7 @@ from typing import Any, Callable
 
 from . import context, docs, doctor, due, hidden, lessons, memindex, memory, mentions, needs, retention, shape, taste, words
 from .accounts import account_env, load_accounts
-from .config import budgets, flag, kept_json, load_toml, rooms, write_private
+from .config import budgets, flag, json_to_change, kept_json, load_toml, rooms, write_private
 from .engine import claude_bin
 
 LAST, RUN, PROMPTS = "curate.json", "curate-run.json", Path(__file__).with_name("curate.md")   # RUN: this run, its lines on trial
@@ -444,9 +444,9 @@ def promote(s: memory.Settings, private: Path, state: Path, conf: dict[str, Any]
 
 
 def covered(state: Path) -> list[date]:
-    """The days of the last run that finished (curate.json); none where it has none or does not read."""
-    with suppress(OSError, ValueError, TypeError, KeyError):
-        return sorted(date.fromisoformat(x) for x in json.loads((state / LAST).read_text())["days"])
+    """The days of the last run that finished (curate.json, which this run writes anew); none where it has none."""
+    with suppress(ValueError, TypeError):
+        return sorted(date.fromisoformat(x) for x in json_to_change(state / LAST).get("days", []))
     return []
 
 
@@ -1136,7 +1136,7 @@ def rules(private: Path, state: Path, s: memory.Settings, dry: bool, now: float,
                 out["file"] = str(write_private(folder / f"{day}.md", page(day, props, sizes, name) + needs.part(state, day)))
     if dry:
         return out
-    old = kept_json(state / PROPOSED)
+    old = json_to_change(state / PROPOSED)            # the applies on file, which `--apply DAY undo` puts back
     said = str(old.get("said", ""))
     if out["card"] and said != day and say(private, state, day, out["card"], post):
         said = day

@@ -46,7 +46,7 @@ from .card import short
 from .channels import page
 from .channels.page import Page
 from .config import (EFFORTS, REPO, SHELLS, STARTS, OverrideUnread, RoomTable, account_and_model, account_named, added, assistants, audience, budgets, change_override, clamped_window, discord_id, fast_on,
-                     flag, joined, kept_json, load_toml, models, override, override_kept, owner_alone, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools,
+                     flag, joined, json_to_change, kept_json, load_toml, models, override, override_kept, owner_alone, people, pinned, private_dir, read_secret, room_id, room_settings, room_tools,
                      rooms, state_dir, table, trusted, uncapped, write_private, writes_own)
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Side, answers, fast_probe, made_for
 from .ledger import ASIDE, SIDE_CHANNEL, Ledger, problem_key
@@ -737,7 +737,7 @@ class Yerkd:
         many, the key and the room, once a day per part and its file (cut-said.json in the state folder), so no budget cuts in
         silence; `yerk doctor` names every room, red until the part fits. Never stops the start."""
         mark, today = self.state / "cut-said.json", time.strftime("%Y-%m-%d")
-        said = kept_json(mark)
+        said = json_to_change(mark)
         if not (new := [p for p in parts if p.cut and said.get(f"{p.name} {p.source}") != today]):
             return
         write_private(mark, json.dumps({**said, **{f"{p.name} {p.source}": today for p in new}}))
@@ -4227,8 +4227,8 @@ class Yerkd:
         absent: list[str] = []
         r = self.rooms.get(room)
         mine = r.current_ids() if r else set()            # the messages this turn answers: filed already, never their own answer
-        back = conf.get("topic_recall", True) and words.PAST.search(prompt)     # beside it a card shows its first line: no deep search
-        if conf.get("mention_recall", True):
+        back = flag(conf.get("topic_recall"), True) and words.PAST.search(prompt)     # beside it a card shows its first line: no deep search
+        if flag(conf.get("mention_recall"), True):
             try:            # a room's own `also`: the entries from its roots only (a cite is relative in Yerk's own tree, which sealed skips)
                 names = self.names.load().match(prompt, keep=lambda e: (rd.owner or memory.may_read(rd, *memory.file_class(s.root / e["cite"].rpartition(":")[0])))
                                                 and (not (s.scoped or rd.sealed) or s.scope.contains(s.root / e["cite"].rpartition(":")[0])
@@ -4244,7 +4244,7 @@ class Yerkd:
                 deep += [{"key": "", "text": x["text"], "cite": x["cite"], "named": what} for x in got if x["at"] not in cards]
                 absent += [] if got or what in keyed else [what]
         topics = memory.topic_hits(self.memory, room, prompt, mine, rid=room_id(room, conf),
-                                   owner=self.owner(room), audience=rd.heard) if conf.get("topic_recall", True) else []
+                                   owner=self.owner(room), audience=rd.heard) if flag(conf.get("topic_recall"), True) else []
         hits = context.NONE if uncapped(self.budgets) else int(self.budgets["per_message"]["on_hit"]["recall"])
         past = [h for h in self.search(room, prompt, PAST_HITS, hits, 2.0, 3.0, docs=False)
                 .get("hits", []) if not any(f"[m:{m}" in h["text"] for m in mine)] if back else []

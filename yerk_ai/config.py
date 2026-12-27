@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import tomllib
 from pathlib import Path
 from typing import Any, Callable
@@ -61,12 +62,39 @@ def load_toml(path: Path) -> dict[str, Any]:
 
 def kept_json(path: Path, kind: type = dict) -> Any:
     """What a JSON file Yerk AI keeps for itself holds: its table, or its rows with `kind` list; an empty one when there is no
-    file, it does not read, or it holds something else. Never for a file whose loss has to be told (it reads as an empty one)."""
+    file, it does not read, or it holds something else. Never for a file that is then written back (json_to_change) or whose loss has to be told."""
     try:
         got = json.loads(path.read_text())
     except (OSError, ValueError):
         return kind()
     return got if isinstance(got, kind) else kind()
+
+
+def set_aside(path: Path) -> bool:
+    """A file Yerk AI keeps for itself that is there and is not what it should be: kept beside itself as NAME.unread-TIME and said in the
+    log, so nothing it held is lost when a new one is written. False when there is none; one that cannot be moved raises (OSError)."""
+    to = path.with_name(f"{path.name}.unread-{time.time_ns()}")
+    try:
+        os.rename(path, to)
+    except FileNotFoundError:
+        return False
+    log.error("%s does not read as what it holds: kept as %s, and a new one is begun", path, to.name)
+    return True
+
+
+def json_to_change(path: Path, kind: type = dict) -> Any:
+    """`kept_json` for a file that is then written back: an empty one only where there is no file, since the write loses whatever a bad one held.
+    One there that is not what it should be is set aside first; one that cannot be opened raises (OSError), so nothing is written over it."""
+    try:
+        got = json.loads(path.read_text())
+    except FileNotFoundError:
+        return kind()
+    except ValueError:
+        got = None
+    if not isinstance(got, kind):
+        set_aside(path)
+        return kind()
+    return got
 
 
 def toml_value(v: Any) -> str:
@@ -761,6 +789,7 @@ def audience(name: str, conf: dict[str, Any]) -> str:
 
 
 OWNER_AUDIENCE = audience("", {})       # an owner room's: privacy owner, no people; a row from before audiences goes on there alone
+NOBODY = "nobody"                           # an audience no line, job or room has: what cannot say whom it was made for is no one's
 
 
 def owner_alone(name: str, conf: dict[str, Any]) -> bool:

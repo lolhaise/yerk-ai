@@ -22,7 +22,7 @@ from . import addons, backup, cgroups, deploy, docs, emails, files, gates, hooks
 from . import shape as rule_shape                      # the check named "rule shape"; "layout" is the private folder's
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
-from .config import REPO, ROOM_KEYS, OverrideUnread, budgets, filled, flag, kept_json, load_toml, override_kept, room_defaults, room_id, rooms, uncapped, write_private
+from .config import REPO, ROOM_KEYS, OverrideUnread, budgets, filled, flag, json_to_change, kept_json, load_toml, override_kept, room_defaults, room_id, rooms, uncapped, write_private
 from .context import NONE, TOPICAL, attachments_dir, carries, chars, layer_dir, moved as way_back, owed_each, session_start
 from .engine import SessionTable
 from .ledger import Ledger
@@ -760,7 +760,7 @@ def load(state: Path) -> dict[str, Any]:
 
 def save(state: Path, now: float, repaired: list[str], full: dict[str, Any] | None = None) -> None:
     """doctor.json: the last full run (time, findings, sizes), and the repairs of the last day, from any run."""
-    d = {**load(state), **(full or {})}
+    d = {**json_to_change(state / LAST), **(full or {})}
     d.setdefault("since", now)                              # when this install's doctor.json was first written (line)
     d["repaired"] = [r for r in d.get("repaired", []) if now - r["at"] <= DAY] + [{"at": now, "line": x} for x in repaired]
     write_private(state / LAST, json.dumps(d))
@@ -772,7 +772,7 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
     nothing changed when `dry`, else kept."""
     now = time.time() if now is None else now
     conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
-    m, found, last = memory.settings(private, state, dict(conf.get("memory", {}))), list[str](), load(state)
+    m, found, last = memory.settings(private, state, dict(conf.get("memory", {}))), list[str](), json_to_change(state / LAST)
     names, ledger = [r.name for r in (state / "rooms").glob("*")], Ledger(state / "ledger.sqlite")
     try:
         busy = flight(state, ledger, names)
