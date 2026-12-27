@@ -22,7 +22,7 @@ import { collapse, extractHtml, extractMarkdown, markdownToText, titlesOf } from
 import { runSessionRung, wallFromNavError } from "./l3.js";
 import { closeLocalBrowser, localBrowserPresent, localBrowserRung, localBrowserState, localCooldownFor, localFetchRung, localTrawlRung, markLocalBlocked, rememberRead, siteMemoryPlan, takeLocalSlot } from "./local.js";
 import { appendCallLog, hostOf, isPrivateHost, ownBrowserHost, recordUsage, resolveSettings, syncProjectUsage } from "./util.js";
-import { pausedFor, tellKeeper } from "../sites.mjs";
+import { restsFor, tellKeeper } from "../sites.mjs";
 
 const WALL_TEXT = {
   no_key: ["No Browserbase API key is configured, so no rung could run.", "no", "Put a Browserbase key in the private folder's secrets/browserbase.key, or turn the free rungs on (localEnabled)."],
@@ -56,6 +56,7 @@ const SKIPPED = {
   off: () => ["This machine's own rungs are off on this install (localEnabled), so no rung could run.", "no", "Read another source."],
   l3first: () => ["The install reads this site only in a Browserbase browser (l3FirstHosts), so no rung on this machine ran.", "no", "Read another source."],
   rest: (until) => [`This site refused this machine's reads, so they rest from it${Number.isFinite(new Date(until ?? NaN).getTime()) ? ` until ${new Date(until).toISOString().slice(0, 16).replace("T", " ")} UTC` : " for now"}.`, "later", "Retry after that, or read another source."],
+  kept: () => ["No plain read of this site leaves this machine: one that meets the site's robot check stops every room's work there for days.", "no", "Open the page in this room's own browser, if it has one, or read another source."],
   cap: () => ["This machine's reads are at their per-minute cap, shared by every room.", "yes", "Retry in a minute."],
 };
 export const SKIPPED_WHY = Object.keys(SKIPPED);
@@ -548,11 +549,11 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
     bbFrom = "L3";
     total = Math.min(total, settings.hopelessMaxSeconds * 1000);
   };
-  // The keeper for outside sites (../sites.mjs, deps.keeper): a host whose family is paused rests from this machine as a host in
-  // local cooldown does, and a local rung's challenge or 429 on a family's host is told beside markLocalBlocked, never waited on.
-  const paused = settings.localEnabled && !l3First ? pausedFor(deps.keeper, hostLc, clock()) : null;
+  // The keeper for outside sites (../sites.mjs, deps.keeper): a host whose family is paused or kept rests from this machine as a
+  // host in local cooldown does, and a local rung's challenge or 429 on a family's host is told beside markLocalBlocked, never waited on.
+  const rests = settings.localEnabled && !l3First ? restsFor(deps.keeper, hostLc, clock()) : null;
   const told = (a) => tellKeeper(deps.keeper, url, a?.verdict === "challenge" ? "challenge" : a?.status === 429 ? "429" : "", a?.rung || "", clock());
-  const cool = paused ? { until: paused.pausedUntil, skip: "all", why: `keeper:${paused.family}` } : settings.localEnabled && !l3First ? localCooldownFor(settings, hostLc) : null;
+  const cool = rests ? { until: rests.pausedUntil, skip: "all", why: `keeper:${rests.family}`, kept: rests.kept } : settings.localEnabled && !l3First ? localCooldownFor(settings, hostLc) : null;
   if (cool?.skip === "all") bbFrom = settings.bbFetchAfterLocal ? memBb : "L3";
   const capped = settings.localEnabled && !l3First && cool?.skip !== "all" ? takeLocalSlot(settings, hostLc) : "off";
   if (!capped) {
@@ -612,7 +613,7 @@ export async function runFetchPlus(args, ctx, executionContext = {}, deps = {}) 
   if (free) {
     const named = { challenge: "captcha_unsolved", login: "login_required", geo: "geo_blocked", thin: "empty" };
     if (attempts.length) return fail(named[pickWall(attempts)] ?? pickWall(attempts), { why: "" });
-    return fail("local_skipped", { why: l3First ? "l3first" : cool?.skip ? "rest" : capped && capped !== "off" ? "cap" : "", until: cool?.until });
+    return fail("local_skipped", { why: l3First ? "l3first" : cool?.kept ? "kept" : cool?.skip ? "rest" : capped && capped !== "off" ? "cap" : "", until: cool?.until });
   }
   if (!creds.apiKey) return fail("no_key");
   if (!l3First && bbFrom === "L1") {

@@ -282,7 +282,7 @@ test("with the switch off nothing changes: the same rigs ask Browserbase, Exa, P
 
 test("the switch's words: the room's line in every room and every reason no rung on this machine ran name no figure and say no word of price, cost or money; each wall says the same in both kinds of room", () => {
   for (const tool of ["web_fetch", "web_image", "web_research", "web_research_result"]) assert.doesNotMatch(FREE[tool], MONEY, tool);
-  assert.deepEqual(SKIPPED_WHY, ["off", "l3first", "rest", "cap"]);
+  assert.deepEqual(SKIPPED_WHY, ["off", "l3first", "rest", "kept", "cap"]);
   for (const why of [...SKIPPED_WHY, "", "another"]) assert.doesNotMatch(skippedWall(why, Date.UTC(2026, 11, 20, 18, 30)).join(" "), MONEY, why);
   assert.equal(skippedWall("rest", Date.UTC(2026, 11, 20, 18, 30))[0], "This site refused this machine's reads, so they rest from it until 2026-12-20 18:30 UTC.");
   assert.equal(skippedWall("rest", "not a time")[0], "This site refused this machine's reads, so they rest from it for now.");
