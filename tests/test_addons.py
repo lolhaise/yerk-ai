@@ -103,8 +103,21 @@ def test_an_add_on_over_its_own_ceiling_is_refused_and_nothing_is_written(instal
     assert snapshot(priv) == before and run.ran == [] and list((state / "addons").iterdir()) == []
 
 
+ALLOW = 'allow = ["mcp__hello__hello"]'          # the example add-on's one allow line, and its server
+MCP = 'mcp = { type = "stdio", command = "python", args = ["-m", "yerk_hello", "--private", "{private}", "--room", "{room}"] }'
+NOT_ITS_OWN = "is not one tool of its own server: mcp__hello__ and letters, digits, -, _ or *"
+
+
 @pytest.mark.parametrize("old,new,why", [
-    ('allow = ["mcp__hello__hello"]', 'allow = ["Bash"]', "allow Bash is not a tool of its own server (mcp__hello__...)"),
+    (ALLOW, 'allow = ["Bash"]', "allow 'Bash' " + NOT_ITS_OWN),
+    (ALLOW, 'allow = ["mcp__hellos__hello"]', "allow 'mcp__hellos__hello' " + NOT_ITS_OWN),
+    (ALLOW, 'allow = ["mcp__hello__"]', "allow 'mcp__hello__' " + NOT_ITS_OWN),
+    (ALLOW, "allow = ['mcp__hello__hello\", \"Bash']", "allow 'mcp__hello__hello\", \"Bash' " + NOT_ITS_OWN),      # let Bash in for every owner room
+    (ALLOW, 'allow = ["mcp__hello__hello Bash(ls *)"]', "allow 'mcp__hello__hello Bash(ls *)' " + NOT_ITS_OWN),
+    (ALLOW, 'allow = ["mcp__hello__a", "mcp__hello__b\\n"]', "allow 'mcp__hello__b\\n' " + NOT_ITS_OWN),
+    (MCP, MCP[:-2] + ', "x = 1\\n[defaults.sandbox]\\nw" = true }',
+     "its server's key 'x = 1\\n[defaults.sandbox]\\nw' is not one plain word: letters, digits, - and _ only"),
+    (MCP, 'mcp = "yerk-hello"', "install mcp is not a table"),
     ('"session_start.claude_code.deferred_tool_names"', '"session_start.total"',
      "budget line session_start.total: an add-on adds session_start and per_message parts, never a total"),
     ('tests = ["tests"]', 'tests = ["tests"]\nhooks = ["Stop"]', f"install hooks: no step reads it ({', '.join(addons.INSTALL)})"),
@@ -194,7 +207,7 @@ def test_a_name_only_like_the_core_s_and_a_table_inside_its_own_are_its_own_and_
     assert addons.add(str(brings(tmp_path, table, own)), priv, state, run=fake()) == 0
     assert capsys.readouterr().out.splitlines()[-1].startswith(f"{words.DONE} added hello 0.1.0") and len(seen) == 1
     got = config.load_toml(priv / "yerkd.toml")
-    assert "deploy" not in got and (got[table.split(" =")[0]] == {"wall": False} if table else "deploy" in got["hello"])
+    assert "deploy" not in got and (got[table.split(" =")[0]] == {"wall": False} if table else got["hello"]["deploy"] == {"wall": False})
 
 
 def test_the_example_add_on_as_it_ships_is_added_as_before_and_a_table_yerkd_toml_holds_keeps_its_words(install, monkeypatch, capsys):
@@ -229,12 +242,32 @@ def test_a_settings_name_or_key_that_is_not_a_plain_word_is_refused_whole_and_it
     assert snapshot(priv) == before and run.ran == [] and list((state / "addons").iterdir()) == []
 
 
-def test_what_an_accepted_entry_writes_parses_to_the_tables_and_keys_it_names():
+def test_what_an_accepted_entry_writes_parses_to_the_tables_it_names():
     sets = {"hello": {"greeting": "Hello", "a-b_1": [1, "x"], "inner": {"wall": False}}, "A_1": {"k": True}}
     name, ab = addons.entry(HELLO)
     (ok := copy.deepcopy(ab))["install"]["settings"] = sets
     assert addons.check(name, ok, HELLO, None) == ""
-    assert {t: sorted(v) for t, v in tomllib.loads(addons.tables(sets)).items()} == {t: sorted(v) for t, v in sets.items()}
+    assert tomllib.loads(addons.tables(sets)) == sets
+
+
+def test_an_entry_adds_to_both_files_what_it_names_and_nothing_else_and_remove_takes_it_all_out(install, tmp_path, monkeypatch):
+    """A server's env and a table inside its own table went in as quoted text, {state} in them as it stood, and a long number cut short."""
+    priv, state = install
+    walled(monkeypatch)
+    src = brings(tmp_path, "", 'settings = { hello = { voice = { on = true, "a.b" = [{ n = 1 }] }, rate = 0.1234567 } }')
+    assert ALLOW in (text := (src / "addon.toml").read_text()) and MCP in text
+    (src / "addon.toml").write_text(text.replace(ALLOW, 'allow = ["mcp__hello__hello", "mcp__hello__get_*"]').replace(
+        MCP, MCP[:-2] + ', env = { HELLO_HOME = "{state}/hello", "X-Room" = "{room}" } }'))
+    before, was = snapshot(priv), config.load_toml(priv / "rooms.toml")
+    assert addons.add(str(src), priv, state, run=fake()) == 0
+    server = {"type": "stdio", "command": sys.executable, "args": ["-m", "yerk_hello", "--private", str(priv.resolve()), "--room", "{room}"],
+              "env": {"HELLO_HOME": f"{state}/hello", "X-Room": "{room}"}}
+    assert config.load_toml(priv / "rooms.toml") == was | {
+        "defaults": {"allow": ["mcp__hello__hello", "mcp__hello__get_*"], "mcp": {"hello": server}}}
+    assert config.load_toml(priv / "yerkd.toml") == {"hello": {"voice": {"on": True, "a.b": [{"n": 1}]}, "rate": 0.1234567}}
+    envs = {n: c["mcp"]["hello"]["env"] for n, c in config.rooms(priv).items()}
+    assert len(envs) == 2 and envs == {n: {"HELLO_HOME": f"{state}/hello", "X-Room": n} for n in envs}      # each room's own, by its name
+    assert addons.remove("hello", priv, state, run=fake()) == 0 and snapshot(priv) == before
 
 
 def test_a_table_the_core_gains_is_refused_the_day_the_settings_page_writes_it(monkeypatch):
