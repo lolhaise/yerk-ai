@@ -272,6 +272,22 @@ export async function tickLook(page, frame, shown, round, scroll = false) {
   }
   return { key: String(top.load), box, passed, round: Boolean(await page.evaluate(round).catch(() => "")), away };
 }
+// The tick's one click, on a Playwright page, with tickOver as its argument, so its source names nothing outside itself:
+// the pointer goes over the box first, to and fro by a point with nothing pressed, until the box's own frame has it there.
+// The browser gives the pointer to the page around another site's frame until it has drawn that frame, so a click right
+// after a load was lost, and no load is tapped twice. After 3 s with no such frame, the click goes as it is.
+export async function tickTap(page, over, x, y) {
+  const has = async () => (await Promise.all(page.frames().map((f) => f !== page.mainFrame() && f.evaluate(over).catch(() => false)))).some(Boolean);
+  const stop = Date.now() + 3000;
+  for (let k = 0; ; k++) {
+    await page.mouse.move(x + (k % 2), y);
+    if ((await has()) || Date.now() >= stop) break;
+    await page.waitForTimeout(50);
+  }
+  await page.mouse.click(x, y);
+}
+// Runs in a frame (tickTap): whether the pointer is over a robot check's box in it.
+export const tickOver = () => Boolean(document.querySelector("#recaptcha-anchor:hover, #checkbox:hover"));
 // p's answer, or a refusal once `until` (a time) has come.
 function within(p, until, late) {
   let timer;
@@ -557,14 +573,14 @@ async function show(id, page, head, maxChars = READ_CHARS, named = "", ticked = 
 }
 
 // The tick on tab `id` before its answer (tickOnce): the look, and on a load of this tab's page not tapped yet
-// (state.ticked) its box tapped once by page.mouse.click, scrolled into the window first when it lies outside it (the
+// (state.ticked) its box tapped once by tickTap's click, scrolled into the window first when it lies outside it (the
 // look's scroll, a literal true or false); never on a tab on the person's screen. The guard runs again
 // after a tap, before `answer(ticked)` reads the page.
 async function tickTab(id, page, deps, settings, answer) {
   if (state.hand?.id === id) return answer(null);
   if (!state.ticked.has(page)) state.ticked.set(page, new Set());
   const look = (scroll) => tickLook(page, tickFrame, tickShown, challenge, scroll === true);
-  const t = await tickOnce({ look, tap: (x, y) => page.mouse.click(x, y), tapped: state.ticked.get(page), ...deps?.tick }).catch(() => null);
+  const t = await tickOnce({ look, tap: (x, y) => tickTap(page, tickOver, x, y), tapped: state.ticked.get(page), ...deps?.tick }).catch(() => null);
   return (t && (await guard(id, page, deps, settings))) ?? answer(t);
 }
 

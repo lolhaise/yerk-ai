@@ -144,13 +144,14 @@ for (const { engine, settings, opts } of ENGINES) {
     assert.equal(hits.length, none, hits.join(" "));
     // a public page's fetch to 127.0.0.1
     const t3 = await open("/fetch");
-    await sleep(700);
+    await seen.ctx.pages().at(-1).waitForFunction(() => document.title !== "public"); // its script heard how the fetch went
     assert.match(await call({ action: "read", tab: t3 }), /title: ERR/);
     assert.equal(hits.length, none, hits.join(" "));
     // the page's own navigation to 127.0.0.1 after open: the next call is the refusal, the tab closed
     const t4 = await open("/jsnav");
-    await sleep(900);
-    assert.match((await call({ action: "read", tab: t4 })).refused ?? "", GONE);
+    let next = await call({ action: "read", tab: t4 });
+    for (let k = 0; k < 400 && !next.refused; k++) (await sleep(50), (next = await call({ action: "read", tab: t4 }))); // the page is read as it stands until it goes on
+    assert.match(next.refused ?? "", GONE);
     assert.match((await call({ action: "fields", tab: t4 })).refused, /no tab/);
     assert.equal(hits.length, none, hits.join(" "));
     // a page's pictures from localhost by name and from [::1]
@@ -508,7 +509,7 @@ for (const { engine, settings, opts } of ENGINES) {
     const { got } = await asServer(page, CODE.empty());
     assert.equal(got, "0:0:0:0");
     await page.evaluate(() => window.later());
-    await sleep(600);
+    await page.waitForFunction(() => window.held.isConnected);
     assert.deepEqual(await page.evaluate(() => { const e = document.getElementById("pw"); return [e === window.held, e.isConnected, e.value]; }), [true, true, ""]);
   }));
 
@@ -526,7 +527,7 @@ for (const { engine, settings, opts } of ENGINES) {
   // T10, the tick's look on a real page: a made-up host's form whose reCAPTCHA box frame is served at reCAPTCHA's own path
   // through page.route (every other request refused, so nothing leaves this machine), a box that checks itself on a click.
   test(`${engine}: T10: the tick's look finds a reCAPTCHA box's centre on a real page, the proxy's look reads the same, one click there checks it, and the look then says passed`, opts, () => run(async (page) => {
-    const { tickFrame, tickLook, tickOnce, tickShown } = browserLib;
+    const { tickFrame, tickLook, tickOnce, tickOver, tickShown, tickTap } = browserLib;
     await page.route("**/*", (r) => r.abort());
     await page.route("https://jobs.test/apply", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><p>Apply</p><textarea name="g-recaptcha-response" style="display:none"></textarea><iframe src="${RC}/anchor?k=x&size=normal" width="304" height="78" style="position:absolute;left:40px;top:100px;border:0"></iframe><iframe src="${RC}/anchor?k=y&size=normal" width="304" height="78" style="position:absolute;left:40px;top:300px;border:0;visibility:hidden"></iframe></body>` }));
     await page.route(`${RC}/anchor**`, (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><span id="recaptcha-anchor" role="checkbox" aria-checked="false" tabindex="0" style="position:absolute;left:12px;top:24px;width:28px;height:28px;background:#ddd" onclick="this.setAttribute('aria-checked','true')"></span></body>` }));
@@ -539,13 +540,13 @@ for (const { engine, settings, opts } of ENGINES) {
     const { got } = await asServer(page, pwLib.CODE.look());
     assert.deepEqual(pwLib.looked(got), { key: encodeURIComponent(`${origin} https://jobs.test/apply`), box: { x: 66, y: 138 }, passed: false, round: false, away: false });
     const tapped = new Set();
-    const t = await tickOnce({ look, tap: (x, y) => page.mouse.click(x, y), tapped });
+    const t = await tickOnce({ look, tap: (x, y) => tickTap(page, tickOver, x, y), tapped });
     assert.equal(t.line, "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.");
     assert.deepEqual([...tapped], [`${origin} https://jobs.test/apply`]);
     const shown = page.frames().find((f) => f.url().includes("k=x"));
     assert.equal(await shown.evaluate(() => document.getElementById("recaptcha-anchor").getAttribute("aria-checked")), "true");
     assert.deepEqual(await look(), { key: `${origin} https://jobs.test/apply`, box: null, passed: true, round: false, away: false });
-    assert.equal(await tickOnce({ look, tap: (x, y) => page.mouse.click(x, y), tapped }), null);
+    assert.equal(await tickOnce({ look, tap: (x, y) => tickTap(page, tickOver, x, y), tapped }), null);
   }));
 
   // The tick's scroll on a real page: T10's page made long (a block 3000 px high before its box frame, the frame at the
@@ -553,7 +554,7 @@ for (const { engine, settings, opts } of ENGINES) {
   // away and scrolls nothing; tickOnce scrolls the frame into the window (as far as the page goes: the frame at the
   // window's bottom, 642 to 720), clicks once at the box's centre there, and the look then says passed.
   test(`${engine}: tick scroll T5: a box at the bottom of a long page, below the window: tickOnce scrolls it into view, clicks once at its centre, and the look then says passed`, opts, () => run(async (page) => {
-    const { tickFrame, tickLook, tickOnce, tickShown } = browserLib;
+    const { tickFrame, tickLook, tickOnce, tickOver, tickShown, tickTap } = browserLib;
     await page.route("**/*", (r) => r.abort());
     await page.route("https://jobs.test/apply", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><p style="margin:0;height:20px">Apply</p><textarea name="g-recaptcha-response" style="display:none"></textarea><div style="height:3000px"></div><iframe src="${RC}/anchor?k=x&size=normal" width="304" height="78" style="display:block;margin-left:40px;border:0"></iframe></body>` }));
     await page.route(`${RC}/anchor**`, (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><span id="recaptcha-anchor" role="checkbox" aria-checked="false" tabindex="0" style="position:absolute;left:12px;top:24px;width:28px;height:28px;background:#ddd" onclick="this.setAttribute('aria-checked','true')"></span></body>` }));
@@ -568,7 +569,7 @@ for (const { engine, settings, opts } of ENGINES) {
     assert.deepEqual(await page.evaluate(() => [scrollY, innerHeight, document.querySelector("iframe").getBoundingClientRect().top]), [0, 720, 3020]);
     const taps = [];
     const tapped = new Set();
-    const t = await tickOnce({ look, tap: (x, y) => (taps.push([x, y]), page.mouse.click(x, y)), tapped });
+    const t = await tickOnce({ look, tap: (x, y) => (taps.push([x, y]), tickTap(page, tickOver, x, y)), tapped });
     assert.deepEqual(await page.evaluate(() => [scrollY, document.querySelector("iframe").getBoundingClientRect().top]), [2378, 642]);
     assert.deepEqual(taps, [[66, 680]]);
     assert.equal(t?.line, "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.");
@@ -587,13 +588,15 @@ for (const { engine, settings, opts } of ENGINES) {
     await page.setViewportSize({ width: 800, height: 600 });
     await page.route("**/*", (r) => r.abort());
     await page.route("https://boards.test/draw", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><p>Draw</p><iframe src="https://pictures.test/board" width="400" height="300" style="position:absolute;left:100px;top:80px;border:0"></iframe></body>` }));
-    await page.route("https://pictures.test/board", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><canvas id="board" width="400" height="300" style="display:block"></canvas><script>window.heard = { down: [], moves: 0, up: [], twice: [] }; const b = document.getElementById("board"); b.addEventListener("mousedown", (e) => heard.down.push([e.clientX, e.clientY, e.button])); b.addEventListener("mousemove", (e) => { if (e.buttons === 1) heard.moves++; }); b.addEventListener("mouseup", (e) => heard.up.push([e.clientX, e.clientY, e.button])); b.addEventListener("dblclick", (e) => heard.twice.push([e.clientX, e.clientY]));</script></body>` }));
+    await page.route("https://pictures.test/board", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><canvas id="board" width="400" height="300" style="display:block"></canvas><script>window.heard = { down: [], moves: 0, up: [], twice: [] }; const b = document.getElementById("board"); b.addEventListener("mousedown", (e) => heard.down.push([e.clientX, e.clientY, e.button])); b.addEventListener("mousemove", (e) => { window.over = true; if (e.buttons === 1) heard.moves++; }); b.addEventListener("mouseup", (e) => heard.up.push([e.clientX, e.clientY, e.button])); b.addEventListener("dblclick", (e) => heard.twice.push([e.clientX, e.clientY]));</script></body>` }));
     await page.goto("https://boards.test/draw");
     await page.waitForFunction(() => document.querySelectorAll("iframe").length === 1);
     const board = page.frames().find((f) => f !== page.mainFrame());
     await board.waitForSelector("#board");
     const heard = () => board.evaluate(() => window.heard);
     const point = async (args) => (await asServer(page, pwLib.CODE.point(args))).got;
+    // another site's frame gets the mouse only once the browser has drawn it, which a person sees and this does not: to and fro over it, nothing pressed, until it hears
+    for (let k = 0; k < 250 && !(await board.evaluate(() => window.over)); k++) (await page.mouse.move(150 + (k % 2), 150), await sleep(20));
     // a picture 16 by 9 of a window that is 4 by 3 now, and a point off the picture: nothing reaches the board
     assert.equal(await point({ action: "drag", x: 300, y: 300, tx: 700, ty: 500, pw: 1600, ph: 900 }), "moved:800:600");
     assert.equal(await point({ action: "drag", x: 300, y: 300, tx: 1700, ty: 500, pw: 1600, ph: 1200 }), "off:800:600");

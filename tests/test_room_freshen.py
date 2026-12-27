@@ -372,7 +372,7 @@ def test_an_unmarked_rooms_copy_holding_a_summary_is_adopted_as_ever(y, tmp_path
         room._fork_off("a turn ended")
     until(lambda: forks(tmp_path) and room.fork is None and room.rp is not None and bound(tmp_path) != y.ledger.rows(5)[-1]["session_id"])
     copy = forks(tmp_path)[0][forks(tmp_path)[0].index("--session-id") + 1]
-    until(lambda: bound(tmp_path) == copy)
+    until(lambda: bound(tmp_path) == copy and copy in [r["session_id"] for r in y.ledger.rows(5)])  # the take's row comes after its binding
     assert room.rp.alive() and not moves(y) and not (folder(tmp_path) / "moved.json").exists()      # its own process goes on, as ever
     assert next(r for r in y.ledger.rows(5) if r["session_id"] == copy)["note"].startswith("copy taken:")
     room.rp.close()

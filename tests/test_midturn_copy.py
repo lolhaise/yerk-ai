@@ -101,6 +101,7 @@ def test_a_turn_that_crosses_the_copys_band_mid_turn_starts_the_copy_at_that_cal
         assert room.rp.session_id == live
         step(tmp_path, 2)
         wait_idle(room)
+        until(lambda: lines(caplog, "now the room's"))        # the take's last word, said once its row is in the ledger
     assert room.rp.session_id == copy == bound(tmp_path) and room.fork is None and room.ready is None
     assert compactions(tmp_path) == 1 and room.context == 20000 and len(forks(tmp_path)) == 1
     assert lines(caplog, f"{MIDTURN} at 195000 of its 250000 tokens, 22000 under Claude Code's line, compacting a copy")

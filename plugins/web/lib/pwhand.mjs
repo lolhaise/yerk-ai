@@ -21,7 +21,7 @@
 // browser_hand: the tool list is the server's own and a call of it goes to the server as any call.
 // The tick (browser.mjs tickOnce), with `tick` on: the server's reply to a call of the room's (any but browser_hand and
 // browser_close; an error goes on untouched; none while a hand holds the tab) is held while this proxy's own calls look
-// for a robot check's box on the page (CODE.look) and, on a load not tapped yet, tap it once (CODE.tap) and look again;
+// for a robot check's box on the page (CODE.look) and, on a load not tapped yet, tap it once (CODE.tick) and look again;
 // a box off the screen on a load not tapped yet is scrolled into it first by the look made once more (CODE.look(true));
 // then the reply goes on with the tick's line first, or as it came when the look found no box to tap.
 // The mouse (need 209), with `point` on: one more tool, browser_mouse, answered by this proxy through one call of its own
@@ -38,7 +38,7 @@
 // another shape than the picture, or a point off it, is refused in words with nothing pressed. A held pointer goes in a
 // straight line in STEPS even moves, since a page that follows a drag listens for them; nothing in it is made to look
 // like a hand. Refused like any call while a hand holds the tab.
-import { challenge, TICK_MS, tickFrame, tickLook, tickOnce, tickShown } from "./browser.mjs";
+import { challenge, TICK_MS, tickFrame, tickLook, tickOnce, tickOver, tickShown, tickTap } from "./browser.mjs";
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 import { hiddenOut } from "./hidden.mjs";
 
@@ -122,6 +122,7 @@ const SWEEP = `const keeps = (list) => { for (let i = 0; i + 1 < (list || []).le
 export const CODE = {
   frame: () => shape(`const b = await page.screenshot({ type: "jpeg", quality: 60, timeout: 10000 }); const v = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); return m + ":" + v.width + ":" + v.height + ":" + b.toString("base64") + ":" + m;`),
   tap: (x, y) => shape(`await page.mouse.click(${num(x)}, ${num(y)}); ${OK}`),
+  tick: (x, y) => shape(`await (${tickTap})(page, ${tickOver}, ${num(x)}, ${num(y)}); ${OK}`), // the tick's click (browser.mjs tickTap)
   text: (t) => shape(`${TYPED} await page.keyboard.insertText(${JSON.stringify(String(t))}); ${OK}`),
   key: (k) => shape(`${TYPED} await page.keyboard.press(${JSON.stringify(String(k))}); ${OK}`),
   scroll: (n) => shape(`await page.mouse.wheel(0, ${num(n)}); ${OK}`),
@@ -542,7 +543,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
   async function held(msg, line, name) {
     ticking++;
     const look = async (scroll) => looked(marked(await run(CODE.look(scroll === true))));
-    const tap = async (x, y) => void marked(await run(CODE.tap(x, y)));
+    const tap = async (x, y) => void marked(await run(CODE.tick(x, y)));
     const t = await tickOnce({ look, tap, tapped, ms: TICK_MS, ...deps.tick }).catch(() => null);
     ticking--;
     const note = notes.get(msg.id);

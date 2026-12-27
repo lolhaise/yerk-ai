@@ -322,7 +322,7 @@ test("browser_hand takes action hand or take alone; a take with no hand says so"
 });
 
 test("the code shapes: data as literals, a point as numbers, and the mark only at run time", () => {
-  for (const code of [CODE.frame(), CODE.tap(1, 2), CODE.text("x"), CODE.key("Enter"), CODE.scroll(400), CODE.empty(), CODE.blank()]) {
+  for (const code of [CODE.frame(), CODE.tap(1, 2), CODE.tick(1, 2), CODE.text("x"), CODE.key("Enter"), CODE.scroll(400), CODE.empty(), CODE.blank()]) {
     assert.ok(!code.includes(MARK));
     assert.match(code, /^async \(page\) => \{/);
   }
@@ -358,6 +358,8 @@ test("a point or a scroll that is no finite number never goes into the code", ()
   for (const bad of [Infinity, -Infinity, NaN, "1e999", "x"]) {
     assert.throws(() => CODE.tap(bad, 1), /not a number/);
     assert.throws(() => CODE.tap(1, bad), /not a number/);
+    assert.throws(() => CODE.tick(bad, 1), /not a number/);
+    assert.throws(() => CODE.tick(1, bad), /not a number/);
     assert.throws(() => CODE.scroll(bad), /not a number/);
   }
 });
@@ -852,8 +854,8 @@ test("T2 the tick: a reply to browser_navigate on a page with a box: the look an
   const { p, got } = wired({ tick: true, ticks: FAST, look: (g) => (g.codes.some(isTap) ? LOOK("load-1", null, 1) : LOOK("load-1", BOX)) });
   const reply = await tickedOn(p, got, 1);
   assert.deepEqual(reply, { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: PASSED }, { type: "text", text: PAGE }] } });
-  assert.deepEqual(kinds(got), ["look", CODE.tap(152, 241.5), "look"]);
-  assert.match(CODE.tap(152, 241.5), /await page\.mouse\.click\(152, 241\.5\);/);
+  assert.deepEqual(kinds(got), ["look", CODE.tick(152, 241.5), "look"]);
+  assert.match(CODE.tick(152, 241.5), /await page\.mouse\.click\(x, y\);[^]*, 152, 241\.5\); return /);
   assert.deepEqual(got.lines.map((m) => [m.id, m.params?.name]), [[1, "browser_navigate"]]); // the room's call alone went as the room's
   assert.equal(got.toClient.length, 1); // none of the proxy's own answers reached the client
 });
@@ -862,7 +864,7 @@ test("T3 the tick: a picture round after the tap is the picture-round line first
   const { p, got } = wired({ tick: true, ticks: FAST, look: (g) => LOOK("load-1", BOX, 0, g.codes.some(isTap) ? 1 : 0) });
   const reply = await tickedOn(p, got, 1, "browser_click");
   assert.deepEqual(reply.result.content, [{ type: "text", text: ROUND }, { type: "text", text: PAGE }]);
-  assert.deepEqual(kinds(got), ["look", CODE.tap(152, 241.5), "look"]);
+  assert.deepEqual(kinds(got), ["look", CODE.tick(152, 241.5), "look"]);
 });
 
 test("T4 the tick: neither passed nor a picture round in the look's time is the neither line first, the look made again and the tap once", async () => {
@@ -871,7 +873,7 @@ test("T4 the tick: neither passed nor a picture round in the look's time is the 
   assert.deepEqual(reply.result.content, [{ type: "text", text: NEITHER }, { type: "text", text: PAGE }]);
   assert.equal(got.codes.filter(isTap).length, 1);
   assert.ok(got.codes.filter(isLook).length >= 3, kinds(got).join(" "));
-  assert.deepEqual(kinds(got).slice(0, 2), ["look", CODE.tap(152, 241.5)]);
+  assert.deepEqual(kinds(got).slice(0, 2), ["look", CODE.tick(152, 241.5)]);
 });
 
 test("T5 the tick: a refused tap is the could-not line with its reason; a server that never answers holds the reply no longer than the tick's time", async () => {
@@ -881,7 +883,7 @@ test("T5 the tick: a refused tap is the could-not line with its reason; a server
   const refused = wired({ tick: true, ticks: FAST, look: () => LOOK("load-1", BOX), fail: isTap });
   const reply = await tickedOn(refused.p, refused.got, 1);
   assert.deepEqual(reply.result.content, [{ type: "text", text: MISSED("Error: the page threw") }, { type: "text", text: PAGE }]);
-  assert.deepEqual(kinds(refused.got), ["look", CODE.tap(152, 241.5)]);
+  assert.deepEqual(kinds(refused.got), ["look", CODE.tick(152, 241.5)]);
   // the tap never answered: the could-not line once the tick's time is up (300 ms here, 15 s in a room)
   const silent = wired({ tick: true, ticks: { ...FAST, ms: 300 }, look: () => LOOK("load-1", BOX), hold: isTap });
   const t0 = Date.now();
@@ -923,7 +925,7 @@ test("tick scroll T3: a look that says the box is away, on a load not tapped: th
   const { p, got } = wired({ tick: true, ticks: FAST, look: (g) => (g.codes.some(isTap) ? LOOK("load-1", null, 1) : scrolledTo(BOX)(g)) });
   const reply = await tickedOn(p, got, 1);
   assert.deepEqual(reply, { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: PASSED }, { type: "text", text: PAGE }] } });
-  assert.deepEqual(kinds(got), ["look", "scrolling look", CODE.tap(152, 241.5), "look"]);
+  assert.deepEqual(kinds(got), ["look", "scrolling look", CODE.tick(152, 241.5), "look"]);
   assert.equal(got.toClient.length, 1);
   // the flag is a literal of the shape's own, and the answer's sixth field is read as strictly as the rest
   assert.ok(CODE.look().includes(", false); return m + ") && CODE.look(true).includes(", true); return m + "), CODE.look(true));
@@ -936,7 +938,7 @@ test("tick scroll T3: a look that says the box is away, on a load not tapped: th
 test("tick scroll T4: the same on a load already tapped: no scrolling look, and the reply goes on as it came", async () => {
   const { p, got } = wired({ tick: true, ticks: FAST, look: scrolledTo(BOX) });
   assert.equal((await tickedOn(p, got, 1)).result.content[0].text, NEITHER);
-  assert.deepEqual(kinds(got).slice(0, 3), ["look", "scrolling look", CODE.tap(152, 241.5)]);
+  assert.deepEqual(kinds(got).slice(0, 3), ["look", "scrolling look", CODE.tick(152, 241.5)]);
   const before = got.codes.length;
   const again = await tickedOn(p, got, 2, "browser_snapshot");
   assert.deepEqual(again.result.content, [{ type: "text", text: PAGE }]);

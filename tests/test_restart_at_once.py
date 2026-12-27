@@ -128,8 +128,10 @@ def say(room, ledger, mid, text):
 
 
 def mid_turn(room, *ids):
-    """Waits until the room's turn holds each of `ids`, written and being read."""
-    until(lambda: room.reading and room.rp is not None and [m.id for m in room.inflight] == list(ids))
+    """Waits until the room's turn holds each of `ids`, written and being read, and the row of each says so: the mark of an earlier cut
+    is off it, which the room's thread takes off one row after the other."""
+    until(lambda: room.reading and room.rp is not None and [m.id for m in room.inflight] == list(ids) and all(
+        r["state"] == "running" and not r["cut_turn"] for i in ids if (r := room.ledger.inbound_get(i))))
 
 
 def wait_for_thread(room):
