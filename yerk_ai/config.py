@@ -98,13 +98,16 @@ def json_to_change(path: Path, kind: type = dict) -> Any:
 
 
 def toml_value(v: Any) -> str:
-    """One value as TOML writes it: true or false, a number, a string (a DEL escaped, a lone surrogate as ?), or a list."""
+    """One value as TOML writes it, which reads back the same: true or false, a number, a string (a DEL escaped, a lone surrogate as ?), a list or a
+    table, on its one line."""
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{toml_value(str(k))} = {toml_value(x)}" for k, x in v.items()) + "}"
     if isinstance(v, list):
         return f"[{', '.join(toml_value(x) for x in v)}]"
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, (int, float)):
-        return f"{v:g}" if isinstance(v, float) else str(v)
+        return short if isinstance(v, float) and float(short := f"{v:g}") == v else repr(v)
     return json.dumps(str(v).encode("utf-8", "replace").decode(), ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
