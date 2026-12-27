@@ -1115,7 +1115,7 @@ def mark(line: str, by: str = "") -> str:
 
 
 def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Settings | None = None,
-             read: Any = None, seen: dict[Path, str] | None = None, *, hits: Any = None, slug: str = "", on: Any = (),
+             read: Any = None, seen: dict[Path, str] | None = None, *, hits: Any = None, on: Any = (),
              confs: dict[str, dict[str, Any]] | None = None, dropped: Any = ()) -> dict[str, Any] | None:
     """The refusal of a rule whose line misses the prompting guide's shape (shape.filing) or the Claude docs' lesson shape (shape.lesson), or, on a
     converted store, one of the six parts a rule is saved only with (shape.parts, tried): each a line of `fix` with the words that tripped it and
@@ -1136,7 +1136,7 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
             cap=shape.threshold(limits, key, default), sentence=shape.said(k, s.docs if s else None))))
     if s is not None and lessons.converted(s.root) and not gate_off(s):
         name, have = one_line(job).strip(" :").lower(), lessons.store(s.root)
-        was = next((x for x in have if x.slug == slug), None) if slug else next((x for x in have if x.job == name), None)
+        was = next((x for x in have if x.job == name), None)
         if confs is None and s.private is not None:
             from .config import rooms as table
             with suppress(OSError, ValueError):
@@ -1144,7 +1144,7 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
         mine, both = was.slug if was else "", shape.lists(s.root)       # the owner's words filed again: owned, as at night
         # the owner's words filed again: a lesson his lists keep is refused for no reason, scope, example or absolute
         parts = shape.owned(s.root, mine, text, shape.parts(
-            name, text, root=s.root, daily=s.daily, rooms=was.rooms if was else (), on=tuple(on) or (was.on if was else ()), slug=slug,
+            name, text, root=s.root, daily=s.daily, rooms=was.rooms if was else (), on=tuple(on) or (was.on if was else ()),
             hits=hits or (), limits=limits, seen=seen, confs=confs), both) | tried(was, text, s.daily, dropped)
         if parts:
             return {"ok": False, "error": words.RULE_PARTS, "fix": [*fix, *shape.part_lines(parts, s.docs, fixes=shape.fixes(

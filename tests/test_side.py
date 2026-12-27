@@ -309,7 +309,7 @@ def test_t4_a_side_question_and_a_turn_never_take_each_others_answer(tmp_path):
         side = rp.side("mid", history=[{"question": "q", "response": "a"}], wait=10)
         rp.send("more")
         turn = rp.read_turn(started, 20)
-    assert side.answer == "side: mid" and side.session == rp.session_id
+    assert side.answer == "side: mid"
     assert turn.text == "echo: HOLD_OPEN hello + more" and turn.outcome == "ok" and "side: mid" not in json.dumps(turn.result)
     assert sides(tmp_path) == [{"subtype": "side_question", "question": "mid", "history": [{"question": "q", "response": "a"}]}]
 

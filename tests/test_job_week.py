@@ -600,7 +600,6 @@ def test_a23_a_run_with_no_line_whose_job_was_edited_while_it_waited_starts_as_b
 # (F1 twice, F3, M1, M4) with every rule assert as the judge wrote it; their scaffolding's changes are named in the report.
 
 FACTS = re.compile(r"\d+%|\bweek\b|its line|week_under|\b(?:a0|a1)\b")      # the hold's own facts, the account's name among them
-LINE_WORDS = re.compile(r"\d+%|\bweek\b|its line|week_under")                # the percent and the line alone
 
 
 def seen(ch):

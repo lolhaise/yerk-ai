@@ -3380,7 +3380,7 @@ def test_a_run_whose_jobs_name_changes_hands_while_its_making_reads_the_stamp_is
 
 # Fix 11: a run belongs to one taking of its job's name: a generation kept at every add (jobs.take, beside the stamp) and by
 # the run at its making with its cap and clock (jobs.run), and every read after the making goes by it (made-up words).
-R4_WORD, PASS_WORD, PAIR_WORD = "quarrystead-4471", "wealdmoor-5583", "fennick-6694"
+R4_WORD, PAIR_WORD = "quarrystead-4471", "fennick-6694"
 
 
 @pytest.mark.parametrize("case", ["timeout", "late"])

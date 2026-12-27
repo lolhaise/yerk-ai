@@ -59,17 +59,20 @@ class _Handed(list[str]):
 
 @dataclass
 class Read:
-    """A text as one read of it gives it: `into`, the target of every redirect that writes a file (written), and its commands (argvs)."""
+    """A text as one read of it gives it: its commands (argvs), and `into`, the target of every redirect that writes a file, as typed with
+    its quotes removed, a nested shell's too."""
     commands: list[tuple[list[str], bool]]     # each as argv, and whether it stands behind xargs
     into: list[str]
 
     def argvs(self, whole: bool = False) -> list[list[str]]:
-        """The commands as unwrap gives them."""
+        """The commands, each as argv. Behind xargs one keeps only its program, or with `whole` the words written after it too (the
+        approval rules'), never where a delete points."""
         return [argv if whole or not handed else argv[:1] for argv, handed in self.commands]
 
 
 def read(command: str, depth: int = 4) -> Read | None:
-    """The text read once, for all that is asked of it (unwrap, written); None when it cannot be read."""
+    """The simple commands the text would run, wrappers peeled, and the files it writes: the strings a nested shell, eval, $(...) and backquotes
+    run are read by the same rules, up to `depth` levels; a heredoc body and a quoted `>` are data. None when the text cannot be read."""
     token = _INTO.set([])
     try:
         return Read([(list(argv), isinstance(argv, _Handed)) for argv in _parse(command, depth)], _INTO.get())
@@ -77,19 +80,6 @@ def read(command: str, depth: int = 4) -> Read | None:
         return None
     finally:
         _INTO.reset(token)
-
-
-def unwrap(command: str, depth: int = 4, whole: bool = False) -> list[list[str]] | None:
-    """The simple commands the text would run, each as argv, with wrappers peeled: the strings a nested shell, eval, $(...) and backquotes run
-    are read again by the same rules, up to `depth` levels; a heredoc body is data. Behind xargs a command keeps only its program, or with
-    `whole` the words written after it too (the approval rules'), never where a delete points. None when the text cannot be read."""
-    return None if (got := read(command, depth)) is None else got.argvs(whole)
-
-
-def written(command: str, depth: int = 4) -> list[str] | None:
-    """The target of every redirect of the text that writes a file, as typed with its quotes removed, a nested shell's too, read by
-    unwrap's own rules: a `>` inside a quoted word or a heredoc body is none. None when the text cannot be read."""
-    return None if (got := read(command, depth)) is None else got.into
 
 
 def delete_targets(argv: list[str], cwd: str) -> list[str] | None:

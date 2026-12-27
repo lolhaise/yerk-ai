@@ -15,8 +15,9 @@ from yerk_ai.engine import RoomProcess, Turn
 
 
 def ask(rp: RoomProcess, text: str, timeout: float = 600.0) -> Turn:
-    """`text` sent to a room's process and its turn waited for."""
-    return rp.read_turn(rp.send(text), timeout)
+    """`text` sent to a room's process, its turn waited for and put in the ledger, as a room does."""
+    rp.record(turn := rp.read_turn(rp.send(text), timeout))
+    return turn
 
 
 class Driven(RoomProcess):

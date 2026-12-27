@@ -43,7 +43,7 @@ def row_of(rp, turn_id):
 
 def test_t1_a_process_that_exits_with_code_3_mid_turn_is_exited_fatal_and_stop_with_its_code_in_the_note(proc):
     rp = proc()
-    turn = rp.read_turn(rp.send("EXIT:3 the plan for the week"), 20, record=False)
+    turn = rp.read_turn(rp.send("EXIT:3 the plan for the week"), 20)
     assert (turn.outcome, turn.accepted != [], turn.text) == ("exited", True, "")          # mid-turn: written, taken, nothing said
     assert dict(row_of(rp, rp.record(turn))) == {"outcome": "exited", "failure": "fatal", "action": "stop", "source": "none",
                                                  "note": "exited: code 3"}
@@ -51,21 +51,21 @@ def test_t1_a_process_that_exits_with_code_3_mid_turn_is_exited_fatal_and_stop_w
 
 def test_t2_a_process_killed_by_sigkill_mid_turn_has_the_signal_by_its_name_never_a_negative_code(proc):
     rp = proc()
-    turn = rp.read_turn(rp.send("KILL:SIGKILL the plan for the week"), 20, record=False)
+    turn = rp.read_turn(rp.send("KILL:SIGKILL the plan for the week"), 20)
     assert dict(row_of(rp, rp.record(turn))) == {"outcome": "exited", "failure": "fatal", "action": "stop", "source": "none",
                                                  "note": "exited: signal SIGKILL"}
 
 
 def test_t4_an_ok_turn_has_no_exit_note(proc):
     rp = proc()
-    turn = rp.read_turn(rp.send("the plan for the week"), 20, record=False)
+    turn = rp.read_turn(rp.send("the plan for the week"), 20)
     assert dict(row_of(rp, rp.record(turn))) == {"outcome": "ok", "failure": None, "action": None, "source": None, "note": None}
 
 
 def test_a_stream_that_ends_while_its_process_stays_up_says_still_running_and_nothing_else_changes(proc, monkeypatch):
     monkeypatch.setattr(engine, "EXIT_WAIT", 0.2)               # the short wait, shorter: the stand-in stays up until its stdin closes
     rp = proc()
-    turn = rp.read_turn(rp.send("CLOSE_STDOUT the plan for the week"), 20, record=False)
+    turn = rp.read_turn(rp.send("CLOSE_STDOUT the plan for the week"), 20)
     assert not rp.over() and dict(row_of(rp, rp.record(turn))) == {"outcome": "exited", "failure": "fatal", "action": "stop",
                                                                    "source": "none", "note": "exited: still running"}
 
@@ -74,7 +74,7 @@ def test_the_exit_comes_after_the_rooms_own_note_and_before_a_restore_line_each_
     cfg = tmp_path / "cfg-loft"
     monkeypatch.setenv("FAKE_CLAUDE_STDERR", f"Restored {cfg}/.claude.json from {cfg}/backups/.claude.json.backup.1")
     rp = proc()
-    turn = rp.read_turn(rp.send("EXIT:3 the plan for the week"), 20, record=False)
+    turn = rp.read_turn(rp.send("EXIT:3 the plan for the week"), 20)
     assert row_of(rp, rp.record(turn, note=COMPACTED_IN_TURN))["note"] == f"{COMPACTED_IN_TURN}; exited: code 3; {PUT_BACK}"
     assert rp.ledger.compactions(0) == {"den": 1}                # still counted by the room card's broom
 

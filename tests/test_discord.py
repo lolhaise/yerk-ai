@@ -122,7 +122,7 @@ class Attachment:
     async def save(self, dest):
         if self.fail:
             raise OSError("cdn said no")
-        dest.write_bytes(self.data)
+        dest.write(self.data)
 
 
 class Cut(Attachment):
@@ -136,7 +136,7 @@ class Cut(Attachment):
         self.tries += 1
         if self.tries <= self.cuts:
             raise self.error
-        dest.write_bytes(self.data)
+        dest.write(self.data)
 
 
 @pytest.fixture

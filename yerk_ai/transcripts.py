@@ -92,12 +92,12 @@ def low() -> tuple[list[str], dict[str, str]]:
         ("PATH", os.defpath), ("LANG", "C.UTF-8"), ("HOME", str(Path.home())))})
 
 
-def run_quiet(argv: list[str], timeout: float, cwd: str | Path, stdin: Any = subprocess.DEVNULL) -> tuple[int, str, str]:
+def run_quiet(argv: list[str], timeout: float, cwd: str | Path) -> tuple[int, str, str]:
     """A program run as watch runs yt-dlp, under NICE: a clean environment, a process group of its own killed whole past
     `timeout`, in `cwd`, a folder of the caller's own; its exit code, what it printed and what it said."""
     nice, env = low()
     try:
-        p = programs.run([*nice, *argv], timeout, stdin=stdin, encoding="utf-8", errors="replace", env=env, cwd=cwd)
+        p = programs.run([*nice, *argv], timeout, encoding="utf-8", errors="replace", env=env, cwd=cwd)
     except subprocess.TimeoutExpired:
         raise watch.Failed(words.WATCH_SLOW.format(seconds=timeout))
     return p.returncode, p.stdout, p.stderr

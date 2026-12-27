@@ -122,7 +122,6 @@ def step(name: str, args: dict[str, Any]) -> str:
 
 @dataclass
 class Row:
-    id: str
     name: str
     text: str = ""
     state: str = RUNNING
@@ -175,7 +174,7 @@ class Card:
 
     def _row(self, rid: str, name: str) -> Row:
         if rid not in self.by_id:
-            self.by_id[rid] = Row(rid, name)
+            self.by_id[rid] = Row(name)
             self.rows.append(self.by_id[rid])
             self.thought = False
         return self.by_id[rid]
