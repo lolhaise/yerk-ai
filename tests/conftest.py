@@ -6,19 +6,25 @@ gives its own stand-in). Every test's meter reading finds no bwrap: the example 
 which on a box in use holds transcripts, and the box's own bwrap never runs over them (a test of the hiding gives its own stand-in).
 Every test's ability finds each program its `programs` names, a stand-in in a folder made once: no state line reads which programs the
 box has (a test of the lookup gives its own folder). No test starts the box's own sweep, which a worker's start does with the workers'
-disk nearly full (a test of that start gives its own systemd). No test writes or removes a job's timer of whoever runs it (no_timers). Every test's hand runs as the test's own child, never a unit of the box's
+disk nearly full (a test of that start gives its own systemd). No test writes or removes a job's timer of whoever runs it (no_timers). No test
+starts the real Claude Code: one that names none of its own gets a program that starts nothing, and is red for it (no_claude). Every
+test's hand runs as the test's own child, never a unit of the box's
 systemd (Hands below): it outlives the daemon object as a unit outlives yerkd, and any still running ends with the test. Every test's
 yerkd was handed no memory group: none is made for a room in the box's own cgroup tree (tests/test_cgroups.py makes up a tree). No test
 ends before the turns and the copies its rooms still run (rooms_over): what one says goes into no other test's output. No test leaves
 a process of its rooms' engines behind (engines_over)."""
+import atexit
 import contextlib
 import gc
 import os
+import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -49,11 +55,50 @@ def descriptors():
         gc.collect()
 
 
+# what stands in place of Claude Code (no_claude): beside it, a line for each start, the test's name, or the folder of a child that was not told it
+NO_CLAUDE = """#!/bin/sh
+{ printf '%s\\n' "${PYTEST_CURRENT_TEST:-$PWD}" >> "${0%/*}/asked"; } 2> /dev/null
+echo "a test reached for the real Claude Code: nothing was started (tests/conftest.py, no_claude)" >&2
+exit 1
+"""
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_claude():
+    """No test starts the real Claude Code, whatever the shell the suite is run from holds: on 2026-12-26 twelve tests, run by hand outside the
+    checks' wall, held whole sessions on the login of whoever ran them. A program that starts nothing stands in YERK_CLAUDE, and as `claude` first on
+    the PATH for a child whose environment has no YERK_CLAUDE (a job's script). For the whole run, a module's own fixtures too, and never taken back:
+    a thread that outlives the run finds it still, which it would not in pytest's own temp folder, gone at a green run's end. `asked` is its record;
+    `shell`, what the two were."""
+    d, shell = Path(tempfile.mkdtemp(prefix="no-claude-")), {k: os.environ.get(k) for k in ("YERK_CLAUDE", "PATH")}
+    atexit.register(lambda mine: os.getpid() == mine and shutil.rmtree(d, ignore_errors=True), os.getpid())     # never as a forked child ends
+    (d / "claude").write_text(NO_CLAUDE)
+    (d / "claude").chmod(0o755)
+    os.environ.update(YERK_CLAUDE=str(d / "claude"), PATH=f"{d}{os.pathsep}{shell['PATH'] or os.defpath}")
+    return SimpleNamespace(asked=d / "asked", shell=shell)
+
+
 @pytest.fixture(autouse=True)
-def engines_over(monkeypatch):
+def names_its_claude(no_claude, request, monkeypatch):
+    """A test that reached no_claude's program is red by its name: a turn it thinks was answered was not. One names its own in YERK_CLAUDE, as
+    fake_claude.py, which answers as Claude Code does. A test marked live, in a run that asks for those, gets what its shell holds."""
+    if request.node.get_closest_marker("live") and os.environ.get("YERK_LIVE") == "1":
+        for k, v in no_claude.shell.items():
+            monkeypatch.delenv(k) if v is None else monkeypatch.setenv(k, v)
+    yield
+    if no_claude.asked.exists():
+        asked = no_claude.asked.read_text().splitlines()
+        no_claude.asked.unlink()
+        pytest.fail(f"reached for the real Claude Code, which no test starts: {', '.join(dict.fromkeys(asked))}. Name a stand-in in YERK_CLAUDE "
+                    "(tests/fake_claude.py answers as Claude Code does)", pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def engines_over(monkeypatch, names_its_claude):
     """Each Claude Code process (its stand-in) that a test's engines started ends with the test: a room keeps its own for the next message,
     and past the test nothing else ends it. Of a whole run 64 to 96 stood at a time, 1 GB. Killed and not closed, so nothing is
-    written or let go of behind the test. rooms_over asks for this one, so that the turns are over first."""
+    written or let go of behind the test. rooms_over asks for this one, so that the turns are over first, and this
+    one for names_its_claude, which reads what was started once nothing of the test runs any more."""
     mine, real = [], engine.RoomProcess._open
 
     def opened(self, *a, **k):
@@ -74,7 +119,8 @@ def rooms_over(monkeypatch, engines_over):
     """A turn, a copy or a side question a test's room still runs as the test ends is waited for (ROOMS_OVER) before the test's patches
     are taken off, and one that runs on past that is the test's own failure, by its name. Each goes on in a thread of its own, and what it
     says would stand in the output of whichever test comes next. `monkeypatch` is asked for so that this ends first, the stand-in for
-    Claude Code still in place."""
+    Claude Code still in place, and `engines_over`, which asks for `names_its_claude`, so that a turn that starts late is still
+    read as this test's."""
     before = set(threading.enumerate())
     yield
     end = time.monotonic() + ROOMS_OVER

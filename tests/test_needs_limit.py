@@ -60,6 +60,7 @@ def clocked(pipe, monkeypatch):  # noqa: F811
     """The pipe of test_needs_pipeline with its clock held at T, each account's week as `weeks` says (none: unread)."""
     y = pipe[0]
     y.pipeline.now = lambda: T
+    monkeypatch.setenv("YERK_CLAUDE", str(Path(__file__).with_name("fake_claude.py")))     # a dead worker's relay turn, never the real one
     weeks: dict[str, float] = {}
     monkeypatch.setattr(y.jobs, "week", lambda a, now: {"pct": weeks[a.name], "resets": None} if a.name in weeks else None)
     return (*pipe, weeks)
