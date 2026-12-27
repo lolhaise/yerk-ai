@@ -224,13 +224,13 @@ def course(y, rec, hub, units) -> list:
     """Every step of seven needs side by side, tick by tick, each worker's end said by hand between them: after each tick, every need on the road as its
     row has it, what was asked of GitHub, the units started and every line said, a worker's id and a time by where they first came."""
     months(y, *road(hub))
-    proven(y)
     hub.routes |= {("PUT", f"/repos/{SLUG}/pulls/{n}/merge"): (200, {"merged": True, "sha": head(REPO)}) for n in (201, 203, 204, 207)}
     ids, out = dict[str, str](), []
 
     def told(x) -> str:
         return re.sub(r"\b[0-9a-f]{6}\b|\b\d{10}\.\d+\b", lambda m: ids.setdefault(m[0], f"#{len(ids)}") if "." not in m[0] else "TIME", json.dumps(x, sort_keys=True, default=str))
     for step in range(5):
+        proven(y)                                     # each tick its own: a merge counts a deploy from a second before it on, and five ticks may take longer
         asyncio.run(y.pipeline.tick())
         rows = [r for r in needs.load(y.state) if r["day"] == DAY]
         out.append((step, told(rows), told(hub.calls), told([a[a.index("--") + 1:] for a in units.argv]), told(rec.lines)))
