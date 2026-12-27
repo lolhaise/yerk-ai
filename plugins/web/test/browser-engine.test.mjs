@@ -118,6 +118,18 @@ function seams() {
   return { seen, deps };
 }
 
+// A click of a test's own on another site's frame: the browser gives the mouse to the page around such a frame until it has drawn it, so
+// the pointer goes to and fro over the place, nothing pressed, until the frame has it (20 s at most), and then the click.
+const clickDrawn = async (page, x, y) => {
+  const over = () => Boolean(document.querySelector("#recaptcha-anchor:hover"));
+  for (let k = 0; k < 400; k++) {
+    await page.mouse.move(x + (k % 2), y);
+    if ((await Promise.all(page.frames().map((f) => f !== page.mainFrame() && f.evaluate(over).catch(() => false)))).some(Boolean)) break;
+    await sleep(50);
+  }
+  await page.mouse.click(x, y);
+};
+
 for (const { engine, settings, opts } of ENGINES) {
   test(`${engine}: every connection of the room's browser goes through its wall: a redirect after a click, a frame, a fetch, the page's own navigation, a goto past every check, localhost and [::1]`, opts, async () => {
     await closeBrowser();
@@ -527,7 +539,7 @@ for (const { engine, settings, opts } of ENGINES) {
   // T10, the tick's look on a real page: a made-up host's form whose reCAPTCHA box frame is served at reCAPTCHA's own path
   // through page.route (every other request refused, so nothing leaves this machine), a box that checks itself on a click.
   test(`${engine}: T10: the tick's look finds a reCAPTCHA box's centre on a real page, the proxy's look reads the same, one click there checks it, and the look then says passed`, opts, () => run(async (page) => {
-    const { tickFrame, tickLook, tickOnce, tickOver, tickShown, tickTap } = browserLib;
+    const { tickFrame, tickLook, tickOnce, tickShown } = browserLib;
     await page.route("**/*", (r) => r.abort());
     await page.route("https://jobs.test/apply", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><p>Apply</p><textarea name="g-recaptcha-response" style="display:none"></textarea><iframe src="${RC}/anchor?k=x&size=normal" width="304" height="78" style="position:absolute;left:40px;top:100px;border:0"></iframe><iframe src="${RC}/anchor?k=y&size=normal" width="304" height="78" style="position:absolute;left:40px;top:300px;border:0;visibility:hidden"></iframe></body>` }));
     await page.route(`${RC}/anchor**`, (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><span id="recaptcha-anchor" role="checkbox" aria-checked="false" tabindex="0" style="position:absolute;left:12px;top:24px;width:28px;height:28px;background:#ddd" onclick="this.setAttribute('aria-checked','true')"></span></body>` }));
@@ -540,13 +552,13 @@ for (const { engine, settings, opts } of ENGINES) {
     const { got } = await asServer(page, pwLib.CODE.look());
     assert.deepEqual(pwLib.looked(got), { key: encodeURIComponent(`${origin} https://jobs.test/apply`), box: { x: 66, y: 138 }, passed: false, round: false, away: false });
     const tapped = new Set();
-    const t = await tickOnce({ look, tap: (x, y) => tickTap(page, tickOver, x, y), tapped });
+    const t = await tickOnce({ look, tap: (x, y) => clickDrawn(page, x, y), tapped });
     assert.equal(t.line, "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.");
     assert.deepEqual([...tapped], [`${origin} https://jobs.test/apply`]);
     const shown = page.frames().find((f) => f.url().includes("k=x"));
     assert.equal(await shown.evaluate(() => document.getElementById("recaptcha-anchor").getAttribute("aria-checked")), "true");
     assert.deepEqual(await look(), { key: `${origin} https://jobs.test/apply`, box: null, passed: true, round: false, away: false });
-    assert.equal(await tickOnce({ look, tap: (x, y) => tickTap(page, tickOver, x, y), tapped }), null);
+    assert.equal(await tickOnce({ look, tap: (x, y) => clickDrawn(page, x, y), tapped }), null);
   }));
 
   // The tick's scroll on a real page: T10's page made long (a block 3000 px high before its box frame, the frame at the
@@ -554,7 +566,7 @@ for (const { engine, settings, opts } of ENGINES) {
   // away and scrolls nothing; tickOnce scrolls the frame into the window (as far as the page goes: the frame at the
   // window's bottom, 642 to 720), clicks once at the box's centre there, and the look then says passed.
   test(`${engine}: tick scroll T5: a box at the bottom of a long page, below the window: tickOnce scrolls it into view, clicks once at its centre, and the look then says passed`, opts, () => run(async (page) => {
-    const { tickFrame, tickLook, tickOnce, tickOver, tickShown, tickTap } = browserLib;
+    const { tickFrame, tickLook, tickOnce, tickShown } = browserLib;
     await page.route("**/*", (r) => r.abort());
     await page.route("https://jobs.test/apply", (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><p style="margin:0;height:20px">Apply</p><textarea name="g-recaptcha-response" style="display:none"></textarea><div style="height:3000px"></div><iframe src="${RC}/anchor?k=x&size=normal" width="304" height="78" style="display:block;margin-left:40px;border:0"></iframe></body>` }));
     await page.route(`${RC}/anchor**`, (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><span id="recaptcha-anchor" role="checkbox" aria-checked="false" tabindex="0" style="position:absolute;left:12px;top:24px;width:28px;height:28px;background:#ddd" onclick="this.setAttribute('aria-checked','true')"></span></body>` }));
@@ -569,7 +581,7 @@ for (const { engine, settings, opts } of ENGINES) {
     assert.deepEqual(await page.evaluate(() => [scrollY, innerHeight, document.querySelector("iframe").getBoundingClientRect().top]), [0, 720, 3020]);
     const taps = [];
     const tapped = new Set();
-    const t = await tickOnce({ look, tap: (x, y) => (taps.push([x, y]), tickTap(page, tickOver, x, y)), tapped });
+    const t = await tickOnce({ look, tap: (x, y) => (taps.push([x, y]), clickDrawn(page, x, y)), tapped });
     assert.deepEqual(await page.evaluate(() => [scrollY, document.querySelector("iframe").getBoundingClientRect().top]), [2378, 642]);
     assert.deepEqual(taps, [[66, 680]]);
     assert.equal(t?.line, "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.");

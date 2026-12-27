@@ -52,7 +52,7 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
     if (!view.box) return [main];
     const { at, in: inner, checked } = view.box;
     const element = { boundingBox: async () => ({ x: at[0], y: at[1], width: at[2], height: at[3] }), evaluate: async (fn) => fn === browserLib.tickShown || fn({ scrollIntoView: (o) => void (scrolls.push(o), (at[1] = 360 - at[3] / 2)), ownerDocument: { defaultView: drawn } }) };
-    const frame = { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: "1 a box frame", width: at[2], height: at[3], answered: false, box: { checked: Boolean(checked), x: inner[0], y: inner[1], width: inner[2], height: inner[3] } } : fn === browserLib.tickOver ? true : null), frameElement: async () => element };
+    const frame = { evaluate: async (fn) => (fn === browserLib.tickFrame ? { load: "1 a box frame", width: at[2], height: at[3], answered: false, box: { checked: Boolean(checked), x: inner[0], y: inner[1], width: inner[2], height: inner[3] } } : null), frameElement: async () => element };
     return [main, frame];
   };
   const makePage = () => {
@@ -67,7 +67,7 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
       },
       mainFrame() { return framesOf(page)[0]; },
       frames() { return framesOf(page); },
-      mouse: { move: async () => {}, click: async (x, y) => void (taps.push([x, y]), on.tap?.(x, y, view, page)) },
+      mouse: { click: async (x, y) => void (taps.push([x, y]), on.tap?.(x, y, view, page)) },
       url() { return this.at; },
       async title() { return view.title; },
       async evaluate(fn, arg) {
@@ -1287,27 +1287,6 @@ test("T9 the tick in web_browser: a box on the page it opens is clicked once at 
   assert.match(clicked.split("\n")[1], new RegExp(`^web_browser clicked in tab ${moved.tab}$`));
   assert.match(outside(await moved.call({ action: "read" })), new RegExp(`^web_browser read tab ${moved.tab}\n`));
   assert.equal(moved.taps.length, 2);
-});
-
-// The tick's click (browser.mjs tickTap), on a stand-in page whose box frame has the pointer from the move numbered `from` on.
-test("the tick's click waits for the box's frame to have the pointer: to and fro over the box with nothing pressed until it does, then one click; one that never has it is clicked after 3 s all the same", async (t) => {
-  const stand = (from) => {
-    const did = [];
-    const main = { evaluate: async () => assert.fail("the page's own frame is not asked") };
-    const frame = { evaluate: async (fn) => (assert.equal(fn, browserLib.tickOver), did.length >= from) };
-    const mouse = { move: async (x, y) => void did.push(["move", x, y]), click: async (x, y) => void did.push(["click", x, y]) };
-    return { did, page: { mouse, mainFrame: () => main, frames: () => [main, frame], waitForTimeout: async () => {} } };
-  };
-  const late = stand(3);
-  await browserLib.tickTap(late.page, browserLib.tickOver, 74, 339);
-  assert.deepEqual(late.did, [["move", 74, 339], ["move", 75, 339], ["move", 74, 339], ["click", 74, 339]]);
-  const now = Date.now;
-  t.after(() => void (Date.now = now));
-  let at = now();
-  Date.now = () => (at += 1000); // each look at the clock a second later
-  const never = stand(Infinity);
-  await browserLib.tickTap(never.page, browserLib.tickOver, 74, 339);
-  assert.deepEqual(never.did, [["move", 74, 339], ["move", 75, 339], ["move", 74, 339], ["click", 74, 339]]);
 });
 
 // The tick's scroll (browser.mjs tickLook with scroll, tickOnce): a box shown and not ticked whose centre lies below the
