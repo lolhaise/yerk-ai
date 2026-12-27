@@ -160,7 +160,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 
 - `room`: the room that owns the outside site families (yerk_ai/sites.py, `yerk sites`): their largest asks and each pause reach it as the lines `yerk sites pending` prints, and it or the owner alone lifts a pause or seeds a standing grant. No [sites] table: the keeper is off and every caller runs on its own rules alone (default none)
 - `FAMILY`: a [sites.FAMILY] table, FAMILY a name of sites.FAMILIES, with per_night, pace_s and large (default none: the family is watched, its asks counted and answered go, a 429 or a challenge told pausing it)
-- `per_night`: in [sites.FAMILY]: the batches' requests a night (04:00 to 04:00, local) across every caller; a family with it is kept, an ask past what is left answered no (default none)
+- `per_night`: in [sites.FAMILY]: the batches' requests a night (04:00 to 04:00, local) across every caller; a family with it is kept: an ask past what is left is answered no, and the web add-on never reads its hosts from this machine's own rungs (default none)
 - `pace_s`: in [sites.FAMILY]: the seconds between two batch requests, said in each go (default none)
 - `large`: in [sites.FAMILY]: an ask over it, with no standing grant in its window, waits for the owning room's grant or refusal (default 3000)
 

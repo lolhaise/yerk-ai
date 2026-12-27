@@ -12,7 +12,7 @@ yerk-web, the add-on that gives a room the web: six tools on one MCP server, wri
 - `lib/wall.mjs`: the room's browser's wall, a proxy in this process that every connection of that browser goes through, refusing a private address by name or by what the name resolves to, and a host on the install's own-browser list by its name, before any lookup.
 - `lib/common.mjs`: shared helpers: where the install lives, keys, settings, locks, rate limits, whether the room is told what a call cost (`YERK_TOLD_COST`, which Yerk sets), the one pattern of a word of money (`MONEY`) that no line of the plug-in's own matches in any other room, and the list prices a paid call is booked at.
 - `lib/nolink.mjs`: the one way the plug-in opens a folder a room or its worker can write: part by part, each through the open folder above it, never following a link.
-- `lib/sites.mjs`: the keeper for outside sites (yerk_ai/sites.py) as the add-on meets it: the family of a host by the suffixes in `<state>/sites/now.json`, read at most once a second, a missing or unreadable file read as no pause, and `keeper.off` beside it, or the file's own `off`, read as no pause and no yield at the next read; a paused family's host rests from this machine's rungs, and `yerk sites tell` and `inflight` run detached, killed after 2 s and never waited on, only for a host of a family and only when `YERK_PYTHON` names the Python that runs Yerk AI.
+- `lib/sites.mjs`: the keeper for outside sites (yerk_ai/sites.py) as the add-on meets it: the family of a host by the suffixes in `<state>/sites/now.json`, read at most once a second, a missing or unreadable file read as no pause, and `keeper.off` beside it, or the file's own `off`, read as no pause and no yield at the next read; a paused family's host, and at all times a kept one's (its `per_night` set), rests from this machine's rungs, and `yerk sites tell` and `inflight` run detached, killed after 2 s and never waited on, only for a host of a family and only when `YERK_PYTHON` names the Python that runs Yerk AI.
 - `lib/fetch/`: the fetch ladder, which tries free reads from this machine first and paid ones after, until a page reads as real:
   - `browserbase.js`: a small client for Browserbase, the paid remote-browser service.
   - `commons.js`: reads a House of Commons written question's answer, which loads only after the page opens.
@@ -70,7 +70,7 @@ args = ["/path/to/yerk-ai/plugins/web/server.mjs", "--private", "/path/to/privat
   `bbFetchAfterLocal`, the hopeless rule, a document, an off-site landing, `l3FirstHosts`. A page only such a step could
   read comes back as the wall this machine's steps met (`fetch-plus could not read this page. wall=... host=... rungs=...`)
   with one line more, that this room reads the web from this machine only, so the page was not opened another way. Where no
-  step on this machine ran (they are off, resting from the site, at their per-minute cap, or the site is in `l3FirstHosts`)
+  step on this machine ran (they are off, resting from the site, at their per-minute cap, or the site is kept or in `l3FirstHosts`)
   the wall is `local_skipped`, saying which. No Browserbase key is read, and no line names a missing one.
 - `web_image`: the same, F1 alone, with its own one line.
 - `web_search`: the keyless engines alone (`lib/search/util.js` `FREE_ENGINES`: You.com's, Parallel's keyless search,

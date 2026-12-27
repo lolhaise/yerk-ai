@@ -1,10 +1,11 @@
 // The keeper for outside sites (yerk_ai/sites.py, `yerk sites`) as this add-on meets it. It reads one file and never the
 // keeper's database: <state>/sites/now.json, which the keeper rewrites at every change, read at most once a second, a
 // missing or unreadable file reading as no family and no pause. familyOf finds a host's family by the suffixes in it.
-// keeper.off beside it, read with each read, or now.json's own `off`, is the keeper off: no family paused and no yield,
+// keeper.off beside it, read with each read, or now.json's own `off`, is the keeper off: no family kept or paused and no yield,
 // at once, though no command has rewritten now.json since the switch was touched.
-// A read of a host whose family is paused is a host resting from this machine (ladder.js: no F rung, the L rungs as
-// before); a yield holds the keeper's batches, never a single read. Two tells, each the command run on a side road nothing
+// A read of a host whose family is paused, or kept (a night's budget and a pace of its own), is a host resting from this
+// machine (ladder.js: no F rung, the L rungs as before): one plain read that met a check paused a kept family for every
+// room, three times in a week (2026-12-27); a yield holds the keeper's batches, never a single read. Two tells, each the command run on a side road nothing
 // waits on (detached, killed after 2 s, its answer never read): `tell` beside markLocalBlocked, for a local rung's
 // challenge or 429 on a family's host, and where the room's browser names a check (browser.mjs); `inflight` on the room's
 // browser's navigation to a family's host. A host in no family runs nothing, and a remote rung (L1 to L3) tells nothing:
@@ -43,28 +44,28 @@ function families(keeper, now) {
     const f = doc?.families;
     if (f && typeof f === "object") found = f;
     if (doc?.off === true || fs.existsSync(path.join(path.dirname(keeper.file), "keeper.off"))) {
-      found = Object.fromEntries(Object.entries(found).map(([family, at]) => [family, { ...at, paused_until: null, yield_until: null }]));
+      found = Object.fromEntries(Object.entries(found).map(([family, at]) => [family, { ...at, kept: false, paused_until: null, yield_until: null }]));
     }
   } catch {}
   reads.set(keeper.file, { at: now, families: found });
   return found;
 }
 
-// The family of `host`, with its pause's and its yield's ends in ms (0: none); null for a host in no family.
+// The family of `host`, whether it is kept, and its pause's and its yield's ends in ms (0: none); null for a host in no family.
 export function familyOf(keeper, host, now = Date.now()) {
   if (!keeper || !host) return null;
   const h = String(host).toLowerCase().replace(/\.$/, "");
   const ms = (v) => (typeof v === "string" ? Date.parse(v) || 0 : 0);
   for (const [family, f] of Object.entries(families(keeper, now))) {
-    if ((Array.isArray(f?.suffixes) ? f.suffixes : []).some((s) => h === s || h.endsWith(`.${s}`))) return { family, pausedUntil: ms(f.paused_until), yieldUntil: ms(f.yield_until) };
+    if ((Array.isArray(f?.suffixes) ? f.suffixes : []).some((s) => h === s || h.endsWith(`.${s}`))) return { family, kept: f.kept === true, pausedUntil: ms(f.paused_until), yieldUntil: ms(f.yield_until) };
   }
   return null;
 }
 
-// A single read stops for its family's pause alone.
-export function pausedFor(keeper, host, now = Date.now()) {
+// A single read rests from this machine while its family is paused, and always where the family is kept; never for a yield.
+export function restsFor(keeper, host, now = Date.now()) {
   const f = familyOf(keeper, host, now);
-  return f && f.pausedUntil > now ? f : null;
+  return f && (f.kept || f.pausedUntil > now) ? f : null;
 }
 
 function run(keeper, args) {

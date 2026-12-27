@@ -10,7 +10,7 @@ import { after, test } from "node:test";
 import { browse, challenge, closeBrowser, scan } from "../lib/browser.mjs";
 import { runFetchPlus } from "../lib/fetch/ladder.js";
 import { _test as local } from "../lib/fetch/local.js";
-import { familyOf, inflightKeeper, keeperOf, pausedFor, spawned, tellKeeper } from "../lib/sites.mjs";
+import { familyOf, inflightKeeper, keeperOf, restsFor, spawned, tellKeeper } from "../lib/sites.mjs";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "yerk-sites-test-"));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -24,10 +24,10 @@ let n = 0;
 
 // A made-up keeper: its now.json in a folder of its own (`off` its own switch), its command a node script that writes its
 // arguments to a file and then sleeps `sleep` seconds (its pid written first, so the test ends it).
-function keeperWith({ paused = 0, yielded = 0, sleep = 0, off = false } = {}) {
+function keeperWith({ paused = 0, yielded = 0, sleep = 0, off = false, kept = false } = {}) {
   const dir = path.join(TMP, `k${++n}`);
   fs.mkdirSync(path.join(dir, "sites"), { recursive: true });
-  const fam = (p, y) => ({ suffixes: ["heronboard.example", "heron-apply.example"], kept: true, paused_until: p ? iso(p) : null, yield_until: y ? iso(y) : null, pace_s: 4 });
+  const fam = (p, y) => ({ suffixes: ["heronboard.example", "heron-apply.example"], kept, paused_until: p ? iso(p) : null, yield_until: y ? iso(y) : null, pace_s: 4 });
   fs.writeFileSync(path.join(dir, "sites", "now.json"), JSON.stringify({ off, families: { heronboard: fam(paused, yielded), quillpost: { suffixes: ["quillpost.example"], kept: false, paused_until: null, yield_until: null, pace_s: null } } }));
   const script = path.join(dir, "made-up-keeper.mjs");
   fs.writeFileSync(script, `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(path.join(dir, "pid"))}, String(process.pid));\nfs.appendFileSync(${JSON.stringify(path.join(dir, "args.jsonl"))}, JSON.stringify(process.argv.slice(2)) + "\\n");\nsetTimeout(() => {}, ${sleep * 1000});\n`);
@@ -67,9 +67,9 @@ function ladder(keeper, { f1 = () => html(CF, 403), f2 = null, l1 = ARTICLE } = 
     credentials: { apiKey: "made-up-key", projectId: "made-up-project" },
     settingsOverrides: { l3Enabled: false, localTrawlEnabled: false },
   };
-  const read = (url) => {
+  const read = (url, how = {}) => {
     local.resetGuards();
-    return runFetchPlus({ url }, { config: { stateDir: path.join(TMP, `fetch${++n}`) } }, {}, deps);
+    return runFetchPlus({ url }, { config: { stateDir: path.join(TMP, `fetch${++n}`) } }, how, deps);
   };
   return { seen, read };
 }
@@ -78,13 +78,13 @@ const OK_F2 = (url) => ({ rung: "F2", ok: true, status: 200, finalUrl: url, ctyp
 test("the reader finds a host's family by now.json's suffixes, reads a missing or broken file as none, and a yield stops no single read", () => {
   const now = Date.now();
   const k = keeperWith({ yielded: now + HOUR });
-  assert.deepEqual(familyOf(k.keeper, "jobs.heron-apply.example", now), { family: "heronboard", pausedUntil: 0, yieldUntil: now + HOUR });
+  assert.deepEqual(familyOf(k.keeper, "jobs.heron-apply.example", now), { family: "heronboard", kept: false, pausedUntil: 0, yieldUntil: now + HOUR });
   assert.equal(familyOf(k.keeper, "heronboard.example.elsewhere.example", now), null);
-  assert.equal(pausedFor(k.keeper, "north.heronboard.example", now), null);
+  assert.equal(restsFor(k.keeper, "north.heronboard.example", now), null);
   const p = keeperWith({ paused: now + HOUR });
-  assert.equal(pausedFor(p.keeper, "north.heronboard.example", now)?.family, "heronboard");
+  assert.equal(restsFor(p.keeper, "north.heronboard.example", now)?.family, "heronboard");
   fs.writeFileSync(p.keeper.file, "{half a file");
-  assert.equal(pausedFor(p.keeper, "north.heronboard.example", now + 1500), null);
+  assert.equal(restsFor(p.keeper, "north.heronboard.example", now + 1500), null);
   fs.rmSync(p.keeper.file);
   assert.equal(familyOf(p.keeper, "north.heronboard.example", now + 3000), null);
   assert.equal(keeperOf({ state: "/made/up/state", room: "made-up-room" }, {}).command, null);
@@ -95,16 +95,16 @@ test("the reader finds a host's family by now.json's suffixes, reads a missing o
 test("keeper.off beside a now.json still holding a pause, or now.json's own off, reads as no pause and no yield at the next read", () => {
   const now = Date.now();
   const k = keeperWith({ paused: now + HOUR, yielded: now + HOUR });
-  assert.equal(pausedFor(k.keeper, "north.heronboard.example", now)?.family, "heronboard");
+  assert.equal(restsFor(k.keeper, "north.heronboard.example", now)?.family, "heronboard");
   fs.writeFileSync(path.join(k.dir, "sites", "keeper.off"), "");
-  assert.equal(pausedFor(k.keeper, "north.heronboard.example", now + 500)?.family, "heronboard"); // read at most once a second
-  assert.equal(pausedFor(k.keeper, "north.heronboard.example", now + 1500), null);
-  assert.deepEqual(familyOf(k.keeper, "jobs.heron-apply.example", now + 1500), { family: "heronboard", pausedUntil: 0, yieldUntil: 0 });
+  assert.equal(restsFor(k.keeper, "north.heronboard.example", now + 500)?.family, "heronboard"); // read at most once a second
+  assert.equal(restsFor(k.keeper, "north.heronboard.example", now + 1500), null);
+  assert.deepEqual(familyOf(k.keeper, "jobs.heron-apply.example", now + 1500), { family: "heronboard", kept: false, pausedUntil: 0, yieldUntil: 0 });
   fs.rmSync(path.join(k.dir, "sites", "keeper.off"));
-  assert.equal(pausedFor(k.keeper, "north.heronboard.example", now + 3000)?.family, "heronboard");
+  assert.equal(restsFor(k.keeper, "north.heronboard.example", now + 3000)?.family, "heronboard");
   const off = keeperWith({ paused: now + HOUR, yielded: now + HOUR, off: true });
-  assert.equal(pausedFor(off.keeper, "north.heronboard.example", now), null);
-  assert.deepEqual(familyOf(off.keeper, "jobs.heron-apply.example", now), { family: "heronboard", pausedUntil: 0, yieldUntil: 0 });
+  assert.equal(restsFor(off.keeper, "north.heronboard.example", now), null);
+  assert.deepEqual(familyOf(off.keeper, "jobs.heron-apply.example", now), { family: "heronboard", kept: false, pausedUntil: 0, yieldUntil: 0 });
 });
 
 test("a host of a paused family runs no rung on this machine and is read on a remote one; a yield alone leaves the free rungs to it", async () => {
@@ -116,6 +116,28 @@ test("a host of a paused family runs no rung on this machine and is read on a re
   const y = ladder(keeperWith({ yielded: Date.now() + HOUR }).keeper, { f1: () => html(ARTICLE) });
   assert.equal((await y.read("https://north.heronboard.example/jobs/9")).extractor, "fetch-plus:F1");
   assert.equal(y.seen.local, 1);
+});
+
+test("a kept family's host is never read by this machine's own rungs, paused or not: a remote rung reads it, or a room on free reads is sent to its browser", async () => {
+  const k = keeperWith({ kept: true });
+  const before = spawned.count;
+  const r = ladder(k.keeper, { f1: () => html(ARTICLE), f2: OK_F2 });
+  assert.equal((await r.read("https://north.heronboard.example/jobs/9")).extractor, "fetch-plus:L1");
+  assert.deepEqual([r.seen.local, r.seen.f2], [0, 0]);
+  const free = ladder(k.keeper, { f1: () => html(ARTICLE), f2: OK_F2 });
+  const p = await free.read("https://north.heronboard.example/jobs/9", { free: true });
+  assert.equal(p.extractor, "fetch-plus:failed:local_skipped");
+  assert.match(p.text, /No plain read of this site leaves this machine/);
+  assert.match(p.text, /Open the page in this room's own browser/);
+  assert.doesNotMatch(p.text, /1970|for now/);
+  assert.deepEqual([free.seen.local, free.seen.f2, free.seen.bb], [0, 0, 0]);
+  const both = ladder(keeperWith({ kept: true, paused: Date.now() + HOUR }).keeper);
+  assert.match((await both.read("https://north.heronboard.example/jobs/9", { free: true })).text, /No plain read of this site leaves this machine/);
+  const beside = ladder(k.keeper, { f1: () => html(ARTICLE) });
+  assert.equal((await beside.read("https://jobs.quillpost.example/9")).extractor, "fetch-plus:F1"); // a watched family's host, as before
+  fs.writeFileSync(path.join(k.dir, "sites", "keeper.off"), "");
+  assert.equal(restsFor(k.keeper, "north.heronboard.example", Date.now() + 1500), null); // the keeper off: this machine's rungs again
+  assert.equal(spawned.count, before);
 });
 
 test("a local rung's challenge on a family's host runs the keeper's tell; on a host in no family, or on a remote rung, it runs none", async () => {
