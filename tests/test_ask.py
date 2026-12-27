@@ -422,7 +422,13 @@ def test_a_hand_command_that_fails_runs_past_its_wait_or_is_not_there_says_so_in
         "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
         "pathlib.Path(sys.argv[1]).write_text(str(c.pid))\n"
         "time.sleep(30)\n")
-    assert hand([sys.executable, str(spawns), str(tmp_path / "pid")], ASKED, folder, wait=1.0) == {"ok": False, "late": True, "error": ""}
+    run = handoff.RUN                                 # its wait runs from the moment the command is up, its child's number written
+    monkeypatch.setattr(handoff, "RUN", "import pathlib, subprocess, time\nreal = subprocess.Popen.communicate\n"
+                        "def communicate(self, *a, **k):\n    up = pathlib.Path(self.args[2])\n    end = time.monotonic() + 60\n"
+                        "    while not (up.is_file() and up.read_text()) and time.monotonic() < end:\n        time.sleep(0.02)\n"
+                        "    return real(self, *a, **k)\nsubprocess.Popen.communicate = communicate\n" + run)
+    assert hand([sys.executable, str(spawns), str(tmp_path / "pid")], ASKED, folder, wait=0.3) == {"ok": False, "late": True, "error": ""}
+    monkeypatch.setattr(handoff, "RUN", run)
     child = Path("/proc") / (tmp_path / "pid").read_text() / "status"
 
     def gone():                                       # no more, or a zombie its new parent has not reaped yet

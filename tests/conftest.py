@@ -11,7 +11,8 @@ starts the real Claude Code: one that names none of its own gets a program that 
 test's hand runs as the test's own child, never a unit of the box's
 systemd (Hands below): it outlives the daemon object as a unit outlives yerkd, and any still running ends with the test. Every test's
 yerkd was handed no memory group: none is made for a room in the box's own cgroup tree (tests/test_cgroups.py makes up a tree). No test
-ends before the turns and the copies its rooms still run (rooms_over): what one says goes into no other test's output."""
+ends before the turns and the copies its rooms still run (rooms_over): what one says goes into no other test's output. No test leaves
+a process of its rooms' engines behind (engines_over)."""
 import atexit
 import contextlib
 import gc
@@ -27,7 +28,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from yerk_ai import abilities, cgroups, doctor, handoff, jobs, science, usage, workers
+from yerk_ai import abilities, cgroups, doctor, engine, handoff, jobs, science, usage, workers
 from yerk_ai.channels import page
 
 
@@ -92,15 +93,34 @@ def names_its_claude(no_claude, request, monkeypatch):
                     "(tests/fake_claude.py answers as Claude Code does)", pytrace=False)
 
 
+@pytest.fixture(autouse=True)
+def engines_over(monkeypatch, names_its_claude):
+    """Each Claude Code process (its stand-in) that a test's engines started ends with the test: a room keeps its own for the next message,
+    and past the test nothing else ends it. Of a whole run 64 to 96 stood at a time, 1 GB. Killed and not closed, so nothing is
+    written or let go of behind the test. rooms_over asks for this one, so that the turns are over first, and this
+    one for names_its_claude, which reads what was started once nothing of the test runs any more."""
+    mine, real = [], engine.RoomProcess._open
+
+    def opened(self, *a, **k):
+        mine.append(self)
+        return real(self, *a, **k)
+    monkeypatch.setattr(engine.RoomProcess, "_open", opened)
+    yield
+    for p in [rp.proc for rp in mine if rp.proc and rp.proc.poll() is None]:
+        p.kill()
+        p.wait()
+
+
 ROOMS_OVER = 10                                          # seconds a room's turn may run on past its test
 
 
 @pytest.fixture(autouse=True)
-def rooms_over(monkeypatch, names_its_claude):
+def rooms_over(monkeypatch, engines_over):
     """A turn, a copy or a side question a test's room still runs as the test ends is waited for (ROOMS_OVER) before the test's patches
     are taken off, and one that runs on past that is the test's own failure, by its name. Each goes on in a thread of its own, and what it
     says would stand in the output of whichever test comes next. `monkeypatch` is asked for so that this ends first, the stand-in for
-    Claude Code still in place, and `names_its_claude` so that a turn that starts late is still read as this test's."""
+    Claude Code still in place, and `engines_over`, which asks for `names_its_claude`, so that a turn that starts late is still
+    read as this test's."""
     before = set(threading.enumerate())
     yield
     end = time.monotonic() + ROOMS_OVER

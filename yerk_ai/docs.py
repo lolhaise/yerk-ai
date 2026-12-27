@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, words
-from .config import DOCS_PAGES, REPO, flag, kept_json, load_toml, write_private
+from .config import DOCS_PAGES, REPO, flag, json_to_change, kept_json, load_toml, write_private
 
 REFRESH_DAYS, MAX_BYTES, TIMEOUT, STAMP = 1, 4_000_000, 30, "refresh.json"     # daily since 2026-11-09: the shape's sentences are read from them
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -132,7 +132,7 @@ def refresh(state: Path, conf: dict[str, Any], now: float | None = None) -> dict
     the next doctor run tries again. Returns the slugs new, changed and the same, and each failure's why."""
     now = time.time() if now is None else now
     (folder := root(state) / "claude").mkdir(mode=0o700, parents=True, exist_ok=True)
-    last = load(state)
+    last = json_to_change(root(state) / STAMP)
     seen: dict[str, Any] = dict(last.get("pages", {}))
     out: dict[str, Any] = {"new": [], "changed": [], "same": [], "failed": {}}
     for slug, url in pages(conf).items():

@@ -26,7 +26,7 @@ from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 from . import hidden, lessons, memindex, mentions, nolink, words
-from .config import INDEX_HEADER, REPO, RoomTable, audience as answering, flag, kept_json, load_toml, people, room_id, write_private
+from .config import INDEX_HEADER, OWNER_AUDIENCE, REPO, RoomTable, audience as answering, flag, kept_json, load_toml, people, room_id, set_aside, write_private
 
 MARK = re.compile(r"\[m:([^\]\s]+)\]$", re.M)        # the message id that ends each captured line
 READ_MAX = 400                                       # read_memory: lines per call
@@ -294,14 +294,14 @@ def filed_under(room: str, conf: dict[str, Any] | None) -> str:
 
 
 def hearing(state: Path, room: str, conf: dict[str, Any] | None, audience: str = "") -> Heard | None:
-    """The Heard a read for `room` answers: `audience` when given (a worker's, its spec's), else who the room answers now
-    (config.audience of `conf`, which the people tool changes in place), with who held its lines when, from its record
-    (heard_record); with no record, who it answers now. None for a name that is no room."""
+    """The Heard a read for `room` answers: `audience` when given (a worker's, its spec's), else who the room answers now (config.audience of `conf`,
+    which the people tool changes in place), with who held its lines when, from its record (heard_record); with no record, who it answers now, and
+    with one that does not read, the owner alone: a line with no mark may have been said to no one else. None for a name that is no room."""
     if conf is None:
         return None
     now, rec = answering(room, conf), heard_record(state, room_id(room, conf))
     if not rec:
-        return Heard(audience or now, ((now, ""),))
+        return Heard(audience or now, ((OWNER_AUDIENCE if rec is None else now, ""),))
     return Heard(audience or now, held_of(rec))
 
 
@@ -346,24 +346,30 @@ def heard_file(state: Path, rid: str) -> Path:
     return state / HEARD_DIR / f"{hashlib.sha256(rid.encode()).hexdigest()[:16]}.json"
 
 
-def heard_record(state: Path, rid: str) -> dict[str, Any]:
+def heard_record(state: Path, rid: str) -> dict[str, Any] | None:
     """Room `rid`'s record (heard_now): {"room", "first": {"audience", "at"}, "changes": [{"left", "now", "at"}, ...]}; {} when
-    there is none or it does not read as one."""
-    with suppress(OSError, ValueError):
+    there is none; None when one is there and does not read as one, which is never a room not seen yet."""
+    try:
         rec = json.loads(heard_file(state, rid).read_text())
-        if isinstance(rec, dict) and isinstance(rec.get("first"), dict) and isinstance(rec.get("changes"), list) and all(
-                isinstance(c, dict) for c in rec["changes"]):
-            return rec
-    return {}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) and isinstance(rec.get("first"), dict) and isinstance(rec.get("changes"), list) and all(
+        isinstance(c, dict) for c in rec["changes"]) else None
 
 
 def heard_now(state: Path, rid: str, now: str, at: datetime | None = None, alone: str = "") -> str:
-    """Who room `rid` answers, `now` (config.audience), put on its record: its first sighting ("first"), nothing written when it is its last
-    audience ("same"), else the change and its time ("changed"). `alone`, the start's: the room's audience with no people listed; a change seen
-    there from any other is two, the span since the record's last entry held by NOBODY, since no one can say whom its lines were said to."""
+    """Who room `rid` answers, `now` (config.audience), put on its record: its first sighting ("first"), nothing written when it is its last audience
+    ("same"), else the change and its time ("changed"). `alone`, the start's: the room's audience with no people listed; a change seen there from any
+    other is two, the span since the record's last entry NOBODY's. One that does not read is set aside, and all before `at` is the owner's alone."""
     when = (at or datetime.now(timezone.utc)).isoformat(timespec="seconds")
     with HEARD_LOCK:
-        if not (rec := heard_record(state, rid)):
+        if (rec := heard_record(state, rid)) is None:
+            set_aside(heard_file(state, rid))
+            rec, told = {"room": rid, "first": {"audience": OWNER_AUDIENCE, "at": when}, "changes": [
+                {"left": OWNER_AUDIENCE, "now": now, "at": when}] * (now != OWNER_AUDIENCE)}, "changed"
+        elif not rec:
             rec, told = {"room": rid, "first": {"audience": now, "at": when}, "changes": []}, "first"
         else:
             last = rec["changes"][-1] if rec["changes"] else {**rec["first"], "now": rec["first"].get("audience")}
@@ -1109,7 +1115,7 @@ def mark(line: str, by: str = "") -> str:
 
 
 def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Settings | None = None,
-             read: Any = None, seen: dict[Path, str] | None = None, *, hits: Any = None, slug: str = "", on: Any = (),
+             read: Any = None, seen: dict[Path, str] | None = None, *, hits: Any = None, on: Any = (),
              confs: dict[str, dict[str, Any]] | None = None, dropped: Any = ()) -> dict[str, Any] | None:
     """The refusal of a rule whose line misses the prompting guide's shape (shape.filing) or the Claude docs' lesson shape (shape.lesson), or, on a
     converted store, one of the six parts a rule is saved only with (shape.parts, tried): each a line of `fix` with the words that tripped it and
@@ -1130,7 +1136,7 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
             cap=shape.threshold(limits, key, default), sentence=shape.said(k, s.docs if s else None))))
     if s is not None and lessons.converted(s.root) and not gate_off(s):
         name, have = one_line(job).strip(" :").lower(), lessons.store(s.root)
-        was = next((x for x in have if x.slug == slug), None) if slug else next((x for x in have if x.job == name), None)
+        was = next((x for x in have if x.job == name), None)
         if confs is None and s.private is not None:
             from .config import rooms as table
             with suppress(OSError, ValueError):
@@ -1138,7 +1144,7 @@ def unshaped(job: str, text: str, acronyms: frozenset[str] | None = None, s: Set
         mine, both = was.slug if was else "", shape.lists(s.root)       # the owner's words filed again: owned, as at night
         # the owner's words filed again: a lesson his lists keep is refused for no reason, scope, example or absolute
         parts = shape.owned(s.root, mine, text, shape.parts(
-            name, text, root=s.root, daily=s.daily, rooms=was.rooms if was else (), on=tuple(on) or (was.on if was else ()), slug=slug,
+            name, text, root=s.root, daily=s.daily, rooms=was.rooms if was else (), on=tuple(on) or (was.on if was else ()),
             hits=hits or (), limits=limits, seen=seen, confs=confs), both) | tried(was, text, s.daily, dropped)
         if parts:
             return {"ok": False, "error": words.RULE_PARTS, "fix": [*fix, *shape.part_lines(parts, s.docs, fixes=shape.fixes(

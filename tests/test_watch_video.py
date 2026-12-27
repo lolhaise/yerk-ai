@@ -40,6 +40,7 @@ from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import RoomProcess
 from yerk_ai.room import Inbound, Room
 from fake_channel import ConsoleChannel
+from helpers import timed_from, wrote
 from test_discord import Attachment
 
 EXAMPLE_PRIVATE = Path(__file__).resolve().parents[1] / "examples" / "private"
@@ -430,10 +431,11 @@ def test_a_run_that_saves_nothing_is_said_in_words(tmp_path, monkeypatch, clips)
 
 def test_a_download_that_hangs_is_killed_with_its_group_at_the_timeout(tmp_path, monkeypatch, clips):
     y, work, bin_ = room(tmp_path, monkeypatch, clips, hang=True)
-    monkeypatch.setattr(watch, "WATCH_TIMEOUT", 2)
+    monkeypatch.setattr(watch, "WATCH_TIMEOUT", 0.5)
+    timed_from(monkeypatch, lambda p: "-J" in p.args or wrote(bin_ / "kid") != "")         # the probe ends by itself
     t0 = time.monotonic()
     r = ask(y, REEL)
-    assert r == {"ok": False, "error": words.WATCH_TIMED_OUT.format(seconds=2)} and time.monotonic() - t0 < 30
+    assert r == {"ok": False, "error": words.WATCH_TIMED_OUT.format(seconds=0.5)} and time.monotonic() - t0 < 30
     kid = int((bin_ / "kid").read_text())                    # the fake's own child: only a group kill stops it
     for _ in range(50):
         try:

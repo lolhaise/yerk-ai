@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import tomllib
 from pathlib import Path
 from typing import Any, Callable
@@ -61,7 +62,7 @@ def load_toml(path: Path) -> dict[str, Any]:
 
 def kept_json(path: Path, kind: type = dict) -> Any:
     """What a JSON file Yerk AI keeps for itself holds: its table, or its rows with `kind` list; an empty one when there is no
-    file, it does not read, or it holds something else. Never for a file whose loss has to be told (it reads as an empty one)."""
+    file, it does not read, or it holds something else. Never for a file that is then written back (json_to_change) or whose loss has to be told."""
     try:
         got = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -69,14 +70,44 @@ def kept_json(path: Path, kind: type = dict) -> Any:
     return got if isinstance(got, kind) else kind()
 
 
+def set_aside(path: Path) -> bool:
+    """A file Yerk AI keeps for itself that is there and is not what it should be: kept beside itself as NAME.unread-TIME and said in the
+    log, so nothing it held is lost when a new one is written. False when there is none; one that cannot be moved raises (OSError)."""
+    to = path.with_name(f"{path.name}.unread-{time.time_ns()}")
+    try:
+        os.rename(path, to)
+    except FileNotFoundError:
+        return False
+    log.error("%s does not read as what it holds: kept as %s, and a new one is begun", path, to.name)
+    return True
+
+
+def json_to_change(path: Path, kind: type = dict) -> Any:
+    """`kept_json` for a file that is then written back: an empty one only where there is no file, since the write loses whatever a bad one held.
+    One there that is not what it should be is set aside first; one that cannot be opened raises (OSError), so nothing is written over it."""
+    try:
+        got = json.loads(path.read_text())
+    except FileNotFoundError:
+        return kind()
+    except ValueError:
+        got = None
+    if not isinstance(got, kind):
+        set_aside(path)
+        return kind()
+    return got
+
+
 def toml_value(v: Any) -> str:
-    """One value as TOML writes it: true or false, a number, a string (a DEL escaped, a lone surrogate as ?), or a list."""
+    """One value as TOML writes it, which reads back the same: true or false, a number, a string (a DEL escaped, a lone surrogate as ?), a list or a
+    table, on its one line."""
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{toml_value(str(k))} = {toml_value(x)}" for k, x in v.items()) + "}"
     if isinstance(v, list):
         return f"[{', '.join(toml_value(x) for x in v)}]"
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, (int, float)):
-        return f"{v:g}" if isinstance(v, float) else str(v)
+        return short if isinstance(v, float) and float(short := f"{v:g}") == v else repr(v)
     return json.dumps(str(v).encode("utf-8", "replace").decode(), ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
@@ -345,7 +376,8 @@ YERKD_WORDS = {
               "FAMILY": "a [sites.FAMILY] table, FAMILY a name of sites.FAMILIES, with per_night, pace_s and large (default none: "
                         "the family is watched, its asks counted and answered go, a 429 or a challenge told pausing it)",
               "per_night": "in [sites.FAMILY]: the batches' requests a night (04:00 to 04:00, local) across every caller; a family "
-                           "with it is kept, an ask past what is left answered no (default none)",
+                           "with it is kept: an ask past what is left is answered no, and the web add-on never reads its hosts "
+                           "from this machine's own rungs (default none)",
               "pace_s": "in [sites.FAMILY]: the seconds between two batch requests, said in each go (default none)",
               "large": "in [sites.FAMILY]: an ask over it, with no standing grant in its window, waits for the owning room's "
                        "grant or refusal (default 3000)"},

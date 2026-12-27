@@ -3,7 +3,7 @@
 
 - What leaves moves to <state>/trash/YYYY-MM-DD/ first, and only the trash past its days is deleted, so a wrong rule costs a week, not data.
 - What can be built again is deleted where it stands (DELETED), never through the trash and never by its path: a worker's built trees (run.delete).
-- Never touched: a session sessions.json binds or a standing move names, anything of a room with a turn in flight, a file written in the last hour, the
+- Never touched: a session sessions.json binds or a standing move names, anything of a room with a turn in flight but its own trash past its days, a file written in the last hour, the
   memory tree, the private layer, work/inbox, a folder holding a file named KEEP, anything a process holds open or outside the state folder.
 - The workers' disk ([workers] scratch): a ground goes with its record's days, sooner with under EARLY of that disk free (run.early).
 A room finds what went where in its work/RETENTION.md, and the morning diff names the room and its top folders."""
@@ -475,7 +475,7 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
             ledger.checkpoint()
         out["kept"] = sum(size(tree(p)) for r in rooms for p in kept(r))
         trashes: list[nolink.Folder] = []                 # a room's own trash (what its deletes became), held from its folder
-        for r in (r for r in rooms if r.name not in flight):
+        for r in rooms:                                   # mid-turn too: a delete only goes into today's folder, and a room at work at every sweep kept each day's
             with contextlib.suppress(OSError):            # none there, or a link on the way: never followed
                 trashes.append(nolink.Folder(r, "work", BIN, make=False))
         bins = {b.real / x: b for b in trashes for x in os.listdir(b.fd) if fnmatch.fnmatch(x, "????-??-??") and isdir_at(b.fd, x)}

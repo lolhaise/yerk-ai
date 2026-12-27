@@ -23,7 +23,7 @@ from typing import Any, Callable
 
 from . import context, curate, docs, doctor, jobs, latency, memory, retention, status, words
 from .accounts import Account, Cooldowns
-from .config import budgets, kept_json, load_toml, rooms, uncapped
+from .config import budgets, json_to_change, load_toml, rooms, uncapped, write_private
 from .ledger import Ledger
 from .meters import Meters, meter_short
 
@@ -123,7 +123,7 @@ def build(private: Path, state: Path, accounts: list[Account], cooldowns: Cooldo
           live: dict[str, Any] | None, now: float) -> tuple[list[str], dict[str, Any]]:
     """(the diff's lines, the stamp to keep once it is delivered: sizes and finding keys)."""
     W = words
-    last = kept_json(state / "morning" / "last.json")
+    last = json_to_change(state / "morning" / "last.json")
     since, until = status.midnight(now, 1), status.midnight(now)
     rows: list[tuple[str, str]] = []                     # (finding key or "", line)
 
@@ -243,5 +243,5 @@ def run(private: Path, state: Path, accounts: list[Account], cooldowns: Cooldown
         if not out.get("ok"):
             print(f"morning: not posted to {machine[0]}: {out.get('error')}; the diff is at {path}", file=sys.stderr)
             return 1
-    (state / "morning" / "last.json").write_text(json.dumps(stamp))     # only now: delivered (L196)
+    write_private(state / "morning" / "last.json", json.dumps(stamp))   # only now: delivered (L196)
     return 0

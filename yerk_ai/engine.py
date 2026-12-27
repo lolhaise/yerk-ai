@@ -36,7 +36,7 @@ from typing import IO, Any, Callable
 from . import hidden, words
 from .accounts import Account, account_env
 from .cgroups import Groups, into
-from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, kept_json, write_private
+from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, json_to_change, kept_json, write_private
 from .ledger import Ledger
 from .lifted.classify import Failure, FailureTable
 from .transcribe import is_audio
@@ -261,7 +261,7 @@ class SessionTable:
         fd = os.open(self.path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
-            data = self.load()
+            data = dict(json_to_change(self.path))     # never load's empty table for one that does not read: every other room's row would go
             if drop:
                 data.pop(room, None)
             else:
@@ -458,11 +458,10 @@ def kept_start(room_dir: Path, built: Path, sid: str, began: str = "", sizes: di
 @dataclass(frozen=True)
 class Side:
     """What came of a side question (RoomProcess.side, Room.aside): its answer, or why there is none, one of words.SIDE_WHYS'
-    keys, with Claude Code's own words for it (`said`), and the session it was asked in with who that session was made for."""
+    keys, with Claude Code's own words for it (`said`), and who the session it was asked in was made for."""
     answer: str = ""
     why: str = ""
     said: str = ""
-    session: str = ""
     audience: str = ""
 
 
@@ -621,7 +620,7 @@ class RoomProcess:
         """`/fast on` before the first line of a new process fast_reaches opens (on Fable 5.2 the launch setting does nothing
         until /fast runs): read to the end of its result and never recorded, so no reply, ledger row or card sees it. A refusal
         leaves the session at standard speed; `fast_said` keeps Claude Code's words for the room's line."""
-        t = self.read_turn(self.send(FAST_ON), FAST_WAIT, record=False)
+        t = self.read_turn(self.send(FAST_ON), FAST_WAIT)
         self.fast_said, self.fast_lost = t.text, t.result is None
 
     def _note(self, obj: dict[str, Any]) -> None:
@@ -713,8 +712,7 @@ class RoomProcess:
         except queue.Empty:
             return None
 
-    def read_turn(self, started: float, timeout: float = 600.0, record: bool = True,
-                  on_event: Callable[[Turn, dict[str, Any]], None] | None = None) -> Turn:
+    def read_turn(self, started: float, timeout: float = 600.0, on_event: Callable[[Turn, dict[str, Any]], None] | None = None) -> Turn:
         """Consume events until the turn's result, `timeout` seconds of silence, the 8-hour ceiling, or the process exiting.
         `on_event` sees every event after the turn has observed it (the progress card's feed). An exited turn keeps how its
         process ended (exit_said); one whose process ended while yerkd itself stops (`stopping`) is cut, never classed."""
@@ -748,8 +746,6 @@ class RoomProcess:
             turn.failure = self.failures.classify(turn.error_type, text, turn.flags)
         elif turn.outcome == "ok" and turn.fallback_model and self.failures:
             turn.failure = self.failures.event("model_refusal_fallback")   # the answer stands, marked
-        if record:
-            self.record(turn)
         return turn
 
     def spend(self, turn: Turn) -> float | None:
@@ -793,7 +789,7 @@ class RoomProcess:
         nothing of. It can be out for minutes, so it holds no lock while it waits. No answer: why, a key of words.SIDE_WHYS."""
         def none(why: str, said: str = "") -> Side:
             log.info("room %s: no answer to a side question (%s%s)", self.spec.room, why, f": {said[:200]}" if said else "")
-            return Side(why=why, said=said, session=self.session_id, audience=self.spec.audience)
+            return Side(why=why, said=said, audience=self.spec.audience)
         rid, wait, box = f"{SIDE}{uuid.uuid4().hex[:12]}", SIDE_WAIT if wait is None else wait, queue.Queue[dict[str, Any] | None]()
         request = {"subtype": "side_question", "question": hidden.out(question), **({"history": hidden.deep(history)} if history else {})}
         with self._sides_lock:
@@ -821,7 +817,7 @@ class RoomProcess:
         # a success marked `synthetic` is Claude Code's own line, never the model's answer
         if r.get("subtype") != "success" or (got or {}).get("synthetic") or not said:
             return none("refused", str(r.get("error") or said or "an empty answer"))
-        return Side(answer=said, session=self.session_id, audience=self.spec.audience)
+        return Side(answer=said, audience=self.spec.audience)
 
     def size(self) -> int | None:
         """The session's tokens as its next call would send them, by Claude Code's get_context_usage control request (no

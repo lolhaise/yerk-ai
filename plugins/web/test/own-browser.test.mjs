@@ -88,7 +88,7 @@ const OK_F2 = (url) => ({ rung: "F2", ok: true, status: 200, finalUrl: url, ctyp
 function keeperWith({ paused = 0 } = {}) {
   const dir = path.join(TMP, `keeper-${++n}`);
   fs.mkdirSync(path.join(dir, "sites"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "sites", "now.json"), JSON.stringify({ off: false, families: { wrenboard: { suffixes: ["wrenboard.example"], kept: true, paused_until: paused ? new Date(paused).toISOString() : null, yield_until: null, pace_s: 4 } } }));
+  fs.writeFileSync(path.join(dir, "sites", "now.json"), JSON.stringify({ off: false, families: { wrenboard: { suffixes: ["wrenboard.example"], kept: false, paused_until: paused ? new Date(paused).toISOString() : null, yield_until: null, pace_s: 4 } } }));
   const script = path.join(dir, "made-up-keeper.mjs");
   fs.writeFileSync(script, `import fs from "node:fs";\nfs.appendFileSync(${JSON.stringify(path.join(dir, "args.jsonl"))}, JSON.stringify(process.argv.slice(2)) + "\\n");\n`);
   return { dir, keeper: { ...keeperOf({ state: dir, room: "made-up-room" }, {}), command: [process.execPath, script], tail: [] } };

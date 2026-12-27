@@ -34,13 +34,6 @@ class Linked(OSError):
         super().__init__(errno.ELOOP, why)
 
 
-class Into(io.BufferedWriter):
-    """A new file open for writing, as discord's Attachment.save takes one; `write_bytes` writes as a path's does, so a
-    stand-in that saves to a path (the tests' own) writes here as well."""
-    def write_bytes(self, data: bytes) -> int:
-        return self.write(data)
-
-
 def plain(name: str) -> str:
     """One part of a path: never empty, ".", ".." or one holding a "/"."""
     if not name or name in (".", "..") or "/" in name or "\0" in name:
@@ -123,16 +116,16 @@ class Folder:
         except OSError:
             return False
 
-    def create(self, name: str, mode: int = 0o600) -> Into:
+    def create(self, name: str, mode: int = 0o600) -> io.BufferedWriter:
         """A new file at `name`, O_CREAT|O_EXCL|O_NOFOLLOW: Linked when a link is there, FileExistsError for anything else."""
         try:
             fd = os.open(plain(name), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode, dir_fd=self.fd)
         except FileExistsError:
             self.kind(name)
             raise
-        return Into(io.FileIO(fd, "wb"))
+        return io.BufferedWriter(io.FileIO(fd, "wb"))
 
-    def temp(self, name: str) -> tuple[str, Into]:
+    def temp(self, name: str) -> tuple[str, io.BufferedWriter]:
         """A new file of this writer's own beside `name` (.NAME.<pid>.<n>.tmp), made as `create` makes one."""
         global _COUNT
         _COUNT += 1

@@ -2,19 +2,22 @@
 answer, a transcripts run's folder made. Each is written with the package's own steps, so a test drives what the daemon does."""
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import os
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, AsyncIterator, Callable
 
 from yerk_ai import handoff, watch, words
 from yerk_ai.engine import RoomProcess, Turn
 
 
 def ask(rp: RoomProcess, text: str, timeout: float = 600.0) -> Turn:
-    """`text` sent to a room's process and its turn waited for."""
-    return rp.read_turn(rp.send(text), timeout)
+    """`text` sent to a room's process, its turn waited for and put in the ledger, as a room does."""
+    rp.record(turn := rp.read_turn(rp.send(text), timeout))
+    return turn
 
 
 class Driven(RoomProcess):
@@ -28,6 +31,43 @@ class Driven(RoomProcess):
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+
+def timed_from(monkeypatch: Any, up: Callable[["subprocess.Popen[Any]"], bool]) -> None:
+    """The time a program has (Popen.communicate's) runs from the moment `up` is so of it: its stand-in runs and has written what the test
+    reads once it is killed. Off the start, a stand-in slow to come up was killed first (`up` has a minute, for one that never does)."""
+    real = subprocess.Popen.communicate
+
+    def communicate(self: Any, *a: Any, **k: Any) -> Any:
+        end = time.monotonic() + 60
+        while not up(self) and time.monotonic() < end:
+            time.sleep(0.02)
+        return real(self, *a, **k)
+    monkeypatch.setattr(subprocess.Popen, "communicate", communicate)
+
+
+def awaited_from(monkeypatch: Any, up: Callable[[], bool]) -> None:
+    """timed_from for a wait on the loop: what `asyncio.timeout` gives runs from the moment `up` is so."""
+    real = asyncio.timeout
+
+    @contextlib.asynccontextmanager
+    async def timeout(wait: float) -> AsyncIterator[Any]:
+        async def clock(t: asyncio.Timeout) -> None:
+            while not up():
+                await asyncio.sleep(0.01)
+            t.reschedule(asyncio.get_running_loop().time() + wait)
+        async with real(60) as t:
+            runs = asyncio.ensure_future(clock(t))
+            try:
+                yield t
+            finally:
+                runs.cancel()
+    monkeypatch.setattr(asyncio, "timeout", timeout)
+
+
+def wrote(f: Path) -> str:
+    """What a stand-in wrote in `f`, "" while there is nothing."""
+    return f.read_text() if f.is_file() else ""
 
 
 def folder_for(root: Path, name: str) -> Path:

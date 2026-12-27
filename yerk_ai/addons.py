@@ -87,8 +87,8 @@ def size(folder: Path) -> int:
 
 def check(name: str, ab: dict[str, Any], folder: Path, known: dict[str, Any] | None) -> str:
     """Why `yerk add` refuses this entry, "" for nothing: a name that is not one plain word, a field missing, an install key no step reads, a settings
-    table that is none, is the core's own (owndocs.yerkd) or has a name or key that is not one plain word (each is written as it stands), a tool not its
-    own server's, a bad budget line, a version other than the registry's, a path outside it, words or tests not there, its code over its ceiling."""
+    table that is none or the core's own (owndocs.yerkd), a name or key of one or of its server that is not one plain word (each is written as it stands),
+    a tool not its own server's, a bad budget line, a version other than the registry's, a path outside it, words or tests not there, too much code."""
     ins = ab.get("install")
     if not NAME.fullmatch(name):
         return f"its name {name} is not one plain word: letters, digits, - and _ only"
@@ -106,8 +106,10 @@ def check(name: str, ab: dict[str, Any], folder: Path, known: dict[str, Any] | N
         return f"its settings name {bad[0]!r} is not one plain word: letters, digits, - and _ only"
     if bad := [t for t in ins.get("settings", {}) if t in owndocs.yerkd()]:      # the settings page's tables, whole names
         return f"its table [{bad[0]}] is the core's own: an add-on brings its own tables, never one the core reads"
-    if bad := [t for t in ins.get("allow", []) if not str(t).startswith(f"mcp__{name}__")]:
-        return f"allow {bad[0]} is not a tool of its own server (mcp__{name}__...)"
+    if bad := [k for k in ins.get("mcp", {}) if not NAME.fullmatch(k)]:
+        return f"its server's key {bad[0]!r} is not one plain word: letters, digits, - and _ only"
+    if bad := [t for t in ins.get("allow", []) if not re.fullmatch(rf"mcp__{name}__[A-Za-z0-9_*-]+", str(t))]:   # as Claude Code writes a tool, * for any
+        return f"allow {bad[0]!r} is not one tool of its own server: mcp__{name}__ and letters, digits, -, _ or *"
     if bad := [f"{k} = {t}" for k, t in ins.get("reads", {}).items() if t not in ins.get("allow", [])]:
         return f"reads {bad[0]}: not a tool on its own allow list"
     if bad := [k for k in ins.get("budgets", {}) if k.split(".")[0] not in TOTALS or k.rsplit(".", 1)[-1] in sum(TOTALS.values(), ())]:
@@ -231,8 +233,7 @@ def add(source: str, private: Path, state: Path, dry: bool = False, run: Run = s
         say(W.step(W.ADD_STEP, "fetch", False, src=src))
         rtext = (private / "rooms.toml").read_text()
         ytext = (private / "yerkd.toml").read_text() if (private / "yerkd.toml").is_file() else ""
-        server = {k: [fill(x, folder, private, state) for x in v] if isinstance(v, list) else fill(v, folder, private, state)
-                  for k, v in ins.get("mcp", {}).items()} if isinstance(ins, dict) else {}
+        server = fill(m, folder, private, state) if isinstance(m := ins.get("mcp", {}), dict) else {}
         server.update({"command": sys.executable} if server.get("command") == "python" else {})
         why = check(name, ab, scratch, reg.get(name)) or ("it is installed: yerk remove it first" if folder.exists() else "")
         why = why or next((f"yerkd.toml has [{t}]" for t in ins.get("settings", {}) if t in tomllib.loads(ytext)), "")
@@ -324,7 +325,11 @@ def tested(paths: list[str], folder: Path, private: Path, state: Path, walled: b
 
 
 def fill(v: Any, folder: Path, private: Path, state: Path) -> Any:
-    """{addon}, {private} and {state} in a server's args as this install has them; {room} stays for each room's own."""
+    """{addon}, {private} and {state} anywhere in a server's table as this install has them; {room} stays for each room's own."""
+    if isinstance(v, dict):
+        return {k: fill(x, folder, private, state) for k, x in v.items()}
+    if isinstance(v, list):
+        return [fill(x, folder, private, state) for x in v]
     return v.replace("{addon}", str(folder)).replace("{private}", str(private.resolve())).replace("{state}", str(state)) \
         if isinstance(v, str) else v
 

@@ -1012,11 +1012,13 @@ def test_what_a_turn_left_outlives_a_restart_waiting_or_cut_and_starts_ahead_of_
     asyncio.run(third.workers.reattach())
     assert room.busy or len(third.sent) > began               # started there, and on a slow machine over by now: no loop runs to start it later
     until(lambda: len(third.sent) > began)
-    assert GOES_ON in third.sent[began] and "your reply to this was cut by a restart" in third.sent[began] and room.rp.session_id == live
+    assert GOES_ON in third.sent[began] and "your reply to this was cut by a restart" in third.sent[began]
     paced(9)
     pumping(third, lambda: state(third, "relay-aaaa01") == "answered")
     wait_idle(room)
     assert rest(third) == ["answered"] and [t[0].partition("-")[0] for t in turns(third, "ok")][-2:] == ["go", "relay"]
+    ran = [r["session_id"] for r in third.ledger.rows(20) if (r["inbound"] or "").startswith("go-") and r["outcome"] == "ok"]
+    assert ran == [live]                                      # by its row: the room's session is a copy's once the report behind it is next
 
 
 def aged(y, *mids):

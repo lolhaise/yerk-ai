@@ -27,7 +27,7 @@ from . import hidden, memory, nolink, pictures, transcribe, watch, words
 from .accounts import Account, Cooldowns, pick
 from .card import Card
 from .cgroups import Groups
-from .config import OWNER_AUDIENCE, STARTS, audience, change_override, fast_on, flag, kept_json, override, owner_alone, pinned, room_id, write_private
+from .config import OWNER_AUDIENCE, STARTS, audience, change_override, fast_on, flag, json_to_change, kept_json, override, owner_alone, pinned, room_id, write_private
 from .context import MOVE_KEPT_DAYS, PACK, PACK_KEPT, carried, kept_pack, moved, packless
 from .hooks import record
 from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Side, Turn, answers, fast_reaches, made_for
@@ -535,7 +535,7 @@ class Room:
         started, t, why = time.time(), None, ""
         try:
             rp.start(fork=True)
-            t = rp.read_turn(rp.send(self.compact_line), self.turn_timeout, record=False)
+            t = rp.read_turn(rp.send(self.compact_line), self.turn_timeout)
             if t.compacted is not None:           # asked here, the copy idle and the room free; _take holds the lock
                 t.context = rp.size() or t.context
         except Exception as e:
@@ -579,8 +579,8 @@ class Room:
         the next message needs another launch: on today's start (_today), or with fast mode. The rest is _took's, unlocked."""
         origin, path, owed = str(rp.fork_of or ""), self.state / "rooms" / self.name / "copy-tail", ""
         sid = Path(origin).stem if origin.endswith(".jsonl") else origin      # the session it copied, by its transcript after a hop
-        with contextlib.suppress(OSError, ValueError, AttributeError):
-            owed = str(held.get("text") or "") if (held := json.loads(path.read_text())).get("session_id") == sid else ""
+        if (held := json_to_change(path)).get("session_id") == sid:       # written over below
+            owed = str(held.get("text") or "")
         lessons = self._today(rp, sid, owed)
         rp.evidence = self.evidence
         rp.adopt()
@@ -2048,7 +2048,7 @@ class Room:
             assert self.rp
             if self.stopped:                      # /stop came between two runs: this one ends as it starts
                 self.rp.end_now()
-            turn = self.rp.read_turn(started, self.turn_timeout, record=False, on_event=self._on_event)
+            turn = self.rp.read_turn(started, self.turn_timeout, on_event=self._on_event)
             self._fast_said(self.rp, turn.fast_note)
             if turn.context:                      # the session's size now: the idle compaction's to read
                 self.context, self.grown = turn.context, True
@@ -2171,7 +2171,7 @@ class Room:
     def _slash_compact(self) -> Turn:
         """/compact, both paths' one call: no text comes back, so a row that compacted says so, never a failed turn."""
         assert self.rp
-        t = self.rp.read_turn(self.rp.send(self.compact_line), self.turn_timeout, record=False)
+        t = self.rp.read_turn(self.rp.send(self.compact_line), self.turn_timeout)
         t.outcome = "compacted" if t.compacted is not None and t.outcome in ("ok", "empty") else t.outcome
         if t.outcome == "compacted":              # the whole prompt from here, the row's and _compact_held's
             t.context = self.rp.size() or t.context

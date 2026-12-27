@@ -22,7 +22,7 @@ from . import addons, backup, cgroups, deploy, docs, emails, files, gates, hooks
 from . import shape as rule_shape                      # the check named "rule shape"; "layout" is the private folder's
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
-from .config import REPO, ROOM_KEYS, OverrideUnread, budgets, filled, flag, kept_json, load_toml, override_kept, room_defaults, room_id, rooms, uncapped, write_private
+from .config import REPO, ROOM_KEYS, OverrideUnread, budgets, filled, flag, json_to_change, kept_json, load_toml, override_kept, room_defaults, room_id, rooms, uncapped, write_private
 from .context import NONE, TOPICAL, attachments_dir, carries, chars, layer_dir, moved as way_back, owed_each, session_start
 from .engine import SessionTable
 from .ledger import Ledger
@@ -312,8 +312,8 @@ def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | Non
                     path, units or jobs.Systemd(), jobs.load(path, now)[1])))]
     try:
         with closing(sqlite3.connect((state / "ledger.sqlite").resolve().as_uri() + "?mode=rw", uri=True)) as db:   # never made
-            runs = db.execute("SELECT job, room, fired, result, delivery, lead(fired) OVER next, lead(result) OVER next, lead(delivery) OVER next FROM job_runs "
-                              "WHERE fired >= ? OR delivery IN (?, ?) WINDOW next AS (PARTITION BY job ORDER BY fired, id) ORDER BY fired",
+            runs = db.execute("SELECT job, room, fired, result, delivery, lead(fired) OVER next, lead(result) OVER next, lead(delivery) OVER next, coalesce(ended, fired) "
+                              "FROM job_runs WHERE fired >= ? OR delivery IN (?, ?) WINDOW next AS (PARTITION BY job ORDER BY fired, id) ORDER BY fired",
                               (now - DAY, jobs.HELD, jobs.WAITING)).fetchall()       # a SELECT alone: its -wal and -shm go as it closes
             read = lambda job, limit, before=2**63 - 1: [dict(zip(("id", "kind", "ended", "result"), x)) for x in db.execute(  # noqa: E731
                 "SELECT id, kind, ended, result FROM job_runs WHERE job = ? AND id < ? ORDER BY id DESC LIMIT ?", (job, before, limit))]
@@ -321,17 +321,17 @@ def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | Non
     except sqlite3.Error as e:
         return out + [f"{ORANGE} jobs: the ledger cannot be read ({e}); no run was reviewed"]
     bad, held, waits = dict[str, list[float]](), dict[str, list[float]](), dict[str, list[float]]()
-    for job, room, fired, result, delivery, then, how, went in runs:       # a stop is a person's: neither did not start nor cut; then: its next run's
+    for job, room, fired, result, delivery, then, how, went, ready in runs:       # a stop is a person's: neither did not start nor cut; then: its next run's
         over = then is not None and then <= fired + 3600 and how in jobs.WELL and not str(went).startswith("undelivered")
         if delivery == jobs.WAITING:
-            waits.setdefault(room, []).append(fired)
+            waits.setdefault(room, []).append(ready)      # a finding is there to hear from its run's end, a note from its time
         elif fired >= now - DAY and (result in ("did not start", "cut") and not over or str(delivery).startswith("undelivered")):
             bad.setdefault(job, []).append(fired)
         if delivery == jobs.HELD and fired < now - DAY:
             held.setdefault(job, []).append(fired)
     out += [f"{ORANGE} job {n}: {len(t)} of its runs in the last day did not start, were cut or are not delivered, the last at "
             f"{words.clock(t[-1], now)}; `yerk status --full` and the runs' folders say why" for n, t in bad.items()] + failing
-    out += [f"{ORANGE} " + words.ROOM_WAITS.format(room=n, n=len(t), since=words.clock(t[0], now)) for n, t in waits.items() if t[0] <= now - 3600]
+    out += [f"{ORANGE} " + words.ROOM_WAITS.format(room=n, n=len(t), since=words.clock(min(t), now)) for n, t in waits.items() if min(t) <= now - 3600]
     return out + [f"{ORANGE} watch {n}: {len(t)} of its findings held more than a day, the oldest from {words.clock(t[0], now)}; "
                   "a daemon start tells them" for n, t in held.items()]
 
@@ -760,7 +760,7 @@ def load(state: Path) -> dict[str, Any]:
 
 def save(state: Path, now: float, repaired: list[str], full: dict[str, Any] | None = None) -> None:
     """doctor.json: the last full run (time, findings, sizes), and the repairs of the last day, from any run."""
-    d = {**load(state), **(full or {})}
+    d = {**json_to_change(state / LAST), **(full or {})}
     d.setdefault("since", now)                              # when this install's doctor.json was first written (line)
     d["repaired"] = [r for r in d.get("repaired", []) if now - r["at"] <= DAY] + [{"at": now, "line": x} for x in repaired]
     write_private(state / LAST, json.dumps(d))
@@ -772,7 +772,7 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
     nothing changed when `dry`, else kept."""
     now = time.time() if now is None else now
     conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
-    m, found, last = memory.settings(private, state, dict(conf.get("memory", {}))), list[str](), load(state)
+    m, found, last = memory.settings(private, state, dict(conf.get("memory", {}))), list[str](), json_to_change(state / LAST)
     names, ledger = [r.name for r in (state / "rooms").glob("*")], Ledger(state / "ledger.sqlite")
     try:
         busy = flight(state, ledger, names)

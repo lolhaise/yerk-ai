@@ -44,7 +44,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import cuts, jobrun, usage, words
 from .accounts import Account
-from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, kept_json, toml_value, write_private
+from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, kept_json, set_aside, toml_value, write_private
 from .config import rooms as read_rooms
 from .engine import answers
 from .jobrun import cleared, run_script
@@ -888,11 +888,14 @@ def stamped(state: Path, name: str, room: str, gen: str | None = None) -> str:
 
 
 def take(state: Path, name: str, job: Job, gen: str = "") -> str:
-    """A new taking of job `name`: a generation no earlier taking of the name had, with the fingerprint of the job it is taken
-    for, kept in the job's own folder of the state folder. Written by every road that puts a job in the file or finds other
-    content there. A run keeps the one it was made of (generation_of). `gen`: that taking kept, its fingerprint given."""
+    """A new taking of job `name`: a generation no earlier taking of the name had, with the fingerprint of the job it is taken for, kept in its own
+    folder of the state folder, by every road that puts a job in the file or finds other content there. A run keeps the one it was made of
+    (generation_of). `gen`: that taking kept, its fingerprint given. One there that does not read is set aside, and the job is stamped the owner's."""
     (d := state / "jobs" / name).mkdir(parents=True, exist_ok=True)
+    lost = not gen and (d / TAKEN).is_file() and not taken(state, name) and set_aside(d / TAKEN)
     write_private(d / TAKEN, json.dumps({"generation": (made := gen or secrets.token_hex(8)), "job": fingerprint(job)}))
+    if lost:                                    # whom it was set for is not known: the owner alone, never whom its room answers today (stamp_all)
+        stamp(state, name, job.room, OWNER_AUDIENCE, made)
     return made
 
 

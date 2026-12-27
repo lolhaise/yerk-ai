@@ -66,7 +66,7 @@ def hello(a: argparse.Namespace) -> dict[str, Any]:
     spec = RoomSpec(room="probe-hello", model=env.model, cwd=scratch(env, "hello"))
     with contextlib.closing(env.room(spec, from_dir(a.config_dir), "hello.jsonl")) as rp:
         sid = rp.start(fresh=True)
-        turn = rp.read_turn(rp.send(HELLO), timeout=180)
+        rp.record(turn := rp.read_turn(rp.send(HELLO), timeout=180))
     return {"ok": turn.outcome == "ok", "session_id": sid, **summary(turn), "ledger_row": env.ledger.rows(1)[0]}
 
 
@@ -119,7 +119,7 @@ def fold(a: argparse.Namespace) -> dict[str, Any]:
                 rp.send(FOLD_2)
             first = rp.read_turn(t1, timeout=240)
             # a trailing turn, if Claude Code runs one, starts by itself: wait for it
-            second = rp.read_turn(first.ended or time.time(), timeout=a.trailing_wait, record=False)
+            second = rp.read_turn(first.ended or time.time(), timeout=a.trailing_wait)
             if second.result:
                 rp.record(second)
         tl = timeline(env.logs / name)

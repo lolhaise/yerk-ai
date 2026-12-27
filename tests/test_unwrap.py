@@ -13,10 +13,15 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai.unwrap import delete_targets, inside, unwrap
+from yerk_ai.unwrap import delete_targets, inside, read
 
 TOOL = "yerk-banned-tool"
 RUN = [[TOOL, "--flag"]]
+
+
+def unwrap(command: str, **how: int) -> list[list[str]] | None:
+    """The commands the text would run, as the delete rules read them."""
+    return None if (got := read(command, **how)) is None else got.argvs()
 
 
 def nest(levels: int) -> str:
