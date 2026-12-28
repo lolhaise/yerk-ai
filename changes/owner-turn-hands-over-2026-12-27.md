@@ -11,4 +11,6 @@
 - A turn that somebody else's message began is never asked, also when yours joined it.
 - After a restart, what it cut of Yerk AI's own goes on first, at once. Where a long turn of yours has run since and was asked to end, that waits for the
   small session like the rest, told what was cut all the same. What an earlier long turn had left goes on in one turn with what yours left.
-- **Upgrading:** nothing to do: with the key unset, every room runs as it did.
+- What a restart cut is told how long ago that was as its turn starts. That was counted as it came back in line, so what waited there for hours was told
+  a time hours too short. This holds in every room.
+- **Upgrading:** nothing to do: with the key unset, every room runs as it did but for that count.

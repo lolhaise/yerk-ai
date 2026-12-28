@@ -15,6 +15,7 @@ from typing import Any
 from . import deletes, emails, hidden, texts, words
 from .config import kept_json
 from .ledger import Ledger
+from .room import Inbound
 
 log = logging.getLogger("yerk.cuts")
 FIRST, WIDE = 8, 120                                  # a text part is named by its first words; no name or call past these columns
@@ -104,3 +105,11 @@ def of(ledger: Ledger, room: str, turn: str, plain: str, sent: list[dict[str, An
         log.exception("room %s: what the cut turn %s did could not be read", room, turn)
         return ()
     return ((was["session"], "\n" + hidden.out(told), plain),)
+
+
+def again(ledger: Ledger, room: str, m: Inbound) -> None:
+    """The line on `m`'s cut reply, in its text and on it, as its turn starts: how long ago the restart was is counted then, however long the turn
+    has waited in line since that line was made."""
+    turn = str((ledger.inbound_get(m.id) or {}).get("cut_turn") or "") if m.cut else ""
+    if turn and (now := of(ledger, room, turn, m.cut[0][2], ledger.files_sent_for([m.id]))):
+        m.text, m.cut = m.text.replace(m.cut[0][1], now[0][1]), now

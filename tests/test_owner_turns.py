@@ -8,6 +8,8 @@ are made up."""
 import asyncio
 import json
 import logging
+import re
+import time
 
 import pytest
 from test_go_on_together import ON, several
@@ -433,6 +435,24 @@ def test_it_still_waits_after_another_restart_and_a_copy_taken_before_one_is_tol
     wait_idle(room)
     assert turns(last)[-1][0].startswith(f"{LEFT},go-on-") and turns(last)[-1][2] == SMALL and compactions(tmp_path) == 1
     assert "this goes on from 2 long turns here" in told(last, ON) and told(last, ON).endswith(cut_line(parts=words.CUT_SAID.format(said="Half of it is done.")))
+
+
+def test_how_long_ago_a_restart_was_is_counted_as_the_turn_it_cut_starts(his, tmp_path, paced, gate, monkeypatch):  # noqa: F811
+    """On Sunday that row was put back in line 4,043 s after the restart that cut it, was told so, and started 21,889 s after it."""
+    cut_with_theirs(his, tmp_path, monkeypatch)
+    ago = lambda n: his.ledger.db.execute("UPDATE gates SET t = ? WHERE gate = 'stop'", (time.time() - n,))  # noqa: E731
+    ago(4043)
+    again, room = restarted(his, tmp_path, Talk())
+    room.idle_reason = lambda *a, **k: "a turn runs"
+    asyncio.run(again.workers.reattach())
+    line, = again.workers.waiting[ROOM]
+    assert re.search(r"cut by a restart (\d+) s ago", line.cut[0][1])[1] in ("4043", "4044")
+    ago(21889)
+    del room.idle_reason
+    look(again)
+    until(lambda: state(again, LEFT) == "answered")
+    said = [x for x in again.sent if x.startswith(words.GO_ON)][-1]
+    assert re.findall(r"cut by a restart (\d+) s ago", said) in (["21889"], ["21890"])
 
 
 # the setting

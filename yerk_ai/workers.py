@@ -2837,6 +2837,8 @@ class Workers:
         if at is None and self.copying(turn, room):
             return
         q[:] = [m for m in q if not any(m is x for x in turn)]
+        for m in turn:
+            cuts.again(self.ledger, name, m)             # what a restart cut is told how long ago that was, counted now
         if goes(turn[0]):
             goes_on(turn, [self.came(m) for m in turn])
         elif len(turn) > 1:
