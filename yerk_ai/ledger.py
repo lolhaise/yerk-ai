@@ -456,6 +456,13 @@ class Ledger:
                         "LIMIT 1", (turn,))
         return {"at": float(r["t"]), "session": str(r["session_id"] or ""), "began": float(str(r["detail"]).split()[-1])} if r else {}
 
+    def owner_left(self, room: str, channel: str, since: float) -> bool:
+        """Whether a turn a message of the owner's began in `room` was asked to hand over and left something since `since`: a row of `channel`, whose id is
+        that and the key of the turn that left it (room.go_on), and the sender of the first message of that turn."""
+        left = self._select("SELECT t.inbound FROM inbound i JOIN turns t ON t.turn_key = substr(i.message_id, ?) WHERE i.room = ? AND i.received > ? "
+                            "AND i.channel = ?", (len(channel) + 2, room, since, channel))
+        return any((self.inbound_get(str(r["inbound"] or "").split(",")[0]) or {}).get("sender") == "owner" for r in left)
+
     def did(self, room: str, turn: str, began: float, until: float) -> dict[str, list[dict[str, Any]]]:
         """What is on record of one turn of `room`, for the line its session is told once a restart cut it: the `parts` it put in the
         room, by its key; the `gates` rows under its key; the `holds` its calls were held under; the approved calls it let through

@@ -9,4 +9,6 @@
 - A short ask is never cut short: each message of yours has a tenth of the session's window worked on before anything is asked, wherever the turn started
   and after a restart too. Only near the size where a turn's end would hold the room is it asked a little sooner.
 - A turn that somebody else's message began is never asked, also when yours joined it.
+- After a restart, what it cut of Yerk AI's own goes on first, at once. Where a long turn of yours has run since and was asked to end, that waits for the
+  small session like the rest, told what was cut all the same. What an earlier long turn had left goes on in one turn with what yours left.
 - **Upgrading:** nothing to do: with the key unset, every room runs as it did.

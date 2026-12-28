@@ -6,15 +6,18 @@ itself, as that of a turn of Yerk AI's own does. Each message of the owner's has
 never cut short, and nobody else's turn is asked. Played on the busy room of tests/test_long_turns.py, on those turns' real sizes; the texts
 are made up."""
 import asyncio
+import json
 import logging
 
 import pytest
-from test_go_on_together import ON
+from test_go_on_together import ON, several
 from test_long_turns import (  # noqa: F401
     HANDS_OVER, ROOM, SMALL, Talk, compactions, cut, gate, held, lines, long, look, own, paced, pumping, rest, restarted, room_in, say, size_of, state, turns, until, wait_idle, written, y)
+from test_restart_at_once import cut_line, part_sent
+from test_restart_leftovers import cut_said
 
-from yerk_ai import words
-from yerk_ai.config import REPO, ROOM_WORDS, load_toml
+from yerk_ai import cuts, words
+from yerk_ai.config import OWNER_AUDIENCE, REPO, ROOM_WORDS, load_toml
 from yerk_ai.ledger import COMPACTED_IN_TURN
 from yerk_ai.room import Inbound, Room
 
@@ -291,6 +294,145 @@ def test_the_reply_to_what_their_turn_left_is_never_cut_short_after_a_restart_ei
     room.idle_reason = lambda *a, **k: "a turn runs"              # the line alone is looked at
     asyncio.run(again.workers.reattach())
     assert [(m.cap, m.late) for m in again.workers.waiting[ROOM]] == [(0, False)] and again.workers.conf.relay_reply == 1500
+
+
+# a turn a restart cut, and one of the owner's since
+LEFT = "go-on-00000000aaaa"      # what an earlier long turn left
+THEIRS = job(150000, 52521, 1, 317500, 40000)        # Sunday's, from 447,478: left to run it passes Claude Code's own line
+
+
+def cut_with_theirs(his, tmp_path, monkeypatch, mid=LEFT):
+    """The turn of `mid`, Yerk AI's own, has said one thing in the room and is at 447,478 with a message of the owner's folded in as a restart cuts it."""
+    room, two_steps = room_in(his), [[[1, 447478 - SMALL], [2, 1]], 0]
+    say(his, room, "1", f"CONTEXT:{SMALL} hello")
+    wait_idle(room)
+    if mid == LEFT:                                               # its session holds what that turn left
+        (tmp_path / "sizes" / f"{room.rp.session_id}.left").write_text(json.dumps(two_steps))
+        his.ledger.inbound_add(LEFT, ROOM, "go-on", "yerk", 9, audience=OWNER_AUDIENCE)
+        asyncio.run(his.workers.go_on_left(late=False))
+    else:
+        own(his, mid, job(447478 - SMALL, 1))
+    until(lambda: size_of(tmp_path, room) == 447478 and room.card.rows)
+    assert say(his, room, "2", THEIRS) == "folded"
+    part_sent(his.ledger, f"{room.turn_key}-s1", "Half of it is done.")
+    assert room.shutdown()
+    wait_idle(room)
+    assert (key := his.ledger.inbound_get(mid)["cut_turn"]) and his.ledger.inbound_get("2")["cut_turn"] == key
+    monkeypatch.delenv("FAKE_CLAUDE_GROW_GATE")
+
+
+def next_yerkd(his, tmp_path, chan, theirs=THEIRS):
+    """The next start: the message of theirs the restart cut comes back as a turn of its own, as the channel hands it over, then the line does."""
+    again, room = restarted(his, tmp_path, chan)
+    if (row := again.ledger.inbound_get("2"))["state"] == "running":
+        was = cuts.of(again.ledger, ROOM, row["cut_turn"], "", [])
+        room.submit(Inbound("2", "owner", theirs + was[0][1], cut=was))
+    asyncio.run(again.workers.reattach())
+    return again, room
+
+
+def told(y, start):  # noqa: F811
+    """The last line of the room's that opens with `start`, after a tail ahead of it, the seconds in its cut line at none."""
+    return cut_said([m for x in y.sent if (m := x.split("\n\n")[-1]).startswith(start)][-1])
+
+
+def test_what_a_restart_cut_waits_for_the_copy_after_a_long_turn_of_theirs_and_goes_on_with_what_that_one_left(
+        his, tmp_path, paced, gate, monkeypatch, caplog):  # noqa: F811
+    """(a) Sunday's, on its sizes. What a long turn left was cut at 447,478 with a message of theirs folded in. That message came back as a turn of its own,
+    ran six hours, was compacted inside three times and ended at 945,999, the room held; ten rows of Yerk AI's own waited, and the cut one would have
+    started then, at once, on the big session. Here theirs is asked at 650,000; one copy; the cut one and what theirs left in one turn on it, told
+    what was cut and what of it is done; then the rows that waited."""
+    cut_with_theirs(his, tmp_path, monkeypatch)
+    with caplog.at_level(logging.INFO):
+        again, room = next_yerkd(his, tmp_path, chan := Talk())
+        for mid, n in (("relay-aaaa01", 500), ("watch-1", 30), ("note-2", 20)):
+            own(again, mid, f"TELL:{n} {mid}")
+        until(lambda: state(again, "2") == "answered")
+        wait_idle(room)
+        assert chan.replies == ["did 1 2 3, left 4 5"] and of(again, "2")["note"] == asked_at(650000)
+        mine = f"go-on-{of(again, '2')['turn_key']}"
+        look(again)
+        assert not room.busy and room.fork is not None and [m.id for m in again.workers.waiting[ROOM]] == [mine, LEFT, "relay-aaaa01", "watch-1", "note-2"]
+        gate.set()
+        pumping(again, lambda: state(again, "note-2") == "answered")
+        wait_idle(room)
+    assert turns(again)[-6:] == [(f"2,handover-{mine[6:]}", "ok", 650000), (None, "compacted", SMALL), (f"{LEFT},{mine}", "ok", SMALL + 357500),
+                                 ("relay-aaaa01", "ok", SMALL + 358000), ("watch-1", "ok", SMALL + 358030), ("note-2", "ok", SMALL + 358050)]
+    ends = [again.ledger.inbound_get(m)["received"] for m in (LEFT, mine)]
+    assert told(again, ON) == f"{several(ends)}\n{cut_line(parts=words.CUT_SAID.format(said='Half of it is done.'))}"
+    assert chan.replies[1:] == ["did 4 5", "did", "did", "did"] and compactions(tmp_path) == 1 and not held(caplog)
+    assert [x for x in again.sent if x.startswith(BOTH)] == [ASKED] and not [r for r in again.ledger.rows(20) if COMPACTED_IN_TURN in str(r["note"])]
+
+
+def test_a_reminder_a_restart_cut_keeps_its_place_behind_what_their_turn_left_and_the_copy_is_told_what_was_cut(his, tmp_path, paced, gate, monkeypatch):  # noqa: F811
+    cut_with_theirs(his, tmp_path, monkeypatch, "note-1")
+    again, room = next_yerkd(his, tmp_path, chan := Talk())
+    until(lambda: state(again, "2") == "answered")
+    own(again, "relay-aaaa01", "TELL:500 a report")
+    was = cuts.of(again.ledger, ROOM, again.ledger.inbound_get("note-1")["cut_turn"], "", [])
+    own(again, "note-1", "TELL:20 on with it" + was[0][1], cut=was)          # as the jobs put it back in line
+    wait_idle(room)
+    look(again)
+    assert not room.busy and room.fork is not None and [m.id for m in again.workers.waiting[ROOM]][1:] == ["relay-aaaa01", "note-1"]
+    gate.set()
+    pumping(again, lambda: state(again, "note-1") == "answered")
+    wait_idle(room)
+    assert [t[0].partition("-")[0] for t in turns(again, "ok")][-3:] == ["go", "relay", "note"] and compactions(tmp_path) == 1
+    assert told(again, "TELL:20 on with it") == f"TELL:20 on with it\n{cut_line(parts=words.CUT_SAID.format(said='Half of it is done.'))}"
+
+
+@pytest.mark.parametrize("how", ["a short one of theirs ran since", "none did"])
+def test_what_a_restart_cut_is_taken_up_at_once_as_before_where_no_turn_of_theirs_was_asked_since(his, tmp_path, paced, gate, monkeypatch, how):  # noqa: F811
+    """It is still what the session was in the middle of: at once, on its own whole session, however big that is."""
+    cut_with_theirs(his, tmp_path, monkeypatch)
+    if how == "none did":
+        his.ledger.inbound_set("2", state="answered")
+    again, room = next_yerkd(his, tmp_path, Talk(), theirs="TELL:100000 is it done?")
+    own(again, "note-2", "TELL:20 and this")
+    pumping(again, lambda: state(again, LEFT) == "answered")
+    wait_idle(room)
+    assert [t[0] for t in turns(again, "ok")[1:]] == ["2"] * (how != "none did") + [LEFT] and compactions(tmp_path) == 0
+    assert told(again, words.GO_ON).startswith(f"{words.GO_ON}\n[your reply to this was cut by a restart ") and state(again, "note-2") == "received"
+
+
+def test_what_a_crash_cut_waits_too_and_with_no_copy_to_be_had_goes_on_a_tenth_of_the_window_before_it_is_asked(his, tmp_path, paced, monkeypatch):  # noqa: F811
+    """A crash writes no time: it was before this yerkd began. Every copy fails here, so the one turn starts at 650,000 on the big session: as one that
+    was never begun, and not one asked at its first step."""
+    cut_with_theirs(his, tmp_path, monkeypatch)
+    his.ledger.inbound_set(LEFT, cut_turn=None, attempts=1)
+    monkeypatch.setenv("FAKE_CLAUDE_COMPACT_FAIL", "1")
+    again, room = next_yerkd(his, tmp_path, chan := Talk(), theirs=job(202522, 90000, 10000, 2000))
+    until(lambda: state(again, "2") == "answered")
+    wait_idle(room)
+    room.reap_idle(force=True)
+    monkeypatch.setenv("FAKE_CLAUDE_TOOL_AT", "750000")           # the next process's first step past the level waits for no line
+    pumping(again, lambda: state(again, LEFT) == "answered")
+    wait_idle(room)
+    mine = f"go-on-{of(again, '2')['turn_key']}"
+    assert [(r["inbound"].rpartition(",")[0], r["note"]) for r in again.ledger.rows(20) if "asked to hand over" in str(r["note"])] == [
+        (f"{LEFT},{mine}", asked_at(750000)), ("2", asked_at(650000))]
+    assert chan.replies == ["did 1, left 2 3 4", "did 2 3, left 4"] and again.ledger.inbound_get(LEFT)["attempts"] == 2
+
+
+def test_it_still_waits_after_another_restart_and_a_copy_taken_before_one_is_told_what_was_cut_too(his, tmp_path, paced, gate, monkeypatch):  # noqa: F811
+    """Nothing of this is kept in yerkd alone: whether a turn of theirs ran since is read off the ledger, what a copy came from off the room's row."""
+    cut_with_theirs(his, tmp_path, monkeypatch)
+    again, room = next_yerkd(his, tmp_path, Talk())
+    until(lambda: state(again, "2") == "answered")
+    wait_idle(room)
+    room.shutdown()
+    third, room = next_yerkd(again, tmp_path, Talk())
+    look(third)
+    until(lambda: room.fork is not None and not room.busy)
+    assert state(third, LEFT) == "received" and room.context == 650000
+    gate.set()
+    until(lambda: room.context == SMALL and room.fork is None)
+    room.shutdown()                                               # the copy is the room's session, and nothing has started on it
+    last, room = next_yerkd(third, tmp_path, Talk())
+    pumping(last, lambda: state(last, LEFT) == "answered")
+    wait_idle(room)
+    assert turns(last)[-1][0].startswith(f"{LEFT},go-on-") and turns(last)[-1][2] == SMALL and compactions(tmp_path) == 1
+    assert "this goes on from 2 long turns here" in told(last, ON) and told(last, ON).endswith(cut_line(parts=words.CUT_SAID.format(said="Half of it is done.")))
 
 
 # the setting

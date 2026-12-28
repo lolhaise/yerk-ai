@@ -67,6 +67,8 @@ class Inbound:
                                           # line in `text` that tells it so, and the line any other session is given there (_write)
     into: str = ""                        # the session it was last written into: the one a stop cuts it in (shutdown)
     late: bool = False                    # what a turn that itself went on left (go_on): behind all that waited when it came
+    passed: bool = False                  # a restart cut its turn, and a long turn of the owner's ran since, asked to hand over: it waits as one
+                                          # never begun does (Workers.passed_by)
     due: float = 0.0                      # when a reminder or a watch's finding was due, 0 for anything else and for `held`'s line told
                                           # in its place: what may go in one turn with others that wait (Workers.together)
     along: tuple[Inbound, ...] = ()       # ... those that go in this one's: a batch written as one line (_write), so Claude Code runs one
@@ -79,6 +81,7 @@ class Inbound:
 
 
 HARNESS = "yerk"                          # the sender of Yerk AI's own messages (a worker's relay)
+COPIES = 20                               # the sessions a compacted copy came from, one after another, its row names (Room._came_from)
 SIDE_KEPT, SIDE_FOR = 5, 3600.0           # the earlier side questions a new one is asked with (Room.aside), and the seconds each is kept
 SIDE_START = 30.0                         # seconds one waits for a room between two of its processes (a turn starting its own)
 SEVERAL = "several"                       # Inbound.by of a hold merged from several people: no one person's
@@ -249,10 +252,11 @@ def goes(m: Inbound) -> bool:
 
 
 def begun(ledger: Ledger, m: Inbound) -> bool:
-    """A turn taken up again: one a restart cut, planned (its row's `cut_turn`) or not (its attempts). Read before its message is written
-    again, which clears the first. The row says it for every kind; a note a crash cut comes back with nothing on the message itself."""
+    """A turn taken up again: one a restart cut, planned (its row's `cut_turn`) or not (its attempts), the session in the middle of it (not `passed`).
+    Read before its message is written again, which clears the first. The row says it for every kind; a note a crash cut comes back with
+    nothing on the message itself."""
     row = ledger.inbound_get(m.id) or {}
-    return bool(m.attempt or m.cut or row.get("attempts") or row.get("cut_turn"))
+    return not m.passed and bool(m.attempt or m.cut or row.get("attempts") or row.get("cut_turn"))
 
 
 def asks(m: Inbound) -> bool:
@@ -587,6 +591,9 @@ class Room:
         lessons = self._today(rp, sid, owed)
         rp.evidence = self.evidence
         rp.adopt()
+        if self.handover_owner:                   # what a restart cut in one of them is told to this one (_write)
+            with contextlib.suppress(OSError):
+                rp.sessions.update(self.name, copied={"id": rp.session_id, "from": [sid, *self._came_from(sid)][:COPIES]})
         old, self.rp, self.ready = self.rp, rp, None
         before, self.context, self.grown, self.last_active = self.context, t.context or self.context, False, time.time()
         tail, turns = "\n\n".join(x for x in (owed, self._tail()) if x), self.overtook
@@ -604,6 +611,11 @@ class Room:
             self.rp = None                        # can fail stands between this and the close (_took), and _start waits for it:
             self.exited.clear()                   # the copy holds its session's lock
         return rp, t, started, old, before, turns, len(tail), end, lessons
+
+    def _came_from(self, sid: str) -> list[str]:
+        """The sessions `sid` is a compacted copy of, the newest first, as the room's row keeps them: [] for one that began as a session of its own."""
+        kept = (SessionTable(self.state / "sessions.json").get(self.name) or {}).get("copied") or {}
+        return [str(x) for x in kept.get("from") or []] if kept.get("id") == sid else []
 
     def _today(self, rp: RoomProcess, sid: str, tail: str) -> int | None:
         """Under the lock, as a compacted copy of session `sid` is taken: whether it goes on, on the start built that day, and how many
@@ -1558,10 +1570,11 @@ class Room:
             if f.get("ok") and (kind.startswith("image/") or transcribe.is_audio(name, kind) or watch.is_video(name, kind)):
                 self.to_open[str(f["path"])] = name
         msg.into = into = str(getattr(self.rp, "session_id", ""))
-        if others := [c for c in msg.cut if c[0] != into]:    # not the session a restart cut (a fresh one, for a new audience or
+        kin = [into, *(self._came_from(into) if msg.passed else [])]     # one that waited for a copy: the copy holds that session in short
+        if others := [c for c in msg.cut if c[0] not in kin]:  # not the session a restart cut (a fresh one, for a new audience or
             for c in others:                                  # since the old one could not be resumed): what that one did is never
                 msg.text = msg.text.replace(c[1], c[2], 1)    # told to it
-            msg.cut = tuple(c for c in msg.cut if c[0] == into)
+            msg.cut = tuple(c for c in msg.cut if c[0] in kin)
         text = hidden.out(f"{recap}\n\n{msg.text}" if recap else msg.text)   # stored for the hook's match as written
         if recap or others:
             self.seen[text.strip()] = msg
