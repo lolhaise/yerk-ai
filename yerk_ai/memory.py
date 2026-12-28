@@ -18,6 +18,7 @@ import re
 import sqlite3
 import threading
 import time
+from concurrent.futures import Future
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone, tzinfo
@@ -1441,6 +1442,7 @@ COPY_WORDS = 8       # and each of the two is of this many words or more: two sh
 # the words two chunks are compared by, since with it nearly half the copies among such lines were two different things said
 FRAME = re.compile(r"^- \d\d:\d\d:\d\d(?:[+-]\d\d:\d\d)? \S+ [\w-]+(?:@\S+)?: | \[[acm]:[^\]\s]*\]", re.M)
 MEANING_WAIT = 5.0   # seconds a recall waits for yerk-index's meaning search (its own provider wait is shorter)
+ASIDE_MORE = 1.0     # and past it, by when the call has given up by itself: only an answer that comes in pieces, each in time, is still out
 INDEX_SEEN = "YERK_INDEX_SEEN"   # the pid a deploy saw yerk-index alive under, for its walled checks (deploy.index_held)
 READ_ON = 2000       # a room that may not read everything reads on at most this many keyword rows past the pool (memindex.search), past the
                      # first own chunk of each name a sealed room was measured on, live, Nov 12 (rank 494 at most). Its filter costs 50 to 400
@@ -1613,6 +1615,25 @@ def recalled(s: Settings, reader: Reader | None, path: Path, text: str) -> bool:
     return (not s.scoped or s.scope.contains(path)) and allowed_text(reader, path, text, daily=s.daily) == text
 
 
+def aside(ask: Callable[[], Any], late: Any) -> Callable[[float], Any]:
+    """`ask` begun now, on a thread of its own. What comes back waits for it, to a moment of the monotonic clock at most, and hands on its
+    answer or raises its fault, as the call would where it is asked; `late` when it is still out. Whoever no longer wants the answer goes on
+    at once: the thread is a daemon's, so not even the end of the process waits for it, and it ends when `ask` does."""
+    out: Future[Any] = Future()
+
+    def run() -> None:
+        try:
+            out.set_result(ask())
+        except BaseException as e:
+            out.set_exception(e)
+    (side := threading.Thread(target=run, name="yerk-recall-meaning", daemon=True)).start()
+
+    def answer(until: float) -> Any:
+        side.join(max(0.0, until - time.monotonic()))
+        return out.result() if out.done() else late
+    return answer
+
+
 def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader: Reader | None = None,
            weights: dict[str, float] | None = None, wide: bool = True, wait: float = MEANING_WAIT, docs: bool = True, weigh: bool = True,
            since: str = "", until: str = "") -> dict[str, Any]:
@@ -1627,6 +1648,8 @@ def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
     def mine(path: str, text: str) -> bool:
         return recalled(s, reader, Path(path), text)
     keep = mine if s.scoped or reader and (not reader.owner or reader.sealed) else None     # an unscoped owner room: no filter, as before
+    begun, ask = time.monotonic(), functools.partial(meaning, s, query, pool=MEANING_MOST if keep or only else POOL, deadline_s=wait)
+    half = aside(ask, ("index-timeout", [])) if wide else None      # out while the keywords are read: a search takes the slower half, not both
     try:
         conn = memindex.connect(s.index_db, readonly=True, deadline=time.monotonic() + deadline_s)
         try:
@@ -1642,7 +1665,7 @@ def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
             return {"ok": False, "status": "timeout", "error": f"the index was busy for {deadline_s:.0f} s; "
                     "memory is not down, try once more"}
         return {"ok": False, "status": "failure", "error": f"the index could not be read: {e}"}
-    state, vectors = meaning(s, query, pool=MEANING_MOST if keep or only else POOL, deadline_s=wait) if wide else ("off", [])
+    state, vectors = half(begun + wait + ASIDE_MORE) if half else ("off", [])
     if state in ("provider-timeout", "provider-error", "index-timeout", "failure"):
         log.warning("recall: meaning search skipped (%s); keywords only for this query", state)
     elif state == "no-index" and s.index_status not in _GONE and s.index_status.is_file():

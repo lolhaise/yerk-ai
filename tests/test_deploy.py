@@ -1813,14 +1813,15 @@ def test_check_runs_the_step_alone_and_touches_nothing(tmp_path, capsys, monkeyp
 def test_the_checks_run_on_a_copy_of_the_target_under_the_state_folder_and_never_in_the_checkout(tmp_path, capsys):
     """Build 10, D1: the core's tests, each add-on's and the controls get `git archive` of the target read into
     <state>/deploy-check/<pid>/ (0700) as their tree: the target's files, none the checkout has uncommitted, no .git. It is
-    gone after a pass, a failed test and a Ctrl-C there."""
+    gone after a pass, a failed test and a Ctrl-C there. Beside it for as long, the running commit's, which the recall ratchet asks."""
     tree, ids = repo(tmp_path, {"tests/test_x.py": "def test_x():\n    pass\n"})
     priv, state = layer(tmp_path, tree, tests=["tests/test_x.py"])
     folder, f, seen, ok = addon(state), Fake(tree), [], (lambda p: {"ok": True})
     (tree / "loose.txt").write_text("never committed\n")              # untracked: the tree stays clean
-    copy = state / "deploy-check" / str(os.getpid())
+    copy, runs = (state / "deploy-check" / f"{os.getpid()}{x}" for x in ("", deploy.RUNNING))
 
     def look(at):
+        assert (runs / "f.txt").read_text() == "0\n" and stat.S_IMODE(runs.stat().st_mode) == 0o700       # the commit that runs now
         return {"tree": at, "f": (at / "f.txt").read_text(), "loose": (at / "loose.txt").exists(), "git": (at / ".git").exists(),
                 "mode": stat.S_IMODE(at.stat().st_mode), "checkout": where(tree)}
 
@@ -1840,11 +1841,11 @@ def test_the_checks_run_on_a_copy_of_the_target_under_the_state_folder_and_never
     assert not copy.exists()
     with pytest.raises(KeyboardInterrupt):
         deploy.run(priv, state, ids[1], sd=f, ask=f.ask, post=ok, sleep=nap, wall=wall(130), check=check)
-    assert not copy.exists() and f.restarts == []
+    assert not copy.exists() and not runs.exists() and f.restarts == []
     seen.clear()
     assert deploy.run(priv, state, ids[2], sd=f, ask=f.ask, post=ok, sleep=nap, wall=wall(), check=check) == 0
     want = {"tree": copy, "f": "2\n", "loose": False, "git": False, "mode": 0o700, "checkout": ("main", ids[0])}   # the target's
-    assert seen == [(want, copy), (want, folder), (want, copy)] and copy.parent.parent == state and not copy.exists()
+    assert seen == [(want, copy), (want, folder), (want, copy)] and copy.parent.parent == state and not copy.exists() and not runs.exists()
     assert (tree / "loose.txt").exists() and f.restarts == [ids[2]]
 
 
