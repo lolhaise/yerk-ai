@@ -200,17 +200,18 @@ def test_a_call_whose_event_never_comes_runs_after_a_short_wait_and_is_said(talk
         f"room {ROOM}: browser_click: the message it came in is not known, so a failed step before it does not stop it"]
 
 
-def test_t8_of_the_plug_ins_actions_click_type_set_and_upload_act_and_the_others_do_not(talk):
-    """The actions are its tool's own (hands-mcp, tools.mjs: the enum of `action`)."""
-    acts, rest = ("click", "type", "set", "upload"), ("open", "read", "fields", "close", "tabs", "shot", "keep", "video", "reels", "scroll", "hold", "release",
-                                                      "pay", "download", "fetch")
+def test_t8_of_the_plug_ins_actions_click_type_set_upload_and_pay_act_and_the_others_do_not(talk):
+    """The actions are its tool's own (hands-mcp, tools.mjs: the enum of `action`). A payment after a failed step is refused ahead of its own gate, so it
+    asks nobody for a word."""
+    acts, rest = ("click", "type", "set", "upload", "pay"), ("open", "read", "fields", "close", "tabs", "shot", "keep", "video", "reels", "scroll", "hold", "release",
+                                                             "download", "fetch")
     assert [gates.acting(H, {"action": a}) for a in acts] == [f"browser {a}" for a in acts]
     assert [a for a in (*rest, "", "Click", None) if gates.acting(H, {"action": a})] == [] and gates.acting(H, {}) == ""
     looks = ("read", "fields", "shot", "scroll")
-    got = talk.turn(*([h(a, "browser refused: no"), h("click")] for a in acts), [*(h(a, "browser refused: no") for a in looks), h("click")],
-                    [h("click", "browser refused: no"), *map(h, looks), h("set")])
-    assert got == [*(["browser refused: no", LINE % f"browser {a}"] for a in acts), ["browser refused: no"] * 4 + ["ran"],
-                   ["browser refused: no", "ran", "ran", "ran", "ran", LINE % "browser click"]]
+    got = talk.turn(*([h(a, "browser refused: no"), h("click")] for a in acts[:4]), [*(h(a, "browser refused: no") for a in looks), h("click")],
+                    [h("click", "browser refused: no"), *map(h, looks), h("set"), h("pay")])
+    assert got == [*(["browser refused: no", LINE % f"browser {a}"] for a in acts[:4]), ["browser refused: no"] * 4 + ["ran"],
+                   ["browser refused: no", "ran", "ran", "ran", "ran", LINE % "browser click", LINE % "browser click"]]
 
 
 def test_what_acts_on_the_rooms_own_browser_is_an_exact_list_of_whole_names():

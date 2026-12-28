@@ -115,7 +115,7 @@ ACTING: dict[str, tuple[str, ...]] = {
     **{f"mcp__browser__browser_{x}": () for x in ("click", "type", "fill_form", "select_option", "press_key", "file_upload", "drag",
                                                   "mouse_click_xy", "mouse_drag_xy", "mouse_down", "mouse_up")},
     "mcp__browser__browser_mouse": ("", "click", "drag", "down", "up"),     # the web plug-in's pointer (pwhand.mjs): a click by default
-    "mcp__hands__browser": ("click", "type", "set", "upload"),              # the owner's browser plug-in
+    "mcp__hands__browser": ("click", "type", "set", "upload", "pay"),       # the owner's browser plug-in
 }
 STEP_RULE = "after-failed-step"        # the gates row's rule of a step refused for the one that failed before it in its message
 # need 192: the one rule the owner's standing word lifts, for a job an owner room books in a room it names (Yerkd.standing); a
