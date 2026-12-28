@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import cli, config, memindex, memory
+from yerk_ai import cli, config, deploy, memindex, memory
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, load_toml
 
 import test_budget
@@ -51,9 +51,9 @@ def two_kinds(top_k: int) -> dict:
     return {"recall": {"questions": 10, "top_k": 8}, "self": {"questions": 1000, "top_k": top_k}}
 
 
-def deployed(monkeypatch, tree: Path, priv: Path, state: Path, rows: list[dict]) -> tuple[bool, str]:
-    """The budget test as a deploy of `tree` onto that install runs it, the series `rows`, a stand-in in the bench's place: whether the
-    bench was asked, and the reason the test was skipped."""
+def deployed(monkeypatch, tree: Path, priv: Path, state: Path, rows: list[dict], **now) -> tuple[bool, str]:
+    """The budget test as a deploy of `tree` onto that install runs it, the series `rows`, a stand-in in the bench's place (`now`, its
+    row's own): whether the bench was asked, and the reason the test was skipped."""
     s, asked = memory.settings(priv, state), []
     serving(s)                                       # a yerk-index that searches by meaning
     s.index_db.touch()
@@ -61,7 +61,7 @@ def deployed(monkeypatch, tree: Path, priv: Path, state: Path, rows: list[dict])
     monkeypatch.setenv("YERK_PRIVATE", str(priv))
     monkeypatch.setenv("YERK_STATE", str(state))
     monkeypatch.setattr(config, "REPO", tree)
-    monkeypatch.setattr(memory, "bench", lambda s: asked.append(s) or {"ok": True, "away": [], **run_of(None)})
+    monkeypatch.setattr(memory, "bench", lambda s: asked.append(s) or {"ok": True, "away": [], **run_of(None, **now)})
     why = ""
     try:
         with contextlib.suppress(OSError, ValueError, KeyError):           # a budgets.toml that does not read: the test fails on it, as before
@@ -161,6 +161,24 @@ def test_a_run_whose_drop_the_targets_own_note_names_holds_and_is_gone_by(tmp_pa
     (f := tmp_path / "tree" / "budgets.toml").write_text(f.read_text().replace("\ndrops = [\n", '\ndrops = [\n    "2026-12-17: 8 to 5, made up",\n', 1))
     series = [*[run_of(OTHER, 3)] * 4, run_of(rests(*made_up), top_k=5)]
     assert deployed(monkeypatch, *made_up, series)[0] is False
+
+
+@pytest.mark.parametrize("runs, held", [
+    ('{"ok": True, "away": [], "kinds": {"recall": {"top_k": 5}}}', True), ('{"ok": True, "away": [], "kinds": {"recall": {"top_k": 4}}}', True),
+    ('{"ok": True, "away": [], "kinds": {"recall": {"top_k": 6}}}', False), ('{"ok": True, "away": [], "kinds": {"self": {"top_k": 5}}}', False),
+    ('{"ok": True, "away": ["q1"], "kinds": {"recall": {"top_k": 5}}}', False), ('{"ok": False, "status": "timeout"}', False), ("1 / 0", False), (None, False)],
+    ids=["the-index-made-it", "this-code-scores-higher", "this-code-scores-lower", "another-kind", "its-meaning-half-was-away", "its-bench-did-not-finish",
+         "its-code-broke", "no-copy-of-it"])
+def test_a_drop_the_running_commit_shares_on_this_index_stops_no_deploy_and_a_lower_score_does(tmp_path, monkeypatch, runs, held):
+    """The runs before read 8 and this code reads 5. The commit that runs now is asked by its own code, in the copy the deploy keeps of it."""
+    tree, priv, state = made(tmp_path)
+    if runs:
+        (code := tree.with_name(f"{tree.name}{deploy.RUNNING}") / "yerk_ai").mkdir(parents=True)
+        (code / "__init__.py").touch()
+        (code / "memory.py").write_text(f"def settings(private, state):\n    return [private.name, state.name]\n\n\n"
+                                        f"def bench(s):\n    assert s == {[priv.name, state.name]}\n    return {runs}\n")
+    with contextlib.nullcontext() if held else pytest.raises(AssertionError, match="top 6 fell to 5 of 10 from 8 in the 4 runs before"):
+        assert deployed(monkeypatch, tree, priv, state, [run_of(OTHER, 3)] * 4, top_k=5) == (True, "")
 
 
 def test_a_deploy_goes_by_the_code_it_would_put_live_never_by_the_live_checkouts(tmp_path, monkeypatch):

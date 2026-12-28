@@ -12,6 +12,9 @@
 - Measured on the author's index, 645,000 chunks and 1.38 million vectors, over 63 real questions, at the median: the
   keyword half 343 ms to 147, the scan 725 to 256, a whole recall 1,313 to 565 (the provider's part played back at the
   length it had live). The same hits in the same order on all 63.
+- `yerk deploy` refused a change where the recall bench's top six had fallen, also where the index alone had made the fall.
+  The commit that runs now is asked the same questions on the same index then, and the deploy goes on unless the new code
+  scores lower. The weekly `yerk recall-bench` still names the fall.
 
 **Upgrading:** nothing to change. The deploy restarts yerk-index, and recall is keywords alone until it has read its vectors
 again: 14 to 37 seconds at the author's last five restarts.

@@ -5,13 +5,15 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import warnings
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-from yerk_ai import cli, config, context, mcp_server, memindex, memory, owndocs
+from yerk_ai import cli, config, context, deploy, mcp_server, memindex, memory, owndocs
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, load_toml, rooms, state_dir, uncapped
 from yerk_ai.daemon import Yerkd
 from yerk_ai.lifted.clock import clock_line
@@ -228,19 +230,33 @@ def test_once_the_notes_best_leaves_the_window_a_97_is_refused_and_the_next_hone
     assert [memory.ratchet([*series, run(n)], note) for n in (103, 104, 105)] == [None, None, None]
 
 
+def running() -> dict[str, int]:
+    """Each kind's top six on the commit that runs now, its own code asked the same questions of the same index: `yerk deploy` keeps a copy
+    of it beside the one under test (deploy.run). {} where there is none, or its bench gave no whole number."""
+    if not (was := config.REPO.with_name(f"{config.REPO.name}{deploy.RUNNING}")).is_dir():
+        return {}
+    code = ("import json, pathlib, sys; from yerk_ai import memory; "
+            "print(json.dumps(memory.bench(memory.settings(*(pathlib.Path(x).expanduser() for x in sys.argv[1:])))))")
+    p = subprocess.run([sys.executable, "-c", code, os.environ["YERK_PRIVATE"], str(state_dir())], cwd=was,
+                       env={**os.environ, "PYTHONPATH": str(was)}, capture_output=True, text=True)
+    r = json.loads(p.stdout.splitlines()[-1]) if p.returncode == 0 else {}
+    return {x: n["top_k"] for x, n in r["kinds"].items()} if r.get("ok") and not r.get("away") else {}
+
+
 @pytest.mark.skipif(not os.environ.get("YERK_PRIVATE"), reason="the real index exists only on the box")
 def test_the_real_index_holds_the_recall_bench_ratchet():
     """Where the install's index, question set and series are (the box: `yerk deploy`'s fast tests), the bench runs on the code
     under test, writing nothing, and its top six is held to the series as `yerk recall-bench` holds a run; skipped elsewhere.
     Skipped too, since it takes a deploy four minutes there, where the series' newest run answers for this checkout, the deploy's
     target: it rested on the very same (memory.rests_on, "" never the same), is eight days old at most (the weekly run and a
-    day), missed no control and is no drop."""
+    day), missed no control and is no drop. A drop the index made by itself stops no deploy: the commit that runs now is asked the same
+    (running), and only a kind this code scores lower on than that one fails; `yerk recall-bench`, the weekly run, names the drift."""
     s = memory.settings(Path(os.environ["YERK_PRIVATE"]).expanduser(), state_dir())
     series = s.index_db.parent / "recall-bench.jsonl"
     if not (memindex.live(s.index_db).is_file() and s.bench.is_file() and series.is_file()) or memory.meaning_state(s) != "ok":
         pytest.skip("no index, question set, series or meaning search here")
 
-    def dropped(rows: list[dict], kinds: dict) -> list[str]:
+    def dropped(rows: list[dict], kinds: dict | list) -> list[str]:
         rec = budgets()["recall"]
         return [d for x in kinds if (d := memory.ratchet(rows, rec["drops"], rec["slack"], x))]
     rows = [json.loads(x) for x in series.read_text().splitlines() if x.strip()]
@@ -252,7 +268,10 @@ def test_the_real_index_holds_the_recall_bench_ratchet():
     if r["ok"] and r["away"]:          # it went away under the bench and stayed so: half a search's number is held to nothing
         pytest.skip(f"the meaning search was away for {len(r['away'])} question(s)")
     assert r["ok"] and not r["blind"], r.get("error") or r["blind"]
-    assert (drops := dropped([*rows, r], r["kinds"])) == [], drops
+    fell = [x for x in r["kinds"] if dropped([*rows, r], [x])]
+    runs = running() if fell else {}
+    drops = dropped([*rows, r], [x for x in fell if x not in runs or r["kinds"][x]["top_k"] < runs[x]])
+    assert drops == [], drops
 
 
 def test_the_real_layer_test_counts_the_rules_file(tmp_path, monkeypatch):

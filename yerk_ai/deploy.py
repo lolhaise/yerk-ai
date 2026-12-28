@@ -40,6 +40,7 @@ FAST = ["tests/test_scrub.py", "tests/test_budget.py", "tests/test_card.py", "te
 USER_UNITS = Path.home() / ".config" / "systemd" / "user"      # where `systemctl --user` finds a unit file of the user's
 FAILED = re.compile(r"^/\S+:\d+: (?:AssertionError: )?(.+)$", re.M)     # pytest --tb=line: where a test failed, and why
 CHECKS = "deploy-check"            # under the state folder: a copy of the target per deploy, its pid the name
+RUNNING = "-running"               # and after the pid, a copy of the commit that runs now, for the budget test's recall ratchet to ask
 KEPT = "deploy-ledger"             # under the state folder: the ledger as a deploy that changes its layout found it (keep)
 Ask = Callable[[Path], "dict[str, Any] | None"]
 Check = Callable[..., "subprocess.CompletedProcess[str]"]   # one check's run: workers.checked, or plain
@@ -791,7 +792,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     outcome, tested = "", [W.line(f"{W.PLAIN} {W.TESTS_SKIPPED}")]
     if tests:                                         # on a copy of the target, never in the daemon's checkout
         try:
-            with copied(tree, target, state) as copy:
+            with copied(tree, target, state) as copy, copied(tree, before, state, RUNNING):
                 outcome, tested = step(copy, private, state, conf, wall, check)
                 if not outcome:                       # the last days' real calls asked of both versions: a line, never a stop
                     tested += replay.said(private, state, conf, tree, before, target, copy, wall)
