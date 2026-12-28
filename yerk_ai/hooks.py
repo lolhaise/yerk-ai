@@ -44,7 +44,8 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
     "the topic rules the session start did not carry that fit, each told once); after a `startup` or `clear` "
     "that replaced a session which had answered something, it posts the reset line",
     "PreToolUse": "runs the gates in order (gates.py): hardline, trash (a delete rewritten into the trash), restart, people files (a "
-    "write into another room's, one with people), approval; a "
+    "write into another room's, one with people), approval; ahead of them all, a step on a browser's page (gates.ACTING) that comes after one "
+    "that failed or was refused in its message on that server is refused, with one line for the model; a "
     "call the daemon gave no answer for (down, slow past 8 s, an error) is refused, never run, with one line for the model; a "
     "command no gate has a word on that came with no description, all its row on the card can say, runs and is asked for one beside its result; "
     "a call that writes a clock time later than now runs and is told the time now beside its result",
@@ -52,7 +53,8 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
     "character, a bidirectional control: hidden.answer) it answers with that result, in its own shape, without them, which the model "
     "reads in its place; a result with none goes on as it came; beside either, once, that the kernel stopped processes of the room's for "
     "memory (words.ROOM_KILLED, or ROOMS_KILLED where the line met was the one over all rooms), which its next message says when no call came after",
-    "PostToolUseFailure": "times the call, and a rewritten delete whose trash command failed is ledgered with one line for the room; "
+    "PostToolUseFailure": "times the call, marks the message of a step on a browser's page, whose later steps there then do not run, and a "
+    "rewritten delete whose trash command failed is ledgered with one line for the room; "
     "beside the error, the same line on processes stopped for memory",
     "ConfigChange": "writes the tamper row (who, what, when, the hashes before and after), never blocks",
     "PreCompact": "gives a compaction Claude Code makes itself inside a turn the text Yerk AI's own carry after /compact (the room's "

@@ -107,6 +107,17 @@ EXTERNAL: dict[str, dict[str, str]] = {
     # here; off in an owner room's list, that room and its workers write them unasked. A room with people is refused, never held
     "people-files": {"tool": r"^$", "what": "a change to the files of a room with people"},
 }
+# what acts on the page of a browser: each tool's whole name, with the actions of it that do where it is one tool of several ("" for a call that
+# names none; () for any call of it). Once one fails, the later ones of its message on that server do not run (Yerkd.page_step). A look, a find, a
+# script, a wait, a navigate, the tabs and a close are none of these: they run on, since they are how the room sees what happened
+ACTING: dict[str, tuple[str, ...]] = {
+    # a room's own browser, a Playwright MCP server; the last four are its pointer's, which it has with its vision tools on
+    **{f"mcp__browser__browser_{x}": () for x in ("click", "type", "fill_form", "select_option", "press_key", "file_upload", "drag",
+                                                  "mouse_click_xy", "mouse_drag_xy", "mouse_down", "mouse_up")},
+    "mcp__browser__browser_mouse": ("", "click", "drag", "down", "up"),     # the web plug-in's pointer (pwhand.mjs): a click by default
+    "mcp__hands__browser": ("click", "type", "set", "upload", "pay"),       # the owner's browser plug-in
+}
+STEP_RULE = "after-failed-step"        # the gates row's rule of a step refused for the one that failed before it in its message
 # need 192: the one rule the owner's standing word lifts, for a job an owner room books in a room it names (Yerkd.standing); a
 # worker started there and a send there wait for the word as before
 STANDING = "schedule-elsewhere"
@@ -717,6 +728,14 @@ def machine_room(frm: str, to: str, rooms: dict[str, dict[str, Any]]) -> bool:
     or worker started there. A family room's send there, and any send, job or worker for any other room, still hold for the word."""
     return (str(rooms.get(to, {}).get("role") or "") == "machine"
             and str(rooms.get(frm, {}).get("privacy", "owner")) == "owner")
+
+
+def acting(tool: str, ti: dict[str, Any]) -> str:
+    """The short name of a call that acts on a browser's page (ACTING): its tool's own, with the action where the tool has several; "" for any other."""
+    if (does := ACTING.get(tool)) is None:
+        return ""
+    action, own = str(ti.get("action") or ""), tool.rsplit("__", 1)[-1]
+    return own if not does else f"{own} {action}".strip() if action in does else ""
 
 
 def as_shell(tool: str, ti: dict[str, Any]) -> tuple[str, dict[str, Any]]:

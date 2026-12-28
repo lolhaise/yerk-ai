@@ -352,6 +352,8 @@ class Turn:
     windows: dict[str, Any] | None = None                     # the last rate_limit_event's usage windows
     resets: float | None = None                               # when the limit a rejected rate_limit_event hit resets (epoch)
     tools: list[str] = field(default_factory=list)
+    messages: dict[str, str] = field(default_factory=dict)    # each tool call's message, by the call's id, as its event said ("": it said none)
+    broke: dict[tuple[str, str], str] = field(default_factory=dict)   # (message, MCP server) -> its first step on a page that failed there
     errors: list[str] = field(default_factory=list)
     result: dict[str, Any] | None = None
     failure: Failure | None = None
@@ -386,6 +388,7 @@ class Turn:
             for c in (ev.get("message") or {}).get("content") or []:
                 if c.get("type") == "tool_use":
                     self.tools.append(str(c.get("name")))
+                    self.messages[str(c.get("id"))] = str(ev["message"].get("id") or "")
             u = (ev.get("message") or {}).get("usage") or {}       # a subagent's calls (parent_tool_use_id) are not the room's
             if not ev.get("parent_tool_use_id") and (n := sum(int(u.get(k) or 0) for k in CONTEXT)):
                 self.context = self.reached = n
@@ -509,6 +512,7 @@ class RoomProcess:
         self.keep_alive = 0                    # the keep_alive lines _read dropped, this process's whole run
         self.spent: float | None = 0.0         # the session's running dollars at this process's newest result (spend)
         self.named: set[str] = set()           # the add-ons this process start named as lost (lost), each once
+        self.turn: Turn | None = None          # the turn read_turn reads, or read last
 
     def alive(self) -> bool:
         """Whether it can still take a line. One whose stream has ended (_read leaves `sides` None) is over, gone from the system yet or not:
@@ -717,6 +721,7 @@ class RoomProcess:
         `on_event` sees every event after the turn has observed it (the progress card's feed). An exited turn keeps how its
         process ended (exit_said); one whose process ended while yerkd itself stops (`stopping`) is cut, never classed."""
         turn, kept = Turn(started=started), self.keep_alive
+        self.turn = turn
         deadline, ceiling = time.monotonic() + timeout, time.monotonic() + 8 * 3600     # silence ends a turn, never its length
         while turn.ended is None:
             if (item := self.next_event(min(deadline, ceiling) - time.monotonic())) is None:
