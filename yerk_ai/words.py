@@ -487,6 +487,11 @@ ROOM_TMP_NOT_FOLDER = "something that is not a folder stands where this room kee
 ROOM_TMP_LONG = ("room {room}: its temp folder's path is {n} bytes, past the {most} its shell's network sockets fit under, so its "
                  "shell will not start until the room's name is shorter")   # Yerkd.spec_for, at each start
 POST_OTHERS = "not posted: who the room answers changed since its session made it"   # a delivery's row, a card's close
+# beside a send's answer (`note`), and beside every other act's whose row after it the ledger would not take (Ledger.went)
+SEND_THERE = "{name} is in the room already, the same file byte for byte, as message {id}, so it was not posted again"
+SEND_THERE_WORDS = "; the words with it were not posted either, so send them alone if the room should read them"
+NO_RECORD = ("its record is missing, since the ledger could not be written after it: what this answer says of it holds, so never do it "
+             "again for that, and say in your reply how it ended, where a later turn reads it")
 SEND_NO_SESSION = ("refused: this call's token names no session of this room on file, so who its words were made for cannot "
                    "be read; nothing was posted or taken back")   # send, unsend: a room's call the token check gave no row
 WORKER_HERE_BROWSER = "a worker from this room cannot start: this room's form browser folder is not a plain folder, so the owner has to put that right first"
@@ -1095,6 +1100,10 @@ TEXT_MANY_TWICE = "texts {a} and {b} of the list go to the same person: check ea
 TEXT_MANY_STOPPED = "not sent: the list stopped at a text before this one that did not go"
 TEXT_MANY_SOME = ("{sent} of {n} went and the list stopped at the first that did not: say which went, which did not and which "
                   "may have, and send none of them again unasked")
+# ... and one that stopped at a text which went, its row unwritten (NO_RECORD): the row is how a later turn knows what went
+TEXT_MANY_UNSENT = "not sent: the list stopped before it, since the record of the text before it could not be written"
+TEXT_MANY_UNWRITTEN = ("{sent} of {n} went and the list stopped there, since the record of the last that went could not be written: say "
+                       "which went and which did not, and send none of them again unasked")
 # texting (texting/): the machine room hears the bridge go and come back; the report room the texts too old to answer
 TEXTING_AWAY = "texting: the Mac's bridge is away\nno answer for 5 minutes; texts wait there and are read when it is back"
 TEXTING_BACK = "texting: the Mac's bridge is back\nwhat came meanwhile is read"
@@ -1733,6 +1742,8 @@ VOICE_OVER_GATE_PEOPLE = ("not made yet, since a script of {chars:,} characters 
                           "with owner_yes true once the owner says yes")      # a room with people's: no figure
 VOICE_AS_FILE = "it went as a plain audio file, not a voice message ({why}), so say so in your reply"
 VOICE_PLAIN = "Discord took it without the voice message flag"
+VOICE_ALONE = ("the voice note went out, as message {id}, and the words after it did not: {why}. Send the words alone, never the note "
+               "again")
 
 
 def size(n: int) -> str:
