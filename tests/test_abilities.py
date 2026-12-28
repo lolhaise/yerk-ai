@@ -1162,6 +1162,29 @@ def test_a_room_whose_reel_instagram_shuts_to_a_logged_out_reader_hears_the_sign
     assert not abilities.asked("I watched the reel on my phone, it was good", y.memory, TAB)
 
 
+def test_a_room_whose_youtube_video_came_back_with_its_captions_and_no_frames_hears_the_tried_again_way(tmp_path, capsys):
+    """need-2026-12-28-223: a room's watch on a YouTube link came back twice with the video's captions and no video ("unable
+    to download video data: HTTP Error 403: Forbidden"), so no frames. Asked that way, a room gets youtube-video under the
+    recall cap, and its whole way from yerk explain: every yt-dlp run told it may use Node, a YouTube link's refused run
+    tried again, a refusal that stands said in yt-dlp's words; and watch's own entry names it."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("watch said unable to download video data, can you still get the frames?", y.memory, TAB)
+    assert "youtube-video" in [e["key"] for e in found]
+    text = next(e["text"] for e in found if e["key"] == "youtube-video")
+    assert ": A YouTube video's picture pulled though YouTube refuses a logged-out reader by chance" in text
+    assert "How it works: The runtime; Tried again; Why again; A refusal that stands; Other sites; An older yt-dlp." in text
+    assert hooks.render_recall([e for e in found if e["key"] == "youtube-video"], [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = " ".join("\n".join(abilities.explain("youtube-video", TAB["youtube-video"], TAB, y.memory)).split())
+    for want in ("carries `--js-runtimes node` after the program's name", "is run again after 5 s and once more after 10 s",
+                 "both refusals come and go for a logged-out reader", "the note in yt-dlp's words", "and no login is used",
+                 "a link that is not YouTube's is run once", "its run is made again without those words"):
+        assert want in told, want
+    assert "(yerk explain youtube-video)" in " ".join(TAB["watch"]["how"])
+    assert cli.main(["explain", "youtube-video", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
+    assert "never yt-dlp's advice on cookies" in " ".join(capsys.readouterr().out.split())
+    assert not abilities.asked("I watched a video about bread on my phone, it was good", y.memory, TAB)
+
+
 def test_a_room_whose_order_form_was_refused_as_a_payment_page_hears_the_order_form_way(tmp_path, capsys):
     """need-2026-11-19-125: a room asked to order a toll road's transponder on the owner's word filled the order form to its
     review step, whose payment method was "Bill me" and which asked for no card or bank details, and the browser refused

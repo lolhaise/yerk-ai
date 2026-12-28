@@ -363,7 +363,7 @@ def test_only_a_web_address_reaches_yt_dlp_and_always_after_a_double_dash(tmp_pa
     one = [{"id": "7", "url": VIDEO.format(n=7), "title": "", "seconds": None}]
     folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "links-placeholder")
     transcripts.run(PROFILE, one, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
-    assert calls(bin_)[-1][1][-2:] == ["--", VIDEO.format(n=7)] and calls(bin_)[-1][1][0] == "-J"
+    assert calls(bin_)[-1][1][-2:] == ["--", VIDEO.format(n=7)] and calls(bin_)[-1][1][:3] == ["--js-runtimes", "node", "-J"]
 
 
 @FFMPEG

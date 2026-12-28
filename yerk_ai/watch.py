@@ -3,6 +3,7 @@ spread evenly through it and its sound transcribed, so a room answers off the vi
 
 - The daemon runs it because it has the network and a room's shell has none. yt-dlp is the program on the daemon's PATH, never imported, one download at
   a time across rooms. The transcript is the page's own captions where it has them (captions.py), else transcribe.run's, on its keys and its US$1 gate.
+- yt-dlp is told it may answer a site's check with Node, and a YouTube link's run that YouTube refused by chance is tried again (programs.ytdlp, `again`).
 - A post already pulled is never pulled or transcribed again. A video file sent to a room is watched where it is (run_file), and a Discord message's
   link from the video attached to it. An Instagram post shut to a logged-out reader comes back marked `shut`, and the daemon names the way.
 - With `see` (motion.read, where the owner's switch is on) the video is also read for what moves in it."""
@@ -35,6 +36,7 @@ FORMAT = "bv*[height<=720]+ba/b[height<=720]/b"    # the best picture at 720 lin
 SOURCE = "url.txt"           # the link a folder's post was pulled from
 SCRATCH = ".watch-"          # a call's own folder in the room's own folder: yt-dlp and ffmpeg write there, never in the post's
 MOST_BYTES = 300 << 20       # CAP in bytes: a video attached to a Discord message past it is not saved
+AGAIN = (5.0, 10.0)          # seconds before each further try of a YouTube link's run that YouTube refused (programs.ytdlp)
 DISCORD = re.compile(r"https://(?:(?:www|ptb|canary)\.)?discord(?:app)?\.com/channels/(?:\d+|@me)/(\d+)/(\d+)/?")
 INSTAGRAM = re.compile(r"(?:(?:www|m)\.)?instagram\.com|instagr\.am", re.I)    # a host and a path (a post, a reel or a tv link,
 POST = re.compile(r"/(?:[A-Za-z0-9._]{1,30}/)?(?:p|reels?|tv)/[A-Za-z0-9_-]{5,80}(?:/|$)")   # never a story) hands' video reads
@@ -105,6 +107,12 @@ def slug(url: str) -> str:
     return f"{site(u)}-{re.sub(r'[^A-Za-z0-9_-]', '', last)[:SLUG] or hashlib.sha1(url.encode()).hexdigest()[:10]}"
 
 
+def again(url: str) -> tuple[float, ...]:
+    """AGAIN for a YouTube link, whose bot check and whose 403 on a video's data come and go from one try to the next: the
+    waits before its run's further tries (programs.ytdlp); none, so the one try, for any other site's link."""
+    return AGAIN if site(urlsplit(url.strip())) in ("youtube", "youtu") else ()
+
+
 def post(url: str) -> str:
     """What makes two links one post: the site, the path and a `v`; a share's tracking query is not."""
     u = urlsplit(url.strip())
@@ -160,7 +168,7 @@ def pull(exe: str, url: str, folder: Path) -> tuple[Path, float]:
     env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"), "HOME": os.environ.get("HOME", str(Path.home()))}
     t0 = time.monotonic()
     try:
-        p = programs.run(argv, WATCH_TIMEOUT, text=True, env=env)
+        p = programs.ytdlp(argv, WATCH_TIMEOUT, again=again(url), text=True, env=env)
     except subprocess.TimeoutExpired:
         raise Failed(words.WATCH_TIMED_OUT.format(seconds=WATCH_TIMEOUT))
     said = Path(last(p.stdout) or ".")                         # the path --print gave, else the newest video.* there

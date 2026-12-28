@@ -1298,6 +1298,7 @@ how = [
   "Transcript: a video with no captions has its sound go through the transcribe engine on its keys and its US$1 gate, each paid call a spend row under watch, saved beside the video; with no sound, or a transcript that fails, the frames still come and the result says why.",
   "Never twice: a post already pulled is not pulled again, and its transcript is read from its file, so a second call costs nothing.",
   "In the site's words: a page that needs a login, a private post or a page with no video is said as yt-dlp says it; no cookies and no logins are used, and an Instagram post shut to a logged-out reader names the signed-in browser's way (yerk explain locked-reels).",
+  "YouTube: yt-dlp is told it may answer YouTube's check with Node, and a run YouTube refused by chance is tried again (yerk explain youtube-video).",
   "A file: a video file sent to a room is watched from its saved path the same way, nothing pulled (yerk explain video-file).",
   "Discord: a video attached to a Discord message is watched from the message's link, saved through the daemon's bot, never yt-dlp (yerk explain discord-video).",
 ]
@@ -1310,6 +1311,28 @@ price = "the download, the frames and a video's own captions are free; a video w
 key = "the transcript runs on transcribe's keys, in the private folder's secrets/: openai.key, and groq.key, meta.key and gemini.key, each optional; the next call reads it, no restart"
 free_path = "the frames, and the words of any video that has captions, come without a key; without yt-dlp the room says so"
 asked_as = ["watch this", "what does the video say", "this reel", "this tiktok", "the video he sent", "what happens in it", "read the whole podcast", "what does he say in this video", "the transcript of this youtube"]
+
+# need-2026-12-28-223: a room's watch on a YouTube link came back twice with the video's captions and no video ("unable to
+# download video data: HTTP Error 403: Forbidden"), so no frames: yt-dlp ran with no JavaScript runtime, and a run that
+# YouTube refused by chance was never tried again.
+[abilities.youtube-video]
+state = "built"
+what = "A YouTube video's picture pulled though YouTube refuses a logged-out reader by chance: every yt-dlp run is told it may answer a site's JavaScript check with Node, and a YouTube link's run that ends in YouTube's bot check or a 403 on the video's data is tried again after a wait, so watch gives the video's frames, never its captions alone."
+how = [
+  "The runtime: each yt-dlp run of watch and of transcripts carries `--js-runtimes node` after the program's name. yt-dlp takes deno alone unasked, and with no runtime YouTube leaves it the one player that needs none; with Node, the runtime an install already has, a current yt-dlp answers that check and reads a second player's answer too.",
+  "Tried again: a YouTube link's run (youtube.com and youtu.be) that ends with YouTube's bot check (Sign in to confirm you're not a bot) or with HTTP Error 403: Forbidden on the video's data is run again after 5 s and once more after 10 s, the page's facts and the video each, every try inside the time the one run has (60 s for the facts, 300 s for the video).",
+  "Why again: both refusals come and go for a logged-out reader, with a runtime and without, and the same run a few seconds later is let through, so a second and a third try reach a video one try would have lost.",
+  "A refusal that stands: after the last try the result is what it was, the video's captions as the transcript with no video and no frames and the note in yt-dlp's words, or the failure in those words where the page gave no captions; never yt-dlp's advice on cookies, and no login is used.",
+  "Other sites: a link that is not YouTube's is run once, its 403 its own answer, and a transcripts run is never tried again, since it stops at the first video its site walls (yerk explain transcripts-paced).",
+  "An older yt-dlp: one from before it took a runtime ends at once naming the option, and its run is made again without those words, so it pulls what it pulled before.",
+]
+tier = "free"
+needs = "the watch tool (yt-dlp, ffmpeg and ffprobe on the daemon's PATH); Node 22 or newer there too, or deno, and a yt-dlp with its challenge scripts (yt-dlp-ejs: its own binaries carry them, and a pip install has them as `yt-dlp[default]`), kept current, since YouTube changes what it answers"
+programs = ["yt-dlp"]
+price = "none: the runtime and the further tries cost nothing"
+free_path = "this is the free path"
+asked_as = ["unable to download video data", "http error 403", "youtube blocked the download", "youtube refused the download",
+            "captions and no video", "no frames from the youtube", "frames of a youtube video"]
 
 # need-2026-12-06-153: a run whose 2x check kept under 90% of the words went at 1x for all of it, with no speed between,
 # and glued 2 s of silence after every clip; the middle speed and the shorter gap are this tool's, so this entry's.
@@ -3434,6 +3457,7 @@ abilities = [
   "transcribe",
   "tone",
   "watch",
+  "youtube-video",
   "transcripts",
   "transcripts-paced",
   "transcripts-signed-in",

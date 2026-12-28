@@ -93,11 +93,12 @@ def low() -> tuple[list[str], dict[str, str]]:
 
 
 def run_quiet(argv: list[str], timeout: float, cwd: str | Path) -> tuple[int, str, str]:
-    """A program run as watch runs yt-dlp, under NICE: a clean environment, a process group of its own killed whole past
-    `timeout`, in `cwd`, a folder of the caller's own; its exit code, what it printed and what it said."""
+    """yt-dlp run as watch runs it (programs.ytdlp, so with Node for a site's check), under NICE: a clean environment, a process
+    group of its own killed whole past `timeout`, in `cwd`, a folder of the caller's own; its exit code, what it printed and
+    what it said. Never tried a second time here: a run stops at the first video its site walls."""
     nice, env = low()
     try:
-        p = programs.run([*nice, *argv], timeout, encoding="utf-8", errors="replace", env=env, cwd=cwd)
+        p = programs.ytdlp(argv, timeout, lead=nice, encoding="utf-8", errors="replace", env=env, cwd=cwd)
     except subprocess.TimeoutExpired:
         raise watch.Failed(words.WATCH_SLOW.format(seconds=timeout))
     return p.returncode, p.stdout, p.stderr

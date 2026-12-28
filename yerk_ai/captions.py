@@ -26,12 +26,12 @@ INFO = ".info.json"          # the -J answer, in the post's folder while the tra
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")      # a caption key --sub-langs can take as itself, never a pattern or a list
 
 
-def ytdlp(argv: list[str]) -> tuple[int, str, str]:
+def ytdlp(argv: list[str], again: tuple[float, ...] = ()) -> tuple[int, str, str]:
     """One yt-dlp run as watch.pull runs one, in a clean environment and a process group of its own, killed with its group
-    past PROBE_TIMEOUT: its exit code, what it printed and what it said."""
+    past PROBE_TIMEOUT: its exit code, what it printed and what it said. `again`: watch.again's waits for a YouTube link."""
     env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"), "HOME": os.environ.get("HOME", str(Path.home()))}
     try:
-        p = programs.run(argv, PROBE_TIMEOUT, encoding="utf-8", errors="replace", env=env)
+        p = programs.ytdlp(argv, PROBE_TIMEOUT, again=again, encoding="utf-8", errors="replace", env=env)
     except subprocess.TimeoutExpired:
         raise watch.Failed(words.WATCH_SLOW.format(seconds=PROBE_TIMEOUT))
     return p.returncode, p.stdout, p.stderr
@@ -53,7 +53,7 @@ def probe(exe: str, url: str, folder: Path) -> dict[str, Any]:
     """The page's facts by `yt-dlp -J`, nothing downloaded: its title, length, language, date, uploader, live status and
     the caption tracks it offers, kept in memory, and its whole answer written to folder/INFO for pull, which the caller
     deletes. A failed run, an answer that is not a page, or a stream live now or not started yet is Failed."""
-    code, out, err = ytdlp([exe, "-J", "--no-playlist", "--no-warnings", "--skip-download", url])
+    code, out, err = ytdlp([exe, "-J", "--no-playlist", "--no-warnings", "--skip-download", url], watch.again(url))
     try:
         page = None if code else json.loads(out)
     except ValueError:
