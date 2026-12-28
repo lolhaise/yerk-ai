@@ -518,10 +518,12 @@ def test_the_cold_read_saying_fix_first_or_unsure(pipe):
     to_pr(y, hub, day)
     hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "success", "statuses": GREEN})
     asyncio.run(y.pipeline.tick())
-    end(y, row(y, day)["worker"], "fix first: the new tool has no test for an empty post")
+    report = y.ledger.worker_get(reader := row(y, day)["worker"])["report"]
+    end(y, reader, "fix first: the new tool has no test for an empty post, " + "and so on " * 30)     # longer than a first line is read
     r = row(y, day)
-    assert (r["state"], r["fixes"]) == ("fixing", 1) and "the new tool has no test for an empty post" in (
-        Path(y.ledger.worker_get(r["worker"])["staging"]) / "BRIEF.md").read_text()
+    brief = (Path(y.ledger.worker_get(r["worker"])["staging"]) / "BRIEF.md").read_text()
+    assert (r["state"], r["fixes"]) == ("fixing", 1) and "the new tool has no test for an empty post" in brief
+    assert Path(report).is_file() and f"Read the whole report before you change anything: {report}\nFix every finding in it" in brief
     end(y, r["worker"], "fixed: abc1234")
     asyncio.run(y.pipeline.tick())                       # the same head, still green: a cold read again
     assert row(y, day)["state"] == "reading"
@@ -1361,11 +1363,11 @@ def test_hold_a_cold_reads_fix_first_is_owed_and_its_fix_starts_on_the_first_tic
     asyncio.run(y.pipeline.tick())
     assert row(y, day)["state"] == "reading"             # the read started before the hold goes on to its end
     f = hold_on(y, tmp_path)
-    end(y, row(y, day)["worker"], "fix first: the new tool has no test for an empty post")
+    end(y, reader := row(y, day)["worker"], "fix first: the new tool has no test for an empty post")
     asyncio.run(y.pipeline.tick())
     r, starts = row(y, day), len(y.workers.launcher.calls)
     assert (r["state"], r["worker"], int(r.get("fixes") or 0), starts) == ("pr", "", 0, 2)          # owed on its PR, never fixing
-    assert r["owed"] == ["the new tool has no test for an empty post", "the cold read said fix first after 0 fixes: the new tool has no test for an empty post"]
+    assert r["owed"] == [needs.findings("the new tool has no test for an empty post", str(y.ledger.worker_get(reader)["report"])), "the cold read said fix first after 0 fixes: the new tool has no test for an empty post"]
     f.unlink()
     asyncio.run(y.pipeline.tick())
     r = row(y, day)

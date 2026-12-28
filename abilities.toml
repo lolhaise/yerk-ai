@@ -1331,7 +1331,7 @@ needs = "the watch tool (yt-dlp, ffmpeg and ffprobe on the daemon's PATH); Node 
 programs = ["yt-dlp"]
 price = "none: the runtime and the further tries cost nothing"
 free_path = "this is the free path"
-asked_as = ["unable to download video data", "http error 403", "youtube blocked the download", "youtube refused the download",
+asked_as = ["unable to download video data", "youtube blocked the download", "youtube refused the download",
             "captions and no video", "no frames from the youtube", "frames of a youtube video"]
 
 # need-2026-12-06-153: a run whose 2x check kept under 90% of the words went at 1x for all of it, with no speed between,
