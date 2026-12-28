@@ -255,21 +255,25 @@ def sound(exe: str, info_file: Path, signed: list[str] | None = None) -> bytes:
         raise watch.Failed(words.WATCH_NO_FFMPEG)
     nice, env = low()
     (here := info_file.parent / "sound").mkdir(mode=0o500)
-    with subprocess.Popen([*nice, exe, "--load-info-json", str(info_file), *(signed or []), "-f", FORMAT, *STREAM, "-o", "-", "--no-part", "--no-warnings", "--quiet"],
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True, cwd=here) as y, \
-         subprocess.Popen([*nice, ff, "-v", "error", "-threads", "1", "-i", "pipe:0", "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k",
-                           "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "pipe:1"], stdin=y.stdout, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, env=env, start_new_session=True, cwd=here) as f:
-        if y.stdout:
-            y.stdout.close()                     # ffmpeg holds it now, so yt-dlp hears a pipe closed early
-        try:
-            out, said = f.communicate(timeout=PULL_TIMEOUT)
-            _, why = y.communicate(timeout=10)
-        except subprocess.TimeoutExpired:
-            for p in (y, f):
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(p.pid, signal.SIGKILL)
-            raise watch.Failed(words.WATCH_SLOW.format(seconds=PULL_TIMEOUT))
+    pull = ["--load-info-json", str(info_file), *(signed or []), "-f", FORMAT, *STREAM, "-o", "-", "--no-part", "--no-warnings", "--quiet"]
+    for js in (programs.JS, ()):                 # told it may use Node, as programs.ytdlp tells each run of its own; without, for an old one
+        with subprocess.Popen([*nice, exe, *js, *pull], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                              start_new_session=True, cwd=here) as y, \
+             subprocess.Popen([*nice, ff, "-v", "error", "-threads", "1", "-i", "pipe:0", "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k",
+                               "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "pipe:1"], stdin=y.stdout, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=env, start_new_session=True, cwd=here) as f:
+            if y.stdout:
+                y.stdout.close()                 # ffmpeg holds it now, so yt-dlp hears a pipe closed early
+            try:
+                out, said = f.communicate(timeout=PULL_TIMEOUT)
+                _, why = y.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                for p in (y, f):
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(p.pid, signal.SIGKILL)
+                raise watch.Failed(words.WATCH_SLOW.format(seconds=PULL_TIMEOUT))
+        if not (js and y.returncode == 2 and programs.OLD.encode() in why):
+            break                                # the one run, but for a yt-dlp that ended at once on words it does not know (OLD)
     if y.returncode or not out:                  # a pull cut short leaves part of the sound: never heard as the whole video
         raise watch.Failed(words.TRANSCRIPTS_PIECES if b"[Errno 13]" in why else captions.said(why.decode(errors="replace")) if why.strip()
                            else words.no_paths(said.decode(errors="replace").strip())[:160] or words.WATCH_NO_SOUND)
