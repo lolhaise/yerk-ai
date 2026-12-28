@@ -316,6 +316,21 @@ class SessionLock:
         self.fd = fd
         return self
 
+    def held(self) -> bool:
+        """Whether a process holds it now, this one's own among them, so that acquire would raise: asked with a lock of its own on the file, let
+        go as it is asked, so only where nothing else can be taking it meanwhile. No file is made: one nobody ever took is held by none."""
+        try:
+            fd = os.open(self.path, os.O_RDWR)
+        except FileNotFoundError:
+            return False
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        finally:
+            os.close(fd)                          # the lock this took, if any, goes with it
+        return False
+
     def release(self) -> None:
         """Let go of, once however many close its process at the same moment: a number closed a second time can be another file's by then."""
         with self.giving:

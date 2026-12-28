@@ -189,6 +189,18 @@ def test_two_closes_at_the_same_moment_let_go_of_a_session_once(tmp_path, monkey
     assert shut == [fd] and lock.fd is None
 
 
+def test_a_session_lock_says_whether_it_is_held_and_takes_nothing_to_say_so(tmp_path):
+    path = tmp_path / "s.lock"
+    assert not SessionLock(path).held() and not path.exists()           # one nobody took: held by none, and no file made for the asking
+    lock = SessionLock(path).acquire()
+    assert SessionLock(path).held() and SessionLock(path).held() and path.read_text() == str(os.getpid())
+    with pytest.raises(SessionBusy):
+        SessionLock(path).acquire()
+    lock.release()
+    assert not SessionLock(path).held() and not SessionLock(path).held()    # asked twice: the first asking kept nothing
+    SessionLock(path).acquire().release()
+
+
 def test_a_process_is_over_once_it_has_ended_or_its_start_failed_and_a_copy_s_settings_file_goes_with_it(make, tmp_path):
     with make() as rp:
         assert not rp.over()                              # made, and it can still come up

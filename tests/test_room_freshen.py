@@ -21,7 +21,7 @@ from yerk_ai import cli, context, retention, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
-from yerk_ai.engine import KEEP_STARTS, RoomProcess, SessionTable, kept_start
+from yerk_ai.engine import KEEP_STARTS, RoomProcess, SessionLock, SessionTable, kept_start
 from yerk_ai.room import MOVE_RETRY_S, MOVE_TRIES, REFUSAL_RECAP, RESERVE, TAIL_HEAD, Inbound, Room
 
 FAKE = Path(__file__).with_name("fake_claude.py")
@@ -580,6 +580,43 @@ def test_back_waits_for_the_old_sessions_own_process_to_let_its_lock_go(y, tmp_p
     wait_idle(room)
     assert room.rp.session_id == old.session_id and chan.replies[-1] == "echo: right after"          # never SessionBusy
     room.rp.close()
+
+
+def test_back_waits_for_the_old_sessions_lock_while_its_process_is_over_and_its_close_still_holds_it(y, tmp_path, monkeypatch):
+    room, real, over, let_go, order = old_room(y, tmp_path, chan := Chan()), SessionLock.release, threading.Event(), threading.Event(), []
+    old = room.rp
+
+    def late(self):                                                     # the close's step after its process ended (RoomProcess.close)
+        if self is old.lock:
+            over.set()
+            let_go.wait(20)
+            order.append("let go")
+        return real(self)
+    monkeypatch.setattr(SessionLock, "release", late)
+    moved_now(y, tmp_path, room)
+    until(lambda: over.is_set() and old.over())                         # over by the system's word, off the room's list, its lock held
+    assert SessionLock(old.lock.path).held()
+    back = threading.Thread(target=lambda: order.append(room.back()[0]))
+    back.start()
+    back.join(0.3)
+    let_go.set()
+    back.join(20)
+    assert order == ["let go", True]                                    # the way back came after the lock was let go, never before
+    say(y, room, "2", "right after")
+    wait_idle(room)
+    assert room.rp.session_id == old.session_id and chan.replies[-1] == "echo: right after"          # never SessionBusy
+    room.rp.close()
+
+
+def test_the_wait_for_a_sessions_lock_ends_at_its_time_while_it_is_held_and_at_once_when_it_is_free(y, tmp_path):
+    room = y.add_room(ROOM, Chan())
+    (tmp_path / "locks").mkdir(exist_ok=True)
+    lock = SessionLock(tmp_path / "locks" / "a.lock").acquire()
+    assert room._freed("a", 0) is False and room._freed("b", 0) is True      # held: said so; one nobody ever took: free
+    began = time.monotonic()
+    assert room._freed("a", 0.2) is False and time.monotonic() - began >= 0.2    # its time waited out, and still not called free
+    lock.release()
+    assert room._freed("a", 0) is True
 
 
 def test_back_is_refused_mid_turn_with_no_move_and_on_the_fifteenth_day(y, tmp_path):
