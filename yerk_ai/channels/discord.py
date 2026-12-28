@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Awaitable, Callable, Coroutine, TypeVar
+from typing import Any, Awaitable, Callable, Coroutine, Iterable, TypeVar
 from zoneinfo import ZoneInfo
 
 import aiohttp
@@ -37,7 +37,7 @@ from discord.utils import snowflake_time, time_snowflake
 
 from .. import addons, cuts, files as extracted, nolink, pictures, status, transcribe, watch, words
 from ..config import EFFORTS, audience, json_to_change, owner_alone, room_id, uncapped, write_private
-from ..ledger import OPEN, Ledger
+from ..ledger import OPEN, TAKEN_BACK, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
 from ..memory import ASSISTANT, heard_then
@@ -103,6 +103,15 @@ def submitted(components: list[Any]) -> list[tuple[str, str]]:
 
 class DeliveryFailed(RuntimeError):
     """A part Discord did not take: its post lost on the connection, then the one retry under its nonce failed too."""
+
+
+class Posted(list[str]):
+    """The message ids of a post, a plain list to whoever reads it as one, with what the tool that asked for it says beside them (`notes`: the
+    file was in the room already). `again`: the file was there, so nothing was posted."""
+
+    def __init__(self, ids: Iterable[str] = (), notes: Iterable[str] = (), again: bool = False) -> None:
+        super().__init__(ids)
+        self.notes, self.again = list(notes), again
 
 
 def commands() -> list[dict[str, Any]]:
@@ -2364,23 +2373,24 @@ class DiscordChannel:
         return SimpleNamespace(id=int(data["id"]))
 
     async def send_file(self, room: str, path: Path, caption: str = "", key: str | None = None, inbound: str = "",
-                        voice: tuple[dict[str, Any], list[str]] | None = None) -> list[str]:
-        """The one file path: checked, sent from a snapshot under a new name, its message id recorded; any miss is a visible notice in the room and
-        a ValueError for the caller. A file the same message already had in the room is not sent twice: its message id comes back. `voice`: posted
-        as a voice message. A room's send to its own channel is compared right before each send (`key`): OtherAudience on a difference."""
+                        voice: tuple[dict[str, Any], list[str]] | None = None) -> Posted:
+        """The one file path: checked, sent from a snapshot under a new name, its message id recorded; any miss is a visible notice in the room and a ValueError.
+        One the same message already put in this room (_there_already) is not sent twice: the id that holds it comes back, its Posted.notes saying so.
+        `voice`: as a voice message. A room's send to its own channel is compared right before each send (`key`): OtherAudience on a difference."""
         fits = self.checks.pop((room, key), None) if key else None    # popped first: no road below leaves it behind
         key = key or f"f{uuid.uuid4().hex[:12]}"
         ch, name = await self._channel(room), safe_name(path.name)
         size = path.stat().st_size if path.is_file() else None
         if inbound and size is not None:
             for r in self.ledger.files_sent_for(inbound.split(",")):
-                if r["file"] == name and r["size"] == size:
+                if r["file"] == name and r["size"] == size and self._there_already(room, r, path):
                     log.info("room %s: %s is in the room already for this message (%s); not sent again", room, name, r["message_id"])
-                    return [str(r["message_id"])]
+                    said = words.SEND_THERE.format(name=name, id=r["message_id"]) + words.SEND_THERE_WORDS * bool(caption.strip())
+                    return Posted([str(r["message_id"])], [said], again=True)
         row = self.ledger.delivery_plan(f"{key}:0", room, "file", caption, inbound, file=name, size=size, type=file_type(name),
                                         audience=made_of(fits))
         if row["state"] == "sent":                # this key went out already
-            return [str(row["message_id"])]
+            return Posted([str(row["message_id"])])
         why = self.file_problem(ch, path, room)
         snap = None
         if why is None and self.state:
@@ -2420,7 +2430,22 @@ class DiscordChannel:
         self.ledger.outbound(room=room, channel=str(ch.id), kind="file", message_id=str(m.id), chars=len(caption),
                              file=name, inbound=inbound)
         self._file(room, str(m.id), "yerk", caption, [(name, file_type(name, None), path.stat().st_size)])
-        return [str(m.id)]
+        return Posted([str(m.id)])
+
+    def _there_already(self, room: str, r: dict[str, Any], path: Path) -> bool:
+        """Whether the row `r` (its name and size `path`'s) is this file, in `room` now: posted there, not taken back since (`unsend`), and byte for byte
+        what `path` holds, by the copy send_file kept in the outbox under the row's key. With no copy to read, no."""
+        if self.state is None or r["room"] != room or r["note"] == TAKEN_BACK:
+            return False
+        kept = sorted((self.state / "rooms" / room / "outbox").glob(f"*-{str(r['key']).rsplit(':', 1)[0]}-{r['file']}"))
+        try:
+            with open(kept[-1], "rb") as a, open(path, "rb") as b:
+                while (x := a.read(1 << 20)) == b.read(1 << 20):
+                    if not x:
+                        return True
+        except (IndexError, OSError):
+            pass
+        return False
 
 
 async def setup_room(token: str, guild_id: int, name: str, webhook_name: str, channel_id: int | None = None) -> dict[str, Any]:

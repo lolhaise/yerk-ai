@@ -487,6 +487,9 @@ ROOM_TMP_NOT_FOLDER = "something that is not a folder stands where this room kee
 ROOM_TMP_LONG = ("room {room}: its temp folder's path is {n} bytes, past the {most} its shell's network sockets fit under, so its "
                  "shell will not start until the room's name is shorter")   # Yerkd.spec_for, at each start
 POST_OTHERS = "not posted: who the room answers changed since its session made it"   # a delivery's row, a card's close
+# beside a send's answer (`note`): a file that was in the room already
+SEND_THERE = "{name} is in the room already, the same file byte for byte, as message {id}, so it was not posted again"
+SEND_THERE_WORDS = "; the words with it were not posted either, so send them alone if the room should read them"
 SEND_NO_SESSION = ("refused: this call's token names no session of this room on file, so who its words were made for cannot "
                    "be read; nothing was posted or taken back")   # send, unsend: a room's call the token check gave no row
 WORKER_HERE_BROWSER = "a worker from this room cannot start: this room's form browser folder is not a plain folder, so the owner has to put that right first"

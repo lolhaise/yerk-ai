@@ -184,6 +184,11 @@ def reads_kept(call: Callable[P, Awaitable[dict[str, Any]]]) -> Callable[P, Awai
     return answered
 
 
+def noted(answer: dict[str, Any], notes: list[str]) -> dict[str, Any]:
+    """A tool's answer with what there is to say beside how its act ended, each thing once, in `note`; as it is with nothing to say."""
+    return {**answer, "note": "; ".join(dict.fromkeys(notes))} if notes else answer
+
+
 def refusal(why: str) -> bool | str:
     """senders_write's why not, as a config call's decision: "left" when its put back failed (yerkd.toml holds the call's text
     and its backup stays) or its backup could not be taken out again, each said; else refused (nothing of the call anywhere)."""
@@ -1387,9 +1392,9 @@ class Yerkd:
         return await asyncio.to_thread(room.paste_check, active, text, lambda: self.earlier_blocks(at))
 
     async def tool_send(self, room: str, text: str, file: str, caller: str, made: str | None = None) -> dict[str, Any]:
-        """The `send` tool. `made`: who the session whose token made the call was made for, as its row gave it at the token check,
-        None for a call no session made (the owner's command line, `caller` ""). A send to the room's own channel is compared with
-        THAT audience, never with whatever process the room runs at the read; a room's call with no session row is refused."""
+        """The `send` tool. `made`: who the session whose token made the call was made for, as its row gave it at the token check, None for a call no session
+        made (the owner's command line, `caller` ""): a send to the room's own channel is compared with THAT audience, never with whatever process it runs at
+        the read, and a room's call with no session row is refused. `note`: a file there already, a voice note gone as a file."""
         room = gates.room_named(room, self.room_confs) or room       # a room's name, or its channel id (the gate reads it so)
         if caller in self.rooms and made is None:     # a room's call whose token named no session: whose words, none can say
             return {"ok": False, "error": words.SEND_NO_SESSION}
@@ -1419,11 +1424,15 @@ class Yerkd:
             inbound = ",".join(m.id for m in src.inflight) if src.busy else ""
         key = f"{turn}-s{self.sends}"                         # and this send's number: unique across restarts
         voice, why = voice_note.meta(Path(file)) if file else None, ""     # a note voice_note made goes as a voice message
+        after: list[str] = []                                 # the words after one: a post of their own
+
+        def told(answer: dict[str, Any]) -> dict[str, Any]:   # with what each post says of itself beside its ids (the adapter's Posted)
+            return noted(answer, [words.VOICE_AS_FILE.format(why=why)] * bool(why) + [n for p in (ids, after) for n in getattr(p, "notes", ())])
         from .channels.discord import DeliveryFailed          # a post lost twice is the tool's error, as a lost one was
         try:
             if voice:                                         # Discord takes no words beside one, so they follow it
                 ids, why = await ch.send_voice(room, Path(file), voice, key=compared(key), inbound=inbound)
-                ids += await ch.send_text(room, text, key=compared(f"{key}-t"), inbound=inbound) if text else []
+                after = await ch.send_text(room, text, key=compared(f"{key}-t"), inbound=inbound) if text else []
             else:                                             # a page's room writes the words in its program when they answer it
                 ids = await (ch.send_file(room, Path(file), text, key=compared(key), inbound=inbound) if file else
                              ch.send_text(room, text, key=compared(key), inbound=inbound))
@@ -1431,9 +1440,10 @@ class Yerkd:
             return {"ok": False, "error": str(e)}
         except OtherAudience:
             return {"ok": False, "error": words.POST_OTHERS}
-        log.info("send: %s -> %s, %d message(s)%s", caller or "?", room, len(ids), f", the voice note as a plain file: {why}" if why else "")
-        return {"ok": True, "message_ids": ids, **({"voice_message": not why} if voice else {}),
-                **({"note": words.VOICE_AS_FILE.format(why=why)} if why else {})}
+        again = getattr(ids, "again", False)                  # the file was in the room already: nothing of it was posted
+        log.info("send: %s -> %s, %d message(s)%s", caller or "?", room, len(ids) * (not again) + len(after),
+                 f", the voice note as a plain file: {why}" if why else "")
+        return told({"ok": True, "message_ids": [*ids, *after], **({"voice_message": not why} if voice and not again else {})})
 
     def no_room(self, caller: str, room: str) -> str:
         """Why a send to `room` cannot go when it names no room: the rooms there are, and in an owner room on an install with
