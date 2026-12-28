@@ -1013,3 +1013,19 @@ def test_yerk_doctor_scrub_as_the_command_runs_it_takes_a_saved_cards_number_out
                                                     f"its copy in backups/{kept[0].name}/"]
     assert day.read_bytes() == before.replace(b"4242 4242 4242 4242", b"[scrubbed]") and b"4242 4242" not in day.read_bytes()
     assert cli.main(argv) == 0 and capsys.readouterr().out == f"{words.DONE} scrub: no secret-shaped line\n"
+
+
+@pytest.mark.parametrize("line, said", [
+    ('wait_rooms = "example-*"', [f'{words.NOT_DONE} [deploy] wait_rooms: not a list, like ["guest-*"]; a deploy is refused until it reads']),
+    ('wait_most = "2h"\nnot_between = ["8.00-10.00", "22:00-06:00"]', [
+        f"{words.NOT_DONE} [deploy] wait_most: 2h is no count of seconds; a deploy is refused until it reads",
+        f"{words.NOT_DONE} [deploy] not_between: 8.00-10.00 is no span like 08:00-10:00; a deploy is refused until it reads"]),
+    ('wait_rooms = ["example-*", "exmaple-room"]', [
+        f"{words.WORKING} [deploy] wait_rooms: exmaple-room names no room in rooms.toml, so no restart waits for it"]),
+    ('wait_rooms = ["example-*"]\nwait_most = 3600\nnot_between = ["08:00-10:00"]', [])], ids=["a-string", "two", "no-room", "clean"])
+def test_a_wait_a_deploy_cannot_read_and_one_for_a_room_that_is_not_there_are_each_a_line(tree, capsys, line, said):
+    """What `yerk deploy` would refuse (deploy.Waits), said by the daily run before a deploy meets it; a name that no room has holds nothing,
+    so that is said too, and never as a refusal."""
+    priv, state, *_ = tree
+    (priv / "yerkd.toml").write_text(f"[deploy]\n{line}\n")
+    assert doctor.main(priv, state) == int(bool(said)) and capsys.readouterr().out == ("".join(x + "\n" for x in said) or CLEAN)
