@@ -2053,7 +2053,8 @@ class Workers:
             return
         if mid and mid != row.get("card"):
             row["card"] = mid
-            self.ledger.worker_set(row["id"], card=mid)
+            with self.ledger.went(str(row["room"]), "card", []):    # up: its row never stops the start or the telling that goes on after it
+                self.ledger.worker_set(row["id"], card=mid)
 
     # the tool and the command line
     async def handle(self, caller: str, req: dict[str, Any], people: bool = False, hand: bool = False) -> dict[str, Any]:

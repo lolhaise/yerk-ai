@@ -1076,13 +1076,14 @@ class Yerkd:
         from .channels.discord import OFFER_LIFE                # how long the owner's tap is answered
         kind, n, parts = got[0], got[1], list(got[2])
         del got                                            # the values: read for the check alone, never kept or sent
-        what = f"{kind} {n} ({', '.join(parts)})"
+        what, notes = f"{kind} {n} ({', '.join(parts)})", list[str]()
         try:
-            await self.channels[room].offer(room, kind, n, part.strip().lower(), parts)
+            await self.channels[room].offer(room, kind, n, part.strip().lower(), parts, notes)
         except watch.Failed as e:
             return self.saved_count(room, "failed", what, words.SAVED_FAILED.format(why=e))
-        self.saved_count(room, "offered", what)
-        return {"ok": True, "offered": words.SAVED_OFFERED.format(kind=kind, name=n, parts=", ".join(parts), n=f"{OFFER_LIFE:g}")}
+        with self.ledger.went(room, "saved", notes):          # the button is up, and answers the owner's tap whatever becomes of its count
+            self.saved_count(room, "offered", what)
+        return noted({"ok": True, "offered": words.SAVED_OFFERED.format(kind=kind, name=n, parts=", ".join(parts), n=f"{OFFER_LIFE:g}")}, notes)
 
     def saved_list(self, room: str) -> dict[str, Any]:
         """The `saved` tool with no name, behind saved_refusal as an offer is: what the owner saved, by name, never a value, each
@@ -1394,7 +1395,7 @@ class Yerkd:
     async def tool_send(self, room: str, text: str, file: str, caller: str, made: str | None = None) -> dict[str, Any]:
         """The `send` tool. `made`: who the session whose token made the call was made for, as its row gave it at the token check, None for a call no session
         made (the owner's command line, `caller` ""): a send to the room's own channel is compared with THAT audience, never with whatever process it runs at
-        the read, and a room's call with no session row is refused. `note`: a file there already, a voice note gone as a file."""
+        the read, and a room's call with no session row is refused. `note`: a file there already, a voice note gone as a file, a row not written."""
         room = gates.room_named(room, self.room_confs) or room       # a room's name, or its channel id (the gate reads it so)
         if caller in self.rooms and made is None:     # a room's call whose token named no session: whose words, none can say
             return {"ok": False, "error": words.SEND_NO_SESSION}
@@ -1432,7 +1433,12 @@ class Yerkd:
         try:
             if voice:                                         # Discord takes no words beside one, so they follow it
                 ids, why = await ch.send_voice(room, Path(file), voice, key=compared(key), inbound=inbound)
-                after = await ch.send_text(room, text, key=compared(f"{key}-t"), inbound=inbound) if text else []
+                try:
+                    after = await ch.send_text(room, text, key=compared(f"{key}-t"), inbound=inbound) if text else []
+                except OtherAudience:
+                    raise
+                except Exception as e:                        # the words did not go, and the note before them did: each said as it is
+                    return told({"ok": False, "message_ids": [*ids], "error": words.VOICE_ALONE.format(id=ids[0], why=str(e) or type(e).__name__)})
             else:                                             # a page's room writes the words in its program when they answer it
                 ids = await (ch.send_file(room, Path(file), text, key=compared(key), inbound=inbound) if file else
                              ch.send_text(room, text, key=compared(key), inbound=inbound))
@@ -1496,17 +1502,17 @@ class Yerkd:
         said = CardText.of(text, src.fits_kept(made)) if text else text   # its row's at the token check, never the room's process
         if text and (bounce := await self.turned_back(room, room, text, tool="unsend")):
             return {"ok": False, "error": bounce}
-        done, missed = [], []
+        done, missed, notes = [], [], list[str]()
         for g, a in at.items():
             try:
-                done.append(await ch.take_back(room, a, said))
+                done.append(await ch.take_back(room, a, said, notes))
             except watch.Failed as e:
                 missed.append({"message": g, "why": str(e)})
         log.info("unsend: %s, %d %s, %d not", room, len(done), "edited" if text else "deleted", len(missed))
         if not done and len(missed) == 1:
             return {"ok": False, "error": missed[0]["why"]}
-        return {"ok": bool(done), "edited" if text else "deleted": done, "not_taken_back": missed,
-                **({"next": words.UNSEND_NEXT} if done else {})}
+        return noted({"ok": bool(done), "edited" if text else "deleted": done, "not_taken_back": missed,
+                      **({"next": words.UNSEND_NEXT} if done else {})}, notes)
 
     def page_switch(self, name: str, on: bool) -> bool:
         """The room's live page on or off now, with no restart, so no turn is cut: what add_room does at a start (its key,
@@ -1705,8 +1711,8 @@ class Yerkd:
             return await self.picture_not_made(room, made, r["model"], r["error"])
         path = own / "work" / pictures.MADE / r["name"]
         sent = await self.tool_send(room, "", str(path), room, made)     # the room's own send path, its comparison with it
-        return ({"ok": True, "file": str(path), "model": r["model"], "message_ids": sent["message_ids"],
-                 "next": words.PICTURE_POSTED.format(model=r["model"])} if sent["ok"] else {**sent, "file": str(path)})
+        return ({"ok": True, "file": str(path), "model": r["model"], "message_ids": sent["message_ids"], "next": words.PICTURE_POSTED.format(model=r["model"]),
+                 **({"note": sent["note"]} if "note" in sent else {})} if sent["ok"] else {**sent, "file": str(path)})
 
     async def picture_not_made(self, room: str, made: str | None, model: str, why: str) -> dict[str, Any]:
         """A `picture` call that made none, said in its room in one line of Yerk's own, under the calling session's comparison
@@ -2297,9 +2303,9 @@ class Yerkd:
         return texts.unfit(ti)                                # a number or an address each, a group two; a list's every text
 
     async def tool_text(self, room: str, to: str, text: str, many: list[dict[str, str]] | None = None) -> dict[str, Any]:
-        """The `text` tool: one text in the owner's name from the Mac (texts.send), from an owner's room only, and only as the exact call the text-out
-        gate showed the owner and released on their word, once; its outcome a gate row. A list (`many`) is one such call, each text with a receipt of
-        its own, in order: the first that does not go, a /stop or yerkd's own stop ends it, so nothing follows a text that failed or may have gone."""
+        """The `text` tool: one text in the owner's name from the Mac (texts.send), from an owner's room only, and only as the exact call the text-out gate
+        showed the owner and released on their word, once; its outcome a gate row. A list (`many`) is one such call, each text with a receipt of its own, in
+        order, ended by a /stop, yerkd's own stop, the first that does not go or one whose row, how a later turn knows it went, could not be written."""
         ti = {"to": to, "text": text, "many": many}
         if why := self.text_refusal(room, ti) if room in self.rooms else words.TEXT_OWNER_ROOMS:
             return {"ok": False, "maybe_sent": False, "error": words.TEXT_NOT_SENT.format(why=why)}
@@ -2312,11 +2318,14 @@ class Yerkd:
             if got and (here.closing or here.stops != stops):    # stopped since the last one went: the rest stay
                 break
             got.append(r := await texts.send(self.imessage(), t["to"], t["text"]))
-            how = "sent" if r["ok"] else "maybe sent" if r["maybe_sent"] else "failed"
-            self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=turn, gate="text", decision=how, tool=texts.TOOL,
-                             rule="text-out", detail=f"to {texts.who(t['to'])}, {len(t['text'])} characters, {r.get('guid') or r.get('error')}"[:300])
+            how, notes = "sent" if r["ok"] else "maybe sent" if r["maybe_sent"] else "failed", list[str]()
+            with self.ledger.went(room, "text", notes):
+                self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=turn, gate="text", decision=how, tool=texts.TOOL,
+                                 rule="text-out", detail=f"to {texts.who(t['to'])}, {len(t['text'])} characters, {r.get('guid') or r.get('error')}"[:300])
             log.info("text: %s, %s, %d characters", room, how, len(t["text"]))
-            if not r["ok"]:
+            if notes:
+                got[-1] = noted(r, notes)
+            if notes or not r["ok"]:
                 break
         return texts.result(rows, got) if rows else got[0]
 
@@ -2341,11 +2350,12 @@ class Yerkd:
             return {"ok": False, "maybe_sent": False, "error": words.EMAIL_NOT_RELEASED}
         self.released.discard((room, key))
         r = await asyncio.to_thread(emails.send, dict(self.conf.get("gmail") or {}), self.private, c, parts)
-        how, rp = "sent" if r["ok"] else "maybe sent" if r["maybe_sent"] else "failed", self.rooms[room].rp
-        self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="email", decision=how,
-                         tool=emails.TOOL, rule="email-out", detail=emails.receipt(c, r))
+        how, rp, notes = "sent" if r["ok"] else "maybe sent" if r["maybe_sent"] else "failed", self.rooms[room].rp, list[str]()
+        with self.ledger.went(room, "email", notes):
+            self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="email", decision=how,
+                             tool=emails.TOOL, rule="email-out", detail=emails.receipt(c, r))
         log.info("email: %s, %s, %d address(es), %d file(s)", room, how, len(c["to"]), len(c["files"]))
-        return r
+        return noted(r, notes)
 
     def mac_host(self) -> str:
         """The Mac for reading the owner's texts, the one the `text` tool and the mac tool reach: [imessage] host, else the
@@ -2535,8 +2545,10 @@ class Yerkd:
         if not (mid := await self.texting_show(self.discord_to, words.DISCORD_CONFIRM.format(mark=mark, name=got["name"], first=first))):
             return {"ok": False, "line": words.DISCORD_UNSHOWN}
         self.discord_asked[mid] = (key, first, conv, got["name"])
-        self.ledger.naming_add(mid, key, first, conv, got["name"])
-        return {"ok": True, "line": words.DISCORD_ASKED.format(room=self.discord_to)}
+        notes: list[str] = []
+        with self.ledger.went(self.discord_to, "texting", notes):    # shown, and answered in this process: the row is for the next start's
+            self.ledger.naming_add(mid, key, first, conv, got["name"])
+        return noted({"ok": True, "line": words.DISCORD_ASKED.format(room=self.discord_to)}, notes)
 
     async def discord_answer(self, ref: str, text: str) -> bool:
         """The owner's reply to a naming card: first word yes (or the approval word), the conversation put on the Discord list
@@ -3020,13 +3032,15 @@ class Yerkd:
         return self.config_said(room, kind, ok, line, what)
 
     def config_said(self, room: str, rule: str, ok: bool | str, line: str, what: str) -> dict[str, Any]:
-        """A config call's ledger row (gate config) and log line, and its answer: ok for done and made alone."""
+        """A config call's ledger row (gate config) and log line, and its answer: ok for done and made alone. The change is made by then, a
+        webhook on Discord among them, so a row that cannot be written is a `note` beside it (Ledger.went)."""
         detail, r = ", ".join([rule, f"room {room}", *([what] if what else [])]), self.rooms.get(room)
-        decision = ok if isinstance(ok, str) else "done" if ok else "refused"
-        self.ledger.gate(room=room, session_id=r.rp.session_id if r and r.rp else "", turn=r.turn_key if r else "", gate="config",
-                         decision=decision, tool="mcp__yerk__config", rule=rule, detail=detail)
+        decision, notes = ok if isinstance(ok, str) else "done" if ok else "refused", list[str]()
+        with self.ledger.went(room, "config", notes):
+            self.ledger.gate(room=room, session_id=r.rp.session_id if r and r.rp else "", turn=r.turn_key if r else "", gate="config",
+                             decision=decision, tool="mcp__yerk__config", rule=rule, detail=detail)
         log.info("config: %s %s: %s", decision, detail, line)
-        return {"ok": decision in ("done", "made"), "line": line}
+        return noted({"ok": decision in ("done", "made"), "line": line}, notes)
 
     def config_ended(self, task: asyncio.Task[Any]) -> None:
         """A config call's task out of the set in flight; an error it ended in is named by its kind alone, never its text."""
@@ -3464,12 +3478,13 @@ class Yerkd:
                 return {"ok": False, "error": words.DELETE_NOT_RELEASED}
             self.released.discard((room, key))
         r = await asyncio.to_thread(deletes.run, paths, self.own_paths(), Path.home(), self.keep, self.workers_disk())
-        how, rp = "deleted" if r["ok"] else "partly" if r["deleted"] else "failed", self.rooms[room].rp
-        self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="delete", decision=how,
-                         tool=deletes.TOOL, rule="delete-outside", detail=f"{len(r['deleted'])} of {len(paths)}, {r['freed']} freed: "
-                         f"{', '.join(paths)}"[:300])
+        how, rp, notes = "deleted" if r["ok"] else "partly" if r["deleted"] else "failed", self.rooms[room].rp, list[str]()
+        with self.ledger.went(room, "delete", notes):
+            self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="delete", decision=how,
+                             tool=deletes.TOOL, rule="delete-outside", detail=f"{len(r['deleted'])} of {len(paths)}, {r['freed']} freed: "
+                             f"{', '.join(paths)}"[:300])
         log.info("delete: %s, %s, %d of %d path(s), %s freed", room, how, len(r["deleted"]), len(paths), r["freed"])
-        return r
+        return noted(r, notes)
 
     async def pictures(self, req: dict[str, Any]) -> dict[str, Any]:
         """`yerk pictures backfill ROOM`: the owner room's pictures with no sidecar (at most `limit`), BATCH to a worker on the room's own account and

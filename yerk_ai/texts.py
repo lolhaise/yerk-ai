@@ -163,14 +163,18 @@ def unfit(ti: dict[str, Any]) -> str:
 
 
 def result(rows: list[dict[str, str]], got: list[dict[str, Any]]) -> dict[str, Any]:
-    """A list's outcome for the room, `got` each send's own in the order tried: `ok` when every text went, `maybe_sent`
-    when the one it stopped at may have, how many went of how many, and each text by its name with its own outcome, one
-    the list stopped before said as never tried."""
-    rest = {"ok": False, "maybe_sent": False, "error": words.TEXT_MANY_STOPPED}
+    """A list's outcome for the room, `got` each send's own in the order tried: `ok` when every text went, `maybe_sent` when the one it stopped at may
+    have, how many went of how many, and each text by its name with its own outcome, one the list stopped before said as never tried and why: a
+    text that did not go, or one that went whose row could not be written (its `note`, Ledger.went, the whole's too)."""
+    note = got[-1].get("note") if got else None
+    unwritten = bool(note and got[-1]["ok"])
+    rest = {"ok": False, "maybe_sent": False, "error": words.TEXT_MANY_UNSENT if unwritten else words.TEXT_MANY_STOPPED}
     each = [{"name": r["name"], "to": who(r["to"]), **(got[i] if i < len(got) else rest)} for i, r in enumerate(rows)]
     sent = sum(1 for g in got if g["ok"])
-    out = {"ok": sent == len(rows), "maybe_sent": any(g.get("maybe_sent") for g in got), "sent": sent, "of": len(rows), "texts": each}
-    return out if out["ok"] else {**out, "error": words.TEXT_MANY_SOME.format(sent=sent, n=len(rows))}
+    out = {"ok": sent == len(rows), "maybe_sent": any(g.get("maybe_sent") for g in got), "sent": sent, "of": len(rows), "texts": each,
+           **({"note": note} if note else {})}
+    some = words.TEXT_MANY_UNWRITTEN if unwritten else words.TEXT_MANY_SOME
+    return out if out["ok"] else {**out, "error": some.format(sent=sent, n=len(rows))}
 
 
 def preview(ti: dict[str, Any]) -> str:
