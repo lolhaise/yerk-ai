@@ -34,7 +34,7 @@ from typing import Any
 import discord
 import pytest
 
-from yerk_ai import captions, card, context, mcp_server, shape, transcribe, watch, words
+from yerk_ai import captions, card, context, mcp_server, programs, shape, transcribe, transcripts, watch, words
 from yerk_ai.channels.discord import DiscordChannel, message_text
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import RoomProcess
@@ -56,6 +56,11 @@ CUES = {"events": [{"tStartMs": 0, "dDurationMs": 60000, "wpWinPosId": 1},      
 LINES = ["[00:00:01 -> 00:00:03] a placeholder line", "[00:00:20 -> 00:00:22] and a second one"]
 FRAME = re.compile(r"frame-\d\d-\d\dm\d\ds\.jpg")
 INBOX = "m-1"                              # a placeholder message id: the inbox folder a file sent with it is saved in
+NODE = ["--js-runtimes", "node"]           # what every yt-dlp run is told after its name: it may answer a site's check with Node
+FORBIDDEN = "[download] Destination: video.f1.mp4\nERROR: unable to download video data: HTTP Error 403: Forbidden\n"
+ROBOT = ("ERROR: [youtube] AbC123xyz_0: Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser or --cookies for the "
+         "authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass "
+         "cookies.\n")                      # yt-dlp's own words for YouTube's two refusals that come and go (2026.08.19)
 # the fake: what it is told comes from knobs.json beside it, since the tool hands yt-dlp a clean environment
 FAKE = '''
 import json, os, shutil, subprocess, sys, time
@@ -66,6 +71,15 @@ knobs = json.loads((here / "knobs.json").read_text())
 args = sys.argv[1:]
 with (here / "runs.jsonl").open("a") as f:
     f.write(json.dumps({"argv": sys.argv, "env": dict(os.environ)}) + "\\n")
+kind = "probe" if "-J" in args else "captions" if "--write-subs" in args else "pull"
+if knobs.get("old") and "--js-runtimes" in args:     # a yt-dlp from before it took a runtime: its own words and exit
+    sys.stderr.write("Usage: yt-dlp [OPTIONS] URL [URL...]\\n\\nyt-dlp: error: no such option: --js-runtimes\\n")
+    sys.exit(2)
+if most := knobs.get("refused", {}).get(kind):       # a refusal that comes and goes: this kind's first runs end with it
+    (tries := here / f"tries-{kind}").write_text(str(n := int(tries.read_text() if tries.exists() else 0) + 1))
+    if n <= most:
+        sys.stderr.write(knobs["refusal"])
+        sys.exit(1)
 if "-J" in args:                              # the probe: the page knobs.json holds, one with no captions unless told
     print(json.dumps(knobs.get("info", {})))
     sys.stderr.write(knobs.get("info_said", ""))
@@ -122,6 +136,12 @@ def room(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clips: dict[str, str],
     monkeypatch.setenv("PATH", f"{bin_}{os.pathsep}{os.environ.get('PATH', os.defpath)}")
     monkeypatch.setenv("LANG", "C.UTF-8")          # so the fake's own Python adds no locale of its own to what it logs
     return y, work, bin_
+
+
+def made(folder: Path) -> Path:
+    """A state folder for a second room in one test."""
+    folder.mkdir()
+    return folder
 
 
 def runs(bin_: Path) -> list[dict[str, Any]]:
@@ -243,9 +263,9 @@ def test_a_link_comes_back_as_its_video_its_frames_and_its_transcript_in_the_roo
     own = scratch_of(run["argv"][run["argv"].index("-o") + 1], tmp_path)    # the call's own folder, the video then made new in the post's
     [call] = calls
     held = held_as(str(call["audio"]))                                    # the post's folder held from the room's own (nolink)
-    assert probe["argv"] == [str(bin_ / "yt-dlp"), "-J", "--no-playlist", "--no-warnings", "--skip-download", REEL]
+    assert probe["argv"] == [str(bin_ / "yt-dlp"), *NODE, "-J", "--no-playlist", "--no-warnings", "--skip-download", REEL]
     assert probe["env"] == {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": os.environ["HOME"]}
-    assert run["argv"] == [str(bin_ / "yt-dlp"), "--no-playlist", "--no-warnings", "--no-progress", "--restrict-filenames",
+    assert run["argv"] == [str(bin_ / "yt-dlp"), *NODE, "--no-playlist", "--no-warnings", "--no-progress", "--restrict-filenames",
                            "--max-filesize", "300M", "-f", "bv*[height<=720]+ba/b[height<=720]/b", "--merge-output-format", "mp4",
                            "-o", f"{own}/video.%(ext)s", "--print", "after_move:filepath", "--no-simulate", REEL]
     assert run["env"] == {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": os.environ["HOME"]}
@@ -520,6 +540,95 @@ def test_two_calls_at_once_both_finish_one_after_the_other(tmp_path, monkeypatch
 
 
 @FFMPEG
+def test_a_youtube_video_refused_by_chance_is_pulled_on_a_further_try_so_its_frames_come(tmp_path, monkeypatch, clips):
+    """need-2026-12-28-223: a YouTube link came back twice with its captions and no video, "unable to download video data: HTTP
+    Error 403: Forbidden", so no frames. YouTube refuses a logged-out reader by chance, with a bot check on the page or a 403
+    on the video's data, and the same run a few seconds later is let through; and yt-dlp ran with no JavaScript runtime (deno
+    alone is on unasked), which leaves it the one player that needs none. So every run is told it may use Node, and a YouTube
+    link's run refused in one of those two ways is tried again after a wait: the page's facts and the video each, and the frames come."""
+    y, work, bin_ = room(tmp_path, monkeypatch, clips, info=page(auto=("en-orig",)), json3=CUES, refusal=FORBIDDEN, refused={"pull": 1})
+    calls, waits = hearing(monkeypatch), []
+    monkeypatch.setattr(programs, "time", NS(monotonic=time.monotonic, sleep=waits.append))     # the runner's own wait alone
+    r = ask(y, TALK)
+    folder = work / "videos" / "youtube-AbC123xyz_0"
+    assert r["ok"] and r["video"] == str(folder / "video.mp4") and len(r["frames"]) == 6 and frames_in(folder) != []
+    assert (r["source"], r["note"], calls) == ("auto-captions", words.WATCH_FROM_AUTO_CAPTIONS, [])     # nothing of the refusal is left to say
+    assert kinds(bin_) == ["probe", "captions", "pull", "pull"] and waits == [5.0]
+    assert all(x["argv"][1:3] == NODE for x in runs(bin_))                  # each run, a further try as the first
+    assert watch.AGAIN == (5.0, 10.0) and [watch.again(u) for u in (TALK, " https://youtu.be/AbC123xyz_0", REEL, CLIP,
+                                                                   "https://m.youtube.com/shorts/AbC123xyz_0")] == [watch.AGAIN] * 2 + [(), (), watch.AGAIN]
+
+
+@FFMPEG
+def test_youtubes_bot_check_on_the_page_and_on_the_video_is_each_tried_again_and_the_captions_stay_the_free_ones(tmp_path, monkeypatch, clips):
+    """The bot check on the page's facts once and on the video twice: the facts come on their second try, so the transcript is
+    the page's own captions with its title, never the paid one, and the video comes on its third, the last one it has."""
+    y, work, bin_ = room(tmp_path, monkeypatch, clips, info=page(auto=("en-orig",)), json3=CUES, refusal=ROBOT,
+                         refused={"probe": 1, "pull": 2})
+    calls, waits = hearing(monkeypatch), []
+    monkeypatch.setattr(programs, "time", NS(monotonic=time.monotonic, sleep=waits.append))     # the runner's own wait alone
+    r = ask(y, TALK, frames=1)
+    assert r["ok"] and len(r["frames"]) == 1 and (r["source"], r["title"], calls) == ("auto-captions", "a placeholder talk", [])
+    assert kinds(bin_) == ["probe", "probe", "captions", "pull", "pull", "pull"] and waits == [5.0, 5.0, 10.0]
+
+
+@FFMPEG
+def test_a_refusal_that_stands_is_said_in_youtubes_words_after_its_last_try(tmp_path, monkeypatch, clips):
+    """Three tries and no more: a video YouTube refuses each time comes back as before, its captions as the transcript with no
+    video and no frames and the note in yt-dlp's words, and with no captions the call fails in those words, never its advice on
+    cookies. A link that is not YouTube's is never tried a second time: its 403 is its own answer, said at once."""
+    y, work, bin_ = room(tmp_path, monkeypatch, clips, info=page(manual=("en",)), json3=CUES, refusal=FORBIDDEN, refused={"pull": 3})
+    calls, waits = hearing(monkeypatch), []
+    monkeypatch.setattr(programs, "time", NS(monotonic=time.monotonic, sleep=waits.append))     # the runner's own wait alone
+    r = ask(y, TALK)
+    why = words.WATCH_FAILED.format(why="unable to download video data: HTTP Error 403: Forbidden")
+    assert r["ok"] and (r["video"], r["frames"], r["source"]) == ("", [], "captions") and LINES[0] in r["transcript"]
+    assert r["note"] == f"{why}; {words.WATCH_FROM_CAPTIONS}" and calls == []
+    assert kinds(bin_) == ["probe", "captions", "pull", "pull", "pull"] and waits == [5.0, 10.0]
+    y, work, bin_ = room(made(tmp_path / "robot"), monkeypatch, clips, info_code=1, info_said=ROBOT, code=1, said=ROBOT)
+    r = ask(y, TALK)
+    assert r == {"ok": False, "error": words.WATCH_FAILED.format(why="[youtube] AbC123xyz_0: Sign in to confirm you\u2019re not a bot.")}
+    assert kinds(bin_) == ["probe"] * 3 + ["pull"] * 3 and waits == [5.0, 10.0] * 3
+    y, work, bin_ = room(made(tmp_path / "other"), monkeypatch, clips, refusal=FORBIDDEN, refused={"probe": 1, "pull": 1})
+    r = ask(y, CLIP)
+    assert r == {"ok": False, "error": why} and kinds(bin_) == ["probe", "pull"] and waits == [5.0, 10.0] * 3
+
+
+@FFMPEG
+def test_a_yt_dlp_too_old_to_take_a_runtime_is_run_as_it_was_before(tmp_path, monkeypatch, clips):
+    """A yt-dlp from before it took a JavaScript runtime ends at once on the words for one, naming the option: each of its runs
+    is then made again without them, so an install that has not updated it pulls what it pulled before, from any site."""
+    y, work, bin_ = room(tmp_path, monkeypatch, clips, info=page(), old=True)
+    hearing(monkeypatch)
+    r = ask(y, REEL)
+    assert r["ok"] and len(r["frames"]) == 6 and r["source"] == "heard"
+    told = [x["argv"][1:3] == NODE for x in runs(bin_)]
+    assert kinds(bin_) == ["probe", "probe", "pull", "pull"] and told == [True, False, True, False]
+    # the transcripts tool's runs are told the same, under nice, and are never tried a second time: its run stops at the first wall
+    y, work, bin_ = room(made(tmp_path / "list"), monkeypatch, clips, info=page(), refusal=ROBOT, refused={"probe": 1})
+    code, out, said = transcripts.run_quiet([str(bin_ / "yt-dlp"), "-J", "--no-playlist", "--no-warnings", "--", TALK], 30, tmp_path)
+    assert (code, out, said) == (1, "", ROBOT)
+    assert [x["argv"] for x in runs(bin_)] == [[str(bin_ / "yt-dlp"), *NODE, "-J", "--no-playlist", "--no-warnings", "--", TALK]]
+
+
+def test_every_try_of_a_refused_run_fits_in_the_time_one_run_has(monkeypatch):
+    """programs.ytdlp's further tries have what is left of `timeout`, and there is none when its wait would end past it."""
+    ran: list[tuple[list[str], float]] = []
+
+    def run(argv: list[str], timeout: float, **how: Any) -> subprocess.CompletedProcess[str]:
+        ran.append((argv, timeout))
+        return subprocess.CompletedProcess(argv, 1, "", FORBIDDEN)
+    monkeypatch.setattr(programs, "run", run)
+    monkeypatch.setattr(programs, "time", NS(monotonic=time.monotonic, sleep=lambda s: None))
+    assert programs.ytdlp(["yt-dlp", "-J", TALK], 60, again=(5.0, 10.0), text=True).stderr == FORBIDDEN
+    assert [a for a, _ in ran] == [["yt-dlp", *NODE, "-J", TALK]] * 3 and ran[0][1] > 59 and 0 < ran[2][1] <= ran[1][1] <= ran[0][1]
+    del ran[:]
+    assert programs.ytdlp(["yt-dlp", "-J", TALK], 4, again=(5.0, 10.0), text=True).returncode == 1 and len(ran) == 1    # no time for a second
+    assert programs.ytdlp(["yt-dlp", "-J", TALK], 60, lead=["nice"], text=True).returncode == 1 and len(ran) == 2    # none asked for
+    assert ran[1][0] == ["nice", "yt-dlp", *NODE, "-J", TALK]
+
+
+@FFMPEG
 def test_a_page_with_captions_has_them_as_its_transcript_and_its_sound_is_never_paid_for(tmp_path, monkeypatch, clips):
     y, work, bin_ = room(tmp_path, monkeypatch, clips, info=page(manual=("en",), auto=("en",)), json3=CUES)
     calls, rows = hearing(monkeypatch), []
@@ -534,10 +643,10 @@ def test_a_page_with_captions_has_them_as_its_transcript_and_its_sound_is_never_
     assert calls == [] and rows == []                                       # no transcribe.run, no spend row
     probe, track, pull = runs(bin_)
     own = scratch_of(track["argv"][track["argv"].index("-o") + 1], tmp_path)    # the call's own folder, never the post's
-    assert probe["argv"] == [exe, "-J", "--no-playlist", "--no-warnings", "--skip-download", TALK]
-    assert track["argv"] == [exe, "--load-info-json", f"{own}/.info.json", "--skip-download", "--no-warnings", "--write-subs",
+    assert probe["argv"] == [exe, *NODE, "-J", "--no-playlist", "--no-warnings", "--skip-download", TALK]
+    assert track["argv"] == [exe, *NODE, "--load-info-json", f"{own}/.info.json", "--skip-download", "--no-warnings", "--write-subs",
                              "--write-auto-subs", "--sub-langs", "en", "--sub-format", "json3", "-o", f"{own}/captions"]
-    assert pull["argv"] == [exe, "--no-playlist", "--no-warnings", "--no-progress", "--restrict-filenames", "--max-filesize", "300M",
+    assert pull["argv"] == [exe, *NODE, "--no-playlist", "--no-warnings", "--no-progress", "--restrict-filenames", "--max-filesize", "300M",
                             "-f", "bv*[height<=720]+ba/b[height<=720]/b", "--merge-output-format", "mp4", "-o", f"{own}/video.%(ext)s",
                             "--print", "after_move:filepath", "--no-simulate", TALK]
     assert all(x["env"] == {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "HOME": os.environ["HOME"]} for x in (probe, track, pull))

@@ -41,6 +41,9 @@ knobs = json.loads((here / "knobs.json").read_text())
 args = sys.argv[1:]
 with (here / "runs.jsonl").open("a") as f:
     f.write(json.dumps({"cwd": os.getcwd(), "args": args}) + "\\n")
+if knobs.get("old") and "--js-runtimes" in args:     # a yt-dlp from before it took a runtime: its own words and exit
+    sys.stderr.write("Usage: yt-dlp [OPTIONS] URL [URL...]\\n\\nyt-dlp: error: no such option: --js-runtimes\\n")
+    sys.exit(2)
 if "--flat-playlist" in args:
     print(json.dumps(knobs.get("tabs", {}).get(args[-1], knobs["listing"])))
 elif "-J" in args:
@@ -363,7 +366,35 @@ def test_only_a_web_address_reaches_yt_dlp_and_always_after_a_double_dash(tmp_pa
     one = [{"id": "7", "url": VIDEO.format(n=7), "title": "", "seconds": None}]
     folder = folder_for(tmp_path / "work" / transcripts.FOLDER, "links-placeholder")
     transcripts.run(PROFILE, one, folder, tmp_path / "none.key", tmp_path / "none.key", lambda *a: None)
-    assert calls(bin_)[-1][1][-2:] == ["--", VIDEO.format(n=7)] and calls(bin_)[-1][1][0] == "-J"
+    assert calls(bin_)[-1][1][-2:] == ["--", VIDEO.format(n=7)] and calls(bin_)[-1][1][:3] == ["--js-runtimes", "node", "-J"]
+
+
+def kind(args):
+    """Which of a transcripts run's four yt-dlp runs the fake was started as, by its argv."""
+    return "listing" if "--flat-playlist" in args else "page" if "-J" in args else "captions" if "--write-subs" in args else "sound"
+
+
+@FFMPEG
+def test_every_yt_dlp_run_of_a_transcripts_run_is_told_it_may_use_node_and_its_sound_pull_is_one(tmp_path, monkeypatch):
+    """need-2026-12-28-223: yt-dlp takes deno alone unasked, so each of its runs is told it may answer a site's check with
+    Node, after the program's name: the listing, a video's page, its captions, and its sound, which run_quiet never starts,
+    since yt-dlp writes it into ffmpeg's pipe. A yt-dlp from before it took a runtime ends at once naming the option, and each
+    of those runs is made again without the words, the sound pull too, so its videos are heard as before."""
+    node, said = ["--js-runtimes", "node"], [{"start": 0.2, "end": 0.8, "text": "first said"}, {"start": 2.4, "end": 3.0, "text": "second said"}]
+    monkeypatch.setattr(transcripts, "hear", lambda name, secret, mp3, n: said)
+    key = tmp_path / "groq.key"
+    key.write_text("placeholder-key\n")
+    for name, old in (("now", False), ("before", True)):
+        (top := tmp_path / name).mkdir()
+        bin_ = fake_ytdlp(top, monkeypatch, old=old)
+        folder = folder_for(top / "work" / transcripts.FOLDER, "tiktok-placeholdermaker")
+        r = transcripts.run(PROFILE, transcripts.listing(PROFILE)["videos"], folder, key, tmp_path / "none.key", lambda *a: None)
+        assert r["ok"] and (r["captions"], r["heard"], r["failed"]) == (1, 2, [])
+        assert "first said" in (folder / "2.txt").read_text() and "second said" in (folder / "3.txt").read_text()
+        ran = sorted((kind(args), args[:2] == node) for _, args in calls(bin_))
+        once = [("captions", True), ("listing", True), ("page", True), ("page", True), ("page", True), ("sound", True), ("sound", True)]
+        assert ran == (sorted(once + [(k, False) for k, _ in once]) if old else once)      # an old one: each run again, without
+        assert not any("--js-runtimes" in args[2:] for _, args in calls(bin_))            # said once, after the program's name
 
 
 @FFMPEG
