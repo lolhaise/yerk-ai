@@ -151,6 +151,14 @@ def test_past_wait_most_the_restart_goes_and_the_card_names_each_room_whose_turn
                                                                     f"{words.PLAIN} turns cut: 1, each picked up again where it was"]
 
 
+def test_a_turn_that_begins_in_another_named_room_while_it_waits_holds_it_too(box):
+    """The rooms are read afresh at each look: two runs that overlap are one wait, said once as it began, and the card names both."""
+    b = box({GUEST: True, OTHER: False}, wait_rooms=["guest-*"])
+    b.clock.then = [(100.0, b.turn(OTHER, True)), (200.0, b.turn(GUEST, False)), (500.0, b.turn(OTHER, False))]
+    assert b.deploy() == 0 and b.went == [500.0] and b.posts[:-1] == [b.says("waits for guest-a")]
+    assert [x for x in b.posts[-1] if "waited" in x] == [f"{words.PLAIN} waited 8 min for guest-a and guest-b"]
+
+
 def test_two_turns_past_wait_most_are_a_line_each_and_wait_most_0_waits_for_none(box):
     for most, came, took in ((900, 900.0, "15 min"), (0, 0.0, "0 s")):
         b = box({GUEST: True, OTHER: True}, wait_rooms=["guest-*"], wait_most=most)
