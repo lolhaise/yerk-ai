@@ -2532,9 +2532,7 @@ class Yerkd:
         """The owner's reply to a naming card: first word yes (or the approval word), the conversation put on the Discord list
         (texting/discord.py add; the reply list is never written), read and shown as its card; no or skip, nothing written. Any
         other word is no answer (False), and so is an empty one, even where the approval word is empty."""
-        said = text.strip().split(None, 1)
-        first = said[0].casefold().strip(".,!:;") if said else ""
-        if not first or first not in ("yes", "no", "skip", self.gates.word.casefold()):
+        if not (first := gates.opens(text, "yes", "no", "skip", self.gates.word)):   # as the gate reads its word (need 224)
             return False
         key, name_first, conv, name = self.discord_asked.pop(ref)
         self.ledger.naming_end(ref, "no" if first in ("no", "skip") else "yes")

@@ -254,12 +254,12 @@ class Holds:
         if not self.to or room != self.to or sender != "owner":
             return False
         said = text.strip().split(None, 1)
-        first = said[0].casefold().strip(".,!:;") if said else ""
+        first = gates.opens(text, self.approve, "skip", "edit")     # read as the gate reads its word, a slipped key at its end aside
         if ref is not None:
             r = self.ledger.texting_card(ref)
             if r is None:
                 return False
-            if first == self.approve or first in ("skip", "edit"):
+            if first:
                 first = "send" if first == self.approve else first
             elif await self.said(text, [r], made, reply=True) is None:      # send read whole: "send it later" is no send
                 return False
