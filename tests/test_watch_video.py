@@ -555,14 +555,21 @@ def test_a_youtube_video_refused_by_chance_is_pulled_on_a_further_try_so_its_fra
     assert (r["source"], r["note"], calls) == ("auto-captions", words.WATCH_FROM_AUTO_CAPTIONS, [])     # nothing of the refusal is left to say
     assert kinds(bin_) == ["probe", "captions", "pull", "pull"] and waits == [5.0]
     assert all(x["argv"][1:3] == NODE for x in runs(bin_))                  # each run, a further try as the first
-    # the bot check on the page's facts once and on the video twice: each is tried again, and the captions are still the free ones
-    y, work, bin_ = room(made(tmp_path / "robot"), monkeypatch, clips, info=page(auto=("en-orig",)), json3=CUES, refusal=ROBOT,
-                         refused={"probe": 1, "pull": 2})
-    r = ask(y, TALK)
-    assert r["ok"] and len(r["frames"]) == 6 and (r["source"], r["title"], calls) == ("auto-captions", "a placeholder talk", [])
-    assert kinds(bin_) == ["probe", "probe", "captions", "pull", "pull", "pull"] and waits == [5.0, 5.0, 5.0, 10.0]
     assert watch.AGAIN == (5.0, 10.0) and [watch.again(u) for u in (TALK, " https://youtu.be/AbC123xyz_0", REEL, CLIP,
                                                                    "https://m.youtube.com/shorts/AbC123xyz_0")] == [watch.AGAIN] * 2 + [(), (), watch.AGAIN]
+
+
+@FFMPEG
+def test_youtubes_bot_check_on_the_page_and_on_the_video_is_each_tried_again_and_the_captions_stay_the_free_ones(tmp_path, monkeypatch, clips):
+    """The bot check on the page's facts once and on the video twice: the facts come on their second try, so the transcript is
+    the page's own captions with its title, never the paid one, and the video comes on its third, the last one it has."""
+    y, work, bin_ = room(tmp_path, monkeypatch, clips, info=page(auto=("en-orig",)), json3=CUES, refusal=ROBOT,
+                         refused={"probe": 1, "pull": 2})
+    calls, waits = hearing(monkeypatch), []
+    monkeypatch.setattr(programs, "time", NS(monotonic=time.monotonic, sleep=waits.append))     # the runner's own wait alone
+    r = ask(y, TALK, frames=1)
+    assert r["ok"] and len(r["frames"]) == 1 and (r["source"], r["title"], calls) == ("auto-captions", "a placeholder talk", [])
+    assert kinds(bin_) == ["probe", "probe", "captions", "pull", "pull", "pull"] and waits == [5.0, 5.0, 10.0]
 
 
 @FFMPEG
