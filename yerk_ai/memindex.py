@@ -35,11 +35,12 @@ import sys
 import threading
 import time
 import unicodedata
+from contextlib import closing
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from itertools import islice
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable, Iterator
 
 from . import nolink
 
@@ -57,6 +58,8 @@ FTS_TABLES = ("chunks_fts_data", "chunks_fts_idx", "chunks_fts_docsize", "chunks
 PIN_TABLES = (*FTS_TABLES, "meta", "chunks")   # and what the keyword rank joins: the rows it ranks, the chunk count
 PIN_EVERY = 600.0                      # seconds between pin passes: pages written since the last one are mapped then
 PIN_LOOK = 5.0                         # seconds between its looks at whether one is due sooner
+
+SKIP_ON = 2000                         # ranked rows read past the pool where a folder is skipped (`best`): a rank cut there takes no longer
 
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER,
@@ -493,6 +496,36 @@ def rarity(total: int, df: int) -> float:
     return math.log(1 + (max(total, df) - df + 0.5) / (df + 0.5))
 
 
+def holders(rows: list[Any], ts: list[str]) -> dict[str, list[int]]:
+    """term -> the ids of `rows` (id first, body fifth) that hold it, as the index's own tokenizer reads a body: the rows go into a table of
+    that tokenizer in memory and each term is asked there. The index itself, asked a term at a time, reads each term's whole list."""
+    with closing(sqlite3.connect(":memory:")) as mem:
+        mem.execute(f"CREATE VIRTUAL TABLE held USING fts5(body, content='', tokenize='{TOKENIZER}')")
+        mem.executemany("INSERT INTO held(rowid, body) VALUES (?, ?)", [(r[0], r[4]) for r in rows])
+        return {t: [i for (i,) in mem.execute("SELECT rowid FROM held WHERE held MATCH ?", (f'"{t}"',))] for t in ts}
+
+
+def best(conn: sqlite3.Connection, match: str, deep: int, skip: Path | None = None) -> Iterator[tuple[Any, ...]]:
+    """The `deep` best chunks for an FTS5 query, none of them under the folder `skip`: (id, path, lo, hi, body, bm25), best first, each read
+    when it is asked for."""
+    limit, had = deep + (SKIP_ON if skip else 0), set[int]()
+    while True:
+        n = 0
+        # the rank is read off the keyword index alone, and of `chunks` the rows that made it, in its order (CROSS JOIN: r is the outer loop);
+        # joined before the sort, a row of it was read for every match
+        for r in conn.execute("SELECT c.id, c.path, c.lo, c.hi, c.body, r.b FROM (SELECT rowid AS id, bm25(chunks_fts) AS b FROM chunks_fts "
+                              "WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts) LIMIT ?) r CROSS JOIN chunks c ON c.id = r.id", (match, limit)):
+            n += 1
+            if r[0] not in had and not (skip and r[1].startswith(f"{skip}/")):
+                had.add(r[0])
+                yield r
+                if len(had) == deep:
+                    return
+        if n < limit:
+            return
+        limit *= 4                       # so many of the best are the folder's that too few others came: read on, deeper
+
+
 def search(conn: sqlite3.Connection, query: str, k: int = 6, pool: int = 80, weights: dict[str, float] | None = None,
            skip: Path | None = None, keep: Callable[[str, str], bool] | None = None, most: int = 0,
            only: Callable[[str], bool] | None = None) -> list[dict[str, Any]]:
@@ -501,28 +534,29 @@ def search(conn: sqlite3.Connection, query: str, k: int = 6, pool: int = 80, wei
     rows it keeps, at most `most` past it. `skip` (a folder) and `only` (path) say which files' chunks are candidates at all."""
     if not (ts := terms(query)):
         return []
-    out, args = "", [" OR ".join(f'"{t}"' for t in ts)]
-    if skip:
-        out, args = " AND instr(c.path, ?) != 1", [*args, f"{skip}/"]
-    if only:            # the + keeps the match the outer loop, whatever the planner makes of the list's length
-        files = [p for (p,) in conn.execute("SELECT path FROM files") if only(p)]
-        out, args = f"{out} AND +c.path IN (SELECT value FROM json_each(?))", [*args, json.dumps(files, ensure_ascii=False)]
-    cur = conn.execute("SELECT c.id, c.path, c.lo, c.hi, c.body, bm25(chunks_fts) FROM chunks_fts "
-                       f"JOIN chunks c ON c.id = chunks_fts.rowid WHERE chunks_fts MATCH ?{out} "
-                       "ORDER BY bm25(chunks_fts) LIMIT ?", (*args, pool + most if keep else pool))
-    rows = list(islice((r for r in cur if keep(r[1], r[4])), pool)) if keep else cur.fetchall()
+    match, deep = " OR ".join(f'"{t}"' for t in ts), pool + most if keep else pool
+    found: Iterable[Any]
+    if only:            # a range ranks its own files' chunks alone, so every match's row is read for its path first. The index that names a
+        # file's chunks (chunks_path) says it sooner, but the pin holds no page of it, and a wide range reads thousands of them off the disk
+        out, args = (" AND instr(c.path, ?) != 1", [f"{skip}/"]) if skip else ("", [])
+        files = json.dumps([p for (p,) in conn.execute("SELECT path FROM files") if only(p)], ensure_ascii=False)
+        # the + keeps the match the outer loop, whatever the planner makes of the list's length
+        found = conn.execute("SELECT c.id, c.path, c.lo, c.hi, c.body, bm25(chunks_fts) FROM chunks_fts JOIN chunks c ON c.id = chunks_fts.rowid "
+                             f"WHERE chunks_fts MATCH ?{out} AND +c.path IN (SELECT value FROM json_each(?)) "
+                             "ORDER BY bm25(chunks_fts) LIMIT ?", (match, *args, files, deep))
+    else:
+        found = best(conn, match, deep, skip)
+    rows = list(islice((r for r in found if not keep or keep(r[1], r[4])), pool))
     if not rows:
         return []
     total = int((conn.execute("SELECT value FROM meta WHERE key = 'chunks'").fetchone() or [len(rows)])[0])
-    ids = [r[0] for r in rows]
-    marks = ",".join("?" * len(ids))
-    cover: dict[int, float] = {}
+    held, cover = holders(rows, ts), dict[int, float]()
     for t in ts:
         df = conn.execute("SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH ?", (f'"{t}"',)).fetchone()[0]
         w = rarity(total, df)
         if weights is not None:
             weights[t] = w
-        for (rid,) in conn.execute(f"SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH ? AND rowid IN ({marks})", (f'"{t}"', *ids)):
+        for rid in held[t]:
             cover[rid] = cover.get(rid, 0.0) + w
     ranked = sorted(rows, key=lambda r: (-round(cover.get(r[0], 0.0), 2), r[5]))
     return [{"id": cid, "path": p, "line": lo, "lines": f"{lo}-{hi}", "text": body, "score": round(cover.get(cid, 0.0), 2)}
