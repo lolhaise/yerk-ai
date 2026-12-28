@@ -48,7 +48,7 @@ from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
 from .jobrun import ENV_KEEP
 from .ledger import Ledger
 from .lifted.classify import FailureTable
-from .room import GO_ON, LATE, CardText, Inbound, begun, go_on, goes
+from .room import GO_ON, LATE, WHOLE, CardText, Inbound, begun, go_on, goes
 from .usage import reset_at
 
 log = logging.getLogger("yerk.workers")
@@ -1755,7 +1755,8 @@ def one_turn(turn: list[Inbound]) -> None:
 
 def goes_on(turn: list[Inbound], ends: list[float]) -> None:
     """What the long turns that ended at `ends` left (`turn`, Workers.together), as its own turn starts: one message, the first one's, with the
-    line on their cut reply under it, the same for each, since one turn was cut; the others go along with no text of their own."""
+    line on their cut reply under it, one for all, since one turn was cut; the others go along with no text of their own."""
+    turn[0].cut, turn[0].passed = next((m.cut for m in turn if m.cut), ()), any(m.passed for m in turn)
     turn[0].text = words.go_on(ends, turn[0].late) + (turn[0].cut[0][1] if turn[0].cut else "")
     for m in turn[1:]:
         m.text = ""
@@ -1826,6 +1827,7 @@ class Workers:
         self.tokens: dict[str, tuple[str, str]] = {}    # a people room's worker's id -> its memory token and its room (token_room)
         self.heard_by: dict[str, str] = {}              # and -> who its worker.json says it was started for (heard_in)
         self.loop: asyncio.AbstractEventLoop | None = None
+        self.began = time.time()                        # what a crash cut, which leaves no time, was cut before this (passed_by)
 
     def begin(self, loop: asyncio.AbstractEventLoop) -> None:
         self.loop = loop
@@ -2814,7 +2816,9 @@ class Workers:
         elif n >= 2 or name not in self.rooms:
             self.ledger.inbound_set(mid, state="abandoned", note="redelivered once already" if n >= 2 else "no such room in this daemon")
         else:
-            msg = go_on(mid.removeprefix(f"{GO_ON}-"), str(r.get("audience") or "") or OWNER_AUDIENCE, self.conf.relay_reply, r.get("note") == LATE)
+            note = str(r.get("note") or "")
+            msg = go_on(mid.removeprefix(f"{GO_ON}-"), str(r.get("audience") or "") or OWNER_AUDIENCE, 0 if WHOLE in note else self.conf.relay_reply,
+                        note.startswith(LATE))
             msg.attempt, turn = n, str(r.get("cut_turn") or "")
             msg.cut = cuts.of(self.ledger, name, turn, "", self.ledger.files_sent_for([mid])) if turn else ()
             self.ledger.inbound_set(mid, state="received")
@@ -2826,12 +2830,15 @@ class Workers:
         q, room = self.waiting.get(name), self.rooms.get(name)
         if self.filling or not q or room is None or self.asked.get(name) or room.idle_reason(self.conf.idle_seconds):
             return
+        self.passed_by(name, q, room)
         if (at := self.cut_first(q, room)) is None:
             self.in_place(q)
         turn = self.together(name, q, q[at or 0])
         if at is None and self.copying(turn, room):
             return
         q[:] = [m for m in q if not any(m is x for x in turn)]
+        for m in turn:
+            cuts.again(self.ledger, name, m)             # what a restart cut is told how long ago that was, counted now
         if goes(turn[0]):
             goes_on(turn, [self.came(m) for m in turn])
         elif len(turn) > 1:
@@ -2862,12 +2869,21 @@ class Workers:
             return None
         return next((i for i, m in enumerate(q) if begun(self.ledger, m)), None)
 
+    def passed_by(self, name: str, q: list[Inbound], room: Any) -> None:
+        """Each turn of the line a restart cut that a long turn of the owner's has run after, itself asked to hand over (a room with `handover_owner`): the
+        session is no longer in the middle of it, so it goes as one never begun does, after the copy, and is told what was cut all the same."""
+        for m in q if getattr(room, "handover_owner", False) else []:
+            if begun(self.ledger, m):
+                turn = str((self.ledger.inbound_get(m.id) or {}).get("cut_turn") or "")
+                m.passed = self.ledger.owner_left(name, GO_ON, self.ledger.cut_of(turn).get("at", self.began))
+
     def together(self, name: str, q: list[Inbound], msg: Inbound) -> list[Inbound]:
         """The turn `msg` of the line `q` is next in: `msg` alone, or, for a reminder or a watch's finding (Inbound.due), with every other such one
         for who the room answers now, oldest first, whole ones and TOGETHER_MOST characters at most: a turn each was slower than they come. What
         long turns left (go_on) goes in one turn the same way. One a restart cut goes with those of the turn it was cut in alone."""
         def like(m: Inbound) -> tuple[str, str, bool]:
             row, kind = self.ledger.inbound_get(m.id) or {}, "due" if m.due else GO_ON if goes(m) else ""
+            row = {} if m.passed and kind == GO_ON else row          # ... but what goes on, once passed by a turn of the owner's: with what that one left
             return kind if answers(m.made, now) else "", str(row.get("cut_turn") or ""), bool(row.get("attempts"))
         now = self.answering(name)
         if not (kind := like(msg))[0]:
@@ -2982,7 +2998,7 @@ class Workers:
         reports, and the notes and findings (Jobs.reattach), are back in line: it stands behind those (in_place), and alone it would start."""
         here = {m.id for q in self.waiting.values() for m in q} | set(",".join(self.asked.values()).split(","))
         left = [r for r in self.ledger.inbound_open() if r["channel"] == GO_ON and str(r["message_id"]) not in here
-                and late == (r.get("note") == LATE and not r["attempts"] and not r.get("cut_turn"))]
+                and late == (str(r.get("note") or "").startswith(LATE) and not r["attempts"] and not r.get("cut_turn"))]
         for r in reversed(left):                         # so the oldest ends up first in line
             try:
                 self.go_on_again(r)

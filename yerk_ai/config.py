@@ -205,7 +205,12 @@ ROOM_WORDS = {
     "handover_at": "the share of compact_window past which a turn that Yerk AI's own messages started is asked once, at its next tool step, to "
     "finish that step and end (one that starts past it, since no copy came, once it has grown by a tenth of the window); what it left goes on "
     "by itself as the room's next turn, or, where that turn itself went on so, after those that waited by then, on a small session where "
-    "copy_first_at is set under it; a turn a person's message started is never asked (unset: budgets.toml [session]; 0, the default there: never)",
+    "copy_first_at is set under it; a turn a person's message started is never asked, except the owner's own with handover_owner (unset: budgets.toml "
+    "[session]; 0, the default there: never)",
+    "handover_owner": "true: a long turn the owner's own message began is asked to hand over too, at its first tool step past handover_at with a tenth "
+    "of compact_window worked on since their last message in it (sooner near the size where a turn's end compacts the session with the room held); it "
+    "ends with its reply to them, and what it left goes on by itself; it does nothing without handover_at, and a turn anybody else's message began is "
+    "never asked (unset: budgets.toml [session]; false, the default there: never)",
     "id": "the room's id in the day logs and the ledgers (default: its channel, else its name)",
     "idle_compact_after": "minutes with no turn before a session at idle_compact_at or more is compacted (unset: budgets.toml [session])",
     "idle_compact_at": "the share of compact_window past which an idle session is compacted between turns (unset: budgets.toml [session]; 0: never)",

@@ -1232,6 +1232,18 @@ copy_first_at = 0
 # 517,213 tokens from about 135,000 each, and one taken up at 584,429 after a restart ended at 941,282 of 1,000,000, past the copy's
 # whole band, the session compacted with the room held 107 s. 0, off, is the default, and a room's own key in rooms.toml turns it on.
 handover_at = 0
+# 2026-12-27: true: with handover_at set, a long turn the owner's own message began is asked too, at the first tool step of a call that
+# starts at that share or more with a tenth of the window worked on since the last message of theirs in the turn. That tenth ends a
+# twentieth of the window short of where a turn's end compacts the session with the room held (at 867,000 of a window of 1,000,000),
+# but never under a fiftieth past the message, so a short ask is not cut short, and one taken up after a restart has its tenth from
+# there. The turn ends with its reply to them, and what it left goes on as that of a turn of Yerk AI's own does. In four days nine such
+# turns began in one busy room; two of them ended at 941,170 and 945,999 of 1,000,000, and one in another room at 938,997: the session was
+# compacted with the room held after each, for 105, 119 and 85 s, and Claude Code had compacted the first two inside the turn, four times in all,
+# 137 to 167 s each. The 84 turns of Yerk AI's own asked there until then ended 13,870 tokens on at the median and 28,989 at most, so one
+# asked at 867,000 ends short of 917,000. A turn of Yerk AI's own a restart cut goes first otherwise: once such a turn ran since, it waits
+# for the copy too, and what goes on does so in one turn with what that one left. A turn anybody else's message began is never asked: what goes on with it is Yerk AI's own. false
+# is the default, and a room's own key in rooms.toml turns it on.
+handover_owner = false
 
 [relay]
 # A worker's end, told in its room (DESIGN 6, decision 11): the harness line the room's session
