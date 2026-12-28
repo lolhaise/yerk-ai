@@ -42,6 +42,13 @@ message and a success result echoing the text. Variations:
   per size, each its message_start with that usage, then its assistant tool_use with it and the tool's result; with
   FAKE_CLAUDE_GROW_GATE set, each call waits after its message_start (up to 20 s) for a line of that file no call used yet
   (FAKE_CLAUDE_GROW_GATE.used counts them, across processes): a turn of several calls whose size grows, held at the test's pace
+- a line of the message's own starting CALLS:<a file>: before the answer, the tool calls that file lists, as 2.1.354 ran them (probed 2026-12-28).
+  Its JSON is a list of messages, each a list of calls: {"tool", "input"}, with "fails" the error its run ends with, and "unsaid" true for one whose
+  event names no message. A message's calls are streamed first, an assistant event each, all with its one id (msg_0, msg_1, ... anew each
+  turn); then they run one after another, the next asked about only once the one before it has ended: the PreToolUse hook that --settings names is
+  asked, a refused call is not run and no hook comes after it, and any other has PostToolUse, or PostToolUseFailure, told of its end. A line of
+  FAKE_CLAUDE_CALLED (a file) says what came of each: its tool, whether it ran and its result. With FAKE_CLAUDE_HEARD (a file) no call starts before
+  its id is a line there, 20 s at most: the room has read its event by then, as it has seconds before a real one starts
 - FAKE_CLAUDE_SIZES=<a folder>: each session's size is kept there by its id (a --fork-session's starts at its origin's, CONTEXT:N sets
   it, a /compact sets it to its post_tokens), so one message grows whatever session it runs on. A line of the message's own starting
   STEPS:N1,N2,... is a job of that many steps, each one tool call that grows the session by its figure (its message_start, its
@@ -125,6 +132,7 @@ import os
 import re
 import select
 import signal
+import subprocess
 import sys
 import time
 import uuid
@@ -496,6 +504,40 @@ def grow(text):
             {"type": "tool_result", "tool_use_id": tid, "content": f"step {i}"}]}})
 
 
+def hook(event, payload):
+    """The command hooks --settings names for `event`, run as Claude Code runs them, the call's JSON on stdin: why the call is refused, "" when it is not."""
+    for h in [h for entry in (launch_settings().get("hooks") or {}).get(event) or [] for h in entry["hooks"]]:
+        said = json.dumps({"hook_event_name": event, "session_id": sid, "cwd": os.getcwd(), **payload})
+        p = subprocess.run(["bash", "-c", h["command"]], input=said, capture_output=True, text=True, timeout=30)
+        got = json.loads(p.stdout or "{}").get("hookSpecificOutput") or {}
+        if p.returncode == 2 or got.get("permissionDecision") == "deny":
+            return got.get("permissionDecisionReason") or p.stderr.strip()
+    return ""
+
+
+def calls(text):
+    """CALLS:<file>: each message's calls streamed whole, then run one after another, each as the hooks say."""
+    plan = json.loads(Path([x for x in text.splitlines() if x.startswith("CALLS:")][-1][len("CALLS:"):].strip()).read_text())
+    heard, called = os.environ.get("FAKE_CLAUDE_HEARD"), os.environ.get("FAKE_CLAUDE_CALLED")
+    for n, message in enumerate(plan):
+        ids = [f"toolu_{uuid.uuid4().hex[:12]}" for _ in message]
+        for tid, c in zip(ids, message):
+            out({"type": "assistant", "session_id": sid, "message": {**({} if c.get("unsaid") else {"id": f"msg_{n}"}), "content": [
+                {"type": "tool_use", "id": tid, "name": c["tool"], "input": c["input"]}]}})
+        for tid, c in zip(ids, message):
+            end = time.monotonic() + 20
+            while heard and time.monotonic() < end and not (os.path.exists(heard) and tid in Path(heard).read_text().split()):
+                time.sleep(0.005)
+            call, error = {"tool_name": c["tool"], "tool_input": c["input"], "tool_use_id": tid}, c.get("fails", "")
+            if not (no := hook("PreToolUse", call)):
+                hook("PostToolUseFailure" if error else "PostToolUse", {**call, "duration_ms": 5, **({"error": error} if error else {"tool_response": "done"})})
+            if called:
+                with open(called, "a") as f:
+                    f.write(json.dumps({"tool": c["tool"], "ran": not no, "said": no or error or "done"}) + "\n")
+            out({"type": "user", "session_id": sid, "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": tid, "content": no or error or "done", **({"is_error": True} if no or error else {})}]}})
+
+
 def kept(name, value=None):
     """FAKE_CLAUDE_SIZES: what the folder keeps of this session under `name`, a fork's its origin's until it has its own; set to `value`."""
     folder = os.environ.get("FAKE_CLAUDE_SIZES")
@@ -672,6 +714,8 @@ while True:
                     control(more, ask)
     if any(x.startswith("GROW:") for x in text.splitlines()):
         grow(text)
+    if any(x.startswith("CALLS:") for x in text.splitlines()):
+        calls(text)
     if any(x.startswith(("STEPS:", "TELL:")) for x in text.splitlines()) or text.split("\n\n")[-1].startswith(tuple(
             os.environ.get(x) or "\0" for x in ("FAKE_CLAUDE_HANDS_OVER", "FAKE_CLAUDE_GOES_ON"))):
         steps(text)

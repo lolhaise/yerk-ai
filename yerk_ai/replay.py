@@ -59,7 +59,7 @@ OTHER_STOP, OTHER_GO = "stopped both times, another way", "goes both times, anot
 MADE_UP = "a made-up call"
 ROUNDS = 5                                                 # times a call is asked again at most: what it looks for next can hang on what it was told
 NOT_SEEN = ("not asked, since no replay of the gate sees them: what a tool refuses inside itself after the gate (a worker's start, a job's "
-            "booking), Claude Code's own permission lists and the sandbox")
+            "booking), a browser step stopped by one that failed before it in its message, Claude Code's own permission lists and the sandbox")
 TABLES = ("gates.py", "unwrap.py", "deletes.py", "lifted/shellguard.py", "lifted/hardline.py")    # the files whose tables are rules
 Answer = dict[str, Any]
 
@@ -836,7 +836,7 @@ def known(state: Path, record: Path, old: Asked, since: float, until: float, apa
         if near:
             near = [c for c in near if c["t"] >= near[-1]["t"] - 30]
             (next((c for c in reversed(near) if c["said"] == live), None) or next((c for c in reversed(near) if c["t"] <= r["t"]), near[-1]))["live"] = live
-    every = [c for calls in by.values() for c in calls]
+    every = [c for calls in by.values() for c in calls if not c["live"] or c["live"][0] != "step"]     # refused for the step before it in its message: no answer to it alone
     off = Counter(c["room"] for c in every if (c["live"] or key(PASS)) != c["said"])
     return {"calls": len(every), "same": len(every) - off.total(), "off": dict(off.most_common()), "of": dict(Counter(c["room"] for c in every)), "since": since}
 

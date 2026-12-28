@@ -87,6 +87,7 @@ WEBHOOK = re.compile(r"https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api(?:/
 CONFIG_CAP = 5.0          # s: yerkd's stop waits so long for a config call in flight to end with its row (configs_end)
 CUT: contextvars.ContextVar[tuple[bool | str, str, str]] = contextvars.ContextVar("config_cut")   # a config call's row, were it cut here
 UNSEND_MOST = 20       # the messages one `unsend` call takes back, each read and then deleted or edited on its own
+NAMED_WAIT = 0.5        # s: the hook of a step on a browser's page waits so long at most for the room to have read the call's own event (named)
 ASK_LOOK_WAIT = hooks.GATE_WAIT - 3.0   # s: the gate's look at the channel an ask names (ask_refusal); past it the note is refused, never held.
 # It ends inside the gate curl's own wait, 3 s left for pre_tool and the answer: past that wait Claude Code refuses the call itself (GATE_DOWN)
 # while the daemon goes on, and a look done then would still hold the call and post its card
@@ -4488,14 +4489,19 @@ class Yerkd:
         if event == "PreToolUse":
             if not room or not name:
                 return {}
+            await self.named(room, payload)
+            broke = self.page_step(name, room, payload)         # a step after one that failed in its message: refused ahead of every gate
             looked = await self.ask_refusal(name, payload)      # an ask in a channel it could not post in: refused, never held
-            out, line, in_place, hold, held = await asyncio.to_thread(self.pre_tool, name, room, sid, payload, looked)
+            out, line, in_place, hold, held = await asyncio.to_thread(self.pre_tool, name, room, sid, payload, looked, broke)
+            if (out.get("hookSpecificOutput") or {}).get("permissionDecision") == "deny":
+                self.page_step(name, room, payload, broke=True)     # not run either: the page is not what the later steps expect
             if line:                          # compared as the session that made the call, right before its send (hook_made)
                 self.notify_later(name, line, held, room.fits_kept(made), in_place, hold)
             return out
         if event in ("PostToolUse", "PostToolUseFailure"):
             if room and name:
-                failed = event == "PostToolUseFailure"
+                if failed := event == "PostToolUseFailure":      # marked before anything is waited for: the next call is asked about at once
+                    self.page_step(name, room, payload, broke=True)
                 err = str(payload.get("error") or "") if failed else ""
                 ms = payload.get("duration_ms")
                 self.time_row("tool_times", {"tool_use_id": str(payload.get("tool_use_id") or ""), "t": round(time.time(), 3),
@@ -4612,16 +4618,43 @@ class Yerkd:
         """The time now in the room's own zone: the clock note's reading (pre_tool), replaced in tests."""
         return datetime.now(ZoneInfo(str(self.room_confs.get(name, {}).get("timezone") or "UTC")))
 
+    async def named(self, room: Room, payload: dict[str, Any]) -> None:
+        """For a step on a browser's page: until the running turn has read the event that names the call, NAMED_WAIT at most. Claude Code writes that
+        event and asks about the call as good as at once, so the hook can be here before the room's thread has come to it (page_step reads it)."""
+        use, end = str(payload.get("tool_use_id") or ""), time.monotonic() + NAMED_WAIT
+        if gates.acting(str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})):
+            while (rp := room.rp) and rp.turn and use not in rp.turn.messages and time.monotonic() < end:
+                await asyncio.sleep(0.005)
+
+    def page_step(self, name: str, room: Room, payload: dict[str, Any], broke: bool = False) -> str:
+        """Of a call that acts on a browser's page (gates.acting), the first step of its message that failed on that server, by its short name, else "".
+        With `broke` this call failed or was refused: it is that step where none was before it. The running turn keeps both (engine.Turn), so a new
+        message and a new turn start clean, and a call of no known message runs on, one line in the journal."""
+        tool = str(payload.get("tool_name") or "")
+        if not (short := gates.acting(tool, dict(payload.get("tool_input") or {}))):
+            return ""
+        turn = rp.turn if (rp := room.rp) else None
+        if not turn or not (message := turn.messages.get(str(payload.get("tool_use_id") or ""))):
+            if not broke:
+                log.warning("room %s: %s: the message it came in is not known, so a failed step before it does not stop it", name, short)
+            return ""
+        page = (message, tool.split("__")[1])
+        return turn.broke.setdefault(page, short) if broke else turn.broke.get(page, "")
+
     @gates.one_call()
     def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any],
-                 looked: str = "") -> tuple[dict[str, Any], str, str, int, Path | None]:
+                 looked: str = "", broke: str = "") -> tuple[dict[str, Any], str, str, int, Path | None]:
         """The PreToolUse gates in order: hardline, trash, restart, people-files, approval. (answer, line for the room, the line in its place
         where the room's comparison fails: HELD_OTHERS for a hold, "" for the channel's own, the hold's id, 0 for none, and the
         held call's exact text as a file when too long to show, None for none: it rides with its own hold, never by the room's
-        name). `looked`: why an ask in another channel could not go, read on the loop before (ask_refusal), "" for none."""
+        name). `looked`: why an ask in another channel could not go, read on the loop before (ask_refusal), "" for none. `broke`: the step of this
+        call's message that failed on its page before it (page_step), "" for none: refused ahead of them all, so nothing is held, posted or asked."""
         tool, ti = str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})
         tool = "Bash" if tool in ("Monitor", "PowerShell") else tool             # each runs its `command` in a shell
         v, work = None, str(self.state / "rooms" / name / "work")
+        if broke:
+            v = gates.Verdict("step", "deny", words.STEP_NOT_RUN.format(step=broke), detail=f"{gates.acting(tool, ti)}, after {broke} failed",
+                              rule=gates.STEP_RULE)
         s, cwd = self.room_gates.get(name, self.gates), str(payload.get("cwd") or work)     # the room's own approval rules (gates.room_external)
         if tool == "Bash":
             free = self.owner(name) and "delete-outside" not in s.external       # his list drops it: a delete out there goes unasked
