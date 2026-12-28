@@ -2255,6 +2255,15 @@ REPLAYED_NONE, REPLAYED_DOUBT = "replay: no call on record to compare", "replay:
 REPLAYED_LATE, REPLAYED_BROKE = "replay: did not finish in {span}", "replay: could not run"
 WAITED = "waited {span} and gave up"      # for a memory index rebuild, or a yerkd that gives no status: the next line says which
 COPY_DROPPED = "{name}'s copy dropped, {ago} in"     # a room's copy compacting off to the side when the restart came
+# [deploy] wait_rooms, wait_most and not_between (deploy.Waits): the line as a wait begins, the card's own once the restart went, and why one is refused
+WAITS_FOR, WAITS_OUT = "deploy {commit} waits for {name}", "deploy {commit} waits out {span}"
+WAITED_FOR, WENT_OVER = "waited {took} for {name}", "waited {took}, cut {name}"
+WENT_BEFORE = "another deploy went in the wait"      # two let go by one turn's end: the first to write its row goes
+SETTING_UNREAD, SETTING_REFUSES = "[deploy] {key} does not read", "[deploy] {key}: {why}; a deploy is refused until it reads"     # card, doctor
+UNREAD_LIST, UNREAD_NAME = "not a list, like [\"{like}\"]", "{name} is no room name or pattern"
+UNREAD_SECONDS, UNREAD_SPAN = "{name} is no count of seconds", "{name} is no span like 08:00-10:00"
+UNREAD_DAY, UNREAD_ZONE = "its spans leave no time for a restart", "[memory] timezone {name} is no zone"
+WAITS_FOR_NONE = "[deploy] wait_rooms: {name} names no room in rooms.toml, so no restart waits for it"      # the doctor's
 PROOF_UP, PROOF_CONNECTED, PROOF_STATUS = "yerkd up", "channel connected", "status answers"
 PROOF_COMMIT, PROOF_ROOMS = "running {commit}", "rooms served: {n} of {of}"
 PROOF_FILE = "unit runs from its file"

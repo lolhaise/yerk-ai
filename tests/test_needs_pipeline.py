@@ -14,11 +14,12 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from test_deploy import Fake, layer, repo
 from test_needs import ASK, FLYER, listed, merges, need, ops, spoil, there, twins
 from test_pictures import Rec
 from test_slash import OWNER, run_discord
 
-from yerk_ai import cli, git_askpass, github, hold, jobs, needs, pipeline, words, workers
+from yerk_ai import cli, deploy, git_askpass, github, hold, jobs, needs, pipeline, words, workers
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, head
 
 SLUG, TOK = "example-owner/example-repo", "tok-placeholder-0000"
@@ -587,6 +588,35 @@ def test_a_deploy_that_gave_up_waiting_for_quiet_is_merged_again_and_the_next_ti
     asyncio.run(y.pipeline.tick())                       # no deploy running: it deploys again, and the old row is not its
     asyncio.run(y.pipeline.tick())
     assert row(y, day)["state"] == "deploying" and len(units.argv) == 1 and rec.lines[-1] == words.NEED_DEPLOYING.format(n=1, pr=7)
+
+
+def test_a_need_whose_deploy_waited_for_a_room_and_then_past_the_cap_for_a_rebuild_deploys_again_as_today(pipe, tmp_path):
+    """The deploy itself, on a scratch tree with a stand-in unit, writes the row the pipeline reads: with [deploy] wait_rooms set, a turn
+    waited out and then a rebuild past cap_minutes, it is the row a rebuild alone leaves, to the letter, so the need is merged again."""
+    y, rec, hub, units, rooms = pipe
+    day, left = need(y, "example-room", *ASK)["day"], []
+    (y.state / "yerkd.json").write_text(json.dumps({"pid": os.getpid(), "port": 1}))
+    for names in ({}, {"wait_rooms": ["example-*"]}):
+        (sub := tmp_path / f"deploy{len(left)}").mkdir()
+        tree, ids = repo(sub)
+        priv, _ = layer(sub, tree, cap_minutes=0.002, **names)
+        f, looks = Fake(tree), []
+        f.busy, f.rebuilding = bool(names), not names
+
+        def sleep(_s, f=f, looks=looks):                 # the turn ends at the third look, as a rebuild begins that never does
+            looks.append(time.sleep(0.01))
+            if len(looks) == 3:
+                f.busy, f.rebuilding = False, True
+        asyncio.run(y.pipeline.set(row(y, day), {"state": "deploying", "pr": 7, "merged_at": time.time() - 60, "merge": "c" * 40,
+                                                 "deploy_at": time.time(), "unit": "yerk-deploy-0b0b0b"}))
+        assert deploy.run(priv, y.state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=sleep) == 1
+        assert f.restarts == [] and len(looks) > 3
+        left.append({k: v for k, v in y.ledger.deploys(0)[-1].items() if k not in ("id", "at", "before", "after")})
+        asyncio.run(y.pipeline.tick())
+        assert (row(y, day)["state"], row(y, day)["unit"], units.argv) == ("merged", "", [])
+        assert rec.lines[-1] == words.NEED_DEPLOY_AGAIN.format(n=1, pr=7, why=words.line(left[-1]["note"], 160))
+    assert left[0] == left[1] and left[0]["outcome"] == "gave up"
+    assert left[0]["note"] == f"{words.PLAIN} waited 0 s and gave up; {words.PLAIN} {words.REBUILDING}; {words.PLAIN} fast tests skipped"
 
 
 def test_a_rooms_live_line_waits_out_its_turn_and_neither_the_machine_rooms_line_nor_the_next_need_waits(pipe, monkeypatch):
