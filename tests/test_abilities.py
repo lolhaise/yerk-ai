@@ -1183,6 +1183,8 @@ def test_a_room_whose_youtube_video_came_back_with_its_captions_and_no_frames_he
     assert cli.main(["explain", "youtube-video", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
     assert "never yt-dlp's advice on cookies" in " ".join(capsys.readouterr().out.split())
     assert not abilities.asked("I watched a video about bread on my phone, it was good", y.memory, TAB)
+    # any page a script asks for can answer in those words: a 403 alone is no YouTube video
+    assert "youtube-video" not in [e["key"] for e in abilities.asked("the script stopped with HTTP Error 403: Forbidden on the price page", y.memory, TAB)]
 
 
 def test_a_room_whose_order_form_was_refused_as_a_payment_page_hears_the_order_form_way(tmp_path, capsys):

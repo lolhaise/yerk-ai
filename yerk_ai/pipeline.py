@@ -891,7 +891,7 @@ class Pipeline:
             await self.merge(r, workers.second_line(Path(row["report"])))
         elif role == "read" and verdict == "fix first":
             k = int(r.get("fixes") or 0)
-            await self.fix(r, why, f"the cold read said fix first after {k} fix{'es' * (k != 1)}: {why}")
+            await self.fix(r, needs.findings(why, str(row["report"])), f"the cold read said fix first after {k} fix{'es' * (k != 1)}: {why}")
         elif role == "read":
             await self.stop(r, "held", f"the cold read was unsure: {why}" if verdict == "unsure" else f"the cold read gave no verdict: {how}")
         elif role == "fold" and verdict == "fixed":      # PR again on the land line with its new head: its checks, then the carry

@@ -481,7 +481,7 @@ def brief(r: dict[str, Any], repo: Path, check: str = "", offered: dict[str, dic
         f"section it belongs to (README.md is the front page and takes none), a new file changes/{branch}.md holding this change's block (never an edit "
         f"of CHANGELOG.md; changes/README.md has its shape) and the abilities.toml entry.\n4. Committed on `{branch}`. Never "
         "merge, push, open a PR or deploy: a worker's gate refuses a push and a PR, the branch reaches its pull request from outside this run, and the "
-        f"owner's cold read decides the merge.\n5. REPORT.md's first line: `PR <number>: <what it adds>` when `gh pr list --head {branch}` shows one, else "
+        f"owner's cold read decides the merge.\n5. REPORT.md's first line: "
         f"`branch {branch} at <short sha>: <what it adds>`, or `no branch: <why>`; then the files changed, the test counts and every decision you made."
         + PICK * rehearse + "\n\n"
         "## Leave alone\n"
@@ -587,6 +587,12 @@ def rehearsal_failed(command: list[str], how: str, frames: list[str], main: str,
             "traceback's frames in yerk_ai and its exception's class:\n" + "".join(f"- {x}\n" for x in frames or ["it printed no traceback"]) +
             f"\nMain's own code ({main[:11]}) then ran the same command over the same install, to tell this branch's fault from the install's: {so}.\n"
             "\nMake it happen on a made-up install of such sizes, mend it, and keep that as a test. Never look in the real install for it.")
+
+
+def findings(why: str, report: str) -> str:
+    """What a cold read's `fix first` hands its fix worker: its first line, which `workers.first_line` cuts short, and the report every finding is in."""
+    return (f"{why}\n\nThat is only the first line of the cold read's report, and it may be cut short. Read the whole report before you change anything: "
+            f"{report}\nFix every finding in it, or say in your own REPORT.md why it stands as it is.")
 
 
 def fix_brief(r: dict[str, Any], repo: Path, check: str, what: str, offered: dict[str, dict[str, str]] | None = None,

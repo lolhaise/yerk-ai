@@ -204,8 +204,8 @@ LEAST, CARRIES = 0.15, 20
 # between two such starts at least
 SWEEP, SWEEP_AGAIN = "yerk-retention.service", 600.0
 # told to a worker with a ground, after its report's line (Workers.start); {report}: its record's
-ON_DISK = ("- Your folder is on a disk for work that is thrown away: what must outlive it goes in the report, or in a folder of yours holding a "
-           "file named KEEP. If a write there says \"No space left on device\", empty a big file of yours with `truncate -s 0 FILE` (a deleted "
+ON_DISK = ("- Your folder is on a disk for work that is thrown away: what must outlive it goes in the report, or in a folder inside it "
+           "that holds a file named KEEP (one at your folder's own top keeps nothing). If a write there says \"No space left on device\", empty a big file of yours with `truncate -s 0 FILE` (a deleted "
            "one keeps its space for a day), or write the report to {report} and end.\n")
 
 

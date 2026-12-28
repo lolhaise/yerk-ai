@@ -490,6 +490,26 @@ def test_a_finding_waits_from_the_end_of_its_run_and_never_from_its_start(tmp_pa
     assert review() == [f"{words.WORKING} room r: reminders and findings wait for its turn: 3, the oldest since {words.clock(now - HOUR - 120, now)}"]
 
 
+def test_a_finding_a_turn_under_way_has_taken_is_not_waiting(tmp_path):
+    """A turn of an hour that holds two findings and a note: their runs read undelivered until it ends, and the room is answering them. One left out still waits."""
+    now = time.time()
+    priv, state, led = review_tree(tmp_path, "")
+    for job, kind in (("a", "script"), ("b", "script"), ("c", "note"), ("d", "script")):
+        waiting_run(led, job, 2 * HOUR, now, kind=kind)
+    runs = {r["job"]: r for r in led.job_runs(limit=9)}
+    for r in runs.values():
+        led.inbound_add(jobs.told_id(r), "r", "note" if r["kind"] == "note" else "watch", "yerk", 9)
+    for job in "abc":
+        led.inbound_set(jobs.told_id(runs[job]), state="running")
+    review = lambda: doctor.job_review(priv, state, now, units=Units(tmp_path / "units"))  # noqa: E731
+    left = f"{words.WORKING} room r: reminders and findings wait for its turn: {{n}}, the oldest since "
+    assert [x.startswith(left.format(n=1)) for x in review()] == [True]
+    for job in "abc":                                    # the turn was cut: each waits again
+        led.inbound_set(jobs.told_id(runs[job]), state="received")
+    led.close()
+    assert [x.startswith(left.format(n=4)) for x in review()] == [True]
+
+
 def test_the_line_over_them_and_the_checks_line_put_the_words_first_and_hold_no_name_of_a_person():
     assert re.fullmatch(r"room \{room\}: [a-z ]+: \{n\}, the oldest since \{since\}", words.ROOM_WAITS)
     assert words.TOGETHER.format(n=60, under=words.under(1500)) == above(60) and words.TOGETHER.format(n=2, under="").endswith("in ONE reply.]")

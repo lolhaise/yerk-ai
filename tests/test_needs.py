@@ -131,7 +131,7 @@ def test_the_brief_from_a_need_carries_every_ask_the_repo_and_the_shape_of_done(
     assert f"{needs.filed(row['asks'][0])}\n{needs.filed(row['asks'][1])}\n" in b and ", 2 times:" in b
     assert "needed: see pictures in posts; did anyway: asked her to describe it [shadow] [m:m-7]" in b
     assert "Repo /srv/yerk-ai " in b and "worktree add <your folder>/wt -b need-2026-10-23-4 main" in b and "abilities.toml" in b
-    assert "Never merge, push, open a PR or deploy" in b and "`PR <number>: <what it adds>`" in b
+    assert "Never merge, push, open a PR or deploy" in b and "`branch need-2026-10-23-4 at <short sha>: <what it adds>`" in b and "gh pr" not in b
     assert "the full suite green" in b and "no tool call after it" in b and "\N{EM DASH}" not in b
     assert "docs/GUIDE.md, no count, under the section it belongs to" in b                # two builds never meet on a figure or a shared top
     assert "a new file changes/need-2026-10-23-4.md holding this change's block (never an edit of CHANGELOG.md; " in b and b.count("CHANGELOG") == 1
