@@ -1401,7 +1401,7 @@ def parser() -> argparse.ArgumentParser:
     cf.add_argument("--private", help="private folder (default: $YERK_PRIVATE, else the fake example layer)")
     cf.add_argument("--state", help="room: state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
     dp = sub.add_parser("deploy", help="a commit onto the running yerkd: fast-forward only, fast tests, the restart at "
-                        "once, the proof card to the machine room, else the rollback")
+                        "once (or after what [deploy] wait_rooms and not_between name), the proof card to the machine room, else the rollback")
     dp.add_argument("ref", nargs="?", help="the commit (default: the daemon's tree's HEAD)")
     dp.add_argument("--no-tests", action="store_true", help="skip the fast tests, the recall check (the card says so) and the replay")
     dp.add_argument("--unit", action="store_true", help="also move a systemd-run daemon onto units/yerkd.service")

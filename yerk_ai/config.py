@@ -554,7 +554,16 @@ YERKD_WORDS = {
                          "the last week's real tool calls, and its card says how many are answered differently; it never stops a "
                          "deploy (default true; `yerk replay` runs it by hand and lists them)",
                "cap_minutes": "the longest a deploy, or setup's restart, waits for a full memory index rebuild to end, the one thing it waits "
-                              "for (default 60)", "proof_seconds": "how long the proof may take (default 60)"},
+                              "for unless a deploy has wait_rooms or not_between (default 60)",
+               "proof_seconds": "how long the proof may take (default 60)",
+               "wait_rooms": "the rooms whose running turn a deploy's restart waits for, a list of names or patterns (guest-*), each matched "
+                             "whole; a rollback and a restart that is no deploy's wait for none (default: none, so a deploy restarts "
+                             "whatever any room is in the middle of)",
+               "wait_most": "the longest, in seconds, a deploy's restart waits for the turns of wait_rooms, on a count of its own beside "
+                            "cap_minutes; past it the restart goes, and the card names each room whose turn it cut (default 7200)",
+               "not_between": "spans of the clock in which no deploy's restart starts, a list like [\"08:00-10:00\"] in [memory] timezone, "
+                              "one over midnight as \"22:00-06:00\": it waits to the span's end, then for wait_rooms; a rollback waits for "
+                              "none (default: none)"},
     "retention": {"logs": "days the daemon's logs keep", "assembled": "days the rooms' assembled.jsonl keep",
                   "transcripts": "days Claude Code's transcripts keep", "ledger": "days of the ledger's timing rows",
                   "jobs": "days a job run's folder keeps after the run ended; a run still undelivered, or a watch's finding held, keeps "

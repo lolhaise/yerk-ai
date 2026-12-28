@@ -432,7 +432,7 @@ the settings Yerk AI describes, with their values here and plain words
 
 ### yerk deploy [REF]
 
-a commit onto the running yerkd: fast-forward only, fast tests, the restart at once, the proof card to the machine room, else the rollback
+a commit onto the running yerkd: fast-forward only, fast tests, the restart at once (or after what [deploy] wait_rooms and not_between name), the proof card to the machine room, else the rollback
 
 - `[REF]`: the commit (default: the daemon's tree's HEAD)
 - `--no-tests`: skip the fast tests, the recall check (the card says so) and the replay

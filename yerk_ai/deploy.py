@@ -4,7 +4,8 @@ proves that. Its design: DESIGN 11, L153, L203, L226.
 - REF must fast-forward from the running commit and from the branch checked out in the daemon's tree, which moves to it by `merge --ff-only`.
 - First the checks, on a copy of it (copied, step): the fast tests, each add-on's, the layer's recall controls, each behind a hidden worker's wall; then the
   last days' real tool calls asked of both versions (replay.said: a line, never a stop).
-- The restart then comes at once, whatever any room is in the middle of: a reply it cuts is taken up again. It waits for a full memory index rebuild alone.
+- The restart then comes at once, whatever any room is in the middle of: a reply it cuts is taken up again. It waits for a full memory index rebuild, and
+  for the rooms and the hours an install's own [deploy] settings name (Waits); a rollback waits for the rebuild alone.
 - The proof: the unit active, the channel connected, /status answering with the new commit and every room served before. Each deploy and rollback is a
   ledger row, written before its restart. A fault or a Ctrl-C is never a traceback: once the daemon may be stopped it is a failed proof (run.settle).
 - With no --private and no $YERK_PRIVATE the folders are the daemon's own, else it refuses: the fast tests never read the example layer."""
@@ -13,6 +14,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import filecmp
+import fnmatch
 import functools
 import io
 import json
@@ -28,10 +30,12 @@ import sysconfig
 import tarfile
 import time
 import traceback
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterator
+from zoneinfo import ZoneInfo
 
-from . import addons, backup, jobs, memindex, replay, status, words, workers
+from . import addons, backup, jobs, memindex, memory, replay, status, words, workers
 from .config import EXAMPLE_PRIVATE, REPO, head, load_toml, rooms, write_private
 from .ledger import MIGRATIONS, Ledger
 from .workers import systemctl, unit_line
@@ -42,6 +46,9 @@ FAILED = re.compile(r"^/\S+:\d+: (?:AssertionError: )?(.+)$", re.M)     # pytest
 CHECKS = "deploy-check"            # under the state folder: a copy of the target per deploy, its pid the name
 RUNNING = "-running"               # and after the pid, a copy of the commit that runs now, for the budget test's recall ratchet to ask
 KEPT = "deploy-ledger"             # under the state folder: the ledger as a deploy that changes its layout found it (keep)
+WAIT_MOST = 7200                   # seconds a deploy's restart waits for the turns of [deploy] wait_rooms, where wait_most says no other
+SPAN = re.compile(r"([01]?[0-9]|2[0-3]):([0-5][0-9])\s*-\s*([01]?[0-9]|2[0-3]):([0-5][0-9])")     # one of [deploy] not_between: 08:00-10:00
+WENT = ("begun", "proven", "proof failed")       # a deploys row's outcome once that deploy's restart came
 Ask = Callable[[Path], "dict[str, Any] | None"]
 Check = Callable[..., "subprocess.CompletedProcess[str]"]   # one check's run: workers.checked, or plain
 
@@ -413,13 +420,122 @@ class Systemd:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=180).returncode == 0
 
 
-def quiet(state: Path, ask: Ask, blind_ok: bool = False, over: list[str] | None = None, turns: set[str] | None = None) -> tuple[bool, str]:
-    """(a restart may go now, else why not). The one thing that holds it is a full memory index rebuild, which a restart would break
-    off; a yerkd that runs and does not answer may be rebuilding and holds it too, unless `blind_ok` (a rollback). When it may go,
+def within(m: int, span: tuple[int, int]) -> bool:
+    """The minute of the day `m` is in `span`, whose end is out of it; a span that ends before it starts runs over midnight."""
+    return span[0] <= m < span[1] if span[0] < span[1] else m >= span[0] or m < span[1]
+
+
+def shown(x: Any) -> str:
+    """A setting's value as a line names it: as it stands, in quotes where nothing, or a space at an end, would not be seen."""
+    text = x if isinstance(x, str) else json.dumps(x, default=str)
+    return words.line(text if text and text == text.strip() else json.dumps(text, ensure_ascii=False), 60)
+
+
+class Waits:
+    """What a deploy's restart waits for beside an index rebuild: a turn running in one of [deploy] wait_rooms, `wait_most` seconds of them
+    at most, and the end of a span of not_between, on the install's clock ([memory] timezone). `unread` is (setting, why) for each that
+    does not read: a deploy is refused on it, never run as if it were not set."""
+
+    def __init__(self, toml: dict[str, Any]):
+        W, conf, self.unread = words, dict(toml.get("deploy") or {}), list[tuple[str, str]]()
+
+        def listed(key: str, like: str) -> list[Any]:
+            if isinstance(got := conf.get(key, []), list):
+                return got
+            self.unread.append((key, W.UNREAD_LIST.format(like=like)))      # a bare string would be read letter by letter
+            return []
+        self.rooms = list[str]()
+        for x in listed("wait_rooms", "guest-*"):
+            if isinstance(x, str) and x and x == x.strip() and x.count("[") <= x.count("]"):     # a [ never closed would match itself alone
+                self.rooms.append(x)
+            else:
+                self.unread.append(("wait_rooms", W.UNREAD_NAME.format(name=shown(x))))
+        self.most = conf.get("wait_most", WAIT_MOST)
+        if isinstance(self.most, bool) or not isinstance(self.most, (int, float)) or not 0 <= self.most < float("inf"):
+            self.unread.append(("wait_most", W.UNREAD_SECONDS.format(name=shown(self.most))))
+        self.spans, self.zone = list[tuple[int, int]](), ZoneInfo("UTC")
+        for x in listed("not_between", "08:00-10:00"):
+            a, b, c, d = map(int, m.groups()) if isinstance(x, str) and (m := SPAN.fullmatch(x.strip())) else (0, 0, 0, 0)
+            if (a, b) == (c, d):                        # no span, or one of no length: the whole day may have been meant, or nothing
+                self.unread.append(("not_between", W.UNREAD_SPAN.format(name=shown(x))))
+            else:
+                self.spans.append((a * 60 + b, c * 60 + d))
+        self.shut = [any(within(m, x) for x in self.spans) for m in range(1440)]     # each minute of the day: inside one of them
+        if all(self.shut):                              # it would wait for ever
+            self.unread.append(("not_between", W.UNREAD_DAY))
+        if self.spans:
+            zone = str(dict(toml.get("memory") or {}).get("timezone") or memory.system_zone())   # the install's, as memory.settings reads it
+            try:
+                self.zone = ZoneInfo(zone)
+            except (KeyError, ValueError, OSError):
+                self.unread.append(("not_between", W.UNREAD_ZONE.format(name=shown(zone))))
+        self.spent = {"span": 0.0, "rooms": 0.0, "rebuild": 0.0}         # the seconds each held the restart, each on a count of its own
+        self.waited: dict[str, list[str]] = {"span": [], "rooms": []}    # the spans and the rooms that did, for the card
+        self.held, self.over = list[str](), list[str]()                  # at the last look: the rooms holding it, those it goes over,
+        self.served = set[str]()                                         # and every room yerkd served then
+
+    def span(self, at: float) -> str:
+        """The span of not_between that `at` falls in, "08:00-10:00", those that run on into each other as one; "" outside them all."""
+        t = datetime.fromtimestamp(at, self.zone)
+        m = t.hour * 60 + t.minute
+        if not self.shut[m]:
+            return ""
+        a = next(k for k in range(m, m - 1440, -1) if not self.shut[(k - 1) % 1440])      # its first minute, and the first one out of it
+        b = next(k for k in range(m, m + 1440) if not self.shut[k % 1440])
+        return f"{a // 60 % 24:02}:{a % 60:02}-{b // 60 % 24:02}:{b % 60:02}"
+
+    def turn(self, rows: list[dict[str, Any]]) -> str:
+        """The rooms of wait_rooms with a turn running, of /status's `rows`, as a line names them; "" when there is none, or once
+        they were waited for `most` seconds: the restart goes over the turns of those (`over`)."""
+        running = [str(r["room"]) for r in rows if r["busy"] and any(fnmatch.fnmatchcase(str(r["room"]), x) for x in self.rooms)]
+        self.held, self.over = ([], running) if self.spent["rooms"] >= self.most else (running, [])
+        self.served = {str(r["room"]) for r in rows}
+        return words.few(self.held)
+
+    def wait(self, look: Callable[..., tuple[bool, str]], cap: float, sleep: Callable[[float], None], commit: str,
+             tell: Callable[[str], Any]) -> str:
+        """Looks every 5 s until the restart may go, "" then: past every span first, then `look` (quiet) with the rooms' turns. A rebuild
+        still going after `cap` seconds of it is why it never may. `tell` gets one line as the wait for a span, or for a room, begins."""
+        while True:
+            began, by, names, self.held, self.over = time.monotonic(), "rebuild", list[str](), [], []
+            if self.spans and (span := self.span(time.time())):
+                by, names = "span", [span]
+                if span not in self.waited[by]:
+                    tell(f"{words.WORKING} {words.WAITS_OUT.format(commit=commit, span=span)}")
+            else:
+                may, why = look(holds=self.turn)
+                if may:
+                    return ""
+                if self.held:
+                    by, names = "rooms", self.held
+                    if not self.waited[by]:             # once, whichever of them holds it after
+                        tell(f"{words.WORKING} {words.WAITS_FOR.format(commit=commit, name=why)}")
+                elif self.spent[by] >= cap:
+                    return why
+            if names:
+                self.waited[by] += [x for x in names if x not in self.waited[by]]
+            sleep(5.0)
+            self.spent[by] += time.monotonic() - began
+
+    def lines(self, went: bool) -> list[str]:
+        """The card's: how long the restart waited for a span and for the rooms' turns, and, once it `went`, each room whose turn it cut."""
+        W, out = words, list[str]()
+        for by, names in self.waited.items():
+            if names and not (by == "rooms" and went and self.over):
+                out.append(f"{W.PLAIN} {W.WAITED_FOR.format(took=W.span(self.spent[by]), name=W.few(names))}")
+        return out + [f"{W.NOT_DONE} {W.WENT_OVER.format(took=W.span(self.spent['rooms']), name=r)}" for r in self.over if went]
+
+
+def quiet(state: Path, ask: Ask, blind_ok: bool = False, over: list[str] | None = None, turns: set[str] | None = None,
+          holds: Callable[[list[dict[str, Any]]], str] | None = None) -> tuple[bool, str]:
+    """(a restart may go now, else why not). A full memory index rebuild holds it, which it would break off, and a yerkd that runs and does not
+    answer, which may be rebuilding, unless `blind_ok` (a rollback); a deploy's, first, the rooms `holds` names (Waits.turn). When it may go,
     `over` gets a line for each room's copy the restart drops, and `turns` the rooms with a turn running or a message waiting."""
     s = ask(state) if status.alive(state) else {"rooms": []}
     if s is None:
         return blind_ok, words.line(f"{words.PLAIN} {words.NOT_ANSWERING_WHY}")
+    if holds and (named := holds(s["rooms"])):  # before the rebuild, whose cap would else run out while a turn holds the restart anyway
+        return False, named
     if s.get("rebuilding"):                     # the daemon's own restart gate keeps this rule too
         return False, words.line(f"{words.PLAIN} {words.REBUILDING}")
     if over is not None:                        # its room makes another once it nears its line again
@@ -684,8 +800,8 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     over new files only from that move to its exit, which comes next: a turn running then is cut and taken up again."""
     taken = daemon_layer(state, sd, proc, systemd) if private.resolve() == EXAMPLE_PRIVATE.resolve() else None
     private, state = taken or (private, state)        # no --private, no $YERK_PRIVATE: the layer the daemon serves
-    conf = dict(load_toml(private / "yerkd.toml").get("deploy", {})) if (private / "yerkd.toml").is_file() else {}
-    W, ledger = words, Ledger(state / "ledger.sqlite")
+    toml = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
+    W, conf, waits, ledger = words, dict(toml.get("deploy", {})), Waits(toml), Ledger(state / "ledger.sqlite")
     named = str(conf.get("unit") or "")
     found = "" if named or sd else unit_of(state, proc, lambda u: systemd(u).show("MainPID"))
     ix = unit_of(state, proc, lambda u: systemd(u).show("MainPID"), "memory/index.json", (b"yerk_ai.memindex",))
@@ -720,16 +836,24 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
             warn(f"deploy: the {kind} row was not written: {fault(e)}")
             return [W.line(f"{W.NOT_DONE} {W.NO_ROW.format(kind=kind)}")]
 
+    def waiting(line: str) -> None:
+        """A line while the restart waits, a post of its own, since the card comes when all is over; one that does not go out ends no deploy."""
+        try:
+            say(private, state, [line], post, key=f"deploy-wait-{os.getpid()}-{time.time():.0f}")
+        except Exception as e:
+            warn(f"deploy: the waiting line was not posted: {fault(e)}")
+
     def no(outcome: str, *why: str, after: str = "") -> int:
         lost = ledgered("deploy", before=before, after=after, outcome=outcome, cut=0, note="; ".join(why))
-        return tell([W.line(f"{W.NOT_DONE} {W.NOT_DEPLOYED}"), *why, *lost], 130 if stopped else 1)
+        return tell([W.line(f"{W.NOT_DONE} {W.NOT_DEPLOYED}"), *why, *waits.lines(False), *lost], 130 if stopped else 1)
 
     def settle(kind: str, want: str, came_from: str, restart: Callable[[], Any],
                first: Callable[[], list[str]] | None = None) -> tuple[bool, list[str], str]:
-        """Wait out a memory index rebuild (or the cap), then the restart and the proof: (proven, why it never restarted, the outcome). The row is
-        written before the restart, so even a SIGKILL leaves one the morning diff names. A fault or a signal on the way is never a traceback: once the
-        daemon may be stopped it is the outcome "fault", and the way back runs. `first`, a deploy's (onto), may refuse right before the restart."""
-        end = time.monotonic() + cap
+        """Wait out a memory index rebuild (or its cap) and a deploy's Waits, then the restart and the proof: (proven, why it never restarted, the
+        outcome). The row is written before the restart, so even a SIGKILL leaves one the morning diff names. A fault or a signal is never a traceback:
+        once the daemon may be stopped it is the outcome "fault", and the way back runs. `first`, a deploy's (onto), may refuse right before it."""
+        nonlocal served
+        hold, since_then = waits if kind == "deploy" else Waits({}), time.time()    # a rollback waits for no room and no span
         n, ok, outcome, begun, counted = 0, False, "", False, False
         lines: list[str] = []
         lost: list[str] = []
@@ -738,13 +862,16 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         index = ""                                      # the commit the proof wants yerk-index on, when there is one
         try:
             with interruptible():
-                while not (q := quiet(state, ask, blind_ok=kind == "rollback", over=over, turns=turns))[0]:
-                    if time.monotonic() >= end:
-                        return False, [W.line(f"{W.PLAIN} {W.WAITED.format(span=W.span(cap))}"), q[1]], "gave up"
-                    sleep(5.0)
+                look = functools.partial(quiet, state, ask, blind_ok=kind == "rollback", over=over, turns=turns)
+                if why := hold.wait(look, cap, sleep, want[:7], waiting):
+                    return False, [W.line(f"{W.PLAIN} {W.WAITED.format(span=W.span(cap))}"), why], "gave up"
+                if waited := any(hold.waited.values()):     # hours may have gone: the proof wants the rooms served now, not at the deploy's start
+                    served = hold.served or served
                 opened = {str(r["message_id"]) for r in ledger.inbound_open() if r["room"] not in turns}   # not this restart's
                 if kind == "deploy":                    # no row, no restart
                     row[kind] = ledger.deploy(kind=kind, unit=sd.unit, before=came_from, after=want, outcome="begun")
+                    if waited and any(d["kind"] == kind and d["id"] < row[kind] and d["outcome"] in WENT for d in ledger.deploys(since_then)):
+                        return False, [W.line(f"{W.PLAIN} {W.WENT_BEFORE}")], "gave up"     # what let this one go let that one go too
                 else:                                   # a rollback runs with or without its row
                     lost = ledgered(kind, before=came_from, after=want, outcome="begun")
                 if first and (refused := first()):
@@ -768,12 +895,14 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
                 return False, [W.line(f"{W.PLAIN} {fault(e)}"), W.line(f"{W.PLAIN} {W.NOTHING_STOPPED}")], "fault"
             lines, outcome = [W.line(f"{W.NOT_DONE} {fault(e)}")], "fault"
         said = (W.CUT.format(n=n) if n else W.NO_CUT) if counted else W.NOT_COUNTED    # a cut reply is picked up: never a fault
-        card.extend(lines + [f"{W.PLAIN if counted else W.NOT_DONE} {said}"] + over)   # whole: past a phone's line it wraps there
+        card.extend(hold.lines(True) + lines + [f"{W.PLAIN if counted else W.NOT_DONE} {said}"] + over)   # whole: past a phone's line it wraps there
         outcome = outcome or ("proven" if ok else "proof failed")
         card.extend(lost + ledgered(kind, before=came_from, after=want, outcome=outcome, cut=n if counted else None,
                                     proof="; ".join(lines)))
         return ok, [], outcome
 
+    if waits.unread:                                  # before a check runs, and never deployed as if the setting were not there
+        return no("refused", *(f"{W.PLAIN} {x}" for k, why in waits.unread for x in (W.SETTING_UNREAD.format(key=k), why)))   # whole: how to write it
     try:
         target = git(tree, "rev-parse", f"{ref or 'HEAD'}^{{commit}}")
     except subprocess.CalledProcessError:
@@ -870,13 +999,13 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
                  *card, *moved_back(tree, on, target)], (130 if stopped else 1) if back else 2)
 
 
-def say(private: Path, state: Path, lines: list[str], post: Callable[[dict[str, Any]], dict[str, Any]] | None, code: int = 1) -> int:
-    """The card to the machine room through the running yerkd, and always to the terminal."""
+def say(private: Path, state: Path, lines: list[str], post: Callable[[dict[str, Any]], dict[str, Any]] | None, code: int = 1, key: str = "") -> int:
+    """The card to the machine room through the running yerkd, and always to the terminal; `key`, its post's own, else one by the second."""
     text = "\n".join(lines)
     with contextlib.suppress(OSError):                # a terminal closed under it: the machine room still gets it
-        print(text)
+        print(text, flush=True)
     if (machine := [n for n, c in rooms(private).items() if c.get("role") == "machine"]):
-        req = {"machine": {"room": machine[0], "text": text, "key": f"deploy-{int(time.time())}"}}
+        req = {"machine": {"room": machine[0], "text": text, "key": key or f"deploy-{int(time.time())}"}}
         try:
             out = (post or (lambda p: jobs.post_control(state, p, 60)))(req)
         except (OSError, ValueError) as e:
