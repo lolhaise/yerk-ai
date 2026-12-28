@@ -1,7 +1,7 @@
 """The approval word with a slipped key at its end (need 224): a text was held and shown, the owner typed the word and caught
 the key beside Enter on the way, the gate read another word and said nothing, and the identical call was held a second time,
 so the word had to be typed again. The word followed with no space by what a slipped key leaves (a backslash, a bracket, a
-quote: gates.STRAY) is the word, read one way in a room's turn, in a reply to a text's card and in the answer to a naming
+quote: gates.SLIPPED) is the word, read one way in a room's turn, in a reply to a text's card and in the answer to a naming
 card (gates.opens). A question mark is never such a mark, a mark before the word is dropped only where it was before, and
 another word stays another word. A fake bridge stands in for the Mac and a made-up script for the Discord reader: nothing
 leaves the machine, and every number, name and id is a placeholder."""
@@ -61,8 +61,8 @@ def test_every_mark_a_keyboard_types_but_the_question_mark_is_dropped_from_the_w
     assert [p for p in YES if not gates.is_word(p, "owner", s)] == []
     assert [p for p in (*ASKS, *AROUND, *OTHER) if gates.is_word(p, "owner", s)] == []
     assert not gates.is_word("approve\\", "test-webhook", s)
-    assert set(string.punctuation) - set(gates.STRAY) == {"?"} and set(gates.STRAY) - set(string.punctuation) == set("…’”")
-    for c in gates.STRAY:
+    assert set(string.punctuation) - set(gates.SLIPPED) == {"?"} and set(gates.SLIPPED) - set(string.punctuation) == set("…’”")
+    for c in gates.SLIPPED:
         assert gates.is_word(f"approve{c}", "owner", s) and not gates.is_word(f"approve?{c}", "owner", s), c
         assert gates.is_word(f"{c}approve", "owner", s) == (c in ".,!:;"), c           # before the word: as it was read before
 

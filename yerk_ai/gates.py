@@ -840,16 +840,16 @@ def refused(what: str, why: str) -> tuple[str, str]:
 
 # need 224: what a slipped key leaves at a word's end, no space before it: every mark a keyboard types (the keys round Enter: a
 # backslash, a bracket, a quote) and the three a phone writes its own way. Never a question mark: it asks, so its word waits
-STRAY = "!\"#$%&'()*+,-./:;<=>@[\\]^_`{|}~…’”"
+SLIPPED = "!\"#$%&'()*+,-./:;<=>@[\\]^_`{|}~…’”"
 
 
 def opens(text: str, *wanted: str) -> str:
     """Which of `wanted` a message opens with, else "": its first word, case aside, a sentence's marks before it dropped as they were, and
-    after it nothing or only the marks a slipped key leaves (STRAY: "approve\\", "approve]'"). One whose end asks ("approve?", "approve?\\")
+    after it nothing or only the marks a slipped key leaves (SLIPPED: "approve\\", "approve]'"). One whose end asks ("approve?", "approve?\\")
     is none, no other mark before it is dropped (a quoted "approve" is talk about the word), and an empty word is said by no message."""
     head = text.strip().casefold().split(None, 1)
     first = head[0].lstrip(".,!:;") if head else ""
-    return next((w for w in wanted if w and first.startswith(k := w.casefold()) and not first[len(k):].strip(STRAY)), "")
+    return next((w for w in wanted if w and first.startswith(k := w.casefold()) and not first[len(k):].strip(SLIPPED)), "")
 
 
 def is_word(prompt: str, sender: str, s: Settings) -> bool:
