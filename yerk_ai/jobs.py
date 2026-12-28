@@ -1981,7 +1981,8 @@ class Jobs:
                 raise
             log.exception("jobs: the alert to %s failed", target)
             return []
-        self.ledger.job_run_set(run_id, message_ids=",".join(ids))
+        with self.ledger.went(target, "alert", []):       # said: whoever asked for it goes on as after any alert
+            self.ledger.job_run_set(run_id, message_ids=",".join(ids))
         return ids
 
     # the completion hook for job workers

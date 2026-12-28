@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Awaitable, Callable, Coroutine, TypeVar
+from typing import Any, Awaitable, Callable, Coroutine, Iterable, TypeVar
 from zoneinfo import ZoneInfo
 
 import aiohttp
@@ -37,7 +37,7 @@ from discord.utils import snowflake_time, time_snowflake
 
 from .. import addons, cuts, files as extracted, nolink, pictures, status, transcribe, watch, words
 from ..config import EFFORTS, audience, json_to_change, owner_alone, room_id, uncapped, write_private
-from ..ledger import OPEN, Ledger
+from ..ledger import OPEN, TAKEN_BACK, Ledger
 from ..lifted.loopguard import LoopGuard
 from ..lifted.split import split_message
 from ..memory import ASSISTANT, heard_then
@@ -103,6 +103,15 @@ def submitted(components: list[Any]) -> list[tuple[str, str]]:
 
 class DeliveryFailed(RuntimeError):
     """A part Discord did not take: its post lost on the connection, then the one retry under its nonce failed too."""
+
+
+class Posted(list[str]):
+    """The message ids of a post, a plain list to whoever reads it as one, with what the tool that asked for it says beside them (`notes`: the
+    file was in the room already, a row the ledger would not take). `again`: the file was there, so nothing was posted."""
+
+    def __init__(self, ids: Iterable[str] = (), notes: Iterable[str] = (), again: bool = False) -> None:
+        super().__init__(ids)
+        self.notes, self.again = list(notes), again
 
 
 def commands() -> list[dict[str, Any]]:
@@ -565,8 +574,9 @@ class DiscordChannel:
             self.ledger.outbound(room=room.name, channel=str(m.channel.id), kind="thread", chars=len(words.THREAD_UNREAD), inbound=mid,
                                  error=fault(e)[:300])
             return
-        self.ledger.outbound(room=room.name, channel=str(m.channel.id), kind="thread", message_id=str(post.id),
-                             chars=len(words.THREAD_UNREAD), body=words.THREAD_UNREAD, inbound=mid)
+        with self.ledger.went(room.name, "thread", []):
+            self.ledger.outbound(room=room.name, channel=str(m.channel.id), kind="thread", message_id=str(post.id),
+                                 chars=len(words.THREAD_UNREAD), body=words.THREAD_UNREAD, inbound=mid)
 
     def file(self, room: str, m: Any, edited: bool = False) -> None:
         """Every message in a room's own channel into the day's log as it lands (L55), whoever sent it, taken or not;
@@ -1602,9 +1612,10 @@ class DiscordChannel:
                 return
             self.cards[room], self.shown[room] = card, text
             self._typing_end(room)                # the card exists: the typing signal stops here
-            self.ledger.outbound(room=room, channel=str(card.channel.id), kind="progress", message_id=str(card.id),
-                                 chars=len(text), body=text[:MAX])
-            self.ledger.card_open(str(card.id), room, kind)
+            with self.ledger.went(room, "card", []):
+                self.ledger.outbound(room=room, channel=str(card.channel.id), kind="progress", message_id=str(card.id),
+                                     chars=len(text), body=text[:MAX])
+                self.ledger.card_open(str(card.id), room, kind)
         if room in self.want:                     # it arrived before the card did: show it now
             await self._edit(room)
 
@@ -1641,14 +1652,15 @@ class DiscordChannel:
                         self.ledger.card_close(str(card.id), "found deleted at an edit")
                     return
                 self.edited[key], self.shown[key] = time.monotonic(), text
-                self.ledger.outbound(room=room, channel=str(self.names[room]), kind="progress-edit",
-                                     message_id=str(card.id), chars=len(text), body=text[:MAX])
+                with self.ledger.went(room, "card", []):
+                    self.ledger.outbound(room=room, channel=str(self.names[room]), kind="progress-edit",
+                                         message_id=str(card.id), chars=len(text), body=text[:MAX])
                 return
 
-    async def take_back(self, room: str, at: tuple[int | None, int], text: str = "") -> str:
-        """A post of Yerk's own in `room`'s own channel taken back for `unsend`: deleted, or with `text` edited to read it. Discord's word
-        decides whose it is, the bot's own post there and no other, never a card still open; the ledger's then decides it is the room's own
-        words (Ledger.room_said). Its outbound row and the day log say what became of it. Returns its id; a miss is watch.Failed in words."""
+    async def take_back(self, room: str, at: tuple[int | None, int], text: str = "", notes: list[str] | None = None) -> str:
+        """A post of Yerk's own in `room`'s own channel taken back for `unsend`: deleted, or with `text` edited to read it; its id, a miss watch.Failed in
+        words. Discord's word decides it is the bot's own post there, never a card still open, then the ledger's that it is the room's own words
+        (Ledger.room_said). Its rows and the day log say what became of it, `notes` that a row could not (Ledger.went)."""
         cid, mid = at
         if cid not in (None, own := self.names[room]):
             raise watch.Failed(words.UNSEND_NOT_HERE)
@@ -1671,23 +1683,25 @@ class DiscordChannel:
             raise watch.Failed(words.UNSEND_REFUSED.format(why=str(e.text or e.status)[:120])) from None
         except LOST:
             raise watch.Failed(words.WATCH_DISCORD_DOWN) from None
-        self.ledger.outbound(room=room, channel=str(own), kind="unsend-edit" if text else "unsend", message_id=str(mid),
-                             chars=len(text), body=text or None)
-        if not text:                              # deleted: no answer of its turn's any more (Ledger.turn_posts)
-            self.ledger.taken_back(room, str(mid))
+        with self.ledger.went(room, "unsend", [] if notes is None else notes):
+            if not text:                          # deleted: no answer of its turn's any more (Ledger.turn_posts)
+                self.ledger.taken_back(room, str(mid))
+            self.ledger.outbound(room=room, channel=str(own), kind="unsend-edit" if text else "unsend", message_id=str(mid),
+                                 chars=len(text), body=text or None)
         self._file(room, str(mid), "yerk", text or words.UNSENT, edited=True)
         return str(mid)
 
     async def ask(self, room: str, text: str) -> dict[str, str]:
         """The `ask` tool's post (Yerkd.tool_ask): `text` in the channel `room` watches, under a mention of the assistant there and nothing else
-        pinged. Its row opens the room's hold on that channel, so that assistant's first answer after it comes back as a turn of its own (_release),
-        else the line that none came within ASK_WAIT. One ask at a time (`asking`). Returns who was asked, the channel and the post's id."""
+        pinged. It opens the room's hold there, so that assistant's first answer comes back as a turn of its own (_release), else the line that none came
+        within ASK_WAIT. One at a time (`asking`). Returns who was asked, the channel, the post's id, and a `note` for a row not written (Ledger.went)."""
         r, cid = next((x for x in self.rooms.values() if x.name == room), None), self._watched(room)
         if r is None or cid is None:
             raise watch.Failed(words.ASK_NO_WATCH)
         if not self.assistants:
             raise watch.Failed(words.ASK_NO_ASSISTANT)
         where: Any = cid
+        notes: list[str] = []
         try:
             ch = self.client.get_channel(cid) or await self.client.fetch_channel(cid)
             who, where = self._there(r, ch)
@@ -1703,8 +1717,9 @@ class DiscordChannel:
                     raise watch.Failed(words.ASK_TOO_LONG.format(n=len(text.strip()), most=MAX - len(body) + len(text.strip())))
                 m = await self._mentioning(ch, body, bot)
                 mid = str(m.id)
-                self.ledger.outbound(room=room, channel=str(cid), kind="ask", message_id=mid, chars=len(body), body=body)
-                self.ledger.inbound_add(mid, room, str(cid), HARNESS, len(text), created=stamp(m))
+                with self.ledger.went(room, "ask", notes):
+                    self.ledger.inbound_add(mid, room, str(cid), HARNESS, len(text), created=stamp(m))
+                    self.ledger.outbound(room=room, channel=str(cid), kind="ask", message_id=mid, chars=len(body), body=body)
                 self._file(room, mid, "yerk", body, when=getattr(m, "created_at", None))
                 self._hold(r, m, HARNESS)
             finally:
@@ -1712,7 +1727,7 @@ class DiscordChannel:
         except (discord.HTTPException, *LOST) as e:
             log.warning("room %s: its ask in %s not posted: %s", room, cid, fault(e))
             raise watch.Failed(words.ASK_NOT_POSTED.format(channel=where, why=asked_why(e))) from None
-        return {"asked": who, "channel": str(where), "message": mid, "waits": words.span(self.held[room].wait)}
+        return {"asked": who, "channel": str(where), "message": mid, "waits": words.span(self.held[room].wait), **({"note": notes[0]} if notes else {})}
 
     def _watched(self, room: str) -> int | None:
         """The channel `room` watches (add_room's `watch`), None when it watches none."""
@@ -1793,11 +1808,12 @@ class DiscordChannel:
         except (discord.HTTPException, *LOST) as e:
             log.warning("room %s: its note in %s not posted: %s", room, ch.id, fault(e))
             raise watch.Failed(words.ASK_NOT_POSTED.format(channel=where, why=asked_why(e))) from None
-        mid = str(m.id)
-        self.ledger.outbound(room=room, channel=str(ch.id), kind="ask", message_id=mid, chars=len(body), body=body)
+        mid, notes = str(m.id), list[str]()
+        with self.ledger.went(room, "ask", notes):
+            self.ledger.outbound(room=room, channel=str(ch.id), kind="ask", message_id=mid, chars=len(body), body=body)
         self._file(room, mid, "yerk", body, when=getattr(m, "created_at", None))
         return {"asked": self._who(room), "channel": where, "message": mid,
-                "link": f"https://discord.com/channels/{getattr(ch.guild, 'id', '@me')}/{ch.id}/{mid}"}
+                "link": f"https://discord.com/channels/{getattr(ch.guild, 'id', '@me')}/{ch.id}/{mid}", **({"note": notes[0]} if notes else {})}
 
     def _asked_line(self, room: Room, m: Any) -> str:
         """The room's own ask in a held group, as its answer's turn reads it: whom it asked, where, at its own time in the
@@ -1808,10 +1824,10 @@ class DiscordChannel:
         return words.ASKED_THERE.format(who=who, channel=where, at=at.strftime("%H:%M"),
                                         text=said if len(said) <= ANSWER_MAX else said[:ANSWER_MAX - 3] + "...")
 
-    async def offer(self, room: str, kind: str, name: str, part: str, parts: list[str]) -> None:
-        """A saved card's or login's offer to the owner (Yerkd.tool_saved): one post in `room`'s own channel naming it by kind, name and part,
-        never a value, with one button whose custom_id is OFFER_ID and a single-use token. Its row is kept in OFFERS until the owner's tap
-        (_tap) or OFFER_LIFE's end (lapse). watch.Failed in words, no row kept, when it cannot be posted or no tap would be answered."""
+    async def offer(self, room: str, kind: str, name: str, part: str, parts: list[str], notes: list[str] | None = None) -> None:
+        """A saved card's or login's offer to the owner (Yerkd.tool_saved): one post in `room`'s own channel naming it by kind, name and part, never a
+        value, with one button whose custom_id is OFFER_ID and a single-use token; kept in OFFERS until the owner's tap (_tap) or OFFER_LIFE's end (lapse).
+        watch.Failed in words, nothing kept, when it cannot be posted or no tap would be answered; `notes`: an outbound row not written (Ledger.went)."""
         if self.daemon is None:                            # [discord] commands off: no interaction is answered here
             raise watch.Failed(words.SAVED_NO_TAP)
         token, what = secrets.token_urlsafe(16), {"kind": kind, "name": name, "parts": ", ".join(parts)}
@@ -1827,7 +1843,8 @@ class DiscordChannel:
             raise watch.Failed(words.SAVED_POST_REFUSED.format(status=e.status)) from None
         except LOST:
             raise watch.Failed(words.SAVED_POST_LOST) from None
-        self.ledger.outbound(room=room, channel=str(ch.id), kind="saved-offer", message_id=str(post), chars=len(text), body=text)
+        with self.ledger.went(room, "saved", [] if notes is None else notes):    # its row in OFFERS below is what answers the tap
+            self.ledger.outbound(room=room, channel=str(ch.id), kind="saved-offer", message_id=str(post), chars=len(text), body=text)
         row = {"token": token, "room": room, "kind": kind, "name": name, "part": part, "parts": parts, "post": str(post),
                "due": self.clock() + OFFER_LIFE}
         try:
@@ -1890,10 +1907,11 @@ class DiscordChannel:
             return revealed(got[0], got[1], got[2], self.reveal_s if self.reveal_s <= TOKEN_LIFE else 0)
         await self._answer(it, read())  # a NEW ephemeral message, never an edit of the post the channel sees
         self._forget(it, "the tap's answer")
-        if shown == [""]:
-            self._count(room.name, "shown", row)
-        else:                                              # nothing there to show, or the reader failed
-            self._count(room.name, "refused", row, shown[0] if shown else words.NOT_RUN.replace("\n", "; "))
+        with self.ledger.went(room.name, "saved", []):     # answered: its count never leaves the button up
+            if shown == [""]:
+                self._count(room.name, "shown", row)
+            else:                                          # nothing there to show, or the reader failed
+                self._count(room.name, "refused", row, shown[0] if shown else words.NOT_RUN.replace("\n", "; "))
         await self._end(row, words.SAVED_SHOWN if shown == [""] else words.SAVED_ENDED)
 
     def _refused(self, it: Any, room: Room | None, person: bool = False) -> str:
@@ -1937,7 +1955,8 @@ class DiscordChannel:
         ch = await self._channel(room)
         with handle_message_parameters(content=text[:MAX], view=self._setup_view(buttons), allowed_mentions=discord.AllowedMentions.none()) as params:
             post = (await self.client.http.send_message(ch.id, params=params))["id"]
-        self.ledger.outbound(room=room, channel=str(ch.id), kind="setup-card", message_id=str(post), chars=len(text), body=text[:MAX])
+        with self.ledger.went(room, "setup", []):          # up: the card's next posts follow it
+            self.ledger.outbound(room=room, channel=str(ch.id), kind="setup-card", message_id=str(post), chars=len(text), body=text[:MAX])
 
     async def _setup_card(self, it: Any, room: Room) -> None:
         """/setup (D7): refused in a room with people; else answered, for the owner alone, that the card is posted, then posted
@@ -2018,7 +2037,8 @@ class DiscordChannel:
             text, buttons = self._setup_group(group, rows)
             ch = await self._channel(room)
             await ch.get_partial_message(int(mid)).edit(content=text[:MAX], view=self._setup_view(buttons))
-            self.ledger.outbound(room=room, channel=str(ch.id), kind="setup-card-edit", message_id=str(mid), chars=len(text), body=text[:MAX])
+            with self.ledger.went(room, "setup", []):
+                self.ledger.outbound(room=room, channel=str(ch.id), kind="setup-card-edit", message_id=str(mid), chars=len(text), body=text[:MAX])
         except (StopIteration, discord.HTTPException, *LOST, TypeError, ValueError) as e:
             log.warning("setup: the card's post for %s was not edited: %s", name, type(e).__name__)
 
@@ -2027,7 +2047,8 @@ class DiscordChannel:
         edited by its id, its button gone, a line that the offer ended, and its row out of OFFERS (_end)."""
         for r in [r for r in self.offers() if float(r["due"]) <= self.clock() + late]:
             if await self._end(r, words.SAVED_ENDED) and not r.get("spent"):
-                self._count(str(r.get("room", "")), "lapsed", r, tool="mcp__yerk__saved")
+                with self.ledger.went(str(r.get("room", "")), "saved", []):
+                    self._count(str(r.get("room", "")), "lapsed", r, tool="mcp__yerk__saved")
 
     async def resume_offers(self) -> None:
         """At the first on_ready: each offer the last process left past its due ended, and each still live on a timer of its own."""
@@ -2050,8 +2071,9 @@ class DiscordChannel:
         try:
             ch = await self._channel(str(row["room"]))
             await ch.get_partial_message(int(row["post"])).edit(content=text[:MAX], view=None)
-            self.ledger.outbound(room=str(row["room"]), channel=str(ch.id), kind="saved-offer-edit", message_id=str(row["post"]),
-                                 chars=len(text), body=text[:MAX])
+            with self.ledger.went(str(row["room"]), "saved", []):
+                self.ledger.outbound(room=str(row["room"]), channel=str(ch.id), kind="saved-offer-edit", message_id=str(row["post"]),
+                                     chars=len(text), body=text[:MAX])
         except (discord.NotFound, KeyError):
             pass
         except (discord.HTTPException, *LOST, TypeError, ValueError) as e:
@@ -2069,7 +2091,8 @@ class DiscordChannel:
         if fits is not None and not fits():
             raise OtherAudience()
         await ch.get_partial_message(int(message_id)).edit(content=text[:MAX])
-        self.ledger.outbound(room=room, channel=str(self.names[room]), kind="card-edit", message_id=str(message_id), chars=len(text), body=text[:MAX])
+        with self.ledger.went(room, "edit", []):           # it reads so now: never posted anew for its row (Jobs.edit)
+            self.ledger.outbound(room=room, channel=str(self.names[room]), kind="card-edit", message_id=str(message_id), chars=len(text), body=text[:MAX])
 
     # worker cards (workers.py), on the event loop
     def _close_worker(self, room: str, key: str, card: Any) -> None:
@@ -2103,9 +2126,10 @@ class DiscordChannel:
                         log.warning("worker card in %s failed: %s", room, fault(e))
                         return None
                     self.cards[key], self.shown[key] = card, text
-                    self.ledger.outbound(room=room, channel=str(ch.id), kind="worker-card", message_id=str(card.id),
-                                         chars=len(text), body=text[:MAX])
-                    self.ledger.card_open(str(card.id), room, "worker")
+                    with self.ledger.went(room, "card", []):     # its id is the worker's all the same: never a second card
+                        self.ledger.outbound(room=room, channel=str(ch.id), kind="worker-card", message_id=str(card.id),
+                                             chars=len(text), body=text[:MAX])
+                        self.ledger.card_open(str(card.id), room, "worker")
                     return str(card.id)
             self.want[key] = text
         await self._edit(room, key)
@@ -2121,7 +2145,8 @@ class DiscordChannel:
             for d in (self.want, self.shown, self.edited):
                 d.pop(key, None)
         if card is not None:
-            self.ledger.card_close(str(card.id), how)
+            with self.ledger.went(room, "card", []):
+                self.ledger.card_close(str(card.id), how)
         return mid
 
     async def _finish(self, room: str, text: str, inbound: list[str], mark: str, kind: str = "reply",
@@ -2147,14 +2172,12 @@ class DiscordChannel:
                 except Exception:                 # no reply: the card goes all the same, never left at its working line
                     if msg is not None:           # (seen live); a delete that fails leaves it open for the next start
                         with contextlib.suppress(discord.HTTPException, *LOST):
-                            await msg.delete()
-                            self.ledger.card_close(str(msg.id), "delivery failed")
+                            await self._drop(room, msg, "delivery failed")
                     raise
             if (instead or kind == "notice" and card is not None) and fits is not None and not fits():   # the card is the post
                 if msg is not None:               # (or goes): right before it; its card goes, as when a delivery fails, nothing of the
                     with contextlib.suppress(discord.HTTPException, *LOST):   # session's shown
-                        await msg.delete()
-                        self.ledger.card_close(str(msg.id), words.POST_OTHERS)
+                        await self._drop(room, msg, words.POST_OTHERS)
                 if kind != "notice":
                     raise OtherAudience()
                 if instead:                       # a turn that ends unanswered: the harness's own line alone in its place
@@ -2166,14 +2189,16 @@ class DiscordChannel:
                 if card is not None:
                     msg = msg or await (await self._channel(room)).send(card[:MAX])
                     await msg.edit(content=card[:MAX])
-                    self.ledger.outbound(room=room, channel=str(msg.channel.id), kind="card-note",
-                                         message_id=str(msg.id), chars=len(card), inbound=",".join(inbound),
-                                         body=card[:MAX])
-                    self.ledger.card_close(str(msg.id), "kept: " + card.split("\n")[0][:80])
+                    with self.ledger.went(room, kind, []):
+                        self.ledger.outbound(room=room, channel=str(msg.channel.id), kind="card-note",
+                                             message_id=str(msg.id), chars=len(card), inbound=",".join(inbound),
+                                             body=card[:MAX])
+                        self.ledger.card_close(str(msg.id), "kept: " + card.split("\n")[0][:80])
+                        if instead:
+                            self.ledger.delivery_plan(f"{key}:0", room, kind, card, ",".join(inbound), audience=made_of(fits))
+                            self.ledger.delivery_set(f"{key}:0", state="sent", message_id=str(msg.id), sent=time.time(),
+                                                     note="the turn's card, kept")
                     if instead:
-                        self.ledger.delivery_plan(f"{key}:0", room, kind, card, ",".join(inbound), audience=made_of(fits))
-                        self.ledger.delivery_set(f"{key}:0", state="sent", message_id=str(msg.id), sent=time.time(),
-                                                 note="the turn's card, kept")
                         ids = [str(msg.id)]
                     if kind == "silent" and card.split("\n")[0] == f"{words.DONE} {words.QUIET}":   # kept first, then the quiet
                         await self._supersede(room, str(msg.id))   # line before it goes: one stands; a NO_VERDICT card never
@@ -2182,8 +2207,7 @@ class DiscordChannel:
                         self.ledger.delivery_plan(f"{key}:0", room, kind, "", ",".join(inbound), "sent", message_id="", sent=time.time(),
                                                   note=how, audience=OWN)   # a start after a crash right here reads its turn as over
                     if msg is not None:           # (Ledger.delivered_for): its message is told no second time, nothing is redelivered
-                        await msg.delete()
-                        self.ledger.card_close(str(msg.id), how or "replaced by the reply")
+                        await self._drop(room, msg, how or "replaced by the reply")
             except (discord.HTTPException, *LOST) as e:
                 log.warning("card in %s failed: %s", room, fault(e))
                 if instead and not isinstance(e, discord.HTTPException):   # the card was to be the post: with it lost nothing is in the room, so
@@ -2193,6 +2217,13 @@ class DiscordChannel:
             if mid.isdigit():                     # a Discord message; the harness's own (a relay) has no reaction
                 await self._react(cid, mid, mark, remove=ACK)
         return ids
+
+    async def _drop(self, room: str, card: Any, how: str) -> None:
+        """A turn's card deleted, then its row closed `how`: a row the ledger would not take (Ledger.went) never undoes the reply that is up,
+        and the next start finds the card gone (recover)."""
+        await card.delete()
+        with self.ledger.went(room, "card", []):
+            self.ledger.card_close(str(card.id), how)
 
     async def _supersede(self, room: str, kept: str) -> None:
         """The room's quiet card before `kept`, found in the ledger (so a restart changes nothing), is deleted when the room
@@ -2208,16 +2239,17 @@ class DiscordChannel:
         except (discord.HTTPException, *LOST) as e:
             log.warning("quiet card %s in %s not removed: %s", mid, room, fault(e))
             return                                # it still stands: its row stays kept
-        self.ledger.card_close(mid, "superseded by the next quiet card")
+        with self.ledger.went(room, "card", []):
+            self.ledger.card_close(mid, "superseded by the next quiet card")
 
     async def _debug_pause(self, point: str) -> None:
         """Nothing, awaited right before and right after a post ("before-post", "after-post"): where a test stops a delivery."""
 
-    async def _deliver(self, room: str, key: str, label: bool = False, fits: Callable[[], bool] | None = None) -> list[str]:
-        """Post every part of `key` not yet in the room, in order; the caller holds the room's lock. A post that dies on the
-        connection is sent once more under the same nonce: Discord answers a nonce it already took with that message, never a
-        second one. A part that failed, and the parts after it, are never posted again."""
-        ch, ids = await self._channel(room), []
+    async def _deliver(self, room: str, key: str, label: bool = False, fits: Callable[[], bool] | None = None) -> Posted:
+        """Post every part of `key` not yet in the room, in order; the caller holds the room's lock. One lost on the connection is sent once more under its
+        nonce: Discord answers a nonce it already took with that message, never a second one. A part that failed, and those after it, are never posted
+        again. One that is up whose rows could not be written (Ledger.went) stays pending: the next start finds it by its words (redeliver)."""
+        ch, ids = await self._channel(room), Posted()
         rows = sorted(self.ledger.deliveries_of(room, key), key=lambda r: int(r["key"].rsplit(":", 1)[1]))   # this reply's parts, never the room's history
         # an earlier answer of this turn was refused: its parts' nonces would give their messages back for this one's
         again = f"+{n}" if (n := self.ledger.gave_up(room, key)) else ""
@@ -2231,9 +2263,10 @@ class DiscordChannel:
             await self._debug_pause("before-post")
             for tries in (1, 2):
                 if fits is not None and not fits():  # on the loop, no await before the send (its retry's too): who the room
-                    for x in rows[i:]:                # answers changed since the session made it, so none of it is posted, now
-                        if x["state"] == "pending":   # or after a restart
-                            self.ledger.delivery_set(x["key"], state="failed", error=words.POST_OTHERS)
+                    with self.ledger.went(room, r["kind"], []):   # answers changed since the session made it, so none of it is posted, now
+                        for x in rows[i:]:        # or after a restart: what is raised is that, never its rows' fault, which would end the
+                            if x["state"] == "pending":   # turn as a crash whose notice, under this key, posts what is pending
+                                self.ledger.delivery_set(x["key"], state="failed", error=words.POST_OTHERS)
                     raise OtherAudience()
                 try:
                     m = await ch.send(body[:MAX], nonce=nonce_for(f"{r['key']}{again}"))
@@ -2243,18 +2276,20 @@ class DiscordChannel:
                         log.warning("room %s: %s lost on the connection (%s), posting it once more under its nonce", room, r["key"], e)
                         continue
                     err = (str(e) if isinstance(e, discord.HTTPException) else f"{type(e).__name__}: {e}")[:300]
-                    self.ledger.delivery_set(r["key"], state="failed", error=err, attempts=int(r["attempts"] or 0) + tries)
-                    self.ledger.outbound(room=room, channel=str(ch.id), kind=r["kind"], chars=len(body), error=err, inbound=r["inbound"])
-                    for x in rows[i + 1:]:        # a later call never posts the rest of a reply without this part
-                        if x["state"] == "pending":
-                            self.ledger.delivery_set(x["key"], state="failed", error=f"{r['key']} before it failed")
+                    with self.ledger.went(room, r["kind"], []):    # what is raised below is the post's own fault, never its rows'
+                        self.ledger.delivery_set(r["key"], state="failed", error=err, attempts=int(r["attempts"] or 0) + tries)
+                        self.ledger.outbound(room=room, channel=str(ch.id), kind=r["kind"], chars=len(body), error=err, inbound=r["inbound"])
+                        for x in rows[i + 1:]:    # a later call never posts the rest of a reply without this part
+                            if x["state"] == "pending":
+                                self.ledger.delivery_set(x["key"], state="failed", error=f"{r['key']} before it failed")
                     if tries == 1:
                         raise                     # Discord's own answer: not asked again
                     raise DeliveryFailed(f"{r['key']}: {err}") from e
             await self._debug_pause("after-post")
-            self.ledger.delivery_set(r["key"], state="sent", message_id=str(m.id), sent=time.time(),
-                                     attempts=int(r["attempts"] or 0) + tries, note=REDELIVERED if label else None)
-            self.ledger.outbound(room=room, channel=str(ch.id), kind=r["kind"], message_id=str(m.id), chars=len(body), inbound=r["inbound"])
+            with self.ledger.went(room, r["kind"], ids.notes):
+                self.ledger.delivery_set(r["key"], state="sent", message_id=str(m.id), sent=time.time(),
+                                         attempts=int(r["attempts"] or 0) + tries, note=REDELIVERED if label else None)
+                self.ledger.outbound(room=room, channel=str(ch.id), kind=r["kind"], message_id=str(m.id), chars=len(body), inbound=r["inbound"])
             self._file(room, str(m.id), "yerk", self._logged(str(r["key"]), body))
             ids.append(str(m.id))
         return ids
@@ -2364,23 +2399,24 @@ class DiscordChannel:
         return SimpleNamespace(id=int(data["id"]))
 
     async def send_file(self, room: str, path: Path, caption: str = "", key: str | None = None, inbound: str = "",
-                        voice: tuple[dict[str, Any], list[str]] | None = None) -> list[str]:
-        """The one file path: checked, sent from a snapshot under a new name, its message id recorded; any miss is a visible notice in the room and
-        a ValueError for the caller. A file the same message already had in the room is not sent twice: its message id comes back. `voice`: posted
-        as a voice message. A room's send to its own channel is compared right before each send (`key`): OtherAudience on a difference."""
+                        voice: tuple[dict[str, Any], list[str]] | None = None) -> Posted:
+        """The one file path: checked, sent from a snapshot under a new name, its message id recorded; any miss is a visible notice in the room and a ValueError.
+        One the same message already put in this room (_there_already) is not sent twice: the id that holds it comes back, its Posted.notes saying so.
+        `voice`: as a voice message. A room's send to its own channel is compared right before each send (`key`): OtherAudience on a difference."""
         fits = self.checks.pop((room, key), None) if key else None    # popped first: no road below leaves it behind
         key = key or f"f{uuid.uuid4().hex[:12]}"
         ch, name = await self._channel(room), safe_name(path.name)
         size = path.stat().st_size if path.is_file() else None
         if inbound and size is not None:
             for r in self.ledger.files_sent_for(inbound.split(",")):
-                if r["file"] == name and r["size"] == size:
+                if r["file"] == name and r["size"] == size and self._there_already(room, r, path):
                     log.info("room %s: %s is in the room already for this message (%s); not sent again", room, name, r["message_id"])
-                    return [str(r["message_id"])]
+                    said = words.SEND_THERE.format(name=name, id=r["message_id"]) + words.SEND_THERE_WORDS * bool(caption.strip())
+                    return Posted([str(r["message_id"])], [said], again=True)
         row = self.ledger.delivery_plan(f"{key}:0", room, "file", caption, inbound, file=name, size=size, type=file_type(name),
                                         audience=made_of(fits))
         if row["state"] == "sent":                # this key went out already
-            return [str(row["message_id"])]
+            return Posted([str(row["message_id"])])
         why = self.file_problem(ch, path, room)
         snap = None
         if why is None and self.state:
@@ -2407,20 +2443,39 @@ class DiscordChannel:
                 log.warning("room %s: file %s lost on the connection (%s), try %d of 2", room, name, fault(e), tries)
                 why = words.ASK_DOWN if tries == 2 else None
             except OtherAudience:                         # since the session made it: none of it posted, now or after a restart
-                self.ledger.delivery_set(f"{key}:0", state="failed", error=words.POST_OTHERS)
+                with self.ledger.went(room, "send", []):
+                    self.ledger.delivery_set(f"{key}:0", state="failed", error=words.POST_OTHERS)
                 raise
         if m is None:
-            self.ledger.delivery_set(f"{key}:0", state="failed", error=why)
-            self.ledger.outbound(room=room, channel=str(ch.id), kind="file", chars=len(caption), file=name, error=str(why)[:300])
+            with self.ledger.went(room, "send", []):       # what is said below is the file's own fault, never its rows'
+                self.ledger.delivery_set(f"{key}:0", state="failed", error=why)
+                self.ledger.outbound(room=room, channel=str(ch.id), kind="file", chars=len(caption), file=name, error=str(why)[:300])
             if fits is not None:                  # its notice names the file: the file's own comparison, under the notice's key
                 self.checks[(room, f"{key}-notice")] = fits
             await self._notice(room, f"{words.NOT_DONE} {words.NOT_SENT.format(name=name, why=why)}", f"{key}-notice")
             raise ValueError(f"{name} did not go out: {why}; the room was told")
-        self.ledger.delivery_set(f"{key}:0", state="sent", message_id=str(m.id), sent=time.time(), attempts=1)
-        self.ledger.outbound(room=room, channel=str(ch.id), kind="file", message_id=str(m.id), chars=len(caption),
-                             file=name, inbound=inbound)
-        self._file(room, str(m.id), "yerk", caption, [(name, file_type(name, None), path.stat().st_size)])
-        return [str(m.id)]
+        ids = Posted([str(m.id)])
+        with self.ledger.went(room, "send", ids.notes):
+            self.ledger.delivery_set(f"{key}:0", state="sent", message_id=str(m.id), sent=time.time(), attempts=1)
+            self.ledger.outbound(room=room, channel=str(ch.id), kind="file", message_id=str(m.id), chars=len(caption),
+                                 file=name, inbound=inbound)
+        self._file(room, str(m.id), "yerk", caption, [(name, file_type(name, None), size or 0)])   # as it was read: it may be gone by now
+        return ids
+
+    def _there_already(self, room: str, r: dict[str, Any], path: Path) -> bool:
+        """Whether the row `r` (its name and size `path`'s) is this file, in `room` now: posted there, not taken back since (`unsend`), and byte for byte
+        what `path` holds, by the copy send_file kept in the outbox under the row's key. With no copy to read, no."""
+        if self.state is None or r["room"] != room or r["note"] == TAKEN_BACK:
+            return False
+        kept = sorted((self.state / "rooms" / room / "outbox").glob(f"*-{str(r['key']).rsplit(':', 1)[0]}-{r['file']}"))
+        try:
+            with open(kept[-1], "rb") as a, open(path, "rb") as b:
+                while (x := a.read(1 << 20)) == b.read(1 << 20):
+                    if not x:
+                        return True
+        except (IndexError, OSError):
+            pass
+        return False
 
 
 async def setup_room(token: str, guild_id: int, name: str, webhook_name: str, channel_id: int | None = None) -> dict[str, Any]:

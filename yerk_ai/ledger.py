@@ -10,6 +10,8 @@ The schema is versioned (PRAGMA user_version) and moves by the ordered MIGRATION
 ids live as rows in `message_links`, beside the comma text the older readers still split."""
 from __future__ import annotations
 
+import contextlib
+import logging
 import math
 import re
 import sqlite3
@@ -18,9 +20,12 @@ import time
 from itertools import islice, takewhile
 from pathlib import Path
 from types import EllipsisType
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
+from . import words
 from .jobrun import QUIET
+
+log = logging.getLogger("yerk.ledger")
 
 COLUMNS = ("room", "account", "config_dir", "session_id", "started", "first_visible", "ended",
            "outcome", "failure", "action", "output_chars", "models", "fallback_model", "accepted", "inbound",
@@ -295,6 +300,18 @@ class Ledger:
             for pos, mid in enumerate(ids_of(row[col])):
                 self.db.execute("INSERT OR IGNORE INTO message_links (tbl, row_key, col, message_id, pos) VALUES (?, ?, ?, ?, ?)",
                                 (table, str(row_key), col, mid, pos))
+
+    @contextlib.contextmanager
+    def went(self, room: str, tool: str, notes: list[str]) -> Iterator[None]:
+        """Around the rows of what has gone already (a post, a text, an email, a delete), never around its going: one that cannot be written then
+        (the ledger locked past its five seconds, the disk full) takes nothing back, so the answer stays as it is and words.NO_RECORD joins
+        `notes`, what it says beside that. One error line an answer names the room, the tool and the fault, never the words that went."""
+        try:
+            yield
+        except (sqlite3.Error, OSError) as e:
+            if words.NO_RECORD not in notes:
+                log.error("room %s: %s: its row in the ledger was not written: %s: %s", room, tool, type(e).__name__, e)
+                notes.append(words.NO_RECORD)
 
     def evidence(self, **row: Any) -> int:
         """One tool call of a turn and what it read (L185)."""
