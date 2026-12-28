@@ -7,5 +7,11 @@
   for every match before it sorted them. Which of those chunks hold which word is read in a small table in memory, not
   asked of the whole index a word at a time. The hits and their order are what they were for every shape of search: with
   the docs left out, in a room that may not read everything, within a range of days (which keeps the query it had).
+- yerk-index goes through its vectors on three threads of its own, with the same scores to the last bit.
+  `YERK_SCAN_THREADS=1` in the unit's environment is one thread again.
+- Measured on the author's index, 645,000 chunks and 1.38 million vectors, over 63 real questions, at the median: the
+  keyword half 343 ms to 147, the scan 725 to 256, a whole recall 1,313 to 565 (the provider's part played back at the
+  length it had live). The same hits in the same order on all 63.
 
-**Upgrading:** nothing to change.
+**Upgrading:** nothing to change. The deploy restarts yerk-index, and recall is keywords alone until it has read its vectors
+again: 14 to 37 seconds at the author's last five restarts.

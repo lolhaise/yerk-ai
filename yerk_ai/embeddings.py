@@ -23,6 +23,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -45,7 +46,11 @@ QUERY_TIMEOUT = 4.0      # seconds for a query's one vector: a recall waits at m
 RETRIES = 3              # the retry budget per backfill request, 1, 2 and 4 s apart
 PAUSE = 60.0             # seconds the backfill rests after a request spends its budget
 GAP = 0.25               # seconds between backfill requests: the provider and the CPU are shared
-BLOCK = 16384            # rows per block of the store, and per step of the scan (float16 rows widened to float32 a block at a time)
+BLOCK = 16384            # rows per block of the store, and what one thread of the scan takes at a time
+SCAN_THREADS = 3         # threads of one meaning scan ($YERK_SCAN_THREADS in the unit's environment; 1 is no thread of its own): BLAS has one
+                         # there (memindex.main), so the scan splits the blocks itself, and numpy lets go of the GIL for the work
+STEP = 2048              # rows widened from float16 to float32 at a time, into 2 MB that stay in the core's cache: whole blocks on three
+                         # threads (16 MB each) wait on the memory they share, 456 ms against 350 at 1,375,211 vectors (2026-12-28)
 HIGH_BASE = 256 << 20    # bytes yerk-index holds beside its store: its unit's MemoryHigh rule is this and a block per BLOCK vectors
 LOAD_ROWS = 4096         # rows fetched per step of the load: the temporary copies stay small, so the load peak stays near the steady size
 KEY_SHAPE = re.compile(r"sk-[A-Za-z0-9_-]{6,}")
@@ -152,9 +157,13 @@ class Vectors:
     `width` keeps the first `width` of each vector's `dim` dimensions, renormalised, which is the
     provider's own rule for a shorter vector: a narrower store from the same vectors, no re-embedding."""
 
-    def __init__(self, dim: int = DIM, width: int | None = None):
+    def __init__(self, dim: int = DIM, width: int | None = None, threads: int = 0):
         self.dim = dim
         self.width = min(dim, width or dim)
+        said = os.environ.get("YERK_SCAN_THREADS", "")
+        threads = threads or (max(1, int(said)) if said.isdecimal() else SCAN_THREADS)
+        # the scan's threads, started by the first that needs them; two scans at once share them, so searches together take no more than one
+        self.pool = ThreadPoolExecutor(threads, thread_name_prefix="yerk-index-scan") if threads > 1 else None
         self.lock = threading.Lock()
         self.blocks: list[np.ndarray] = []
         self.shas: list[np.ndarray] = []
@@ -197,6 +206,25 @@ class Vectors:
         with self.lock:
             self._put(shas, vecs)
 
+    def scan(self, blocks: list[np.ndarray], n: int, qf: np.ndarray) -> np.ndarray:
+        """Each of the first n rows of `blocks` times qf, to the bit what one product a block gives, its filled part whole. A thread takes a
+        block at a time, writes its scores into the block's own slice and nowhere else, and reads STEP rows at a time. The last step takes
+        in a lone row past it: BLAS rounds a product of one row otherwise than that row's among others."""
+        scores = np.empty(n, dtype=np.float32)
+
+        def one(b: int) -> None:
+            lo, i, rows = b * BLOCK, 0, min(BLOCK, n - b * BLOCK)
+            buf = np.empty((min(rows, STEP + 1), self.width), dtype=np.float32)
+            while i < rows:
+                j = rows if rows - i <= STEP + 1 else i + STEP
+                buf[:j - i] = blocks[b][i:j]
+                scores[lo + i:lo + j] = buf[:j - i] @ qf
+                i = j
+        parts = range(-(-n // BLOCK))
+        for _ in self.pool.map(one, parts) if self.pool and len(parts) > 1 else map(one, parts):
+            pass                                # each block done, a fault in one raised here
+        return scores
+
     def search(self, q: np.ndarray, k: int) -> list[tuple[str, float]]:
         """The k nearest stored vectors to the unit vector q: (hash, cosine), best first."""
         with self.lock:
@@ -204,12 +232,7 @@ class Vectors:
         if n == 0 or k <= 0:
             return []
         qf = self.narrow(np.asarray(q, dtype=np.float32)[None, :])[0]
-        scores = np.empty(n, dtype=np.float32)
-        for b, block in enumerate(blocks):
-            if (lo := b * BLOCK) >= n:
-                break
-            hi = min(lo + BLOCK, n)
-            scores[lo:hi] = block[:hi - lo].astype(np.float32) @ qf
+        scores = self.scan(blocks, n, qf)
         k = min(k, n)
         top = np.argpartition(-scores, k - 1)[:k]
         top = top[np.argsort(-scores[top], kind="stable")]
