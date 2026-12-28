@@ -52,7 +52,9 @@ message and a success result echoing the text. Variations:
   when nothing is left, and so does the first of the two when it comes as a message of its own. A step waits for the gate above when
   one is set; a step that ends at FAKE_CLAUDE_TOOL_AT tokens or more waits for a line, 5 s at most. FAKE_CLAUDE_DEAF=1: a step takes
   in nothing, so a line written into the turn is a message of its own after it, as one written into a turn's last call is on 2.1.354.
-  FAKE_CLAUDE_LOOKS=N: with nothing left, going on is one tool call all the same (a look), which adds N, before its NO_REPLY
+  FAKE_CLAUDE_LOOKS=N: with nothing left, going on is one tool call all the same (a look), which adds N, before its NO_REPLY.
+  FAKE_CLAUDE_LINE=N: a step or an answer that would take the session to N tokens or more has it compacted first, inside the turn, as
+  AUTO_COMPACT streams it, and goes on from FAKE_CLAUDE_POST
 - a line containing AUTO_COMPACT: before its answer, Claude Code's own compaction inside the turn as 2.1.316 streams it:
   status compacting, the wait of FAKE_CLAUDE_COMPACT_SLOW, status null (compact_result success), a compact_boundary (trigger
   auto, post_tokens FAKE_CLAUDE_POST, else 20000)
@@ -437,11 +439,7 @@ def answer(text):
         out({"type": "system", "subtype": "notification", "session_id": sid, "uuid": str(uuid.uuid4()),
              "key": "stop-hook-error", "text": "Stop hook error occurred \u00b7 ctrl+o to see"})
     if "AUTO_COMPACT" in text:                 # Claude Code's own, past its line: the events 2.1.316 streamed for one, 2026-11-05
-        out({"type": "system", "subtype": "status", "status": "compacting", "session_id": sid, "uuid": str(uuid.uuid4())})
-        held_open("FAKE_CLAUDE_COMPACT_SLOW", 60)
-        out({"type": "system", "subtype": "status", "status": None, "compact_result": "success", "session_id": sid})
-        out({"type": "system", "subtype": "compact_boundary", "session_id": sid, "uuid": str(uuid.uuid4()),
-             "compact_metadata": {"trigger": "auto", "post_tokens": int(os.environ.get("FAKE_CLAUDE_POST") or 20000)}})
+        auto_compact()
     reply = "\nNO_REPLY\n" if "READ_ALONG" in text else "echo: " + text
     n = int(text.split("CONTEXT:")[-1].split()[0]) if "CONTEXT:" in text else 0     # the last: a copy's tail ahead names earlier ones
     if n:                                      # the call's size as it starts, ahead of every other event of it
@@ -455,6 +453,14 @@ def answer(text):
         out(started(sub, parent="toolu_sub"))
         out({"type": "assistant", "parent_tool_use_id": "toolu_sub", "message": {"content": [], "usage": sub}})
     return result(reply)
+
+
+def auto_compact():
+    out({"type": "system", "subtype": "status", "status": "compacting", "session_id": sid, "uuid": str(uuid.uuid4())})
+    held_open("FAKE_CLAUDE_COMPACT_SLOW", 60)
+    out({"type": "system", "subtype": "status", "status": None, "compact_result": "success", "session_id": sid})
+    out({"type": "system", "subtype": "compact_boundary", "session_id": sid, "uuid": str(uuid.uuid4()),
+         "compact_metadata": {"trigger": "auto", "post_tokens": int(os.environ.get("FAKE_CLAUDE_POST") or 20000)}})
 
 
 def started(usage, parent=None):
@@ -507,6 +513,14 @@ def size(n=None):
     return kept("size", n) or 0
 
 
+def grown(n):
+    """The session `n` larger, for the call about to start: compacted first where that would pass FAKE_CLAUDE_LINE."""
+    if size() + n >= int(os.environ.get("FAKE_CLAUDE_LINE") or 1 << 60):
+        auto_compact()
+        size(int(os.environ.get("FAKE_CLAUDE_POST") or 20000))
+    return size(size() + n)
+
+
 def taken_in():
     """Each line waiting on stdin as a tool's run ends: replayed, its text back."""
     texts = []
@@ -539,7 +553,7 @@ def steps(text):
     did, also, gate = [], [], os.environ.get("FAKE_CLAUDE_GROW_GATE", "")
     while todo:
         i, grows = todo.pop(0)
-        usage = {"input_tokens": 2, "cache_read_input_tokens": size(size() + grows) - 2}
+        usage = {"input_tokens": 2, "cache_read_input_tokens": grown(grows) - 2}
         out(started(usage))
         out({"type": "assistant", "session_id": sid, "message": {"content": [
             {"type": "tool_use", "id": f"toolu_step{i}", "name": "Bash", "input": {"command": f"echo step {i}"}}], "usage": usage}})
@@ -554,7 +568,7 @@ def steps(text):
         if any(x.startswith(over) for x in more):
             kept("left", [todo, tell])
             break
-    n = size(size() + (tell or 0) * (not todo))
+    n = grown((tell or 0) * (not todo))
     reply = "NO_REPLY" if tell is None else " ".join(["did", *map(str, did)]) + (
         f", left {' '.join(str(i) for i, _ in todo)}" if todo else "") + "".join(f": and also {x}" for x in also if not x.startswith(over))
     usage = {"input_tokens": 2, "cache_read_input_tokens": n - 2}

@@ -194,6 +194,14 @@ HAND_OVER = ("[From Yerk AI, as the message this turn began with was. This turn 
              "you are on, begin no new one, and end the turn with your reply: what is done, and what is left, in order. The rest starts by "
              "itself right after, as a turn of its own that goes on from that reply, so set no note, reminder or worker for it and say that "
              "it follows by itself. If anyone wrote to you in this turn, answer them in that reply too.]")
+# ... and in a turn the owner's own message began (a room's handover_owner), where those first words would not be true: who brought that message
+# says it, and never that it is the owner. The reply is to them, so it answers them ahead of what is done and left. Tried in a real room on Opus 5.6
+# at max effort: asked ten times, a turn ended ten times at the step it was on, its answer first, and none told the room of a note it found.
+HAND_OVER_OWNER = ("[From Yerk AI, which brought you the owner's message this turn began with. The session has grown to the size where a long turn "
+                   "ends and goes on in a new one, so finish the step you are on, begin no new one, and end the turn with your reply to them: first "
+                   "the answer to what they wrote in this turn, then what is done, then what is left, in order. The rest starts by itself after "
+                   "that, as a turn of its own that goes on from that reply, so set no note, reminder or worker for it and say that it follows by "
+                   "itself.]")
 HANDING_OVER, HANDED_OVER = "finishing this step, the rest is next", "asked to hand over at {n} of {window} tokens"
 # After /compact, what its summary keeps besides Claude Code's own and what it lets go (Room; rooms.toml compact_focus). Claude Code
 # asks for every message of the person's, those an earlier summary lists among them, so in a room, which never ends, each summary came

@@ -48,7 +48,7 @@ from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
 from .jobrun import ENV_KEEP
 from .ledger import Ledger
 from .lifted.classify import FailureTable
-from .room import GO_ON, LATE, CardText, Inbound, begun, go_on, goes
+from .room import GO_ON, LATE, WHOLE, CardText, Inbound, begun, go_on, goes
 from .usage import reset_at
 
 log = logging.getLogger("yerk.workers")
@@ -2814,7 +2814,9 @@ class Workers:
         elif n >= 2 or name not in self.rooms:
             self.ledger.inbound_set(mid, state="abandoned", note="redelivered once already" if n >= 2 else "no such room in this daemon")
         else:
-            msg = go_on(mid.removeprefix(f"{GO_ON}-"), str(r.get("audience") or "") or OWNER_AUDIENCE, self.conf.relay_reply, r.get("note") == LATE)
+            note = str(r.get("note") or "")
+            msg = go_on(mid.removeprefix(f"{GO_ON}-"), str(r.get("audience") or "") or OWNER_AUDIENCE, 0 if WHOLE in note else self.conf.relay_reply,
+                        note.startswith(LATE))
             msg.attempt, turn = n, str(r.get("cut_turn") or "")
             msg.cut = cuts.of(self.ledger, name, turn, "", self.ledger.files_sent_for([mid])) if turn else ()
             self.ledger.inbound_set(mid, state="received")
@@ -2982,7 +2984,7 @@ class Workers:
         reports, and the notes and findings (Jobs.reattach), are back in line: it stands behind those (in_place), and alone it would start."""
         here = {m.id for q in self.waiting.values() for m in q} | set(",".join(self.asked.values()).split(","))
         left = [r for r in self.ledger.inbound_open() if r["channel"] == GO_ON and str(r["message_id"]) not in here
-                and late == (r.get("note") == LATE and not r["attempts"] and not r.get("cut_turn"))]
+                and late == (str(r.get("note") or "").startswith(LATE) and not r["attempts"] and not r.get("cut_turn"))]
         for r in reversed(left):                         # so the oldest ends up first in line
             try:
                 self.go_on_again(r)
