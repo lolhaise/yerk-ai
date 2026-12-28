@@ -214,7 +214,8 @@ def test_a_worker_stands_on_the_disk_and_its_record_stays_in_the_state_folder(se
         f"- Keep {ground / 'TASKS.md'} as your checklist: one \"- [ ] step\" line per step, ticked \"- [x]\" the moment it is done. The room's card shows these "
         "lines as you tick them.",
         f"- Write your report to {ground / 'REPORT.md'}. Its first line is the one-line result; the card shows it.",
-        "- Your folder is on a disk for work that is thrown away: what must outlive it goes in the report, or in a folder of yours holding a file named KEEP. "
+        "- Your folder is on a disk for work that is thrown away: what must outlive it goes in the report, or in a folder inside it that holds a "
+        "file named KEEP (one at your folder's own top keeps nothing). "
         "If a write there says \"No space left on device\", empty a big file of yours with `truncate -s 0 FILE` (a deleted one keeps its space for a day), or "
         f"write the report to {record / 'REPORT.md'} and end."]
     row = setup.ledger.worker_get(out["id"])

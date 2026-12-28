@@ -7,5 +7,7 @@
   handed the entry on YouTube videos.
 - A builder's brief asked for the pull request's number by `gh pr list`. Its pull request is opened from outside its run,
   so there was none to list, on a machine with `gh` or without. The report's first line names the branch.
+- A worker on the workers' disk was told to keep what must outlive it in "a folder of yours holding a file named KEEP",
+  and one put the file at its own folder's top, where nothing reads it. The line says a folder inside it now.
 - `yerk doctor` said a room's findings waited for its turn while the room was in the middle of answering them: a run
   reads undelivered until the turn that has it ends, and such a turn can take an hour. Only what no turn has taken counts.
