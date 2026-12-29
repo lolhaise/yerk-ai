@@ -1845,7 +1845,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, quiet-ends-2026-12-29: a settings file that does not read ends any command in one line, the file and the line of it, said by the one loader and the command line's one end: cli.py 16, config.py 17, conversion.py 2, curate.py 6, doctor.py 2, replay.py 2, retention.py 6, setup.py -9. 64,378.
 
-- `lines = 64378`
+2026-12-29, quiet-ends-2026-12-29: git is asked only in a folder that is a worktree still, and the record of one that is not goes: pipeline.py 22. 64,400.
+
+- `lines = 64400`
 
 ## Uncapped
 

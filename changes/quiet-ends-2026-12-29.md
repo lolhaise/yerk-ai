@@ -10,3 +10,6 @@
   yerkd.toml, rooms.toml, accounts.toml and jobs.toml alike. It was a traceback, or a `failed:` with the parser's own words, which named no file and can hold a
   word of it. What `yerk doctor` and `yerk retention` keep of such a night for the morning names the file too. A command that answers without that file answers as
   it did, and `yerk rehearse` keeps its 125, which alone says that nothing ran.
+- **A worktree's folder that lost its .git never detaches the checkout around it.** As a live need's branch is dropped, git is asked only in a folder that is a
+  worktree of that repository still. One that is not is left where it lies, said in the log, and its record goes, as for a folder that is gone. Before, git walked
+  up from it and detached whatever checkout was around, the main one too, and the need's branch stayed.
