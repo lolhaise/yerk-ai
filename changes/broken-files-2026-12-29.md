@@ -21,3 +21,6 @@
 - **An agent job whose worker waited in line and then did not start tells its room**, as one that is refused at once does: the room gets the turn a failed
   run gives, once a streak, and what a one-shot was set to do is kept in its run's folder, to be run again. Before, the one word of it was a line in the
   machine room, and a one-shot was gone.
+- **A need whose deploy was killed goes on.** What yerkd runs once that deploy's unit is over decides: the need is live when that holds its change, and
+  else its deploy is asked for again, said once. The deploy's row reads `killed`. Before, the need stood deploying for good, and no other need was deployed
+  for two hours.

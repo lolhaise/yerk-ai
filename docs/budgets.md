@@ -1825,7 +1825,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, broken-files-2026-12-29: an agent job whose worker waited in line and did not start asks its room by the road of one refused at once: jobs.py 12, words.py 1. 64,154.
 
-- `lines = 64154`
+2026-12-29, broken-files-2026-12-29: a need whose deploy was killed goes by what yerkd runs, or is deployed again: pipeline.py 7, words.py 2. 64,163.
+
+- `lines = 64163`
 
 ## Uncapped
 

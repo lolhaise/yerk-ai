@@ -647,6 +647,81 @@ def test_a_need_s_own_deploy_that_gave_up_goes_again_whatever_one_by_hand_came_t
     assert rec.lines[-1] == words.NEED_DEPLOY_AGAIN.format(n=1, pr=7, why="the memory index is rebuilding")
 
 
+KILLED = "its unit ended before it wrote how it went"
+
+
+@pytest.mark.parametrize("at_once", [1, 2])
+def test_a_need_whose_deploy_was_killed_before_the_restart_goes_again_said_once_and_its_row_says_so(pipe, at_once):
+    """A row left at `begun` was neither a failure nor a proof, so the need stood deploying for good: nothing asked for its deploy again."""
+    y, rec, hub, units, rooms = pipe
+    y.conf["needs"]["at_once"] = at_once
+    day = shipping(y, "e" * 40)                          # a merge the running commit does not hold
+    lines, rid = len(rec.lines), deployed(y, OWN_UNIT, "begun", after="e" * 40)
+    asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], row(y, day)["unit"], units.argv, y.pipeline.paused()) == ("merged", "", [], False)
+    assert [(d["id"], d["outcome"], d["note"]) for d in y.ledger.deploys(0)] == [(rid, "killed", KILLED)]
+    again = f"{words.WORKING} need 1: the deploy of PR 7 was killed and yerkd does not run what it brings, so it runs again"
+    assert rec.lines[lines:] == [again]
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "deploying" and len(units.argv) == 1 and rec.lines[lines:] == [again, words.NEED_DEPLOYING.format(n=1, pr=7)]
+
+
+def test_a_killed_deploy_s_row_that_was_closed_as_yerkd_stopped_is_no_failure_at_the_next_start(pipe):
+    """The row is closed first, so a stop right behind it leaves a need that is deploying beside a row that says killed."""
+    y, rec, hub, units, rooms = pipe
+    day = shipping(y, "e" * 40)
+    deployed(y, OWN_UNIT, "killed", KILLED, after="e" * 40)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "merged" and rec.lines[-1] == words.NEED_DEPLOY_KILLED.format(n=1, pr=7)
+
+
+def test_a_need_whose_deploy_was_killed_behind_the_restart_is_live_on_the_commit_that_runs(pipe):
+    y, rec, hub, units, rooms = pipe
+    sha = head(REPO)
+    day, rid = shipping(y, sha), deployed(y, OWN_UNIT, "begun", after=sha)
+    y.commit = sha                                       # what yerkd found itself on as it started
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "live" and rec.lines[-1] == words.NEED_LIVE.format(n=1, ability=ASK[2])
+    assert [(d["id"], d["outcome"]) for d in y.ledger.deploys(0)] == [(rid, "killed")]
+
+
+@pytest.mark.parametrize("how", ["its unit runs", "nobody can say"])
+def test_a_deploy_that_runs_yet_is_never_taken_for_a_killed_one(pipe, how):
+    y, rec, hub, units, rooms = pipe
+    sha = head(REPO)
+    day = shipping(y, sha)
+    y.commit = sha                                       # the restart came, and the proof goes on
+    deployed(y, OWN_UNIT, "begun", after=sha)
+    lines = len(rec.lines)
+    if how == "its unit runs":
+        units.busy = {OWN_UNIT}
+    else:
+        units.running = lambda *a: None
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "deploying" and rec.lines[lines:] == [] and [d["outcome"] for d in y.ledger.deploys(0)] == ["begun"]
+
+
+def test_another_need_behind_a_killed_deploy_goes_on_and_a_row_by_hand_is_left_as_it_is(pipe):
+    """The row stopped every other need's deploy for two hours. One of a deploy by hand is not the need's to close: that one may run yet."""
+    y, rec, hub, units, rooms = pipe
+    y.conf["needs"]["at_once"] = 2
+    sha = head(REPO)
+    day = shipping(y, sha)
+    y.commit = sha
+    n = need(y, "her-room", "post a reel", "no upload tool", "upload a video")["n"]
+    asyncio.run(y.pipeline.set(row(y, day, n), {"state": "merged", "pr": 8, "merged_at": time.time() - 90, "merge": "e" * 40, "unit": ""}))
+    deployed(y, OWN_UNIT, "begun", after=sha)
+    asyncio.run(y.pipeline.tick())
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "live" and row(y, day, n)["state"] == "deploying" and len(units.argv) == 1
+    hand = deployed(y, HAND, "begun", after=sha)
+    asyncio.run(y.pipeline.set(row(y, day, n), {"unit": "yerk-deploy-0d0d0d", "deploy_at": time.time() - 90}))
+    asyncio.run(y.pipeline.tick())
+    assert {d["id"]: d["outcome"] for d in y.ledger.deploys(0)}[hand] == "begun" and "no deploy row" in row(y, day, n)["why"]
+
+
 @pytest.mark.parametrize(("ago", "state"), [(90.0, "held"), (30.0, "deploying")], ids=["past-a-minute", "in-its-first-minute"])
 def test_a_need_s_unit_that_ended_with_no_row_is_held_as_that_with_a_row_by_hand_beside_it(pipe, ago, state):
     y, rec, hub, units, rooms = pipe
