@@ -67,8 +67,12 @@ def test_pkill_and_killall_behind_the_wall_end_nothing_outside_it(bystander):
 
 @needs_wall
 def test_what_it_started_itself_it_stops_as_before_by_number_and_by_name():
-    # "sleep $N": the name pkill is given is the sleep's and never this shell's own line
-    p = behind('sleep 60 & kill $!; wait $!; echo "number $?"; N=61; sleep $N & pkill -f "[s]leep $N"; wait $!; echo "name $?"')
+    # "sleep $N": the name pkill is given is the sleep's and never this shell's own line. Its seconds are this run's alone: a sleep of
+    # the same seconds that another run started is outside the wall, and pkill would name the refusal. pkill is sent until it finds
+    # the sleep: the shell's copy that becomes it bears the shell's line until then, and a pkill that looked that early found nothing
+    own = f"60.{int.from_bytes(os.urandom(5), 'big'):013d}"
+    p = behind(f'sleep 60 & kill $!; wait $!; echo "number $?"; N={own}; sleep $N & '
+               'until pkill -f "[s]leep $N"; do sleep 0.01; done; wait $!; echo "name $?"')
     assert p.stdout == "number 143\nname 143\n" and "not permitted" not in p.stderr
 
 
