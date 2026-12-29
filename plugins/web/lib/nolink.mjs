@@ -13,7 +13,7 @@ export const LINKED = "a folder on the way is a link or not a plain folder, so n
 export const NO_PROC = "this machine cannot open a folder without following a link, so nothing was read or written";
 export const NOT_FILE = "it is not a regular file, so nothing was read";
 export const PROC = "/proc/self/fd";
-const { O_RDONLY, O_WRONLY, O_DIRECTORY, O_NOFOLLOW, O_CREAT, O_EXCL, O_NONBLOCK } = fs.constants;
+const { O_RDONLY, O_WRONLY, O_DIRECTORY, O_NOFOLLOW, O_CREAT, O_EXCL, O_NONBLOCK, O_APPEND } = fs.constants;
 const refused = (message, code = "ELINKED") => Object.assign(new Error(message), { code });
 
 // On this kernel O_NOFOLLOW|O_DIRECTORY on a link answers ENOTDIR, O_NOFOLLOW alone ELOOP: a link, or not a plain folder.
@@ -32,7 +32,7 @@ function plain(name) {
 }
 
 // `dir` held open, as { fd, path, at(name), close() } and the calls made in it (readdir, lstat, open, read, writeNew,
-// writeAtomic): `path` is the open folder itself and at(name) a name in it, each through the fd, so none follows what the
+// writeAtomic, append): `path` is the open folder itself and at(name) a name in it, each through the fd, so none follows what the
 // folder's own path names later. The root is opened by its path (made first,
 // 0700, with `make`), then each part of `dir` below it through the folder above's fd; with `make` a missing part is made
 // 0700 through the same fd path (mkdir never follows a link at its last part) and opened the same way. `proc` is the fd
@@ -76,6 +76,7 @@ export function pinned(dir, { root, make = false, proc = PROC } = {}) {
     open: (name, o = {}) => openAt(at(name), o),
     read: (name, o = {}) => readAt(at(name), o),
     writeNew: (name, data, { mode = 0o600 } = {}) => create(at(name), data, mode),
+    append: (name, data, { mode = 0o600 } = {}) => create(at(name), data, mode, O_APPEND),
     writeAtomic: (name, data, { mode = 0o600 } = {}) => atomicAt(at, name, data, mode),
   };
 }
@@ -105,8 +106,9 @@ function readAt(at, o = {}) {
   }
 }
 
-function create(at, data, mode) {
-  const fd = fs.openSync(at, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode);
+// A new file (O_EXCL), or with `how` O_APPEND a line put at the end of the one there, made first when there is none.
+function create(at, data, mode, how = O_EXCL) {
+  const fd = fs.openSync(at, O_WRONLY | O_CREAT | how | O_NOFOLLOW, mode);
   try {
     fs.writeFileSync(fd, data);
   } finally {
@@ -142,7 +144,7 @@ function atomicAt(at, name, data, mode) {
 
 // The drop-ins, each for the fs call it is named for: a whole path and { root, proc, make }, the path's folder pinned,
 // the name acted on through it, the folder's fd closed in a finally. writeNew is a new file only (EEXIST when anything
-// is at its name, a link too, never followed); readdir gives the entries as they are (Dirents: a link is never isFile()).
+// is at its name, a link too, never followed); append adds at the end of the file, made when there is none; readdir gives the entries as they are (Dirents: a link is never isFile()).
 function within(file, opts, fn) {
   const h = pinned(path.dirname(file), opts);
   try {
@@ -157,6 +159,7 @@ export const readFile = (file, opts = {}) => within(file, opts, (h, name) => h.r
 export const lstat = (file, opts = {}) => within(file, opts, (h, name) => h.lstat(name));
 export const writeNew = (file, data, opts = {}) => within(file, opts, (h, name) => h.writeNew(name, data, opts));
 export const writeAtomic = (file, data, opts = {}) => within(file, opts, (h, name) => h.writeAtomic(name, data, opts));
+export const append = (file, data, opts = {}) => within(file, opts, (h, name) => h.append(name, data, opts));
 export const mkdirs = (dir, opts = {}) => pinned(dir, { ...opts, make: true }).close();
 
 export function readdir(dir, opts = {}) {

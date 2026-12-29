@@ -255,6 +255,14 @@ latency: the first visible line, the turn, the hooks, Yerk's tools and the cache
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
+### yerk waits
+
+the timed waits of the rooms' browsers, per room and in all: how many, the minutes asked, the minutes each would give back if it ended once its page had changed and come to rest (0.5, 0.7 and 1 s of it), and how many would have run full; from the lines a browser table with settle = "log" leaves, no wait ended
+
+- `--days DAYS`: the window, days back from now (default 7)
+- `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
+- `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
+
 ### yerk eval WHAT
 
 taste: the taste judge replayed over the owner's complaints and the replies they accepted, with what each turn read; precision, recall, false alarms per verdict, phase 1 beside (the bar printed, not enforced)
