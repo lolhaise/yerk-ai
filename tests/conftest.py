@@ -31,8 +31,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from yerk_ai import abilities, cgroups, doctor, engine, handoff, jobs, ledger, memindex, memory, retention, science, scope, usage, workers
+from yerk_ai import abilities, cgroups, deploy, doctor, engine, handoff, jobs, ledger, memindex, memory, retention, science, scope, usage, workers
 from yerk_ai.channels import page
+from yerk_ai.config import REPO
 
 
 # a worker's hidden home ([workers] home, 2026-11-24): the default state folder is there only as the empty read-only folder
@@ -198,6 +199,15 @@ def inboxes_let_go():
     yield
     table.clear()
     table.update(before)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def this_commit():
+    """The commit this checkout is on, which every daemon asks git for as it starts, is asked once: no test moves it."""
+    real, commit = deploy.head, deploy.head(REPO)
+    deploy.head = lambda tree: commit if tree == REPO else real(tree)
+    yield
+    deploy.head = real
 
 
 @pytest.fixture(scope="session", autouse=True)
