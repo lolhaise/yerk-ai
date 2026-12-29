@@ -308,6 +308,10 @@ DUE_SHAPE = "due is YYYY-MM-DD or YYYY-MM-DDTHH:MM, a day or a day and time in t
 RECALL_DAY = "{name} is YYYY-MM-DD, one real day, not \"{given}\""          # recall's range (memory.no_range)
 RECALL_ORDER = "since {since} is after until {until}: each is YYYY-MM-DD, since on or before until"
 RECALL_WIDENED = "Nothing was found in that range ({days}), so these hits are from any time: the search ran again without it."
+# a room's own search that lacks one of its halves (memory.recall), and what may be missing for it: before the hits, whoever the room answers
+RECALL_HALF = {"words": "The words were not searched this time.",
+               "meaning": "The meaning was not searched this time.\nA fact in other words may be missing."}
+RECALL_AGAIN = "Once more is worth it."
 # recall's list of what is due in a range past today (due.asked), its line before it
 RECALL_DUE = "Due {days}, every open dated line this room may read, the soonest first ({n}). A thing filed with no `due` is not among them."
 RECALL_DUE_MORE = ("Due {days}, the first {shown} of {n} open dated lines this room may read, the soonest first; a narrower range shows the "

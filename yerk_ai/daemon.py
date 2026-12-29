@@ -3851,29 +3851,33 @@ class Yerkd:
         return book
 
     async def tool_recall(self, room: str, query: str, k: int, since: str = "", until: str = "") -> dict[str, Any]:
-        """The `recall` tool, off the loop: the index is yerk-index's file, read here, never built here. The first recall in a room
-        while yerk-index runs without a provider key tells the room so, once. `since` and `until`: a range of days (memory.recall); one
-        that reaches past today (due.ahead) also returns what is due in it, `due_line` and `due`, before the hits."""
+        """The `recall` tool, off the loop: the index is yerk-index's file, read here, never built here; each half of the search has memory.ROOM_WAIT, and the
+        log says how each ended. A room is told once when yerk-index runs without a provider key. `since` and `until`: a range of days (memory.recall);
+        one that reaches past today (due.ahead) also returns what is due in it, `due_line` and `due`, before the hits."""
+        halves: memory.Halves = []
+
         def find() -> tuple[dict[str, Any], list[dict[str, Any]] | None]:
-            r, s, now = self.search(room, query, k, since=since, until=until), self.scoped.get(room, self.memory), datetime.now(self.memory.tz)
+            r = self.search(room, query, k, wait=memory.ROOM_WAIT, deadline=memory.ROOM_WAIT, since=since, until=until, halves=halves)
+            s, now = self.scoped.get(room, self.memory), datetime.now(self.memory.tz)
             if not (r["ok"] and due.ahead(since, until, memory.local_day(s, now))):
                 return r, None
             every = due.ranged(s, self.owed.load(), self.reader(room), since, until, now)
             return {**{x: r[x] for x in r if x != "hits"}, **due.asked(every, since, until, self.gates.retired), "hits": r["hits"]}, every
         r, every = await asyncio.to_thread(find)
-        log.info("recall: %s, %d hit(s)%s%s%s", room or "?", len(r.get("hits", [])), "" if r["ok"] else f", {r['status']}",
+        log.info("recall: %s, %d hit(s)%s%s%s%s", room or "?", len(r.get("hits", [])),
+                 "".join(f", {x} {end} {secs:.1f} s" for how in halves for x, (end, secs) in how.items()), "" if r["ok"] else f", {r['status']}",
                  ", widened" if r.get("widened") else "", "" if every is None else f", {len(every)} due")
         if r["ok"] and room in self.rooms and memory.meaning_state(self.memory) == "no-key":
             await self.tell_once(room, "embeddings", NO_KEY_LINE)
         return r
 
     def search(self, room: str, query: str, k: int, chars: int = 0, wait: float = memory.MEANING_WAIT, deadline: float = 5.0,
-               docs: bool = True, since: str = "", until: str = "") -> dict[str, Any]:
-        """The recall tool's search, for the tool and the prompt hook alike (which waits less, inside its 10 s): the room's reader in its own
-        scope; the hook's without the docs root (`docs`), which a room reaches by its own recall and read_memory, and never with a range.
-        `k` has no default: every caller says its own, so the tool's (memory.RECALL_K) never reaches what a message or the text pack is handed."""
+               docs: bool = True, since: str = "", until: str = "", halves: memory.Halves | None = None) -> dict[str, Any]:
+        """The recall tool's search, for the tool and the prompt hook alike (which waits less, inside its 10 s): the room's reader in its own scope; the
+        hook's without the docs root (`docs`) and never with a range. `k` has no default, so the tool's (memory.RECALL_K) never reaches what a message or
+        the text pack is handed. `halves` is the tool's alone: what is handed unasked has no line that would say which half it lacks."""
         rd, s = self.reader(room), self.scoped.get(room, self.memory)
-        return memory.live_first(s, memory.recall(s, query, k, deadline, rd, chars, wait, docs, since, until), rd)
+        return memory.live_first(s, memory.recall(s, query, k, deadline, rd, chars, wait, docs, since, until, halves=halves), rd)
 
     async def tell_once(self, room: str, what: str, text: str) -> bool:
         """One plain line to the room about `what`, the first time only (a marker file remembers it)."""

@@ -1,0 +1,8 @@
+### recall-late-2026-12-29 (a memory search that runs out of time says so, an emptied rooms file, and five quiet ends, mended)
+
+- **A room's memory search that runs out of time says so, waits a little longer, and keeps the half it has.** A search asks two halves side by side, the words
+  and the meaning. In a room's own search each has twelve seconds, where it had five; with both in it ends at once, as before. With one half out the answer is
+  what the other found, under a line that says which half was not searched, what may be missing for it, and that once more is worth it. An empty range of days
+  says so too. With both out it is the error it was. What a message brings by itself, the writer's pack and the bench wait as they did, and yerkd's log says of
+  each search how each half ended and in how long. Before, a search without its meaning half looked like a whole one, and one whose words were late gave an
+  error, whatever the meaning had found.

@@ -1829,7 +1829,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, broken-files-2026-12-29: a sweep that starts on a full workers' disk frees that disk first, and one that is cut says so: retention.py 25, words.py 1. 64,189.
 
-- `lines = 64189`
+2026-12-29, recall-late-2026-12-29 (main c9b18da3, at 64,189): what the package is with each of its seven mends and no more, not folded to fit. A room's own search gives each half twelve seconds, keeps the half it has and says which was out: daemon.py 4, memory.py 30, words.py 4. 64,227.
+
+- `lines = 64227`
 
 ## Uncapped
 
