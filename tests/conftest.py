@@ -247,8 +247,9 @@ def no_sweep(monkeypatch):
 @pytest.fixture(autouse=True)
 def no_timers(monkeypatch):
     """A test that forgets its stand-in for jobs.Systemd fails and changes nothing: one put the timers of a made-up jobs file in the place of the
-    137 of whoever ran it (2026-12-26)."""
-    own, real, run = jobs.Systemd().folder, jobs.systemctl, subprocess.run
+    137 of whoever ran it (2026-12-26). Nor are theirs counted beside a test's empty jobs file (jobs.unfit): it finds none of them."""
+    own, real, run, ours = jobs.Systemd().folder, jobs.systemctl, subprocess.run, jobs.Systemd.ours
+    monkeypatch.setattr(jobs.Systemd, "ours", lambda self: ours(self) if self.folder != own else [])
 
     def kept(name):
         fn = getattr(jobs.Systemd, name)

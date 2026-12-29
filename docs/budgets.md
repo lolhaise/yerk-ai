@@ -1855,7 +1855,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, quiet-ends-2026-12-29: a stop ends the process that is only coming up, and none is made after it: room.py 9. 64,431.
 
-- `lines = 64431`
+2026-12-29, timers-stay-2026-12-29 (57d10bc9 with #268, at 64,431): what the package is with each of its seven mends and no more, not folded to fit. No timer is touched from a jobs file that does not read, nor from one that names no job beside two or more of its timers: one look (jobs.unfit) that every sync goes through: doctor.py 2, jobs.py 49, setup.py 12, words.py 7. 64,501.
+
+- `lines = 64501`
 
 ## Uncapped
 

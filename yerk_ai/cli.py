@@ -325,8 +325,8 @@ def cmd_jobs(a: argparse.Namespace) -> int:
             if not out["ok"]:
                 raise OSError(out["error"])
             lines, back, bad = out["lines"], {r["name"]: r for r in out["jobs"]}, bool(out["errors"])
-    except (OSError, subprocess.SubprocessError) as e:
-        print(f"systemd could not be read or written: {e}", file=sys.stderr)
+    except (OSError, subprocess.SubprocessError, jobs.Unfit) as e:
+        print(e if isinstance(e, jobs.Unfit) else f"systemd could not be read or written: {e}", file=sys.stderr)
         return 2
     print(json.dumps({"lines": lines, "jobs": back}, default=str) if a.json else "\n".join(lines))
     return 1 if bad else 0

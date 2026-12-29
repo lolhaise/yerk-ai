@@ -709,6 +709,12 @@ JOB_CARD = "its card stays when the room has nothing to add"     # ... after the
 JOB_NOW = "each run starts at once, past the line"               # ... and of an agent job with now = true
 JOB_UNASKED = "its room is not asked when it fails"              # ... and of a job with repair = false
 # a sync leaves another install's timers of the same user alone (jobs.anothers), and its names with them
+# a jobs file no timer is touched from (jobs.unfit, beside FILE_UNREAD), and what whoever asked for a sync is told; then a one-shot that ended on one
+JOBS_GONE = "{file} {how} while timers made from it stand"
+JOBS_UNFIT = "{why}, so nothing was added or removed and every timer stands as it was; put the file right, then ask again"
+JOB_OUT_UNFIT = "{name} is out of the jobs file, but {why}, so its timer stands with every other; put the file right, then sync"
+JOB_ONCE_UNFIT = "one-shot fired; {why}, so its timer, which never fires again, stands until the file is put right and synced"
+JOB_ONCE_STAYS = "none: a one-shot; {why}, so its timer, which never fires again, stands until the file is put right and synced"
 JOB_ANOTHERS = "a job of another install of yours ({private}) has this name, and systemd keeps one timer a name; give this one another"
 # at a start: open rows of a channel nothing in this release takes up, closed (Yerkd.untaken): the machine room's line, and each row's note
 UNTAKEN = NOT_DONE + " closed unanswered: {n} message{s} left open in {rooms}, since nothing in this release takes {them} up"
@@ -1925,6 +1931,7 @@ SETUP_EMPTY = "nothing typed for {what}: nothing written"
 SETUP_PROMPT = "{what} (yerk setup {name}): "
 SETUP_START = "{name} is not {to}: yerkd's start would refuse {file} ({check}: {why}); nothing written"
 SETUP_CHECKS = {"rooms": "its rooms loader", "walls": "the people guard", "yerkd": "its reading of yerkd.toml", "jobs": "the jobs file's reading"}
+SETUP_NO_JOBS = "{name} is not {to}: {why}; nothing written"
 SETUP_TABLE_TAKEN = "{file} has [{table}] already and yerk setup did not write it: mend it by hand; nothing written"
 SETUP_OUTSIDE = "{name}'s key file is not under the private folder's secrets: put it there by hand; nothing written"
 SETUP_NO_ROOM, SETUP_NOT_A_ROOM = "no owner room for {name}'s job: pass --room ROOM", "{room} is no owner room of rooms.toml; nothing written"

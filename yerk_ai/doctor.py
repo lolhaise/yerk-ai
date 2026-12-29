@@ -302,6 +302,8 @@ def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | Non
     table, errors = jobs.load(path := private / jobs.FILE, now=0)
     if "(file)" in errors:
         return [f"{RED} jobs: the jobs file cannot be read ({words.no_paths(errors['(file)'])[:80]}); no job was reviewed"]
+    if lost := jobs.unfit(path, units := units or jobs.Systemd(), (table, errors)):
+        return [f"{RED} jobs: {lost}; no timer is touched until the file is put right, and no job was reviewed"]
     out, rs, accounts = list[str](), rooms(private), {a.name for a in load_accounts(private / "accounts.toml")}
     for n, j in table.items():
         out += [f"{RED} job {n}: room {j.room} is not in rooms.toml; add it there or give the job a room that is"] * (j.room not in rs)
@@ -310,7 +312,7 @@ def job_review(private: Path, state: Path, now: float, units: jobs.Systemd | Non
     if past := {n for n, j in table.items() if j.when == "at" and j.at_epoch <= now}:      # running: its own run takes it out
         out += [f"{ORANGE} job {n}: a one-shot whose time ({jobs.when_text(table[n].at_epoch, table[n].tz)}) has passed is still in the jobs file, not running; "
                 f"`yerk schedule remove {n}`, or give it a time to come" for n in sorted(past - set(jobs.running_one_shots(
-                    path, units or jobs.Systemd(), jobs.load(path, now)[1])))]
+                    path, units, jobs.load(path, now)[1])))]
     try:
         with closing(sqlite3.connect((state / "ledger.sqlite").resolve().as_uri() + "?mode=rw", uri=True)) as db:   # never made
             runs = db.execute("SELECT id, kind, job, room, fired, result, delivery, lead(fired) OVER next, lead(result) OVER next, lead(delivery) OVER next, coalesce(ended, fired) "
