@@ -7,3 +7,7 @@
   stopped by hand. Whoever asked is told what is wrong with the file, its line where it does not read, and that nothing was added or removed. With the file put
   right the next sync is a plain one, and takes out the timer of a one-shot that ended meanwhile. `yerk doctor` names an emptied file as it names one that does not
   read, and a start of yerkd on either forgets of no job who it was set for. To end every job on purpose, take each out by its name: the last one's timer goes with it.
+- **A turn that a restart cut is not sent back for pictures it had opened.** Only a room's process knew what it had opened, so the next one was told at the end of its
+  reply that it had never opened the pictures it had read and filed: a finished reply was sent back, the pictures opened again and the reply written twice. A picture
+  filed with `seen`, a recording with its transcript, and a video with its frames and its transcript count as opened now, by the files they left. What was never
+  opened, or read and not filed, is asked for as before.

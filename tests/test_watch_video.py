@@ -875,6 +875,27 @@ def test_a_video_sent_in_arrives_with_the_line_that_it_is_seen_only_through_watc
         assert shape.offenses(said) == [], said
 
 
+@FFMPEG
+def test_a_video_watched_before_a_restart_is_not_asked_for_again_and_one_never_watched_or_cut_on_its_way_is(tmp_path, monkeypatch, clips):
+    """The process that watched it is gone; its frames and its transcript, which a call writes last, are there. A call that the restart cut left the frames
+    alone, the transcribe tool the words alone, and a video with no sound has no transcript to tell a whole call by."""
+    y, work, _ = room(tmp_path, monkeypatch, clips)
+    hearing(monkeypatch)
+    whole, never, cut, heard = (sent(work, clips, name=f"{n}.mov") for n in ("whole", "never", "cut", "heard"))
+    twin, quiet = sent(work, clips, name="whole.mov", mid="m-2"), sent(work, clips, video="silent", name="quiet.mov")
+    for p in (whole, cut, heard, quiet):
+        assert look(y, p, frames=1)["ok"]
+    cut.with_name("cut.transcript.txt").unlink()
+    shutil.rmtree(work / "videos" / frames_of(heard))
+    own = y.rooms["example-room"]
+    own.rp, own.bounced = NS(read_paths=set()), set()                            # the next process, which has watched nothing
+    own.to_open = {str(p): p.name for p in (whole, never, cut, heard, twin, quiet)}
+    left = [p for p in own.to_open if p != str(whole)]
+    assert own.stop_check(active=False) == words.UNWATCHED.format(names=", ".join(Path(p).name for p in left), paths=" ".join(left))
+    own.to_open, own.bounced = {str(whole): "whole.mov"}, set()
+    assert own.stop_check(active=False) is None and not own.bounced
+
+
 def test_a_video_sent_in_and_never_watched_bounces_once_at_stop_and_only_a_watch_call_on_it_sees_it(monkeypatch):
     room = Room.__new__(Room)
     room.lock, room.pending, room.inflight, room.to_open, room.seen, room.bounced, written = threading.Lock(), [], [], {}, {}, set(), []

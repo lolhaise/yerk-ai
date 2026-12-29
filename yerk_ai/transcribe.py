@@ -89,6 +89,11 @@ def is_audio(name: str, kind: str = "") -> bool:
     return Path(name).suffix.lower() in EXTS or kind.startswith("audio/")
 
 
+def written(audio: Path) -> Path:
+    """The file a recording's words are saved in, beside it, as the last step of its run."""
+    return audio.with_name(f"{audio.stem}.transcript.txt")
+
+
 def key(path: Path) -> str:
     """A key file's first line, or "" when it is missing or empty."""
     try:
@@ -614,7 +619,7 @@ def transcribed(audio: Path, folder: nolink.Folder, openai_key: Path, groq_key: 
             words.NO_TONE.format(why=words.TONE_FAILED.format(chunks=chunk, of=len(parts), error=error)) if len(failed) == sum(map(bool, per)) > 0 else
             words.TONE_READ.format(n=toned, of=len(segs), model=TONE[1]) + (words.TONE_DROPPED.format(n=left, s="s" * (left != 1)) if left else "")
             + (words.TONE_PART.format(chunks=chunk, error=error) if failed else ""))
-    out = folder.write(f"{audio.stem}.transcript.txt", f"{head}\n{top}{feel}\n{text}\n")
+    out = folder.write(written(audio).name, f"{head}\n{top}{feel}\n{text}\n")
     shown = text if len(text) <= RESULT_CHARS else text[:text.rfind("\n", 0, RESULT_CHARS)] + "\n" + words.MORE_IN_FILE
     return {"ok": True, "file": str(out), "about": head, "uncertain": n, "segments": len(segs), "text": shown,
             "speakers": {k: round(v) for k, v in sorted(said.items())}, "speakers_how": talk, "speakers_joined": len(joins),
