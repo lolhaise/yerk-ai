@@ -1917,16 +1917,25 @@ SETUP_DO = {"ask": ("read", "read", "{what} ({how}), never an argument"),
             "trash": ("moved", "move", "{file} to the trash")}
 SETUP_NOW = "{name} is {to}"
 # the restart (D5): only when rooms.toml or yerkd.toml changed; a key is read at its next call, a job needs its sync. At once, but
-# for a memory index rebuild and, where a room's turn asked for it (SETUP_WHEN's second), that turn
+# for a memory index rebuild, where a room's turn asked for it (SETUP_WHEN's second) that turn, and what [deploy] names (SETUP_HELD)
 SETUP_AT_ONCE = ("yerkd restarts {when}, after a memory index rebuild if one runs; a reply it cuts in any room is picked up again "
                  "after it, and the rooms then have {name} {to}")
 SETUP_WHEN = ("now", "once this room's reply has ended, {most} at most")
+# what [deploy] wait_rooms and not_between hold it for, said to whoever asked, and until when at the latest: a run, never whose, since a
+# room with people may read it; the hours; the hours and then a run; and neither now, which one may be before the restart comes
+SETUP_HELD = {"run": "once a run it waits for has ended, by {at} at the latest",
+              "hours": "once {span} is over, by {at} at the latest",
+              "both": "once {span} is over and no run it waits for is going, by {at} at the latest",
+              "none": "{when}, or by {at} at the latest if a run or hours it waits for begin first",
+              "by": "by {at} at the latest"}
 SETUP_WAITING = "a restart already waits: the rooms have {name} {to} with it"
+SETUP_COMES = "; it comes {when}"
 SETUP_NOT_RUNNING = "no yerkd running: nothing to restart; its next start reads {name}"
 SETUP_BY_HAND = "restart yerkd: the owner rooms have {name} {to} from their next session"
 SETUP_NO_RESTART = "{name}: nothing to restart; a key is read at its next call, a job runs as synced"
 SETUP_NOT_STARTED = "the restart did not start ({why}): restart yerkd by hand"
 SETUP_RESTARTED = "restarted {unit}: yerkd answers its status"
+SETUP_WAITED, SETUP_CUT = "; it waited {took} first", "; it waited {took} first and cut a run still going, picked up again where it was"
 # what became of the channel the new_room tool made, when what it wrote is put back (setup.put_back, setup.channel_line)
 PUT_BACK_CHANNEL = {"deleted": "its channel #{room} is deleted",
                     "written": "its channel #{room}, the person let in, stays, since somebody wrote in it: delete it on Discord to use the name again",
@@ -2284,7 +2293,8 @@ REPLAYED_LATE, REPLAYED_BROKE = "replay: did not finish in {span}", "replay: cou
 WAITED = "waited {span} and gave up"      # for a memory index rebuild, or a yerkd that gives no status: the next line says which
 COPY_DROPPED = "{name}'s copy dropped, {ago} in"     # a room's copy compacting off to the side when the restart came
 # [deploy] wait_rooms, wait_most and not_between (deploy.Waits): the line as a wait begins, the card's own once the restart went, and why one is refused
-WAITS_FOR, WAITS_OUT = "deploy {commit} waits for {name}", "deploy {commit} waits out {span}"
+WAITS_FOR, WAITS_OUT = "{what} waits for {name}", "{what} waits out {span}"
+WAITS_DEPLOY, WAITS_SETTING = "deploy {commit}", "the restart"      # what waits: a deploy, or a setting's restart (setup.restart)
 WAITED_FOR, WENT_OVER = "waited {took} for {name}", "waited {took}, cut {name}"
 WENT_BEFORE = "another deploy went in the wait"      # two let go by one turn's end: the first to write its row goes
 SETTING_UNREAD, SETTING_REFUSES = "[deploy] {key} does not read", "[deploy] {key}: {why}; a deploy is refused until it reads"     # card, doctor

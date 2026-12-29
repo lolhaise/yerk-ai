@@ -1,0 +1,223 @@
+"""Checks that a setting's restart (`yerk setup`, /setup, a room's own `config` restart) waits for what holds a deploy's, by the same helper
+(deploy.Waits): a run in one of [deploy] wait_rooms, `wait_most` seconds of it at most, and the end of the hours not_between names. The cases: a run
+and its end, the hours, the hours and then a run, past the cap, neither setting, one that does not read, and a deploy that restarts yerkd in the same
+moment; and in each what whoever asked is told, at once and after: a run or the hours, until when at the latest, and never whose run it is. The rooms,
+their turns, the unit and the clock are stand-ins."""
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+from test_config_tool import box as config_box, config  # noqa: F401  (config_box: the daemon with a person's room)
+from test_deploy_hold import Clock, at
+from test_setup import Quiet
+
+from yerk_ai import deploy, setup, words
+
+OWN, GUEST, OTHER = "example-room", "guest-a", "guest-b"
+DONE = f"{words.DONE} restarted yerkd-standin: yerkd answers its status"
+ALREADY = f"{words.DONE} a restart already waits: the rooms have c on with it"
+
+
+def comes(when: str) -> str:
+    """The whole line whoever asked is told at once."""
+    return (f"{words.DONE} yerkd restarts {when}, after a memory index rebuild if one runs; a reply it cuts in any room is picked up again after it, "
+            "and the rooms then have c on")
+
+
+class Install:
+    """One install, its clock at `start` in its own zone: [deploy] `conf`, its rooms' turns ({room: one runs}), each restart of yerkd (seconds in),
+    when yerkd began, and whether the waiting run was started."""
+    def __init__(self, tmp_path, monkeypatch, turns, start="08:10", **conf):
+        self.priv, self.state, self.turns = tmp_path / "private", tmp_path / "state", dict(turns)
+        for d in (self.priv, self.state):
+            d.mkdir(parents=True)
+        (self.priv / "yerkd.toml").write_text('[memory]\ntimezone = "Asia/Tokyo"\n\n[deploy]\n' + "".join(f"{k} = {json.dumps(v)}\n" for k, v in conf.items()))
+        self.clock = Clock(monkeypatch, at(start))
+        monkeypatch.setattr(setup, "time", deploy.time)                 # one clock for both
+        self.went, self.asked, self.begun, self.up, self.rebuilding, self.began = [], 0, [], True, False, self.clock.now - 3600
+        monkeypatch.setattr(setup.status, "alive", lambda state: self.up)
+        monkeypatch.setattr(setup.status, "ask", self.status)
+        monkeypatch.setattr(deploy, "unit_of", lambda *a, **k: "yerkd-standin")
+        monkeypatch.setattr(setup, "begin", lambda argv: self.begun.append(argv) or SimpleNamespace(returncode=0, stdout="", stderr=""))
+        monkeypatch.setattr(deploy, "Systemd", lambda unit: SimpleNamespace(unit=unit, active=lambda: bool(self.begun), restart=self.restart))
+
+    def status(self, state):
+        self.asked += 1
+        return {"rebuilding": self.rebuilding, "started": self.began, "rooms": [
+            {"room": r, "busy": b, "waiting": 0, "copy": None} for r, b in self.turns.items()]} if self.up else None
+
+    def restart(self):
+        self.went.append(self.clock.now - self.clock.start)
+        self.began, self.up = self.clock.now, True
+
+    def ask(self, room="", name="c"):
+        change = {"name": name, "op": "on", "texts": {}, "written": [], "moved": []}
+        return setup.restarting(self.priv, self.state, {**change, "room": room} if room else change, "")
+
+    def run(self):
+        """The waiting run to its end: (its exit, what it printed, what it kept for a room to be told)."""
+        said = []
+        code = setup.restart(self.priv, self.state, say=said.append, sleep=self.clock.sleep)
+        return code, said, setup.told_lines(self.state)
+
+
+@pytest.fixture
+def install(tmp_path, monkeypatch):
+    made = []
+
+    def make(turns, **k):
+        made.append(Install(tmp_path / f"i{len(made)}", monkeypatch, turns, **k))
+        return made[-1]
+    return make
+
+
+def test_a_restart_asked_in_a_customer_s_run_waits_for_its_end_and_whoever_asked_is_told_so_at_once_and_after(install):
+    """Asked at 8:10 from an owner's room, a run in a named room going: nothing restarts until it ends at 8:20, the first look after it. The room
+    is told the kind of thing and the latest moment, never whose run it is; the person at the terminal reads the same."""
+    for room in (OWN, ""):
+        i = install({OWN: True, GUEST: True}, wait_rooms=["guest-*"])
+        assert i.ask(room) == comes("once a run it waits for has ended, by 10:11 at the latest") and len(i.begun) == 1
+        i.clock.then = [(602.0, lambda i=i: i.turns.update({GUEST: False}))]
+        code, said, told = i.run()
+        line = f"{DONE}; it waited 10 min first"
+        assert (code, i.went, set(i.clock.slept)) == (0, [605.0], {5.0}) and setup.waits(i.state) == {}
+        assert said == [f"{words.WORKING} the restart waits for guest-a", line]      # the run's own log, as a deploy's terminal has it
+        assert told == ([{"room": OWN, "line": line}] if room else [])
+
+
+def test_a_restart_asked_inside_the_hours_waits_for_their_end_and_then_for_a_run_still_going(install):
+    out, line = f"{words.WORKING} the restart waits out 08:00-10:00", f"{DONE}; it waited 1 h 50 min first"
+    i = install({OWN: True}, not_between=["08:00-10:00"])
+    assert i.ask(OWN) == comes("once 08:00-10:00 is over, by 10:00 at the latest")
+    assert i.run() == (0, [out, line], [{"room": OWN, "line": line}]) and i.went == [6600.0]
+    i = install({GUEST: True}, not_between=["08:00-10:00"], wait_rooms=[GUEST])
+    assert i.ask() == comes("once 08:00-10:00 is over and no run it waits for is going, by 12:01 at the latest")
+    i.clock.then = [(8400.0, lambda: i.turns.update({GUEST: False}))]
+    assert i.run()[:2] == (0, [out, f"{words.WORKING} the restart waits for guest-a", f"{DONE}; it waited 2 h 20 min first"]) and i.went == [8400.0]
+
+
+def test_past_wait_most_the_restart_goes_and_says_it_cut_a_run(install):
+    for conf, came, took, latest in (({"wait_most": 900}, 900.0, "15 min", "08:26"), ({}, 7200.0, "2 h 0 min", "10:11")):
+        i = install({OWN: False, GUEST: True, OTHER: True}, wait_rooms=["guest-*"], **conf)
+        assert i.ask(OWN) == comes(f"once a run it waits for has ended, by {latest} at the latest")
+        code, said, told = i.run()
+        assert (code, i.went, said[-1]) == (0, [came], told[0]["line"])
+        assert told == [{"room": OWN, "line": f"{DONE}; it waited {took} first and cut a run still going, picked up again where it was"}]
+
+
+@pytest.mark.parametrize("conf", [{}, {"wait_rooms": [], "not_between": []}, {"wait_most": 60}, {"wait_rooms": [GUEST], "wait_most": 0}],
+                         ids=["none", "empty", "most-alone", "most-0"])
+def test_with_neither_setting_it_goes_at_once_and_says_what_it_said(install, conf):
+    """As before: whatever any room is in the middle of, and whoever asks is told so to the letter; yerkd is asked nothing for it."""
+    i = install({OWN: False, OTHER: True}, **conf)
+    assert i.ask(OWN) == comes("once this room's reply has ended, 1 min at most") and i.ask() == ALREADY and i.asked == 0
+    assert i.run() == (0, [DONE], [{"room": OWN, "line": DONE}]) and i.went == [0.0] and i.clock.slept == []
+    assert install({OTHER: True}, **conf).ask() == comes("now")
+
+
+def test_a_run_or_hours_that_begin_before_the_restart_comes_were_said_as_it_was_asked(install):
+    """Nothing holds it as it is asked at 7:59: the line says what may, and until when. Then the hours begin while the asking room's own reply ends, and
+    it waits them out."""
+    i = install({OWN: True, GUEST: False}, start="07:59", not_between=["08:00-10:00"], wait_rooms=[GUEST])
+    assert i.ask(OWN) == comes("once this room's reply has ended, 1 min at most, or by 12:00 at the latest if a run or hours it waits for begin first")
+    assert i.ask() == f"{ALREADY}; it comes by 12:00 at the latest"
+    assert i.run()[0] == 0 and i.went == [7260.0]
+    i = install({GUEST: False}, wait_rooms=[GUEST])
+    assert i.ask() == comes("now, or by 10:11 at the latest if a run or hours it waits for begin first")
+
+
+def test_a_second_ask_that_joins_a_waiting_restart_is_told_what_it_waits_for(install):
+    i = install({OWN: True, GUEST: True}, wait_rooms=[GUEST])
+    i.ask(OWN)
+    i.clock.now += 1200
+    assert i.ask(OWN) == f"{ALREADY}; it comes once a run it waits for has ended, by 10:31 at the latest"
+    assert len(i.begun) == 1 and len(setup.waits(i.state)["changes"]) == 2
+
+
+def test_no_line_a_room_reads_names_the_room_whose_run_it_waits_for(install, config_box, monkeypatch):  # noqa: F811
+    """A run in a person's room, asked about from a room that is not theirs, by every road to a room: setup's own line, the one after, a second ask's, and
+    the `config` tool's answer in the daemon itself."""
+    i = install({OWN: True, GUEST: True, OTHER: True}, wait_rooms=["guest-*"], not_between=["09:00-09:30"], wait_most=5400)
+    lines = [i.ask(OWN), i.ask(OTHER)]
+    lines += [t["line"] for t in i.run()[2]]
+    assert len(lines) == 4 and "a run" in lines[0] and "cut a run" in lines[3] and not [x for x in lines if "guest" in x]
+    Quiet(monkeypatch)
+    monkeypatch.setattr(setup.status, "ask", lambda state: {"rooms": [{"room": "her-room", "busy": True}]})
+    toml = config_box.priv / "yerkd.toml"
+    toml.write_text(toml.read_text() + 'wait_rooms = ["her-*"]\n')          # its last table is [deploy]
+    got = config(config_box, "restart")
+    assert got["ok"] and "yerkd restarts once a run it waits for has ended, by " in got["line"] and "her-" not in got["line"]
+
+
+def test_a_setting_that_does_not_read_starts_no_restart_and_says_which(install):
+    """As it refuses a deploy: a run is never cut because nobody could read what the restart waits for. One that stops reading once the restart waits:
+    the run gives up, and the files stay."""
+    i = install({GUEST: True}, wait_rooms="guest-*", not_between=["8.00-10.00"])
+    why = '[deploy] wait_rooms does not read, not a list, like ["guest-*"]; [deploy] not_between does not read, 8.00-10.00 is no span like 08:00-10:00'
+    assert i.ask(OWN) == f"{words.NOT_DONE} the restart did not start ({why}): restart yerkd by hand" and i.begun == [] and setup.waits(i.state) == {}
+    setup.keep_waits(i.state, {"unit": "yerkd-standin", "changes": [{"name": "c", "op": "on", "room": OWN}]})
+    line = f"{words.PLAIN} waited 0 s and gave up, {why}: not restarted; the files stay as written and yerkd's next start reads them"
+    assert i.run() == (1, [line], [{"room": OWN, "line": line}]) and i.went == [] and setup.waits(i.state) == {}
+
+
+def test_a_rebuild_and_a_run_are_counted_apart(install):
+    """A run of nine minutes, then a rebuild with its own minute whole: neither eats the other's, and past the rebuild's it gives up as before."""
+    for ends, went in ((580.0, [580.0]), (None, [])):
+        i = install({GUEST: True}, wait_rooms=[GUEST], cap_minutes=1)
+        i.clock.then = [(540.0, lambda i=i: (i.turns.update({GUEST: False}), setattr(i, "rebuilding", True)))]
+        i.clock.then += [(ends, lambda i=i: setattr(i, "rebuilding", False))] if ends else []
+        i.ask(OWN)
+        assert i.run()[0] == (0 if went else 1) and i.went == went
+    assert setup.told_lines(i.state)[0]["line"].startswith(f"{words.PLAIN} waited 1 min and gave up, the memory index is rebuilding: not restarted")
+
+
+@pytest.mark.parametrize("ago, up, went", [(3.0, True, []), (3.0, False, []), (90.0, True, [600.0]), (None, True, [600.0]), (None, False, [660.0])],
+                         ids=["just-up", "on-its-way-up", "long-before", "none", "down"])
+def test_a_deploy_let_go_by_the_same_run_s_end_is_the_restart(install, ago, up, went):
+    """The run a deploy and this restart both wait for ends, and the deploy's restart comes first: yerkd has the change from that start, so it is not
+    restarted a second time over whatever just began. A yerkd that began long before, or that nothing brings up, is restarted as asked."""
+    i = install({GUEST: True}, wait_rooms=[GUEST])
+    i.ask(OWN)
+
+    def answers():
+        i.up, i.began = True, i.clock.now
+
+    def ends():
+        i.turns[GUEST], i.up = False, up
+        if ago is not None:
+            i.began = i.clock.now - ago
+            if not up:                                                  # its restart is under way: it answers two looks on
+                i.clock.then.append((i.clock.now - i.clock.start + 4.0, answers))
+    i.clock.then = [(600.0, ends)]
+    code, _, told = i.run()
+    assert (code, i.went, told) == (0, went, [{"room": OWN, "line": f"{DONE}; it waited 10 min first"}])
+
+
+@pytest.mark.parametrize("start, conf", [
+    ("08:10", {"wait_rooms": [GUEST]}), ("08:10", {"wait_rooms": [GUEST], "wait_most": 90}), ("08:10", {"not_between": ["08:00-10:00"]}),
+    ("06:30", {"wait_rooms": [GUEST], "not_between": ["08:00-10:00"]}), ("09:59", {"wait_rooms": [GUEST], "not_between": ["08:00-10:00", "10:30-11:15"]}),
+    ("23:10", {"wait_rooms": [GUEST], "not_between": ["22:00-06:00"], "wait_most": 600}),
+    ("12:00", {"wait_rooms": [GUEST], "not_between": ["13:00-20:00", "21:00-23:00"], "wait_most": 7000})])
+def test_the_latest_moment_said_is_never_passed_and_never_far_past_the_restart(install, start, conf):
+    """Whatever the settings, a run that never ends holds the restart to the moment said at most: a day with two spans, one over midnight, and a wait
+    that one span breaks in two."""
+    i = install({GUEST: True}, start=start, **conf)
+    line, said = i.ask(), deploy.Waits(setup.read(i.priv / "yerkd.toml"))
+    latest = said.latest(i.clock.now) - i.clock.start
+    assert i.run()[0] == 0 and latest - 120 < i.went[0] <= latest
+    assert f"by {said.clock(i.clock.start + latest, i.clock.start)} at the latest" in line
+
+
+def test_the_latest_moment_is_a_day_and_an_hour_when_it_is_not_today_and_any_count_of_seconds_is_said_at_once(install):
+    assert "by Thu Jan 15 01:11 at the latest" in install({GUEST: True}, start="23:10", wait_rooms=[GUEST]).ask()
+    for most in (10**9, 10**15):
+        line = install({GUEST: True}, wait_rooms=[GUEST], not_between=["08:00-10:00"], wait_most=most).ask()
+        assert "yerkd restarts once 08:00-10:00 is over and no run it waits for is going, by " in line and " at the latest" in line
+    for most in (99_960, 86_400, 300_000):                             # days of it: as a walk through every minute of them says
+        w = deploy.Waits({"memory": {"timezone": "Asia/Tokyo"}, "deploy": {"wait_rooms": [GUEST], "not_between": ["08:00-10:00", "22:30-06:00"], "wait_most": most}})
+        t, left = at("07:10"), most + 60
+        while left > 0 or w.span(t):
+            t, left = t + 60, left - 60 * (not w.span(t))
+        assert w.latest(at("07:10")) == t
