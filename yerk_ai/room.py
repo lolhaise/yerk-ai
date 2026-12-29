@@ -69,8 +69,8 @@ class Inbound:
     late: bool = False                    # what a turn that itself went on left (go_on): behind all that waited when it came
     passed: bool = False                  # a restart cut its turn, and a long turn of the owner's ran since, asked to hand over: it waits as one
                                           # never begun does (Workers.passed_by)
-    due: float = 0.0                      # when a reminder or a watch's finding was due, 0 for anything else and for `held`'s line told
-                                          # in its place: what may go in one turn with others that wait (Workers.together)
+    due: float = 0.0                      # when a reminder or a watch's finding was due, or a job that failed ran; 0 for anything else and for
+                                          # `held`'s line told in its place: what may go in one turn with others that wait (Workers.together)
     along: tuple[Inbound, ...] = ()       # ... those that go in this one's: a batch written as one line (_write), so Claude Code runs one
                                           # turn with one reply, each with its own row, its own end and its own `then`; one with no
                                           # text is said in this one's (what several long turns left: workers.goes_on)
@@ -235,7 +235,8 @@ MIDTURN = ("off", "log", "on")            # [session] precompact_midturn: a copy
 COPY_FIRST_MOST = 300.0                   # seconds a turn of Yerk AI's own waits for a copy, at most (Room.copy_first)
 COPY_FIRST = "a turn of Yerk AI's own is next"   # ... and that copy, in the copy's line
 GO_ON = "go-on"                           # the channel of the row, and the head of the id, of what goes on with a turn asked to end (go_on)
-LATE = "left by a turn that itself went on"   # ... and that row's note, where it was (Inbound.late), so a restart knows it too
+REPAIR = "repair"                         # the same of the turn a job's failed run asks its room for (mends): `repair-` and the run's id
+LATE = "left by a turn that itself went on"   # ... GO_ON's row's note, where it was (Inbound.late), so a restart knows it too
 WHOLE = "its reply goes out whole"          # ... and where it goes on from a turn of the owner's (`handover_owner`), which had no cap either
 
 
@@ -249,6 +250,11 @@ def go_on(turn: str, made: str, cap: int = 0, late: bool = False) -> Inbound:
 def goes(m: Inbound) -> bool:
     """What a long turn left (go_on)."""
     return m.id.startswith(f"{GO_ON}-")
+
+
+def mends(m: Inbound) -> bool:
+    """What a job's failed run asks its room (jobs.Jobs.broke)."""
+    return m.id.startswith(f"{REPAIR}-")
 
 
 def begun(ledger: Ledger, m: Inbound) -> bool:

@@ -801,6 +801,10 @@ def test_an_agent_job_becomes_a_worker_with_the_right_account_and_cap_and_relays
             assert rc == 0 and run["worker"], (name, rc, run)
             out.append((run["id"], await ended(s.ledger, run["worker"], relay=name == "brief")))
             await asyncio.sleep(0.2)                     # the hook's ledger writes after the worker row
+        for _ in range(2000):                            # the one that failed asks its room: that turn ends too
+            if (s.ledger.inbound_get(f"repair-{out[-1][0]}") or {}).get("state") == "answered":
+                break
+            await asyncio.sleep(0.01)
         return out
     (run_brief, brief), (run_hush, hush), (run_mute, mute), (run_crash, crash) = asyncio.run(go())
     # the worker: the job's account and cap, the job named on its row, its brief is the message
@@ -810,7 +814,7 @@ def test_an_agent_job_becomes_a_worker_with_the_right_account_and_cap_and_relays
     assert "FAKE report=" in Path(brief["brief"]).read_text() and "scheduled job brief" in (Path(brief["staging"]) / "PROMPT.md").read_text()
     # its last message relayed by the room's own session; the run row says delivered
     assert brief["relay"] == "relayed"
-    (reply, inbound), = s.chan.replies
+    (reply, inbound), (asked, repair) = s.chan.replies
     assert inbound == [f"relay-{brief['id']}"] and "Three things happened today" in reply and "[job brief finished]" in reply
     r = s.ledger.job_run_get(run_brief)
     assert (r["kind"], r["worker"], r["exit"], r["result"], r["delivery"], r["message_ids"]) == \
@@ -825,7 +829,7 @@ def test_an_agent_job_becomes_a_worker_with_the_right_account_and_cap_and_relays
     assert crash["exit"] == "died" and s.ledger.job_run_get(run_crash)["delivery"] == "alert"
     assert rec.notified == [("r", f"{W.NOT_DONE} job crash failed: it ended with an error")]
     assert s.ledger.job_run_get(run_crash)["note"] == f"worker {crash['id']}: exit-code, exited 3"
-    assert len(s.chan.replies) == 1                      # the one relay; the other three posted nothing
+    assert repair == [f"repair-{run_crash}"] and "[job crash ran at " in asked       # the room is asked (tests/test_broken_job.py); hush and mute posted nothing
 
 
 def test_quiet_job_cards_name_their_job_and_show_the_reports_line_so_each_run_is_told_apart(setup, tmp_path, capsys):
@@ -1341,7 +1345,7 @@ async def ran(v, *names, handoff=None, now=None):
 def test_a_watch_that_finds_something_is_told_by_its_rooms_own_session_as_a_note_is_and_one_that_finds_nothing_costs_nothing(setup, tmp_path):
     """deliver = "tell": output is told to the room's own session in a harness turn of its own (as a due note is), cut at
     OUTPUT_MAX with the path of the whole output; no output asks no turn and posts nothing; a failure alerts the machine
-    room and tells nothing; nothing is posted as is."""
+    room and is no finding: the room is asked to see to it (tests/test_broken_job.py); nothing is posted as is."""
     s = setup
     v = watching(setup, tmp_path, watch("found", "echo a new message from the shop") +
                  watch("long", "python3 -c \"print('x' * 4100 + 'TAIL')\"") + watch("quiet", "true") +
@@ -1349,14 +1353,20 @@ def test_a_watch_that_finds_something_is_told_by_its_rooms_own_session_as_a_note
 
     async def go():
         v.w.begin(asyncio.get_running_loop())
-        codes = await ran(v, "found", "long", "quiet", "bad")
+        codes = await ran(v, "found", "long", "quiet")
         rows = {r["job"]: r for r in s.ledger.job_runs()}
-        return codes, rows, {n: await settled(s.ledger, rows[n]["id"]) for n in ("found", "long")}
+        told = {n: await settled(s.ledger, rows[n]["id"]) for n in ("found", "long")}
+        codes |= await ran(v, "bad")                                # once both are told, so what it asks is a turn of its own
+        rows["bad"] = s.ledger.job_runs(job="bad")[0]
+        while s.ledger.inbound_get(f"repair-{rows['bad']['id']}")["state"] != "answered":
+            await asyncio.sleep(0.01)
+        return codes, rows, told
     codes, rows, told = asyncio.run(go())
     assert codes == {"found": 0, "long": 0, "quiet": 0, "bad": 1}
     found, long = rows["found"], rows["long"]
     assert [(room, m.id, m.sender, m.alone) for room, m in v.asked] == [("r", f"watch-{found['id']}", jobs.HARNESS, True),
-                                                                      ("r", f"watch-{long['id']}", jobs.HARNESS, True)]
+                                                                      ("r", f"watch-{long['id']}", jobs.HARNESS, True),
+                                                                      ("r", f"repair-{rows['bad']['id']}", jobs.HARNESS, True)]
     under = W.under(v.w.conf.relay_reply)
     assert v.asked[0][1].text == W.WATCH_FOUND.format(name="found", at=W.clock(found["planned"]), held="",
                                                       output="a new message from the shop", under=under)
@@ -1368,7 +1378,7 @@ def test_a_watch_that_finds_something_is_told_by_its_rooms_own_session_as_a_note
     for n in ("found", "long"):
         assert (told[n]["exit"], told[n]["result"], told[n]["delivery"]) == ("exited 0", "output", "delivered")
         assert told[n]["message_ids"] and told[n]["told"] >= told[n]["fired"]
-    assert [inbound for _, inbound in s.chan.replies] == [[f"watch-{found['id']}"], [f"watch-{long['id']}"]]
+    assert [inbound for _, inbound in s.chan.replies] == [[f"watch-{found['id']}"], [f"watch-{long['id']}"], [f"repair-{rows['bad']['id']}"]]
     assert s.chan.replies[0][0].startswith("echo: [watch found ran at ")
     assert (rows["quiet"]["result"], rows["quiet"]["delivery"], rows["quiet"]["told"]) == ("nothing", "silent (no output)", None)
     assert (rows["bad"]["result"], rows["bad"]["delivery"], rows["bad"]["told"]) == ("exit 3", "alert", None)
@@ -1507,7 +1517,7 @@ def test_findings_held_when_a_daemon_stopped_are_told_by_the_next_start_once_the
     assert "1 more finding was held back" in v.asked[-1][1].text
 
 
-def test_a_watch_that_timed_out_while_no_daemon_was_up_alerts_as_timed_out_and_tells_nothing(setup, tmp_path):
+def test_a_watch_that_timed_out_while_no_daemon_was_up_alerts_as_timed_out_and_is_no_finding(setup, tmp_path):
     s = setup
     v = watching(setup, tmp_path, watch("t", "echo half a finding"))
 
@@ -1521,7 +1531,9 @@ def test_a_watch_that_timed_out_while_no_daemon_was_up_alerts_as_timed_out_and_t
         s.ledger.job_run_set(rid, exit="timed out")                        # the runner's own words when its cap ran out
         await v.restart().reattach()
     asyncio.run(go())
-    assert v.asked == [] and len(v.ops.notified) == 1 and "timed out" in v.ops.notified[0][1]
+    rid = s.ledger.job_runs(job="t")[0]["id"]
+    assert [(room, m.id) for room, m in v.asked] == [("r", f"repair-{rid}")]    # no finding: its room is asked to see to it, once
+    assert len(v.ops.notified) == 1 and "timed out" in v.ops.notified[0][1]
 
 
 def test_a_watchs_huge_output_is_read_in_a_slice_and_told_cut(setup, tmp_path, monkeypatch):
