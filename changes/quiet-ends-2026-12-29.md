@@ -13,3 +13,5 @@
 - **A worktree's folder that lost its .git never detaches the checkout around it.** As a live need's branch is dropped, git is asked only in a folder that is a
   worktree of that repository still. One that is not is left where it lies, said in the log, and its record goes, as for a folder that is gone. Before, git walked
   up from it and detached whatever checkout was around, the main one too, and the need's branch stayed.
+- **A message left open in a channel its room has left holds that room no more.** It is closed at the next start with the others that nothing takes up, in the same
+  one line in the machine room. Before, the room read as in the middle of a turn for good, so the nightly sweep and `yerk room erase` passed it by.

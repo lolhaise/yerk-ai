@@ -78,6 +78,7 @@ def test_a_row_of_a_channel_nothing_takes_up_is_closed_and_said_once_and_its_roo
 
 def test_several_are_one_line_that_says_how_many_and_in_which_rooms_and_no_word_of_them(tmp_path, monkeypatch):
     async def play(y):
+        y.channels[ROOM].add_room(ROOM_CH, y.rooms[ROOM], 36)              # the room watches it, so message 5 has a taker
         await y.untaken()
         assert [y.ledger.inbound_get(x)["state"] for x in ("bell-7", "bell-8", "chime-1", "5")] == ["abandoned"] * 3 + ["received"]
         assert [y.ledger.inbound_get(x)["note"] for x in ("bell-8", "chime-1")] == [NOTE.format("bell:front"), NOTE.format("chime")]
@@ -85,10 +86,36 @@ def test_several_are_one_line_that_says_how_many_and_in_which_rooms_and_no_word_
     assert starts(tmp_path, monkeypatch, there, play) == ([f"{W.NOT_DONE} closed unanswered: 3 messages left open in {ROOM} and {OTHER}, {NOTHING}them up"], [])
 
 
+def test_a_message_left_open_in_a_channel_its_room_has_left_is_closed_with_the_others_and_said_once(tmp_path, monkeypatch):
+    """A room moved to another channel with a message of the old one still open: no recovery reads that channel for it, so the room was busy for good, and the sweep
+    and `yerk room erase` passed it by. One in a channel its room has, or watches, is its recovery's; so are a page's and a watched chat's their own takers'."""
+    here, watched, old = str(ROOM_CH), "4402", "4401"
+    kept = (("1", ROOM, here), ("2", ROOM, watched), ("p-1", ROOM, "page"), ("t-1", "texting", "imessage:alex"))
+    gone = (("3", ROOM, old), ("4", OTHER, here), ("bell-7", ROOM, "bell"))              # 4: its channel is another room's by now
+
+    async def older(y):
+        assert {y.ledger.inbound_get(mid)["state"] for mid, *_ in gone} == {"received"}, "each room's recovery has run by now, and took none of them up"
+        dc = y.channels[ROOM]
+        dc.add_room(ROOM_CH, y.rooms[ROOM], int(watched))
+        for mid, *_ in kept:                             # each open as a taker that has not come to it yet finds it
+            y.ledger.inbound_set(mid, state="received", received=y.since - 60)
+        assert busy(y, OTHER) == (True, True)
+        await y.untaken()
+        assert [y.ledger.inbound_get(mid)["state"] for mid, *_ in (*kept, *gone)] == ["received"] * 4 + ["abandoned"] * 3
+        assert [y.ledger.inbound_get(mid)["note"] for mid, *_ in gone] == [NOTE.format(c) for c in (old, here, "bell")] and busy(y, OTHER) == (False, False)
+
+    async def later(y):
+        y.channels[ROOM].add_room(ROOM_CH, y.rooms[ROOM], int(watched))
+        await y.untaken()
+        assert busy(y, OTHER) == (False, False)
+    line = f"{W.NOT_DONE} closed unanswered: 3 messages left open in {ROOM} and {OTHER}, {NOTHING}them up"
+    assert starts(tmp_path, monkeypatch, left(*kept, *gone), older, later)[0] == [line]
+
+
 @pytest.mark.parametrize("kind", [k for k, by in TAKERS.items() if by])
 def test_a_row_of_each_channel_that_has_a_taker_is_left_to_it_as_it_was(tmp_path, monkeypatch, kind):
     async def play(y):
-        await left((f"{kind}-1", ROOM, {"discord": "36", "imessage": "imessage:alex"}.get(kind, kind)))(y)
+        await left((f"{kind}-1", ROOM, {"discord": str(ROOM_CH), "imessage": "imessage:alex"}.get(kind, kind)))(y)
         y.ledger.inbound_set(f"{kind}-1", received=y.since - 60)       # from before this start, whose own takers have looked: this step alone is asked
         before = y.ledger.inbound_get(f"{kind}-1")
         await y.untaken()

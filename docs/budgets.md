@@ -1847,7 +1847,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, quiet-ends-2026-12-29: git is asked only in a folder that is a worktree still, and the record of one that is not goes: pipeline.py 22. 64,400.
 
-- `lines = 64400`
+2026-12-29, quiet-ends-2026-12-29: an open row of a channel its room has left is closed at a start and said with the others: daemon.py 1, ledger.py 1. 64,402.
+
+- `lines = 64402`
 
 ## Uncapped
 

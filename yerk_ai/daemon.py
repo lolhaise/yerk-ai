@@ -3442,7 +3442,8 @@ class Yerkd:
         """At a start: the open rows nothing in this release takes up (Ledger.inbound_untaken) closed, so that none holds its room busy for good
         (retention.in_flight, `yerk room erase`), and said once, in the log and the machine room: how many and where, never a word of them. The line
         goes first, under a key of those rows, so one that cannot go out leaves them open for the next start, which says it as the same post."""
-        if not (rows := self.ledger.inbound_untaken(self.since)):
+        living = {(r.name, str(c)) for ch in self.channels.values() for c, r in getattr(ch, "rooms", {}).items()}       # as on_ready recovers them
+        if not (rows := self.ledger.inbound_untaken(self.since, living)):
             return
         ids, rooms = [str(r["message_id"]) for r in rows], list(dict.fromkeys(str(r["room"]) for r in rows))
         line = words.UNTAKEN.format(n=len(rows), s="s" * (len(rows) > 1), rooms=words.few(rooms, 8), them="them" if len(rows) > 1 else "it")
