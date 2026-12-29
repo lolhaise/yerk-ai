@@ -25,7 +25,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from . import nolink, rehearse, status, words, workers
+from . import nolink, rehearse, scope, status, words, workers
 from .accounts import load_accounts
 from .config import kept_json, load_toml, write_private
 from .engine import project_dir
@@ -67,7 +67,8 @@ def keep(conf: dict[str, Any]) -> dict[str, float]:
 
 def held(proc: Path = PROC) -> set[tuple[int, int]]:
     """(device, inode) of every file a process holds open and every folder one runs in; no /proc, no guess. Nor from behind a
-    unit's wall (scope.py), which keeps them from this process: there a link this user owns is refused, and this raises WALLED."""
+    unit's wall (scope.py), which keeps them from this process: there a link this user owns is refused and a signal to its process
+    too, and this raises WALLED."""
     if not (proc / "self" / "fd").is_dir():
         raise OSError(2, "no /proc here to say which files are open")
     found, me, walled = set[tuple[int, int]](), (os.geteuid(), os.getegid()), False
@@ -78,9 +79,9 @@ def held(proc: Path = PROC) -> set[tuple[int, int]]:
         for p in links:
             try:
                 found.add(((st := p.stat()).st_dev, st.st_ino))
-            except PermissionError:    # another user's process, or one that shows no one its files (its links are root's): as ever
-                with contextlib.suppress(OSError):
-                    walled = walled or ((st := p.lstat()).st_uid, st.st_gid) == me
+            except PermissionError:    # as ever: another user's process, one that shows no one its files (its links are root's), or one
+                with contextlib.suppress(OSError):    # with a right this one has not (the user's own systemd), which a signal reaches
+                    walled = walled or ((st := p.lstat()).st_uid, st.st_gid) == me and scope.refuses(int(d.name))
             except OSError:
                 pass
     if walled:

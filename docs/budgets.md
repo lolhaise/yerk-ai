@@ -1793,9 +1793,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, small-mends-2026-12-29: raised by 41, to the package as this branch leaves it, not folded to fit: a setting's restart held as a deploy's is and its asker told until when (setup.py 35, deploy.py 28), a memory question asked again while the check's time lasts (memory.py 15), a replay that says how far it came (replay.py 19), their lines (words.py 14); 70 of the 111 fitted.
 
-2026-12-28, need-2026-12-28-225 (main 40b82122, at 63,513): 63,513 to 63,774, what the package is with it and no more. A worker, a job's script and a room's shell signal only what they started, and each place that meets that wall is told of it, not folded to fit: scope.py 155 (the wall, whose process runs under a number, `yerk stop`), daemon.py 25 and hooks.py 25 (a room's refused kill told with that very call), cli.py 16, words.py 15, retention.py 13 and doctor.py 8 (neither takes a refusal for a file nobody holds), workers.py 6, engine.py 3, jobrun.py 3, jobs.py 2, memory.py 1; deploy.py, curate.py and status.py 11 fewer. 261 lines, 191 of them past the ceiling.
+2026-12-28, need-2026-12-28-225 (main 40b82122, at 63,513): 63,513 to 63,784, what the package is with it and no more. A worker, a job's script and a room's shell signal only what they started, and each place that meets that wall is told of it, not folded to fit: scope.py 164 (the wall, whose process runs under a number, `yerk stop`), daemon.py 25 and hooks.py 25 (a room's refused kill told with that very call), cli.py 16, words.py 15, retention.py 14 and doctor.py 8 (neither takes a refusal for a file nobody holds), workers.py 6, engine.py 3, jobrun.py 3, jobs.py 2, memory.py 1; deploy.py, curate.py and status.py 11 fewer. 271 lines, every one past the ceiling.
 
-- `lines = 63774`
+- `lines = 63784`
 
 ## Uncapped
 

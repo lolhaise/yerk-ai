@@ -132,6 +132,26 @@ def test_a_refusal_on_a_working_folders_link_alone_or_an_open_files_alone_is_nev
     assert p.stdout == f"refused: {retention.WALLED}\n", p.stderr
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every folder")
+def test_a_process_with_a_right_this_one_has_not_is_no_wall_where_a_signal_reaches_it(tmp_path, bystander):
+    """The user's own systemd has a right none of their other processes has, so the kernel keeps its folder from them all and its links are still
+    theirs. Outside every wall, where the nightly sweep and doctor run beside it, held passes it by as before; from behind one it says so."""
+    (shut := tmp_path / "shut").mkdir()
+    (at := tmp_path / "proc" / str(bystander.pid) / "cwd").parent.mkdir(parents=True)
+    at.symlink_to(shut / "in")
+    (tmp_path / "proc" / "self").symlink_to("/proc/self")
+    shut.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            os.stat(at)
+        assert os.lstat(at).st_uid == os.geteuid() and retention.held(tmp_path / "proc") == set()
+        if WALLED():
+            p = subprocess.run(scope.behind([PY, "-c", SEES, str(tmp_path / "proc"), os.devnull]), capture_output=True, text=True, timeout=60, cwd=REPO)
+            assert p.stdout == f"refused: {retention.WALLED}\n", p.stderr
+    finally:
+        shut.chmod(0o700)
+
+
 def test_the_tests_ask_who_holds_a_file_of_a_process_list_with_this_run_alone_in_it(tmp_path):
     """What makes the sweep's and the doctor's tests as green behind a unit's wall as outside it (conftest, a_process_list_of_its_own): the
     machine's own list names the file another process holds, or refuses to say, and theirs names what this run holds and no more."""

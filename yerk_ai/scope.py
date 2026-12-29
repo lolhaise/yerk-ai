@@ -93,6 +93,15 @@ def runs(pid: int) -> bool:
     return pid > 0
 
 
+def refuses(pid: int) -> bool:
+    """Whether this process's own wall keeps it from `pid`, one of this user's: between those nothing else refuses signal 0."""
+    try:
+        os.kill(pid, 0)
+    except OSError as e:
+        return isinstance(e, PermissionError)
+    return False
+
+
 def group(pid: int | str = "self") -> str:
     """The group (cgroup v2) process `pid` is in, this process's own by default; "" where it cannot be read."""
     try:
