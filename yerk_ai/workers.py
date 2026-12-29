@@ -2379,7 +2379,7 @@ class Workers:
             return {**out, "waiting": words.WAITING_PC if held else words.WAITING_ACCOUNT, "line": self.place(row), "card": row["card"]}
         await self._show(row)
         if (why := await self._launch(row)):
-            return {"ok": False, "id": wid, **({"held": why} if row.get("unlaunched") else {"error": f"the unit did not start: {why}"})}
+            return {"ok": False, "id": wid, **({"held": why} if row.get("unlaunched") else {"error": words.WORKER_NO_UNIT.format(why=why)})}
         self._spawn(self.sweep_early())
         return {**out, "card": row["card"]}
 

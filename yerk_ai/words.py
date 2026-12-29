@@ -683,6 +683,7 @@ JOB_ROOM_BUSY_LINE = ("job {name} did not run: room {room} has people and its wo
 JOB_WALLED_REFUSED_LINE = "job {name} did not run: the worker of room {room}, a room with people, could not start: {why}"
 # an agent job with a line on its account's week (week_under, Jobs.under_line): a run starts only while the week reads under it
 JOB_WEEK_PAST, JOB_WEEK_NONE = "held: its account's week reads past the job's line", "held: its account's week has no reading"
+WORKER_NO_UNIT = "the unit did not start: {why}"
 JOB_END_LATE = "(late: job {name} ran at {at}, and its end was not handed over then)"       # over a good run's words, at the next start (Jobs.unsaid)
 JOB_END_OLD = "not told: found more than a day after its end"
 JOB_FILE_UNREAD = "held: the jobs file does not parse, so its line is not known"     # a run with no line of its own (Jobs.launch_line)

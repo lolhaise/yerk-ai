@@ -1823,7 +1823,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, broken-files-2026-12-29: a run that ended and was never handed over is told at the next start: jobs.py 26, ledger.py 2, words.py 2. 64,141.
 
-- `lines = 64141`
+2026-12-29, broken-files-2026-12-29: an agent job whose worker waited in line and did not start asks its room by the road of one refused at once: jobs.py 12, words.py 1. 64,154.
+
+- `lines = 64154`
 
 ## Uncapped
 

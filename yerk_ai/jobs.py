@@ -1669,13 +1669,22 @@ class Jobs:
             return {"ok": True, "run": run_id, "held": True}
         if not out.get("ok"):
             why = str(out.get("error", "") or out.get("line", ""))   # a people start's refusal of an add-on is a line (picked)
-            self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start", delivery="alert", note=why)
-            await self.alert(job, words.JOB_WALLED_REFUSED_LINE.format(name=name, room=room, why=why) if walled else
-                             words.job_line(name, "did not start"), run_id, owners=walled)
-            self.ask(self.broke(run_id))
+            await self.refusal(job, run, why)
             return {**out, "error": why} if walled else out   # the runner's row reads why
         self.ledger.job_run_set(run_id, worker=out["id"])
+        if out.get("waiting") and job.when == "at" and run["folder"]:
+            keep(Path(str(run["folder"])), job)                   # the runner takes it out of the jobs file now, and its worker may not start yet
         return {"ok": True, "worker": out["id"], "run": run_id}
+
+    async def refusal(self, job: Job | None, run: dict[str, Any], why: str) -> None:
+        """An agent job's run whose worker was refused, at once (_fire) or behind its wait in line (worker_done): its row, the machine room's line, and its
+        room asked to see to it (broke)."""
+        name, room, run_id = str(run["job"]), str(run["room"]), int(run["id"])
+        walled = not (room in self.room_confs and str(self.room_confs[room].get("privacy", "owner")) == "owner")     # Yerkd.owner's rule
+        self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start", delivery="alert", note=why)
+        await self.alert(job, words.JOB_WALLED_REFUSED_LINE.format(name=name, room=room, why=why) if walled else
+                         words.job_line(name, "did not start"), run_id, owners=walled)
+        self.ask(self.broke(run_id))
 
     async def under_line(self, job: Job, run_id: int, room: str, model: str, people: bool) -> str | None:
         """The account a run of a job with a line (week_under) starts on: the job's own, else the first in the start's own order
@@ -2164,6 +2173,9 @@ class Jobs:
         run = self.ledger.job_run_for_worker(str(row["id"]))
         run_id = int(run["id"]) if run else 0
         job = self.job_of(run) if run else None
+        if run is not None and end["exit"] == "did not start" and run_id not in self.firing:     # it waited in line first: one refused at once is
+            await self.refusal(job, run, words.WORKER_NO_UNIT.format(why=end.get("detail")))          # _fire's to answer
+            return True
         text = last_message(Path(row["staging"])) or str(end.get("result") or "")
         self.ledger.job_run_set(run_id, ended=float(end["finished"]), exit=str(end["exit"]), chars=len(text))
         note = oom_note(end)                             # a process of its lost to memory, said as its card says it

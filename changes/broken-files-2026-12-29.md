@@ -18,3 +18,6 @@
   before it said so. One that failed is said now as it would have been then, in the machine room and to the job's room; one that ended well has its output
   posted late; one with nothing to say is closed. A runner that is still at it is left to say so itself, and a run that ended more than a day before is
   closed with no word. Before, no start ever found such a run.
+- **An agent job whose worker waited in line and then did not start tells its room**, as one that is refused at once does: the room gets the turn a failed
+  run gives, once a streak, and what a one-shot was set to do is kept in its run's folder, to be run again. Before, the one word of it was a line in the
+  machine room, and a one-shot was gone.

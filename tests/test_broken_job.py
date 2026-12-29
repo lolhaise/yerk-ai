@@ -326,10 +326,9 @@ def test_a_run_a_person_stopped_asks_nothing_nor_does_an_end_that_comes_as_they_
     h.j.stopping.clear()
     rid = started(h.ledger, "think", 60, "agent")
     h.ledger.job_run_set(rid, worker="w1")
-    for how in ("stopped", "did not start"):
-        asyncio.run(h.j.worker_done({"id": "w1", "job": "think", "staging": "/nonexistent", "room": "r", "cap": 15.0, "started": time.time()},
-                                    {"exit": how, "finished": time.time(), "detail": "", "result": ""}))
-    assert h.here.turns == [] and len(h.ops.notified) == 4
+    asyncio.run(h.j.worker_done({"id": "w1", "job": "think", "staging": "/nonexistent", "room": "r", "cap": 15.0, "started": time.time()},
+                                {"exit": "stopped", "finished": time.time(), "detail": "", "result": ""}))
+    assert h.here.turns == [] and len(h.ops.notified) == 3       # one that did not start asks, as one refused at once (below)
 
 
 # a run that was cut
@@ -1003,6 +1002,85 @@ def test_a_refused_agent_job_with_repair_false_is_the_machine_rooms_line_alone(h
     h = think(house, REFUSALS["no account"][0] + "repair = false\n", ONCE)
     run = h.run("think")
     assert h.here.turns == [] and h.row(run["id"]) is None and h.ops.notified == [("ops", TOLD_LINE)]
+
+
+# an agent job whose worker waited in line, and then did not start
+def in_line(h, monkeypatch, run=True):
+    """The job's worker taken and in line, since the PC is held; and what lets the line go on, once."""
+    held = [True]
+
+    async def on():
+        return held[0]
+    monkeypatch.setattr(h.w, "held", on)
+    row = h.run("think") if run else None
+
+    def go():
+        held[0] = False
+        asyncio.run(h.w.next_in_line())
+        return h.ledger.job_run_get(row["id"]) if row else None
+    return row, go
+
+
+@pytest.mark.parametrize("when", [HOURLY, ONCE], ids=["repeating", "one-shot"])
+@pytest.mark.parametrize("why", ["systemd said no", W.SCRATCH_GONE])
+def test_an_agent_job_whose_worker_waited_in_line_and_did_not_start_asks_its_room_as_one_refused_at_once(house, monkeypatch, why, when):
+    """Its run ended by another road than one refused at once, and read as one that nobody is asked about: one line in the machine room, and a one-shot was
+    spent. Its room is asked now by the same road, at the first of a streak, and a one-shot is kept to be run again."""
+    h = think(house, when=when)
+    run, go = in_line(h, monkeypatch)
+    assert (run["ended"], run["worker"] is None) == (None, False) and h.here.turns == h.ops.notified == [] and ("think" in h.j.jobs()) == (when == HOURLY)
+    monkeypatch.setattr(h.w.launcher, "start", lambda *a, **k: (_ for _ in ()).throw(OSError(why)))
+    run = go()
+    said, folder = f"the unit did not start: {why}", h.ledger.worker_get(run["worker"])["staging"]
+    booked = "(agent, calendar `*:00` UTC)" if when == HOURLY else (
+        f"(agent, one-shot Mon 2099-03-09 09:00:00 UTC, which nothing runs again; all of it is in {run['folder']}/{jobs.BOOKED})")
+    assert [t.text for t in h.here.turns] == [told(run, said, f"As booked {booked}: {BRIEF}", folder=folder)] and h.ops.notified == [("ops", TOLD_LINE)]
+    assert (run["exit"], run["result"], run["delivery"], run["note"]) == ("not run", "did not start", "alert", said) and run["ended"]
+    if when == ONCE:
+        kept = jobs.Job(**{**(d := json.loads((Path(run["folder"]) / jobs.KEPT).read_text())), "addons": tuple(d["addons"])})
+        assert (kept.kind, kept.payload, kept.when, kept.room) == ("agent", BRIEF, "at", "r")
+    h.end()
+    again = [h.run("think") for _ in range(2)] if when == HOURLY else []               # refused at once, for the same reason: the streak's
+    assert [h.row(r["id"]) for r in again] == [None] * len(again) and len(h.here.turns) == 1
+    h.restart()
+    assert len(h.here.turns) == 1 and h.ledger.job_run_get(run["id"]) == run
+
+
+def test_one_in_line_across_a_restart_that_then_does_not_start_asks_once_too(house, monkeypatch):
+    h = think(house, when=ONCE)
+    run, go = in_line(h, monkeypatch)
+    h.w.live.clear()
+    asyncio.run(h.w.reattach())
+    h.restart()
+    h.w.hooks[:] = [h.j.worker_done]
+    no_unit(h, monkeypatch)
+    run = go()
+    assert h.asked() == [[run["id"]]] and run["note"] == "the unit did not start: systemd said no" and (Path(run["folder"]) / jobs.KEPT).is_file()
+
+
+def test_one_that_waited_and_then_started_and_a_worker_of_no_job_are_as_they_were(house, monkeypatch):
+    h, units = think(house, when=ONCE), []
+    run, go = in_line(h, monkeypatch)
+    monkeypatch.setattr(h.w.launcher, "start", lambda unit, *a, **k: units.append(unit))
+    run = go()
+    assert units == [h.ledger.worker_get(run["worker"])["unit"]] and (run["ended"], run["delivery"]) == (None, None) and h.here.turns == h.ops.notified == []
+    _, go = in_line(h, monkeypatch, run=False)
+    out = asyncio.run(h.w.start("r", "count them"))
+    no_unit(h, monkeypatch)
+    go()
+    row = h.ledger.worker_get(out["id"])
+    assert out["waiting"] and (row["exit"], row["relay"]) == ("did not start", "skipped") and h.here.turns == h.ops.notified == []
+
+
+def test_a_room_with_people_whose_worker_waited_and_did_not_start_is_told_no_word_of_it(house, monkeypatch):
+    h = think(house, when=ONCE)
+    run, go = in_line(h, monkeypatch)
+    h.here.conf.update(FAMILY)
+    h.j.room_confs["r"].update(FAMILY)
+    no_unit(h, monkeypatch)
+    run = go()
+    assert h.ops.notified == [("ops", W.JOB_WALLED_REFUSED_LINE.format(name="think", room="r", why="the unit did not start: systemd said no"))]
+    assert h.here.turns == h.rec.notified == h.rec.sent == [] and h.row(run["id"])["state"] == "abandoned"
 
 
 # a restart
