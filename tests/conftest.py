@@ -14,8 +14,10 @@ yerkd was handed no memory group: none is made for a room in the box's own cgrou
 ends before the turns and the copies its rooms still run (rooms_over): what one says goes into no other test's output. No test leaves
 a process of its rooms' engines behind (engines_over). Every test's sweep and doctor ask who holds a file open of a process list with
 this run alone in it (a_process_list_of_its_own), so the suite is as green behind a unit's signal wall as outside it."""
+import ast
 import atexit
 import contextlib
+import functools
 import gc
 import os
 import shutil
@@ -29,8 +31,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from yerk_ai import abilities, cgroups, doctor, engine, handoff, jobs, retention, science, scope, usage, workers
+from yerk_ai import abilities, cgroups, deploy, doctor, engine, handoff, jobs, ledger, memindex, memory, retention, science, scope, usage, workers
 from yerk_ai.channels import page
+from yerk_ai.config import REPO
 
 
 # a worker's hidden home ([workers] home, 2026-11-24): the default state folder is there only as the empty read-only folder
@@ -148,6 +151,86 @@ def end_compaction(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_COMPACT_SLOW", str(f))
     yield f.touch
     f.touch()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def ledgers_ready_made(tmp_path_factory):
+    """A test's new ledger is a copy of one that Ledger made first, once for each shape a test gives it (SCHEMA, ADDED, INDEXES, MIGRATIONS), and is then
+    opened by the same code as any ledger that is there. Making one is fifty columns added one by one and two waits for the disk: 4,600 tests
+    of a whole run made theirs, an eighth of all their time. `migrated` says what the making ran, as it does of a ledger made on the spot, and
+    its log is one begun already, as such a ledger's is: the first row of a log that is new waits for the disk once more."""
+    top, real, made = tmp_path_factory.mktemp("ledgers"), ledger.Ledger.__init__, {}
+
+    def blank():
+        if (shape := repr((ledger.SCHEMA, ledger.ADDED, ledger.INDEXES, ledger.MIGRATIONS))) not in made:
+            real(first := ledger.Ledger.__new__(ledger.Ledger), at := top / f"{len(made)}.sqlite")
+            first.checkpoint()
+            first.db.execute(f"PRAGMA user_version = {first.version()}")
+            made[shape] = at.read_bytes(), Path(f"{at}-wal").read_bytes(), first.migrated
+            first.close()
+        return made[shape]
+
+    def init(self, path):
+        if os.path.lexists(path):
+            return real(self, path)
+        body, log, ran = blank()
+        new = f"{path}.{os.getpid()}-{threading.get_ident()}"
+        with contextlib.suppress(OSError):               # a folder that is not there or takes no file: Ledger's own words for it, below
+            for at, what in ((f"{path}-wal", log), (new, body)):
+                with open(os.open(at, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), "wb") as f:   # the mode SQLite makes one with
+                    f.write(what)
+            try:
+                os.link(new, path)                       # there whole or not at all, for a thread that opens the same one now
+            finally:
+                os.unlink(new)
+        real(self, path)
+        self.migrated = self.migrated or list(ran)
+    blank()                                              # the code's own shape, before a test has put anything in its place
+    ledger.Ledger.__init__ = init
+    yield real
+    ledger.Ledger.__init__ = real
+
+
+@pytest.fixture(autouse=True)
+def inboxes_let_go():
+    """The upload inboxes a test's installs put on record (memory.INBOXES) go with it. Whose a memory file is, is asked of each one there, and
+    by the end of a run thousands stood there: one page's class took 50 ms."""
+    table, before = memory.INBOXES, dict(memory.INBOXES)
+    yield
+    table.clear()
+    table.update(before)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def this_commit():
+    """The commit this checkout is on, which every daemon asks git for as it starts, is asked once: no test moves it."""
+    real, commit = deploy.head, deploy.head(REPO)
+    deploy.head = lambda tree: commit if tree == REPO else real(tree)
+    yield
+    deploy.head = real
+
+
+@pytest.fixture(scope="session", autouse=True)
+def code_read_once():
+    """What yerk-index runs on (memindex.runs_on) is told from the syntax of eleven modules of the package, near a second of work each time: the
+    same text is parsed, walked and written out once a process. A module whose text a test changed is read as the new text it is."""
+    real, once = (memindex.ast, memindex.uses), functools.lru_cache(maxsize=8192)
+    memindex.ast = SimpleNamespace(**{**vars(ast), "parse": functools.lru_cache(maxsize=32)(ast.parse), "dump": once(ast.dump)})
+    memindex.uses = once(memindex.uses)
+    yield
+    memindex.ast, memindex.uses = real
+
+
+def pytest_configure():
+    """No collector until the tests are collected: what that makes is kept, and it was walked again and again, an eighth of the time it took."""
+    gc.disable()
+
+
+def pytest_collection_finish():
+    """What the imports and the collection made stays to the end of the run: the collector no longer walks it, which was most of what a pass took."""
+    gc.enable()
+    gc.collect()
+    gc.freeze()
 
 
 @pytest.fixture(autouse=True)

@@ -29,24 +29,35 @@ def repo_files(root: Path = ROOT):
             yield p
 
 
-def denylist() -> list[re.Pattern[str]]:
+def denylist() -> list[tuple[re.Pattern[str], str]]:
     """Decision 22: the owner's own names, people, rooms, companies and handles, one a line (`#` a comment), from a file in
     the private layer that is never committed (secrets/denylist.txt), named by YERK_DENYLIST_FILE, which only the owner's
-    CI sets. Unset, as in a stranger's clone, it is empty and the generic shapes above are the whole test."""
+    CI sets. Unset, as in a stranger's clone, it is empty and the generic shapes above are the whole test. Each with its
+    longest word of plain letters as `small` writes it, which every line the entry is on holds; "", in every line, where it has none."""
     f = os.environ.get("YERK_DENYLIST_FILE")
     words = [w.strip() for w in Path(f).expanduser().read_text().splitlines()] if f else []
-    return [re.compile(rf"(?<![\w]){re.escape(w).replace(chr(92) + ' ', chr(92) + 's+')}(?![\w])", re.I)
-            for w in words if w and not w.startswith("#")]
+    return [(re.compile(rf"(?<![\w]){re.escape(w).replace(chr(92) + ' ', chr(92) + 's+')}(?![\w])", re.I),
+             max((x.lower() for x in w.split() if x.isascii()), key=len, default="")) for w in words if w and not w.startswith("#")]
 
 
-def scan(path: Path, rel: str, deny: tuple[re.Pattern[str], ...] | list[re.Pattern[str]] = ()) -> list[str]:
+def small(text: str) -> str:
+    """`text` in small letters, one for one, with the letters re.I counts as equal to a plain i, s or k made that one (the Kelvin
+    sign's small letter is k already)."""
+    return text.replace("\u0130", "i").replace("\u0131", "i").replace("\u017f", "s").lower()
+
+
+def scan(path: Path, rel: str, deny: tuple[tuple[re.Pattern[str], str], ...] | list[tuple[re.Pattern[str], str]] = ()) -> list[str]:
+    """Every hit in the file. An entry is searched for only on the lines that hold its word: each entry on each line was 11 million
+    searches, half a minute of every whole run."""
     text = path.read_text(errors="ignore")
     hits = [f"{rel}: {name}: {m.group()[:40]}" for name, rx in PATTERNS.items() for m in rx.finditer(text)]
     if not rel.startswith(HOME_OK):
         hits += [f"{rel}: home path: {m.group()}" for m in HOME.finditer(text)]
-    lines = text.splitlines()          # a denied word is named by its entry's number, never spelled out in a CI log
-    return hits + [f"{rel}:{n}: denylist entry {i}" for i, rx in enumerate(deny, 1) for n, x in enumerate(lines, 1)
-                   if rx.search(x) and not COPYRIGHT.match(x)]
+    low = small(text)                  # a denied word is named by its entry's number, never spelled out in a CI log
+    held = [(i, rx, word) for i, (rx, word) in enumerate(deny, 1) if word in low]
+    lines = list(zip(text.splitlines(), low.splitlines(), strict=True)) if held else []
+    return hits + [f"{rel}:{n}: denylist entry {i}" for i, rx, word in held for n, (x, lx) in enumerate(lines, 1)
+                   if word in lx and rx.search(x) and not COPYRIGHT.match(x)]
 
 
 def test_repository_is_clean():
@@ -69,6 +80,22 @@ def test_the_denylist_fails_a_planted_name_and_is_empty_without_its_file(tmp_pat
     assert scan(bad, "docs/leak.md", denylist()) == ["docs/leak.md:1: denylist entry 1", "docs/leak.md:1: denylist entry 2"]
     bad.write_text("# Copyright (c) 2026 Examplia Quux. MIT License.\nwritten by Examplia Quux\n")
     assert scan(bad, "docs/leak.md", denylist()) == ["docs/leak.md:2: denylist entry 1"]
+
+
+def test_an_entry_is_found_on_every_line_a_search_of_each_line_finds_it_on_and_on_no_other(tmp_path, monkeypatch):
+    """The scan searches only the lines that hold an entry's word (small): what it finds is what each entry's search on each line finds."""
+    (words := tmp_path / "denylist.txt").write_text("quuxcorp\nExamplia Quux\nKisik\no'quux & co. (north)\nzo\u00e9\n")
+    monkeypatch.setenv("YERK_DENYLIST_FILE", str(words))
+    lines = {"nothing here": "", "quuxcorp at the start": "1", "at the end quuxcorp": "1", "QUUXCORP, QuuxCorp": "1",
+             "quuxcorporate, aquuxcorp, quuxcorp_x, 1quuxcorp": "", "met examplia \t quux": "2", "examplia\u00a0QUUX, o'Quux & Co. (North)": "24",
+             "examplia": "", "quux": "", "exampliaquux, examplia-quux": "", "# Copyright (c) 2026 Examplia Quux and quuxcorp": "",
+             "(c) 2026 Examplia Quux and quuxcorp": "12", "\u212aisik": "3", "K\u0130SIK": "3", "k\u0131s\u0131k": "3", "ki\u017fi\u212a": "3",
+             "k\u0131\u017f\u0131ks": "", "ZO\u00c9, zo\u00e9s": "5", "zoe": "", "the \u0130 before quuxcorp, \u017f": "1"}
+    (page := tmp_path / "leak.md").write_text("\n".join(lines) + "\x0cquuxcorp\x0c\u0130Kisik, KISIK")
+    want = [f"docs/leak.md:{n}: denylist entry {i}" for i in range(1, 6) for n, who in enumerate([*lines.values(), "1", "3"], 1) if str(i) in who]
+    each = [f"docs/leak.md:{n}: denylist entry {i}" for i, (rx, _) in enumerate(denylist(), 1)
+            for n, x in enumerate(page.read_text().splitlines(), 1) if rx.search(x) and not COPYRIGHT.match(x)]
+    assert scan(page, "docs/leak.md", denylist()) == each == want
 
 
 def test_the_docs_and_the_readme_are_scanned_and_the_written_pages_carry_nothing_of_the_owners(tmp_path):

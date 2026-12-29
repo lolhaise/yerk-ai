@@ -3,7 +3,7 @@ the real tool calls of the last days, and lists every call they answer different
 once; the bare daemon a version is asked on answers as the whole one does; what a replay could not see is said by name and never
 called the same; a changed rule, or a changed setting, lists exactly the calls it decides; the mark, the known answers, and a deploy
 that goes on whatever its replay ends in. Each version is a copy of this checkout's package asked in a process of its own, as in
-use; the wall is a stand-in. Rooms, people, ids, files and calls are made up."""
+use, forked here from one that has the libraries loaded (ASKERS); the wall is a stand-in. Rooms, people, ids, files and calls are made up."""
 from __future__ import annotations
 
 import compileall
@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import json
 import os
+import py_compile
 import re
 import shutil
 import stat
@@ -24,6 +25,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 import test_deploy as td
+from forks import Forks
 from test_gates_per_room import SAMPLE, daemon, rooms_text
 
 from yerk_ai import cli, deploy, gates, replay, words, workers
@@ -54,6 +56,8 @@ def version(base: Path, at: Path, *edits: tuple[str, str, str]) -> Path:
         text = (at / "yerk_ai" / f).read_text()
         assert text.count(was) == 1, (f, was, text.count(was))
         (at / "yerk_ai" / f).write_text(text.replace(was, now))
+    for f in {f for f, _, _ in edits}:                    # compiled here once, as the rest is, not again by each asker; held to the text itself
+        compileall.compile_file(at / "yerk_ai" / f, quiet=1, invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
     return at
 
 
@@ -104,13 +108,16 @@ class Install:
         return replay.run(self.private, self.state, old, new, **{"go": plain, **k})
 
 
+ASKERS = Forks("discord", "mcp.server.fastmcp")       # the libraries an asker loads from outside the package: three quarters of its start
+
+
 def plain(argv, **k):
     """The wall's stand-in: the asker as a plain child, what one version answered on one record and settings kept for the next run."""
     at = argv[argv.index("--settings") + 1]
     said = hashlib.sha256(b"".join(Path(p).read_bytes() for p in (argv[argv.index("--record") + 1], f"{at}/rooms.toml", f"{at}/yerkd.toml"))).hexdigest()
     asked = (argv[argv.index("--tree") + 1], argv[2], said)
     if asked not in KEPT:
-        KEPT[asked] = deploy.plain(argv, **k)
+        KEPT[asked] = ASKERS.run(argv, k["cwd"])
     return KEPT[asked]
 
 
@@ -139,7 +146,7 @@ def asker(i: Install, tree: Path, record: Path, settings: Path | None = None) ->
 
 def answers(i: Install, tree: Path, record: Path, settings: Path | None = None) -> replay.Asked:
     """What `tree` answers on `record`, the asker run as `run` runs it."""
-    p = subprocess.run(asker(i, tree, record, settings), capture_output=True, text=True, cwd=record.parent)
+    p = ASKERS.run(asker(i, tree, record, settings), record.parent)
     assert p.returncode == 0, p.stderr
     return replay.answered(p.stdout)
 
@@ -861,7 +868,7 @@ def wall(hid: Path, handed: list | None = None):
             handed.append((tree.name, there, {str(p.relative_to(k["cwd"])): (stat.S_IMODE(p.stat().st_mode), p.read_text()) for p in Path(k["cwd"]).rglob("*.json*")}))
         got = WALLED.setdefault((str(tree), str(hid), record.read_text(), json.dumps(there), *((settings / f).read_text() for f in replay.SETTINGS)), mine := Future())
         if got is mine:
-            mine.set_result(deploy.plain([argv[0], "-B", "-c", HIDING, str(hid), *argv[2:]], **k))
+            mine.set_result(ASKERS.run([argv[0], "-B", "-c", HIDING, str(hid), *argv[2:]], k["cwd"]))
         return got.result()
     return go
 

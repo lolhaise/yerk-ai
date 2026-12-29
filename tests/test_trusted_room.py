@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import words, workers
+from yerk_ai import walls, words, workers
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 
@@ -232,3 +232,12 @@ def test_the_lines_a_people_room_can_hit_say_what_it_can_do_and_name_no_person()
                  words.WORKER_HERE_MODEL, words.WORKER_HERE_BRIEF, words.WORKER_HERE_ONE, words.WORKER_HERE_ADDON):
         assert "this room" in line, line
         assert not re.search(r"\b(owner|owner's|admin|main|ask|turn (?:it|that) on|switch)\b", line, re.I), line
+
+
+def test_a_wall_goes_by_where_a_link_leads_and_names_none_that_leads_to_the_rooms_own(tmp_path):
+    """walls.around resolves a link and nothing else: denied under its own name it would leave the place it leads to open."""
+    for d in ("elsewhere", "top/own/in", "top/plain"):
+        (tmp_path / d).mkdir(parents=True)
+    for name, to in (("away", "elsewhere"), ("back", "top"), ("mine", "top/own/in")):
+        (tmp_path / "top" / name).symlink_to(tmp_path / to)
+    assert walls.around(tmp_path / "top", [tmp_path / "top" / "own"]) == [tmp_path / "elsewhere", tmp_path / "top" / "plain"]

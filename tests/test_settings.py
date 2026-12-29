@@ -2,12 +2,14 @@
 itself. Owner rooms only, listed models, levels and accounts, the daemon's override over rooms.toml, applied once
 the running turn ends with the same session resumed; and the relay of a worker that left no report."""
 import asyncio
+import functools
 import json
 import logging
 import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -372,3 +374,20 @@ def test_an_account_switch_lands_between_turns_and_its_line_says_what_the_next_m
     assert room.rp.account.name == "one" and room.rp.session_id != first.session_id
     assert ask(y, account="default")["line"] == "next reply: Fable 5.1, default thinking"   # no change: no second line
     room.rp.close()
+
+
+def test_a_toml_file_is_parsed_once_for_the_same_text_read_anew_when_it_changes_and_each_caller_has_a_table_of_its_own(tmp_path, monkeypatch):
+    """budgets.toml is 450 KB, read at every room's start and for every file sent (config.load_toml): no table a caller changed is ever another's."""
+    parsed, real = [], config._parsed.__wrapped__
+    monkeypatch.setattr(config, "_parsed", functools.lru_cache(maxsize=16)(lambda text: parsed.append(text) or real(text)))
+    (f := tmp_path / "a.toml").write_text('[a]\nrows = [1]\n')
+    (same := tmp_path / "b.toml").write_text(f.read_text())
+    mine = load_toml(f)
+    mine["a"]["rows"].append(2)
+    assert load_toml(f) == load_toml(same) == {"a": {"rows": [1]}} and len(parsed) == 1
+    f.write_text('[a]\nrows = [9]\n')                       # as long as it was, and written within the same tick of the clock
+    assert load_toml(f) == {"a": {"rows": [9]}} and load_toml(same) == {"a": {"rows": [1]}} and len(parsed) == 2
+    f.write_text("[a\n")
+    for _ in range(2):
+        with pytest.raises(tomllib.TOMLDecodeError):
+            load_toml(f)

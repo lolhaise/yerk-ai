@@ -3,6 +3,8 @@ in order, order is by the stored time, the indexes exist, a rename is one idempo
 shrink-1: the one install had run it. This is restart test R4. Every value here is a placeholder."""
 import sqlite3
 
+import pytest
+
 from yerk_ai import ledger as L
 
 
@@ -136,3 +138,22 @@ def test_a_ledger_made_before_the_naming_cards_gains_the_table_when_opened_at_th
     assert (led.version(), led.migrated) == (was, [])
     led.close()
     assert L.Ledger(tmp_path / "l.sqlite").version() == was
+
+
+def test_a_ledger_ready_made_is_the_one_the_code_makes_on_the_spot(tmp_path, ledgers_ready_made, monkeypatch):
+    """Every other test's new ledger is a copy (conftest.ledgers_ready_made): the same tables, rows, version, journal and mode as one made here."""
+    def both(n):
+        L.Ledger(tmp_path / f"copied-{n}")
+        ledgers_ready_made(L.Ledger.__new__(L.Ledger), tmp_path / f"made-{n}")
+        return [tmp_path / f"{how}-{n}" for how in ("copied", "made")]
+
+    def held(path):
+        db = sqlite3.connect(path)
+        return list(db.iterdump()), [db.execute(f"PRAGMA {x}").fetchone() for x in ("user_version", "journal_mode")], path.stat().st_mode
+    was, own = map(held, both("now"))
+    assert was == own and L.Ledger(tmp_path / "new").migrated == [n for n, _, _ in L.MIGRATIONS] and L.Ledger(tmp_path / "new").migrated == []
+    monkeypatch.setattr(L, "ADDED", {t: cols for t, cols in L.ADDED.items() if t != "deploys"})     # a test's own shape, a column short: none is taken out
+    now, own = map(held, both("changed"))                                                          # of a ledger as it opens, so its copy is of its own shape
+    assert now == own != was and "ran TEXT" in str(was) and "ran TEXT" not in str(now)
+    with pytest.raises(sqlite3.OperationalError, match="unable to open"):          # no folder there: the code's own words
+        L.Ledger(tmp_path / "nowhere" / "ledger.sqlite")

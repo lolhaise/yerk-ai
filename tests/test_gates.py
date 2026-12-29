@@ -1034,13 +1034,23 @@ def post(port, payload):
         return json.loads(r.read())
 
 
+def has_a_core() -> bool:
+    """Whether this process is given a processor when it wants one now: 10 ms of work done in under 20 on the wall."""
+    w, t = time.process_time(), time.monotonic()
+    while time.process_time() - w < 0.01:
+        pass
+    return time.monotonic() - t < 0.02
+
+
 def test_hook_overhead_per_turn_is_under_150_ms_at_the_95th_percentile(served):
     """The 95th percentile is of the work done, both ends' threads (the process's own time): beside other runs the clock on the wall
-    counts theirs too. What a hook waits for is no work, and a wait in every turn shows in the middle turn on the wall."""
+    counts theirs too. What a hook waits for is no work, and a wait in every turn shows in the middle turn on the wall. That clock is asked
+    only of a machine that gave the test a processor in at least half of the turns: with a part of one, 43 ms of work took 302 (2026-12-29)."""
     y, room = served
     work = y.state / "rooms" / "example-room" / "work"
-    per_turn, done = [], []
+    per_turn, done, free = [], [], []
     for n in range(20):
+        free.append(has_a_core())
         human_turn(room, f"question {n}")
         room.turn_key = f"turn-{n}"
         room.seen[f"question {n}"] = room.inflight[0]
@@ -1061,7 +1071,8 @@ def test_hook_overhead_per_turn_is_under_150_ms_at_the_95th_percentile(served):
     y.flush_times()
     per = [ms for _, ms in y.ledger.db.execute("SELECT turn, sum(ms) FROM hook_calls WHERE turn != '' GROUP BY turn ORDER BY 2")]
     assert len(per) == 20 and y.ledger.db.execute("SELECT count(*) FROM hook_calls").fetchone()[0] == 160
-    assert p95 < 150 and middle < 150 and per[9] < 150, (p95, middle, per)      # per: the hooks' own time per turn, every event summed
+    assert p95 < 150, (p95, middle, per)                                        # per: the hooks' own time per turn, every event summed
+    assert sum(free) < 10 or middle < 150 and per[9] < 150, (p95, middle, sum(free), per)
 
 
 # the board rule (2026-10-21: the owner rooms' status board went out in a person's room); a synthetic board, no one's words
