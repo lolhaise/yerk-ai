@@ -309,8 +309,8 @@ def unread(file, how="not-toml"):
 
 @pytest.mark.parametrize("file, how", [(f, "not-toml") for f in FILES] + [("yerkd.toml", h) for h in ("cut-off", "twice", "no-text")])
 def test_no_restart_is_begun_on_a_file_yerkd_would_not_start_from_and_whoever_asked_is_told_which_line(install, file, how):
-    """A file that is there and does not parse was read as none: no room to wait for, so the restart came at once, over the run, and yerkd did not start on
-    it. The line names the file and the line of it, and never a word it holds; the same whoever asks, and with a restart that waits already."""
+    """A restart came on a broken rooms.toml or accounts.toml all the same, and yerkd did not start on it; a broken yerkd.toml was read as none, with no room
+    to wait for. The line names the file and the line of it, and never a word it holds; the same whoever asks, and with a restart that waits already."""
     i = install({OWN: True, GUEST: True}, wait_rooms=[GUEST])
     whole = (i.priv / file).read_text() if (i.priv / file).is_file() else None
     breaks(i, file, how)
