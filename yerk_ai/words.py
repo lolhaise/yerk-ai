@@ -1953,6 +1953,9 @@ SETUP_NOT_RUNNING = "no yerkd running: nothing to restart; its next start reads 
 SETUP_BY_HAND = "restart yerkd: the owner rooms have {name} {to} from their next session"
 SETUP_NO_RESTART = "{name}: nothing to restart; a key is read at its next call, a job runs as synced"
 SETUP_NOT_STARTED = "the restart did not start ({why}): restart yerkd by hand"
+# a settings file that is there and does not read (setup.read), and the restart that is not begun on one yerkd would not start from
+FILE_UNREAD, FILE_SHUT = "{file} does not read at line {line}", "{file} cannot be read ({why})"
+SETUP_NO_START = "no restart: {why}, and yerkd would not start on it; mend the file, then restart yerkd"
 SETUP_RESTARTED = "restarted {unit}: yerkd answers its status"
 SETUP_WAITED, SETUP_CUT = "; it waited {took} first", "; it waited {took} first and cut a run still going, picked up again where it was"
 # what became of the channel the new_room tool made, when what it wrote is put back (setup.put_back, setup.channel_line)

@@ -412,6 +412,7 @@ def probe(private: Path, state: Path, url: str, say: Say = print, argv: list[str
 GROUPS = ("reach", "mail", "media", "self")            # the list's order and the card's posts; core has no switch
 SWITCH = ("server", "allow", "ask", "yerkd", "job")      # an entry with none of these is shown, with its reason
 FILES = ("rooms.toml", "yerkd.toml", "jobs.toml")
+MUST = ("yerkd.toml", "rooms.toml", "accounts.toml")    # what yerkd reads to start, and does not start on when it does not parse (jobs.toml it does)
 JOURNAL, WAITS, UNIT = "setup.json", "setup-restart.json", "yerk-setup-restart"
 ASKED = 60.0                     # seconds from its ask that a restart waits for the turn that asked for it to end, at most (restart)
 TOLD = "config-told.json"        # restart's lines for a change the config tool asked, said in its room at yerkd's next start
@@ -507,11 +508,30 @@ def allowed(private: Path, tools: list[str]) -> int:
                 for n, srv in c["mcp"].items() if runs_plugin(srv)], default=0)
 
 
+class Unread(ValueError):
+    """A settings file that is there and does not read. Its words are the file's name and the line, never a word of the file."""
+
+
 def read(path: Path) -> dict[str, Any]:
+    """A settings file's table, {} for none. One that is there and does not read is never taken for none: Unread."""
     try:
         return load_toml(path) if path.is_file() else {}
-    except (OSError, ValueError):
-        return {}
+    except OSError as e:
+        raise Unread(words.FILE_SHUT.format(file=path.name, why=e.strerror or type(e).__name__)) from None
+    except UnicodeDecodeError as e:
+        n = e.object[:e.start].count(b"\n") + 1
+    except ValueError as e:                        # tomllib's own words may quote the file; at the end of it they name no line
+        n = int(m[1]) if (m := re.search(r"\(at line (\d+), column \d+\)$", str(e))) else path.read_text().rstrip("\n").count("\n") + 1
+    raise Unread(words.FILE_UNREAD.format(file=path.name, line=n))
+
+
+def start_files(private: Path) -> tuple[dict[str, Any], str]:
+    """(yerkd.toml's table, "") as the files yerkd must read to start stand now (MUST), each read once; else ({}, why it would not start on
+    them: the first that does not read)."""
+    try:
+        return [read(private / f) for f in MUST][0], ""
+    except Unread as e:
+        return {}, str(e)
 
 
 def tables_there(private: Path, entry: dict[str, Any]) -> bool:
@@ -528,7 +548,11 @@ def runs(command: Any, entry: dict[str, Any]) -> bool:
 
 
 def job_there(private: Path, entry: dict[str, Any]) -> bool:
-    return any(isinstance(j, dict) and runs(j.get("command", ""), entry) for j in dict(read(private / "jobs.toml").get("jobs", {})).values())
+    try:
+        jobs = dict(read(private / "jobs.toml").get("jobs", {}))
+    except Unread:                                 # yerkd runs on without it: none is there to be read, and an on is refused by `starts`
+        return False
+    return any(isinstance(j, dict) and runs(j.get("command", ""), entry) for j in jobs.values())
 
 
 def parts(entry: dict[str, Any], private: Path, s: Any) -> dict[str, float]:
@@ -1129,11 +1153,14 @@ def restarting(private: Path, folder: Path, change: dict[str, Any], by_hand: str
     started as a transient unit of the user's manager, which restarts it as soon as nothing holds it; one runs at a time, a second change joining its
     list, its `room`, whose turn asked for it and ends first, kept with the time of the ask. The one line said, with what it waits for (held)."""
     W, room = words, str(change.get("room") or "")
+    toml, why = start_files(private)
+    if why:                                       # before all else: one that waits gives up on it, and one by hand would leave no yerkd
+        return f"{W.NOT_DONE} " + W.SETUP_NO_START.format(why=why)
     if not status.alive(folder):
         return f"{W.PLAIN} " + W.SETUP_NOT_RUNNING.format(name=change["name"])
     if not (unit := deploy.unit_of(folder)):
         return f"{W.DONE} {by_hand}"
-    hold = deploy.Waits(read(private / "yerkd.toml"))
+    hold = deploy.Waits(toml)
     if (rec := waits(folder)) and deploy.Systemd(UNIT).active():
         keep_waits(folder, {**rec, "changes": [*rec["changes"], change], "last": time.time(), "asked": {**({room: time.time()} if room else {}), **(rec.get("asked") or {})}})
         comes = held(hold, folder, room)
@@ -1225,20 +1252,23 @@ def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[floa
     if not waits(folder).get("changes"):
         say(f"{W.PLAIN} {W.SETUP_NONE_WAITS}")
         return 0
-    toml, began = read(private / "yerkd.toml"), time.time()
-    cap, look = float(dict(toml.get("deploy", {})).get("cap_minutes", 60)) * 60, functools.partial(deploy.quiet, folder, status.ask)
+    began, look = time.time(), functools.partial(deploy.quiet, folder, status.ask)
 
     def in_turn() -> bool:
         """A room that asked is still in a turn, inside its minute (a record with no time of its ask: from this run's start)."""
         near = {r for r, at in asked_by(waits(folder)).items() if abs(time.time() - (at or began)) < ASKED}
         return bool(near) and any(r.get("busy") and r["room"] in near for r in (status.ask(folder) or {}).get("rooms", []))
     while (rec := waits(folder)).get("changes"):
+        toml, why = start_files(private)
         sd, hold = deploy.Systemd(str(rec.get("unit", ""))), deploy.Waits(toml)          # each restart on counts of its own
-        why = unread(hold)
+        cap, why = float(dict(toml.get("deploy", {})).get("cap_minutes", 60)) * 60, why or unread(hold)
         while not why and not (why := hold.wait(look, cap, sleep, W.WAITS_SETTING, say)) and in_turn():
             sleep(1.0)
+        secs = hold.spent["rebuild"]
+        if not why and (why := start_files(private)[1]):      # broken while it waited: yerkd runs on, never ended for a start that cannot come
+            secs = sum(hold.spent.values())
         if why:
-            line = f"{W.PLAIN} " + W.SETUP_GAVE_UP.format(cap=W.span(hold.spent["rebuild"]), why=why.removeprefix(W.PLAIN).strip())
+            line = f"{W.PLAIN} " + W.SETUP_GAVE_UP.format(cap=W.span(secs), why=why.removeprefix(W.PLAIN).strip())
             told(folder, waits(folder).get("changes", []), line)
             keep_waits(folder, {})
             say(line)

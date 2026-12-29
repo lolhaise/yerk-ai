@@ -1803,7 +1803,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, job-ends-2026-12-29: an open row nothing in the release takes up is closed at a start and said: daemon.py 15, ledger.py 11, words.py 3. 63,852.
 
-- `lines = 63852`
+2026-12-29, deploy-ends-2026-12-29 (main 1e0bc9c1, at 63,852): what the package is with each of its seven mends and no more, not folded to fit. A setting's restart on a file yerkd cannot start from is not begun, and one that waits gives up on it: setup.py 30, words.py 3. 63,885.
+
+- `lines = 63885`
 
 ## Uncapped
 
