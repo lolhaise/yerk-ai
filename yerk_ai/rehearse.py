@@ -120,10 +120,10 @@ class Install:
                       and not any(p.is_relative_to(s) or s.is_relative_to(p) for s in (*seen, *self.shut, *self.lows)))
 
 
-def moves(disks: dict[str, int]) -> None:
+def moves(disks: dict[str, int], opened: Callable[[Any], None] = lambda path: None) -> None:
     """Run at the start of every Python in there (sitecustomize). An overlay refuses to rename a folder it did not make, and any file from
     one of its folders to another (EXDEV), where the disk under them, `disks` by folder, renames both: such a rename is made by a copy. One
-    between two real disks fails in there as it does outside."""
+    between two real disks fails in there as it does outside. `opened`: retention.opened, for what rm could not empty."""
     import errno
     import os
     import subprocess
@@ -144,8 +144,9 @@ def moves(disks: dict[str, int]) -> None:
                     raise
             if os.path.isdir(a) and not os.path.islink(a) and os.path.isdir(b):
                 os.rmdir(b)                              # a full one refuses, as the rename does
-            for made in (["cp", "-aT", "--remove-destination", "--", a, b], ["rm", "-rf", "--", a]):
-                subprocess.run(made, check=True)
+            subprocess.run(["cp", "-aT", "--remove-destination", "--", a, b], check=True)
+            opened(a)                                    # after the copy, which keeps the modes the disk's own rename would
+            subprocess.run(["rm", "-rf", "--", a], check=True)
         return rename
     os.rename, os.replace = by_copy(os.rename), by_copy(os.replace)
 
@@ -278,7 +279,7 @@ def sockets() -> Iterator[Path]:
 
 def wall(inst: Install, top: Path, code: Path, tree: Path, reads: Sequence[Path], index: bool) -> tuple[list[str], list[Path]]:
     """bwrap's words for the run, up to its command, and what it is shown beside the install's folders. `code`, the commit's files, at `tree`."""
-    from . import workers
+    from . import retention, workers
     at, only = dict[Path, list[str]](), {tree: code, **{p: p for p in (*inst.reads, *reads) if not inst.shown(p)}}
     for i, h in enumerate(inst.hidden):
         (out := top / "out" / str(i)).mkdir(parents=True)
@@ -316,7 +317,8 @@ def wall(inst: Install, top: Path, code: Path, tree: Path, reads: Sequence[Path]
         (stand / name).chmod(0o755)
     (stand / "asked").touch()
     disks = {str(p): p.stat().st_dev for p in (*inst.lows, *inst.hidden)}
-    (stand / "sitecustomize.py").write_text(f"from __future__ import annotations\n\n{inspect.getsource(moves)}\n\nmoves({disks!r})\n")
+    (stand / "sitecustomize.py").write_text("from __future__ import annotations\n\nimport contextlib\nimport os\nimport stat\n\n\n"
+                                            f"{inspect.getsource(retention.opened)}\n\n{inspect.getsource(moves)}\n\nmoves({disks!r}, opened)\n")
     at[STAND] = ["--bind", str(stand), str(STAND)]
     env = {k: os.environ[k] for k in ("USER", "LOGNAME", "LANG", "TERM", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME") if os.environ.get(k)}
     env |= {"HOME": str(Path.home()), "PATH": f"{STAND}:{sys.prefix}/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": "/tmp",

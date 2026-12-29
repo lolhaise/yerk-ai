@@ -1,4 +1,4 @@
-### deploy-ends-2026-12-29 (six quiet faults of a restart, a deploy and the nightly sweep, mended)
+### deploy-ends-2026-12-29 (seven quiet faults of a restart, a deploy and the nightly sweep, mended)
 
 - **No restart onto a settings file that yerkd cannot start from.** While yerkd.toml, rooms.toml or accounts.toml does not parse, a `yerk setup` change,
   a new room and a room's own `config` restart begin no restart, and whoever asked reads which file it is and at which line, never a word of it. A file
@@ -20,6 +20,8 @@
   still refuses the deploy, and the card says that the index was not running.
 - **A live need's branch goes when its worker's folder is gone.** git keeps a worktree on record after the sweep took its folder, and refused to delete
   the branch for it. The record of that worktree goes first now. A locked one stays, and so does every other branch's.
+- **`yerk rehearse REF -- yerk retention` shows the whole sweep** where a folder that goes has no write permission, as a module cache has. It ended on
+  the first of them, with half the sweep shown.
 - **Upgrading:** nothing to set. As each room first starts after this, a log last written on an earlier day, or past 64 MB, is renamed: that takes no
   time and copies nothing. The first sweep then packs it. A log of 2 GB took 2 minutes 20 seconds, to a third of its size, and the sweep has 15 minutes.
   The original waits a week in the state folder's trash, like every log's, so that much of the disk is free only then.

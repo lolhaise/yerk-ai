@@ -1815,7 +1815,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, deploy-ends-2026-12-29: the record of a live need's worktree whose folder is gone goes before its branch: pipeline.py 1. 63,984.
 
-- `lines = 63984`
+2026-12-29, deploy-ends-2026-12-29: a rehearsal gives a folder it moved by a copy its owner's rights before it deletes it: rehearse.py 2. 63,986.
+
+- `lines = 63986`
 
 ## Uncapped
 
