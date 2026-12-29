@@ -28,7 +28,7 @@ from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
 from . import emails
-from .config import load_toml, write_private
+from .config import Unread, load_toml, write_private
 from .ledger import Ledger
 
 IMAP = imaplib.IMAP4_SSL     # the way in to Gmail; the tests put a stand-in here
@@ -230,7 +230,7 @@ def clause(m: Mail, sent: dict[str, tuple[float, list[str]]], tz: tzinfo | None)
 def run(args: list[str], priv: Path, state: Path, room: str, env: Mapping[str, str], now: float) -> tuple[int, str, str]:
     """One run of the watch: (exit code, stdout, stderr). 0 with nothing, or with the one line of the new mail its rules match;
     2 an argument, a room or a watch's folder missing, or --show in a watch's own run; 3 the ledger unread; 4 the third failed read in a row (a first and a
-    second say so on stderr and exit 0), or any with --show; 5 no Gmail login set up, or Gmail refused it; 1 its file unwritten."""
+    second say so on stderr and exit 0), or any with --show; 5 no Gmail login set up, yerkd.toml that does not read, or Gmail refused it; 1 its file unwritten."""
     w = parse(args)
     if isinstance(w, str):
         return 2, "", w + "\n"
@@ -243,6 +243,8 @@ def run(args: list[str], priv: Path, state: Path, room: str, env: Mapping[str, s
         return 2, "", 'mail-watch: this is a watch\'s line (a script job with deliver "tell"), or is run by hand with --show\n'
     try:
         g = dict(load_toml(priv / "yerkd.toml").get("gmail") or {})
+    except Unread as e:
+        return 5, "", f"mail-watch: {e}, so no mail was read\n"
     except (OSError, ValueError):
         g = {}
     if not (pw := emails.password(g, priv)):

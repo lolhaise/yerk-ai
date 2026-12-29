@@ -17,3 +17,6 @@
   switched it to its write-ahead log: it asks again.
 - **A job's worker that somebody stopped before its unit had started is told as stopped, once.** Its run read `did not start`, the machine room had that line behind the
   stopped one, and the job's room was asked to see to a job that a person had just stopped.
+- **On a yerkd.toml that does not read, `yerk room erase` and `yerk mail-watch` say so, with the line.** They took it for an empty one and said that [erase] rooms names no
+  room, and that [gmail] has no user. Their exits are as they were. `yerk recall-bench` ends with 1 on such a file and no longer with 2, which its weekly unit counts
+  as an install with no question set: the unit fails.

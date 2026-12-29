@@ -24,7 +24,7 @@ from test_needs_pipeline import OWN_UNIT, host_tmp, pipe, row, shipping  # noqa:
 from test_restart_waits import BROKEN, FILES, OWN, WORD, install  # noqa: F401
 from test_texting_link import listed
 
-from yerk_ai import cli, config, deploy, doctor, jobs, memory, scope, setup, status, words
+from yerk_ai import cli, config, deploy, doctor, erase, jobs, memory, scope, setup, status, words
 from yerk_ai.channels import discord as dmod
 from yerk_ai.accounts import load_accounts
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, rooms as rooms_of
@@ -721,7 +721,7 @@ def yerk(tmp_path, monkeypatch, capsys):
     def run(line):
         code = cli.main([*line.split(), "--private", str(priv), "--state", str(tmp_path / "state")])
         return (code, *capsys.readouterr())
-    run.priv, run.state = priv, tmp_path / "state"
+    run.priv, run.state, run.out = priv, tmp_path / "state", lambda: tuple(capsys.readouterr())
     return run
 
 
@@ -731,7 +731,40 @@ def test_a_command_on_a_settings_file_that_does_not_read_says_the_file_and_the_l
     (yerk.priv / file).write_text(BROKEN["twice"][0])
     with pytest.raises(tomllib.TOMLDecodeError, match=WORD):
         tomllib.loads(BROKEN["twice"][0])
-    assert yerk(command) == (2, "", f"{file} does not read at line 4\n")
+    assert yerk(command) == (1 if command == "recall-bench" else 2, "", f"{file} does not read at line 4\n")
+
+
+def test_the_weekly_bench_on_a_yerkd_toml_that_does_not_read_fails_its_unit(yerk):
+    """It ended with 2, which the unit counts as a success: that is an install with no question set."""
+    unit = (REPO / "units" / "yerk-recall-bench.service").read_text().splitlines()
+    fine = {0, *(int(x) for line in unit if line.startswith("SuccessExitStatus=") for x in line.partition("=")[2].split())}
+    (yerk.priv / "yerkd.toml").write_text(BROKEN["twice"][0])
+    code, out, err = yerk("recall-bench")
+    assert code not in fine and (code, out, err) == (1, "", "yerkd.toml does not read at line 4\n")
+    (yerk.priv / "yerkd.toml").unlink()
+    assert yerk("recall-bench --questions no-such.json")[0] == 2 and 2 in fine
+
+
+@pytest.mark.parametrize("how", BROKEN)
+def test_the_erase_on_a_yerkd_toml_that_does_not_read_says_so_and_never_that_no_room_is_named(yerk, how):
+    """It took the file for an empty one: that [erase] rooms names no room, where it may well name this one."""
+    listed = "\n[erase]\nrooms = [\"guest-*\"]\n"
+    (yerk.priv / "yerkd.toml").write_bytes((BROKEN[how][0]).encode("utf-8", "surrogateescape"))
+    said = f"never erased: yerkd.toml does not read at line {BROKEN[how][1]}, so whether [erase] rooms names guest-a is not known"
+    before = (yerk.priv / "yerkd.toml").read_bytes()
+    for go in ("", " --go guest-a"):
+        code = cli.main(["room", "erase", "guest-a", *go.split(), "--private", str(yerk.priv), "--state", str(yerk.state)])
+        assert code == 2 and yerk.out() == (f"{words.NOT_DONE} {said}\n", "")
+    assert erase.refusal(yerk.priv, "guest-a") == said and (yerk.priv / "yerkd.toml").read_bytes() == before      # yerkd's own side of it asks the same
+    for text in ("", listed.replace("guest-*", "elm-*"), None):                          # one that reads, and one that is not there: as they were
+        (yerk.priv / "yerkd.toml").unlink() if text is None else (yerk.priv / "yerkd.toml").write_text(text)
+        assert erase.refusal(yerk.priv, "guest-a") == (words.ERASE_NOT_LISTED if text else words.ERASE_NO_SETTING).format(room="guest-a")
+
+
+def test_the_erase_on_a_yerkd_toml_it_cannot_open_says_so_too(yerk, monkeypatch):
+    (yerk.priv / "yerkd.toml").write_text("")
+    monkeypatch.setattr(setup, "load_toml", lambda path: (_ for _ in ()).throw(PermissionError(13, "Permission denied", str(path))))
+    assert erase.refusal(yerk.priv, "guest-a") == "never erased: yerkd.toml cannot be read (Permission denied), so whether [erase] rooms names guest-a is not known"
 
 
 @pytest.mark.parametrize("command", ["jobs sync", "schedule remove one"])

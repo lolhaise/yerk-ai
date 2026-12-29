@@ -425,6 +425,17 @@ def test_with_no_gmail_login_set_up_it_exits_5_and_never_connects(w):
     assert Server.log == [] and not (w.watch / "mail-watch.json").exists()
 
 
+@pytest.mark.parametrize(("text", "line"), [(f'[gmail]\nuser = "{OWNER}"\npassword_file = "gmail.password\n', 3), ("[gmail]\nuser = [\n", 2)], ids=["a-quote-never-closed", "a-list-never-closed"])
+def test_a_yerkd_toml_that_does_not_read_is_named_with_its_line_and_never_as_a_gmail_table_with_no_user(w, text, line):
+    """Its exit is that of no mail read, as it was: the job that runs it alerts on it and says why."""
+    (w.priv / "yerkd.toml").write_text(text)
+    for args in ((), ("--from", PAT)):
+        assert w.run(*args) == (5, "", f"mail-watch: yerkd.toml does not read at line {line}, so no mail was read\n")
+    assert Server.log == [] and not (w.watch / "mail-watch.json").exists()
+    (w.priv / "yerkd.toml").unlink()                                             # none there: no login is set up, as ever
+    assert w.run() == (5, "", NO_SETUP)
+
+
 def test_a_refused_login_exits_5_and_never_says_the_servers_words(w):
     Server.fail = "login"
     assert w.run() == (5, "", REFUSED) and not (w.watch / "mail-watch.json").exists()
@@ -558,8 +569,8 @@ def test_yerk_mail_watchs_help_is_in_docs_commands_md_as_yerk_docs_own_writes_it
     block = ("### yerk mail-watch ARGS\n\n"
              "a watch's line: the headers of the owner's new mail read with no model, nothing printed until an email answers one this "
              "room sent (or matches a --from or a --subject), one line then that says where the mail is and never a word its sender "
-             "wrote, each mail told once (exit 2 an argument, 3 the ledger unread, 4 the third failed read in a row, 5 no Gmail login "
-             "or a refused one)\n\n"
+             "wrote, each mail told once (exit 2 an argument, 3 the ledger unread, 4 the third failed read in a row, 5 no Gmail login, "
+             "a refused one or a yerkd.toml that does not read)\n\n"
              "- `ARGS`: any of --from ADDRESS or @DOMAIN, --subject WORDS (3 to 80 characters), each repeated as needed, --answers "
              "(answers too, beside them), --days N (1 to 60, default 14: how long a sent email waits for its answer), --room NAME "
              "(default $YERK_ROOM) and --show (the last two days, by hand, nothing kept)\n")

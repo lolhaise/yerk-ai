@@ -2748,6 +2748,7 @@ FRESHEN_NO_ROOM = "no room named {room}"
 # each in its own words: never erased (NO_SETTING to TWICE), refused for now (BUSY to UNFIT), erased and served (DONE; DOWN with no
 # yerkd up), erased but not served yet (UNSERVED), something left (LEFT)
 ERASE_NO_SETTING = "never erased: [erase] rooms in yerkd.toml names no room, so {room} may not be"
+ERASE_UNREAD_FILE = "never erased: {why}, so whether [erase] rooms names {room} is not known"
 ERASE_NOT_LISTED = "never erased: [erase] rooms in yerkd.toml does not name {room}"
 ERASE_NO_ROOM = "never erased: rooms.toml has no room {room}"
 ERASE_NOT_SEALED = "never erased: {room} is not a sealed room with people (a privacy other than owner, and sealed = true)"

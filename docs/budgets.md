@@ -1863,7 +1863,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, timers-stay-2026-12-29: a job's worker stopped before its unit started is told as stopped alone: jobs.py 2, workers.py 1. 64,549.
 
-- `lines = 64549`
+2026-12-29, timers-stay-2026-12-29: the erase, the mail watch and the recall bench on a yerkd.toml that does not read: cli.py 1, erase.py 7, mailwatch.py 2, words.py 1. 64,560.
+
+- `lines = 64560`
 
 ## Uncapped
 
