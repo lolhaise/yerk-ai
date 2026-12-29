@@ -708,6 +708,18 @@ def test_a_one_shot_that_failed_while_no_daemon_was_up_asks_with_what_it_was_boo
     assert h.ledger.job_run_get(good["id"])["delivery"].startswith("silent (late") and h.rec.sent == []
 
 
+def test_a_one_shot_booked_in_a_room_with_people_that_failed_while_no_daemon_was_up_is_kept_in_no_folder(house):
+    """What a person asked for is in no file it was not in before: no room of theirs is asked, so nothing reads it (Jobs.keep_booked)."""
+    h = house(table("move-boxes", "exit 1", when=ONCE))
+    h.here.conf.update(FAMILY)
+    jobs.stamp(h.state, "move-boxes", "r", h.w.answering("r"), jobs.taken(h.state, "move-boxes"))
+    run = h.unheard("move-boxes")
+    assert jobs.made_of(run) == h.w.answering("r") != OWNER_AUDIENCE and "move-boxes" not in h.j.jobs()
+    assert Path(run["folder"]).is_dir() and not list((h.state / "jobs" / "move-boxes").glob(f"*/{jobs.BOOKED}"))
+    h.restart()
+    assert h.here.turns == [] and len(h.ops.notified) == 1 and not list((h.state / "jobs" / "move-boxes").glob(f"*/{jobs.BOOKED}"))
+
+
 def test_a_failed_run_whose_folder_cannot_be_read_any_more_is_said_all_the_same(house):
     h = house(table("doors", FOUND))
     run = h.unheard("doors")
