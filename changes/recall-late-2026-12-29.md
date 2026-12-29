@@ -6,3 +6,8 @@
   says so too. With both out it is the error it was. What a message brings by itself, the writer's pack and the bench wait as they did, and yerkd's log says of
   each search how each half ended and in how long. Before, a search without its meaning half looked like a whole one, and one whose words were late gave an
   error, whatever the meaning had found.
+- **No deploy restarts yerkd onto a rooms.toml that names no channel, or a [discord] table that is not whole.** What yerkd's start asks of its two files
+  before its first task is one function now, and the look before a restart asks it too: the bot's token file, the numbers and lists of the table, the other
+  assistants, and that one room has a channel. A deploy that meets such a file gives up, yerkd runs on, and the machine room is told the file and the line, also
+  when rooms.toml names no room any more. An install with no [discord] table is asked none of it. Before, an emptied rooms.toml, as a full disk can leave one,
+  passed the look, and every room was down until somebody mended it.

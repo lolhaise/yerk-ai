@@ -1831,7 +1831,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, recall-late-2026-12-29 (main c9b18da3, at 64,189): what the package is with each of its seven mends and no more, not folded to fit. A room's own search gives each half twelve seconds, keeps the half it has and says which was out: daemon.py 4, memory.py 30, words.py 4. 64,227.
 
-- `lines = 64227`
+2026-12-29, recall-late-2026-12-29: a start's asks between its Yerkd and its first task are one function, and the look before a restart asks it: daemon.py 36. 64,263.
+
+- `lines = 64263`
 
 ## Uncapped
 

@@ -1,7 +1,9 @@
 """Checks a deploy that meets a settings file yerkd would not start from (setup.unfit): no restart, the old yerkd goes on, the card and the row say which file
 and which line, and the need whose deploy it was goes again once the file is mended. The file breaks while the deploy waits, while its checks run, or before it
 begins; it does not read, or it reads and a start refuses it. And a yerkd.toml that does not read leaves /status answering, so whatever waits on that answer
-ends at once and says the line. The rooms, their turns, the unit and the clock are stand-ins; git is a real repository."""
+ends at once and says the line. What a start asks once its Yerkd is made and before its first task is asked by the same look, held to that start itself: an
+emptied rooms.toml, a [discord] table that is not whole. The rooms, their turns, the unit and the
+clock are stand-ins; git is a real repository."""
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +21,9 @@ from test_needs_pipeline import OWN_UNIT, host_tmp, pipe, row, shipping  # noqa:
 from test_restart_waits import BROKEN, FILES, WORD, install  # noqa: F401
 
 from yerk_ai import cli, deploy, memory, setup, status, words
-from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.channels import discord as dmod
+from yerk_ai.accounts import load_accounts
+from yerk_ai.config import EXAMPLE_PRIVATE, rooms as rooms_of
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
 
@@ -412,3 +416,107 @@ def test_yerk_setup_list_says_the_line_and_lists_what_it_can(tmp_path, capsys):
     own = {n for n in setup.entries(tab) if tab[n].get("yerkd")}
     assert set(unknown) == own | {n for n in setup.entries(tab) if own & set(tab[n].get("requires", []))} and own
     assert [x for x in out[1:-1] if ": not known" not in x] == [x for n, x in zip(names(whole[:-1]), whole[:-1]) if n not in unknown]
+
+
+# what a start asks of yerkd.toml and rooms.toml once its Yerkd is made and before its first task (Yerkd.dial): the look asks it too
+DISCORD = '[discord]\ntoken_file = "bot.token"\nowner = 7\n'
+NO_CHANNEL = "no room has a discord:<channel id> in rooms.toml"
+ONE = '[rooms.one]\nchannel = "discord:11"\n'
+
+
+def on_discord(priv, state, yerkd=DISCORD, rooms=ONE):
+    """An install that runs on Discord: `priv`'s files, its bot's token among them."""
+    priv.mkdir(parents=True, exist_ok=True)
+    state.mkdir(exist_ok=True)
+    (priv / "accounts.toml").write_text(ACCOUNTS)
+    (priv / "bot.token").write_text("not-a-token\n")
+    (priv / "empty.token").write_text("\n")
+    (priv / "yerkd.toml").write_text(yerkd)
+    (priv / "rooms.toml").write_text(rooms)
+    return priv, state
+
+
+def looked(priv, state):
+    """(the file, why) as the look has it of these files."""
+    return Yerkd.refuses(priv, state, setup.read(priv / "yerkd.toml"), load_accounts(priv / "accounts.toml"), rooms_of(priv))
+
+
+def started(monkeypatch, priv, state):
+    """What ends yerkd's own start on these files once its Yerkd is made, in its words; "" where its tasks begin, each over at once."""
+    async def at_once(*a, **k):
+        return None
+    monkeypatch.setattr(dmod.discord, "Client", lambda **k: SimpleNamespace(event=lambda f: f))
+    monkeypatch.setattr(dmod.DiscordChannel, "start", at_once)
+    y = Yerkd(priv, state)
+    for owner, name in ((y, "serve_http"), (y, "reap"), (y, "keep_meters"), (y.beat, "tick"), (y.pipeline, "watch")):
+        monkeypatch.setattr(owner, name, at_once)
+    monkeypatch.setattr(y.workers, "begin", lambda loop: None)
+    try:
+        asyncio.run(y.run_discord())
+    except (Exception, SystemExit) as e:
+        return str(e)
+    return ""
+
+
+@pytest.mark.parametrize(("yerkd", "rooms", "line"), [
+    ("[discord]\nowner = 7\n", ONE, 1), ('discord = "on"\n', ONE, 1), ('[discord]\ntoken_file = "nowhere"\n', ONE, 2), ('[discord]\ntoken_file = "empty.token"\n', ONE, 2),
+    (DISCORD + 'webhook_burst = "many"\n', ONE, 4), (DISCORD + 'test_senders = ["me"]\n', ONE, 4), (DISCORD + 'reveal_seconds = "soon"\n', ONE, 4),
+    (DISCORD + '[watch]\nassistants = "x"\n', ONE, 5), (DISCORD + '[watch]\nassistants = ["7"]\n', ONE, 5), (DISCORD + '[imessage]\npoll_seconds = "often"\n', ONE, 5),
+    ('texting = "on"\n' + DISCORD, ONE, 3)],
+    ids=["no-token-named", "no-table", "no-token-there", "empty-token", "burst", "senders", "reveal", "assistants", "the-owner-an-assistant", "poll", "texting"])
+def test_a_yerkd_toml_a_start_ends_on_behind_its_yerkd_is_refused_in_the_start_s_own_words(tmp_path, monkeypatch, yerkd, rooms, line):
+    """The look asked what `Yerkd(...)` asks, so each of these passed it: the unit was restarted, and no yerkd came up."""
+    priv, state = on_discord(tmp_path / "private", tmp_path / "state", yerkd, rooms)
+    file, why = looked(priv, state)
+    assert file == "yerkd.toml" and why and started(monkeypatch, priv, state) == why
+    assert setup.unfit(priv, state) == f"yerkd.toml stops a start at line {line}"
+
+
+@pytest.mark.parametrize(("rooms", "line", "says"), [
+    ("", 1, NO_CHANNEL), ("[defaults]\nallow = []\n", 1, NO_CHANNEL), ('[rooms.one]\nprivacy = "owner"\n', 1, NO_CHANNEL), (ONE.replace("discord:", "console:"), 1, NO_CHANNEL),
+    (ONE.replace("11", "CHANNEL_ID"), 1, NO_CHANNEL), (ONE + 'copy_tail = "x"\n', 3, "rooms.toml: one: invalid literal for int() with base 10: 'x'"),
+    (ONE + "accounts = 5\n", 3, "rooms.toml: one: 'int' object is not iterable")],
+    ids=["emptied", "no-room", "no-channel", "another-channel", "no-id", "a-word-for-a-number", "accounts-no-list"])
+def test_a_rooms_toml_a_start_ends_on_behind_its_yerkd_is_refused_in_the_start_s_own_words(tmp_path, monkeypatch, rooms, line, says):
+    priv, state = on_discord(tmp_path / "private", tmp_path / "state", rooms=rooms)
+    assert looked(priv, state) == ("rooms.toml", says) and started(monkeypatch, priv, state) == says
+    assert setup.unfit(priv, state) == f"rooms.toml stops a start at line {line}"
+
+
+@pytest.mark.parametrize(("yerkd", "rooms"), [
+    (DISCORD, ONE), (DISCORD.replace("7", '"me"') + 'commands = "maybe"\n', ONE), (DISCORD, ONE + '\n[rooms.two]\nchannel = "console"\ncopy_tail = "x"\n'),
+    (DISCORD + 'reveal_seconds = "30"\ntest_senders = ["55"]\n[imessage]\npoll_seconds = 0\n[watch]\nassistants = ["51"]\n', ONE + "copy_tail = 9000\n")])
+def test_the_look_says_yes_to_the_discord_a_start_goes_on_with(tmp_path, monkeypatch, yerkd, rooms):
+    priv, state = on_discord(tmp_path / "private", tmp_path / "state", yerkd, rooms)
+    assert setup.unfit(priv, state) == "" == started(monkeypatch, priv, state)
+
+
+@pytest.mark.parametrize("rooms", [ONE, "", '[rooms.one]\nchannel = "console"\n'], ids=["a-channel", "emptied", "none"])
+def test_an_install_with_no_discord_is_asked_nothing_of_it(tmp_path, monkeypatch, rooms):
+    """Its deploys go as they went; and yerkd's own start says of it what it said, from the place the look does not ask."""
+    priv, state = on_discord(tmp_path / "private", tmp_path / "state", '[memory]\ntimezone = "UTC"\n', rooms)
+    assert setup.unfit(priv, state) == ""
+    assert started(monkeypatch, priv, state).startswith("yerkd.toml: no [discord] token_file; write the [discord] table from README.md, Install, ")
+
+
+@pytest.mark.parametrize("when", ["in-the-wait", "as-it-is-asked"])
+def test_a_deploy_never_restarts_yerkd_onto_an_emptied_rooms_toml(box, when):  # noqa: F811
+    """As a full disk can leave one. yerkd stopped on it, and the way back started the old one on the same file: every room was down."""
+    b, line = box({GUEST: when == "in-the-wait"}, wait_rooms=[GUEST]), f"{words.PLAIN} rooms.toml stops a start at line 1"
+    whole = (b.priv / "rooms.toml").read_text().replace('"discord:CHANNEL_ID"', '"discord:11"', 1)
+    on_discord(b.priv, b.state, DISCORD + "\n" + (b.priv / "yerkd.toml").read_text(), whole)
+    assert setup.unfit(b.priv, b.state) == ""
+
+    def empties():
+        (b.priv / "rooms.toml").write_text("")
+    if when == "in-the-wait":
+        b.clock.then = [(600.0, empties), (900.0, b.turn(GUEST, False))]
+    else:
+        empties()
+    assert b.deploy() == 1 and (b.went, b.restarts, where(b.tree)) == ([], [], ("main", b.ids[0]))
+    assert b.posts[-1][:3] == [f"{words.NOT_DONE} not deployed", line, SHUT], "the file names no machine room either: yerkd posts it in the one it runs with"
+    got = Ledger(b.state / "ledger.sqlite").rows(10, "deploys")
+    assert [r["outcome"] for r in got] == ["gave up"] and got[0]["note"].startswith(f"{line}; {SHUT}")
+    (b.priv / "rooms.toml").write_text(whole)
+    b.turns[GUEST] = False
+    assert b.deploy() == 0 and b.restarts == [b.ids[1]]

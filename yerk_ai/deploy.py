@@ -1058,12 +1058,12 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
 
 def say(private: Path, state: Path, lines: list[str], post: Callable[[dict[str, Any]], dict[str, Any]] | None, code: int = 1, key: str = "") -> int:
     """The card to the machine room through the running yerkd, and always to the terminal; `key`, its post's own, else one by the second. While
-    rooms.toml cannot be read the room has no name here, and yerkd posts to the machine room it runs with (Yerkd.control)."""
+    rooms.toml cannot be read, or names no room, the room has no name here, and yerkd posts to the machine room it runs with (Yerkd.control)."""
     text = "\n".join(lines)
     with contextlib.suppress(OSError):                # a terminal closed under it: the machine room still gets it
         print(text, flush=True)
     try:
-        machine = [n for n, c in rooms(private).items() if c.get("role") == "machine"]
+        machine = [n for n, c in rs.items() if c.get("role") == "machine"] if (rs := rooms(private)) else [""]
     except (Exception, SystemExit):
         machine = [""]
     if machine:
