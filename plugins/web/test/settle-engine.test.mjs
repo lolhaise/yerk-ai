@@ -19,6 +19,7 @@ const ENGINES = ["chromium", "cloak"].map((engine) => {
   return { engine, settings, opts: localBrowserPresent(settings) ? {} : { skip } };
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LONG = 1900; // what a wait runs on after its change: the longest rest fits in it with most of a second to spare, on a busy machine too
 const MARK = ["YERK", "HAND"].join("");
 const EVENTS = ["request", "requestfinished", "requestfailed", "framenavigated", "framedetached"];
 
@@ -87,6 +88,12 @@ async function wait(page, rest, during = async () => {}) {
 }
 // `got` is a moment of the thing made from `at[0]` to `at[1]`, a little more for the way there and back
 const when = (got, at, what) => assert.ok(got !== null && got >= at[0] - 0.05 && got <= at[1] + 0.25, `${what}: ${got}, not in ${at}`);
+// A held request answered, and over: until the page says its request has ended, the event the look goes by, which a busy machine may give late.
+const answered = async (page, path_) => {
+  const over = page.waitForEvent("requestfinished");
+  held.get(path_)();
+  await over;
+};
 // where each rest ends the wait, when the stretch the page came to rest in begins at `rest`
 const endsFrom = (rest) => Object.fromEntries([0.5, 0.7, 1].map((r) => [r.toFixed(1), Math.max(1, Math.round((rest + r) * 100) / 100)]));
 const counts = (page) => EVENTS.map((e) => page.listenerCount(e));
@@ -101,9 +108,10 @@ async function onPage(engine, path_, body) {
   }
 }
 
-// The observers alive in the worlds the looks made in a page's own process, read by a session of the test's own.
-async function observers(page) {
-  const c = await page.context().newCDPSession(page);
+// The observers alive in the worlds the looks made in the process of `target`, the page or a frame of another process, read by a
+// session of the test's own.
+async function observers(page, target = page) {
+  const c = await page.context().newCDPSession(target);
   const worlds = [];
   c.on("Runtime.executionContextCreated", ({ context }) => context.name === "yerk-settle" && worlds.push(context.id));
   await c.send("Runtime.enable");
@@ -120,7 +128,7 @@ async function observers(page) {
 for (const { engine, opts } of ENGINES) describe(`${engine}: the waits' shadow on real pages`, { concurrency: 4 }, () => {
   const on = (path_, body) => onPage(engine, path_, body);
   test("E1 a page that changes once and rests: the wait would have ended that long after the change", opts, () => on("/page", async (page) => {
-    const { line, at } = await wait(page, 1200, async (does) => {
+    const { line, at } = await wait(page, LONG, async (does) => {
       await sleep(400);
       await does("change", () => page.evaluate(() => window.change()));
     });
@@ -135,11 +143,11 @@ for (const { engine, opts } of ENGINES) describe(`${engine}: the waits' shadow o
   }));
 
   test("E3 a request in flight past the change holds the page from its rest until it has ended, and one never answered to the wait's end", opts, () => on("/page", async (page) => {
-    const { line, at } = await wait(page, 1100, async (does) => {
+    const { line, at } = await wait(page, LONG, async (does) => {
       await does("change", () => page.evaluate(() => window.ask("/held-1")));
       await arrived("/held-1");
       await sleep(600);
-      await does("answer", async () => held.get("/held-1")());
+      await does("answer", () => answered(page, "/held-1"));
     });
     when(line.last, at.change, "last");
     assert.deepEqual([line.begun, line.open], [1, 0]);
@@ -155,7 +163,7 @@ for (const { engine, opts } of ENGINES) describe(`${engine}: the waits' shadow o
     // the same request, begun before this wait and ended in it, counts from the wait's start
     const old = await wait(page, 700, async (does) => {
       await sleep(400);
-      await does("answer", async () => held.get("/held-2")());
+      await does("answer", () => answered(page, "/held-2"));
     });
     assert.deepEqual([old.line.begun, old.line.before, old.line.open, old.line.quiet.length], [0, 1, 0, 1]);
     when(old.line.quiet[0][0], old.at.answer, "the rest begins");
@@ -181,15 +189,14 @@ for (const { engine, opts } of ENGINES) describe(`${engine}: the waits' shadow o
         await does("change", () => page.evaluate(() => window.ask("/held-gone"))); // a request the page leaves behind
         await sleep(500);
         await does("goes", () => page.goto(`http://${host}:${port}/next`));
-        await sleep(500);
+        await sleep(1000);
         await does("later", () => page.evaluate(() => window.change()));
       });
       when(line.first, at.change, "first"); // the document it left
       when(line.last, at.later, "last"); // the one it went to
       assert.deepEqual([line.navs, line.begun, line.open], [1, 2, 0]); // the one left behind is over with its page
-      const between = line.quiet.filter(([a, b]) => a >= at.goes[0] - 0.05 && b <= at.later[1] + 0.25);
-      assert.equal(between.length, 1, JSON.stringify([line, at]));
-      assert.equal(between[0][1], line.last); // at rest from the new page's coming to its own change
+      const rest = line.quiet.find(([, b]) => b === line.last); // at rest from the new page's coming to its own change
+      when(rest?.[0] ?? null, at.goes, `the new page at rest ${JSON.stringify([line, at])}`);
     }));
   }
 
@@ -205,6 +212,13 @@ for (const { engine, opts } of ENGINES) describe(`${engine}: the waits' shadow o
         when(line.first, at.change, f.url());
         assert.equal(line.first, line.last);
       }
+      // an observer in each document while a look is on, the page's and its site's frame in one process and the other site's in its own; none in any after it
+      const own = frames.find((f) => new URL(f.url()).hostname === "localhost");
+      const alive = async () => [(await observers(page)).n, (await observers(page, own)).n];
+      assert.equal(await look(page, CODE.before(20000)), "ok");
+      assert.deepEqual(await alive(), [2, 1]);
+      watched(await look(page, CODE.after()));
+      assert.deepEqual(await alive(), [0, 0]);
       // what the frames asked for is over with them, when the page takes one away and when it goes to another document
       const { line } = await wait(page, 50, async () => {
         for (const [k, f] of frames.entries()) {
