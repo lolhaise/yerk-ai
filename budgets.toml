@@ -4096,4 +4096,6 @@ secs = 60
 # room's refused kill told with that very call), cli.py 16, words.py 15, retention.py 14 and doctor.py 8 (neither takes a
 # refusal for a file nobody holds), workers.py 6, engine.py 3, jobrun.py 3, jobs.py 2, memory.py 1; deploy.py, curate.py and
 # status.py 11 fewer. 271 lines, every one past the ceiling.
-lines = 63784
+# 2026-12-29, job-ends-2026-12-29 (main 1e601dfb, at 63,784): what the package is with each of its four mends and no more, not folded to fit. A
+# script's run that failed while no daemon was up is judged as at its end, and a one-shot's keeps what it was booked with: jobs.py 9. 63,793.
+lines = 63793

@@ -50,7 +50,7 @@ from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, kept_json, set_as
 from .config import rooms as read_rooms
 from .engine import answers
 from .jobrun import cleared, run_script
-from .ledger import Ledger
+from .ledger import Ledger, ids_of
 from .meters import Meters
 from .room import HARNESS, REPAIR, Fits, Inbound, OtherAudience
 from .words import DONE, NOT_DONE, NOTHING, PHONE
@@ -859,7 +859,8 @@ def status_lines(path: Path, units: Systemd, now: float | None = None) -> list[s
 # the run: inside the unit
 def quiet(r: dict[str, Any]) -> bool:
     """Whether a run's own row says it ended well and said nothing: a script's, exit 0, no output, its silence settled at its end or by a
-    later start (reattach). Its exit is asked, not its result alone: one that failed while no daemon was up reads "nothing" and silent too."""
+    later start (reattach). Its exit is asked, not its result alone: one that failed while no daemon was up read "nothing" and silent too, until
+    a start judged it by its exit (put_back)."""
     return (r["kind"], r["exit"], r["result"]) == ("script", "exited 0", "nothing") and bool(r["ended"]) and str(r["delivery"]).startswith("silent")
 
 
@@ -1079,7 +1080,11 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
         with suppress(OSError, ValueError, LookupError, AttributeError):
             noted(private, state, job, jobrun.tables(str(private))[name], made, gen, seen)
         r = run_script(job, folder)
-        rc = handed(ledger, name, run_id, folder, r, "timed out" if r["timed_out"] else f"exited {r['exit']}", time.time(), handoff)
+        rc = handed(ledger, name, run_id, folder, r, how := "timed out" if r["timed_out"] else f"exited {r['exit']}", time.time(), handoff)
+        if job.when == "at" and how != "exited 0" and made == OWNER_AUDIENCE and str(
+                (ledger.job_run_get(run_id) or {}).get("delivery")).startswith("undelivered"):
+            with suppress(OSError):             # it leaves the file below, and no daemon kept what its room is asked with (Jobs.keep_booked)
+                write_private(folder / BOOKED, json.dumps(asdict(job)))
     else:                                       # an agent job, or a note: its text kept in the run's folder, the receipt
         if job.kind == "note":                  # and what a late tell reads (Jobs.reattach)
             (folder / "message").write_text(job.payload)
@@ -1823,17 +1828,17 @@ class Jobs:
         name, room, deliver, job = str(run["job"]), str(run["room"]), deliver_of(run), self.job_of(run)
         output, tail = str(req.get("output") or ""), str(req.get("stderr_tail") or "")
         code, timed_out = req.get("exit"), bool(req.get("timed_out"))
-        ids: list[str] = []
+        ids = ids_of(run["message_ids"])   # a failed run's line that went before a stop took the rest of its end (put_back): not said twice
         if timed_out:                      # the exit code and the stderr tail: the run's note and status --full
             result, delivery = "timed out", "alert"
             cap = float(run["cap"] or 0) if run.get("cap") is not None else job.cap if job else 0.0   # its own minutes (before: its job's)
             self.ledger.job_run_set(run_id, note=f"timed out after {cap:g} min" if cap else "timed out")
-            ids = await self.failed(job, words.job_line(name, "timed out", cap * 60), run_id, room, result)
+            ids = ids or await self.failed(job, words.job_line(name, "timed out", cap * 60), run_id, room, result)
         elif code != 0:
             result, delivery = f"exit {code}", "alert"
             self.ledger.job_run_set(run_id, note=f"exit {code}" + (f": {tail}" if tail else ""))
-            ids = await self.failed(job, words.job_line(name, "failed", result="signal" if isinstance(code, int) and
-                                                        (code < 0 or code > 128) else "exit-code"), run_id, room, result)
+            ids = ids or await self.failed(job, words.job_line(name, "failed", result="signal" if isinstance(code, int) and
+                                                               (code < 0 or code > 128) else "exit-code"), run_id, room, result)
         elif not await self.recovered(job, run_id) and output.strip():
             result = "output"
             if deliver == "silent":
@@ -2228,9 +2233,9 @@ class Jobs:
             self.ask(asks)                               # all this look closed at once, so those of one room are one turn
 
     async def reattach(self) -> None:
-        """After a daemon start: a script run that ended while no daemon was up is delivered late; a note or a finding that fired
-        then, or whose turn the restart cut, is told now, unless its reply was in the room already; a script run with no end past
-        its unit's limit is closed and alerts as a failed run does. No room's line goes on before all of it is back."""
+        """After a daemon start: a script run that ended while no daemon was up is delivered late, one that failed then is told as at its
+        end; a note or a finding that fired then, or whose turn the restart cut, is told now, unless its reply was in the room already; a script run
+        with no end past its unit's limit is closed and alerts as a failed run does. No room's line goes on before all of it is back."""
         self.workers.filling = True
         try:
             await self.put_back()
@@ -2266,15 +2271,19 @@ class Jobs:
                 await self.retry(r)
             if r["kind"] != "script" or not r["folder"]:
                 continue
+            code, deliver, tz = str(r["exit"] or ""), deliver_of(r), r.get("tz")
+            req = {"run": r["id"], "timed_out": code == "timed out", "exit": int(code.split()[-1]) if code.startswith("exited ") else code}
+            if deliver != "tell" and code not in ("", "exited 0"):      # it failed, and no daemon was up to say so: judged as at its end
+                with suppress(OSError):                                 # by its exit, whatever can still be read of its folder
+                    req["stderr_tail"] = jobrun.said(r["folder"])["stderr_tail"]
+                await self.result(req)
+                continue
             try:
                 output = (Path(r["folder"]) / "stdout").read_text(errors="replace").strip()
             except OSError:
                 continue
-            deliver, tz = deliver_of(r), r.get("tz")
             if deliver == "tell":                               # a watch's run no daemon took: its result, as at its end
-                code = str(r["exit"] or "")
-                await self.result({"name": r["job"], "run": r["id"], "output": output, "timed_out": code == "timed out",
-                                   "exit": int(code.split()[-1]) if code.startswith("exited ") else code})
+                await self.result({**req, "output": output})
                 continue
             if not output or deliver == "silent":
                 self.ledger.job_run_set(int(r["id"]), delivery="silent (late; no output or deliver = silent)")

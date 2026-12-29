@@ -532,8 +532,8 @@ def test_a_run_whose_words_are_not_delivered_or_are_held_keeps_its_folder_and_so
     assert {p.name for p in kept.iterdir()} == {p.name for p in failed.iterdir()} == {"stdout", "stderr"}, "the next start reads them"
     asyncio.run(v.j.reattach())
     r, b = v.ledger.job_run_get(r["id"]), v.ledger.job_run_get(b["id"])
-    assert r["delivery"] == b["delivery"] == "silent (late; no output or deliver = silent)" and r["result"] == b["result"] == "nothing"
-    assert jobs.quiet(r) and not jobs.quiet(b), "a run that failed while no daemon was up reads silent and nothing too: its exit says it did not end well"
+    assert (r["delivery"], r["result"]) == ("silent (late; no output or deliver = silent)", "nothing") and (b["delivery"], b["result"]) == ("alert", "exit 3")
+    assert jobs.quiet(r) and not jobs.quiet(b) and not jobs.quiet({**r, "exit": "exited 3"}), "one that failed read silent and nothing too, before it was judged by its exit"
     for k, v_ in (("kind", "agent"), ("ended", None), ("exit", "exited 1"), ("exit", "stopped"), ("result", "output"), ("result", None),
                   ("delivery", None), ("delivery", "undelivered: x"), ("delivery", "held: x"), ("delivery", "delivered"), ("delivery", "alert")):
         assert not jobs.quiet({**r, k: v_}), (k, v_)

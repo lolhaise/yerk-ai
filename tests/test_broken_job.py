@@ -9,6 +9,7 @@ import dataclasses
 import functools
 import json
 import time
+from pathlib import Path
 
 import pytest
 from test_jobs_care import Edits, care, started, stop
@@ -76,6 +77,22 @@ class House:
         jobs.run(name, self.priv, self.state, units=self.sd, now=self.at,
                  handoff=lambda p: asyncio.run(self.j.handle("", p["job"])), **kw)
         return self.ledger.job_runs(job=name, limit=1)[0]
+
+    def unheard(self, name):
+        """The job runs as its unit does with no daemon up to take its end."""
+        def down(payload):
+            raise OSError("connection refused")
+        self.at += 60
+        jobs.run(name, self.priv, self.state, units=self.sd, now=self.at, handoff=down)
+        return self.ledger.job_runs(job=name, limit=1)[0]
+
+    def restart(self):
+        """The next daemon on the same ledger, with nothing of the last one's in memory, and its start's walk."""
+        self.w.waiting.clear()
+        self.w.asked.clear()
+        self.here.hand = None
+        self.j = jobs.Jobs(self.priv, self.state, self.ledger, self.j.conf, self.j.rooms, self.j.channels, self.j.room_confs, {}, self.w, units=self.sd)
+        asyncio.run(self.j.reattach())
 
     def fails(self, name="flaky"):
         """The job (FLAKY) fails, and then runs well: whether its room was asked."""
@@ -519,6 +536,117 @@ def test_what_a_worker_last_said_before_it_failed_goes_in_its_jobs_turn(house, t
     run = h.ledger.job_run_get(rid)
     assert [t.text for t in h.here.turns] == [told(run, "worker w1: timeout", "As booked (agent, calendar `*:00` UTC): Count the shelves.", folder=tmp_path,
                                                    printed="Two of the three shelves are counted." * (deliver != "silent"))]
+
+
+# a run that ended while no daemon was up
+def late(run, said):
+    """What the room is posted of a good run no daemon took, whole."""
+    return f"(late: the daemon was not running when job {run['job']} ran at {jobs.when_text(run['fired'], 'UTC')})\n{said}"
+
+
+@pytest.mark.parametrize("printed", [DOORS, ""], ids=["with output", "with none"])
+@pytest.mark.parametrize("deliver", ["announce", "silent"])
+def test_a_run_that_failed_while_no_daemon_was_up_is_said_to_have_failed_and_asks_its_room_at_the_next_start(house, deliver, printed):
+    """Its output was posted as a good run's, or it was closed as a run with nothing to say, and nobody read that it had failed."""
+    command = (f"{FOUND.removesuffix('exit 1')}echo no such door >&2; exit 1" if printed else "echo no such door >&2; exit 1")
+    h = house(table("doors", command, extra=f'deliver = "{deliver}"\n'))
+    run = h.unheard("doors")
+    assert str(run["delivery"]).startswith("undelivered: ") and h.here.turns == h.ops.notified == []
+    h.restart()
+    row = h.ledger.job_run_get(run["id"])
+    assert (row["exit"], row["result"], row["delivery"], row["note"], row["message_ids"]) == ("exited 1", "exit 1", "alert", "exit 1: no such door", "n1")
+    assert h.ops.notified == [("ops", f"{W.NOT_DONE} {FAILED.format('doors')}")]
+    assert [t.text for t in h.here.turns] == [told(run, "exit 1: no such door", f"As booked (script, calendar `*:00` UTC): {command}",
+                                                   printed=printed * (deliver == "announce"))]
+    assert h.rec.sent == h.rec.notified == [], "none of it is posted as a good run's"
+    h.end()
+    h.restart()
+    assert len(h.here.turns) == len(h.ops.notified) == 1 and h.ledger.job_run_get(run["id"]) == row, "and a later start says nothing"
+    assert h.row(h.run("doors")["id"]) is None and len(h.ops.edits) == 1, "the next failure is the streak's second, on the same post"
+
+
+def test_a_run_that_ran_out_of_time_while_no_daemon_was_up_is_said_so(house):
+    h = house(table("doors", FOUND, extra="cap = 3\n"))
+    run = h.unheard("doors")
+    h.ledger.job_run_set(run["id"], exit="timed out")             # as its runner writes it when its minutes ran out: no clock here
+    h.restart()
+    row = h.ledger.job_run_get(run["id"])
+    assert (row["result"], row["delivery"]) == ("timed out", "alert") and h.ops.notified == [("ops", W.job_line("doors", "timed out", 180))]
+    assert [t.text for t in h.here.turns] == [told(run, "timed out after 3 min", f"As booked (script, calendar `*:00` UTC): {FOUND}", printed=DOORS)]
+    assert h.rec.sent == []
+
+
+@pytest.mark.parametrize("deliver, printed, posted, delivery", [
+    ("announce", DOORS, True, "delivered late"), ("announce", "", False, "silent (late; no output or deliver = silent)"),
+    ("silent", DOORS, False, "silent (late; no output or deliver = silent)")])
+def test_a_run_that_ended_well_while_no_daemon_was_up_is_late_output_as_it_was(house, deliver, printed, posted, delivery):
+    h = house(table("doors", FOUND.replace("exit 1", "exit 0") if printed else "true", extra=f'deliver = "{deliver}"\n'))
+    run = h.unheard("doors")
+    h.restart()
+    assert h.rec.sent == ([("r", late(run, DOORS), f"job-{run['id']}-late")] if posted else [])
+    row = h.ledger.job_run_get(run["id"])
+    assert (row["result"], row["delivery"], row["note"]) == ("output" if printed else "nothing", delivery, None)
+    assert h.here.turns == h.ops.notified == h.rec.notified == [] and h.row(run["id"]) is None
+
+
+def test_a_one_shot_that_failed_while_no_daemon_was_up_asks_with_what_it_was_booked_with_though_it_has_left_the_file(house):
+    h = house(table("move-boxes", "echo no such shelf >&2; exit 1", when=ONCE) + table("shelf", "true", when=ONCE))
+    run, good = h.unheard("move-boxes"), h.unheard("shelf")
+    assert "move-boxes" not in jobs.load(h.priv / "jobs.toml", 0)[0] and not list((h.state / "jobs" / "shelf").glob(f"*/{jobs.BOOKED}")), "a good one's is kept nowhere"
+    h.restart()
+    assert [t.text for t in h.here.turns] == [told(run, "exit 1: no such shelf", "As booked (script, one-shot Mon 2099-03-09 09:00:00 UTC, which nothing "
+                                                   f"runs again; all of it is in {run['folder']}/{jobs.BOOKED}): echo no such shelf >&2; exit 1")]
+    assert h.ledger.job_run_get(good["id"])["delivery"].startswith("silent (late") and h.rec.sent == []
+
+
+def test_a_failed_run_whose_folder_cannot_be_read_any_more_is_said_all_the_same(house):
+    h = house(table("doors", FOUND))
+    run = h.unheard("doors")
+    for f in (folder := Path(run["folder"])).iterdir():
+        f.unlink()
+    folder.rmdir()
+    h.restart()
+    assert h.asked() == [[run["id"]]] and h.ledger.job_run_get(run["id"])["result"] == "exit 1" and len(h.ops.notified) == 1
+
+
+@pytest.mark.parametrize("asked", ["before its ask", "after its ask", "after its reply"])
+def test_a_failed_runs_line_and_its_ask_that_went_before_the_stop_are_not_made_again(house, asked):
+    """The daemon went as it wrote the end down: the runner, with no answer, then writes the run off as one no daemon took."""
+    h = house(table("doors", FOUND))
+    if asked == "before its ask":
+        h.j.broke = lambda rid: []
+    run = h.run("doors")
+    if asked == "after its reply":
+        h.end()
+    h.ledger.job_run_set(run["id"], result="output", delivery="undelivered: the daemon is not running (RemoteDisconnected)")
+    turns = len(h.here.turns)
+    assert (turns, len(h.ops.notified)) == (0 if asked == "before its ask" else 1, 1)
+    h.restart()
+    assert len(h.ops.notified) == 1 and h.ops.edits == h.rec.sent == [], "the machine room has its line"
+    assert len(h.here.turns) == turns + (asked != "after its reply"), "a room not asked, or cut before its reply, is asked; one that answered is not"
+    if asked != "after its reply":
+        assert h.here.turns[-1].id == f"{REPAIR}-{run['id']}" and h.here.turns[-1].along == ()
+    assert h.ledger.job_run_get(run["id"]) == run, "the row reads as its end had it"
+
+
+def test_three_jobs_that_failed_while_no_daemon_was_up_are_one_turn_of_the_next_start(house):
+    h = house("".join(table(n, "exit 1") for n in ("one", "two", "three")))
+    runs = [h.unheard(n)["id"] for n in ("one", "two", "three")]
+    again = h.unheard("one")
+    h.restart()
+    assert h.asked() == [runs] and h.here.turns[0].text.startswith("[Yerk AI: 3 jobs of this room failed. ")
+    assert len(h.ops.notified) == 3 and [m for _, m, _ in h.ops.edits] == ["n1"] and h.row(again["id"]) is None, "a second failure of a streak is counted on its post"
+
+
+def test_a_failure_no_daemon_took_of_a_room_with_people_or_of_a_job_that_asks_for_nothing_is_one_line(house):
+    h = house(table("beds", "exit 1") + table("quiet-one", "exit 1", extra="repair = false\n"))
+    h.unheard("quiet-one")
+    h.restart()
+    assert h.here.turns == [] and len(h.ops.notified) == 1
+    h.unheard("beds")
+    h.here.conf.update(FAMILY)
+    h.restart()
+    assert h.here.turns == [] and len(h.ops.notified) == 2 and h.rec.sent == h.rec.notified == []
 
 
 # a restart
