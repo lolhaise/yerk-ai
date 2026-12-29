@@ -1795,7 +1795,15 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-28, need-2026-12-28-225 (main 40b82122, at 63,513): 63,513 to 63,784, what the package is with it and no more. A worker, a job's script and a room's shell signal only what they started, and each place that meets that wall is told of it, not folded to fit: scope.py 164 (the wall, whose process runs under a number, `yerk stop`), daemon.py 25 and hooks.py 25 (a room's refused kill told with that very call), cli.py 16, words.py 15, retention.py 14 and doctor.py 8 (neither takes a refusal for a file nobody holds), workers.py 6, engine.py 3, jobrun.py 3, jobs.py 2, memory.py 1; deploy.py, curate.py and status.py 11 fewer. 271 lines, every one past the ceiling.
 
-- `lines = 63784`
+2026-12-29, job-ends-2026-12-29 (main 1e601dfb, at 63,784): what the package is with each of its four mends and no more, not folded to fit. A script's run that failed while no daemon was up is judged as at its end, and a one-shot's keeps what it was booked with: jobs.py 9. 63,793.
+
+2026-12-29, job-ends-2026-12-29: an agent job whose worker its room's start refuses asks that room: jobs.py 10. 63,803.
+
+2026-12-29, job-ends-2026-12-29: a job booked in the turn a failed one asked for counts its asks with that one: jobs.py 19, words.py 1. 63,823.
+
+2026-12-29, job-ends-2026-12-29: an open row nothing in the release takes up is closed at a start and said: daemon.py 15, ledger.py 11, words.py 3. 63,852.
+
+- `lines = 63852`
 
 ## Uncapped
 

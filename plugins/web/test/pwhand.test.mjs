@@ -397,7 +397,7 @@ test("the server's end ends a live hand: its view closes and its link answers no
   }
 });
 
-test("hand-proxy.mjs runs the server as its child: its tools listed with browser_hand, its own calls answered, its end the proxy's", async () => {
+test("hand-proxy.mjs runs the server as its child: its tools listed with browser_hand, its own calls answered, its end the proxy's", { timeout: 60_000 }, async (t) => {
   const { spawn } = await import("node:child_process");
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -408,17 +408,22 @@ rl.on("line", (l) => { const m = JSON.parse(l); const out = (result) => process.
   else if (m.method === "tools/call") out({ content: [{ type: "text", text: "clicked " + m.params.arguments.target }] }); });`;
   const priv = mkdtempSync(join(tmpdir(), "pwhand-"));
   const p = spawn(process.execPath, [new URL("../hand-proxy.mjs", import.meta.url).pathname, "--private", priv, "--", process.execPath, "-e", server], { stdio: ["pipe", "pipe", "pipe"] });
+  t.after(() => p.kill("SIGKILL")); // on a red too: one left running held node to the file's own limit
+  const code = new Promise((r) => p.on("exit", r));
   const lines = [];
   let buf = "";
-  p.stdout.on("data", (b) => {
-    buf += b;
-    for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) lines.push(JSON.parse(buf.slice(0, i)));
+  // both answers, or the proxy gone: two processes start before the first, and on a busy box no two seconds were enough
+  const answered = new Promise((r) => {
+    p.stdout.on("data", (b) => {
+      buf += b;
+      for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) lines.push(JSON.parse(buf.slice(0, i)));
+      if (lines.length >= 2) r();
+    });
   });
   p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })}\n${call(2, "browser_click", { target: "Next" })}\n`);
-  for (let i = 0; i < 100 && lines.length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+  await Promise.race([answered, code]);
   assert.deepEqual(lines.find((m) => m.id === 1).result.tools.map((t) => t.name), ["browser_click", DRIVE, HAND, POINT]);
   assert.equal(textOf(lines.find((m) => m.id === 2)), "clicked Next");
-  const code = new Promise((r) => p.on("exit", r));
   p.stdin.end();
   assert.equal(await code, 0);
 });
