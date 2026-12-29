@@ -698,6 +698,129 @@ def test_a_run_that_ended_well_while_no_daemon_was_up_is_late_output_as_it_was(h
     assert h.here.turns == h.ops.notified == h.rec.notified == [] and h.row(run["id"]) is None
 
 
+# a run whose runner died between the end it wrote and its hand-off: an end, and nobody told
+def killed(h, name, at=None):
+    """The job runs as its unit does, and its runner is killed right behind the end it wrote."""
+    def gone(payload):
+        at(payload) if at else None
+        raise KeyboardInterrupt
+    h.at += 60
+    with pytest.raises(KeyboardInterrupt):
+        jobs.run(name, h.priv, h.state, units=h.sd, now=h.at, handoff=gone)
+    return h.ledger.job_runs(job=name, limit=1)[0]
+
+
+def nobody(h):
+    return h.here.turns == h.ops.notified == h.rec.sent == h.rec.notified == []
+
+
+def test_a_run_that_failed_and_was_never_handed_over_is_told_at_the_next_start_and_asks_its_room_once(house):
+    """Neither walk of a start found it: it has an end, and its delivery is not undelivered but nothing at all. So nobody heard that it had failed."""
+    h = house(table("doors", "echo no such door >&2; exit 1"))
+    run = killed(h, "doors")
+    assert (run["exit"], run["result"], run["delivery"]) == ("exited 1", None, None) and run["ended"] and nobody(h)
+    h.restart()
+    row = h.ledger.job_run_get(run["id"])
+    assert (row["result"], row["delivery"], row["note"]) == ("exit 1", "alert", "exit 1: no such door")
+    assert h.ops.notified == [("ops", f"{W.NOT_DONE} {FAILED.format('doors')}")]
+    assert [t.text for t in h.here.turns] == [told(run, "exit 1: no such door", "As booked (script, calendar `*:00` UTC): echo no such door >&2; exit 1")]
+    h.end()
+    h.restart()
+    assert len(h.ops.notified) == len(h.here.turns) == 1 and h.ledger.job_run_get(run["id"]) == row, "a second start says nothing again"
+
+
+@pytest.mark.parametrize("deliver, printed, delivery", [("announce", DOORS, "delivered late"), ("announce", "", "silent (late; no output or deliver = silent)"),
+                                                        ("silent", DOORS, "silent (late; no output or deliver = silent)")])
+def test_a_good_run_that_was_never_handed_over_is_posted_late_and_one_with_nothing_for_its_room_is_closed(house, deliver, printed, delivery):
+    """Its words go out under the key its own delivery has, so words that were in the room when the daemon and the runner both went are not said again."""
+    h = house(table("doors", FOUND.replace("exit 1", "exit 0") if printed else "true", extra=f'deliver = "{deliver}"\n'))
+    run = killed(h, "doors")
+    for _ in range(2):
+        h.restart()
+        said = f"(late: job doors ran at {jobs.when_text(run['fired'], 'UTC')}, and its end was not handed over then)\n{DOORS}"
+        assert h.rec.sent == ([("r", said, f"job-{run['id']}-out")] if delivery == "delivered late" else [])
+        row = h.ledger.job_run_get(run["id"])
+        assert (row["result"], row["delivery"], row["note"]) == ("output" if printed else "nothing", delivery, None) and jobs.quiet(row) == (not printed)
+        assert h.here.turns == h.ops.notified == h.rec.notified == []
+
+
+@pytest.mark.parametrize("found", [True, False], ids=["with a finding", "quiet"])
+def test_a_watch_s_run_that_was_never_handed_over_tells_its_room_what_it_found_and_a_quiet_one_nothing(house, found):  # noqa: F811
+    h = house(table("post-watch", "echo two letters" if found else "true", extra='deliver = "tell"\n'))
+    run = killed(h, "post-watch")
+    h.restart()
+    row = h.ledger.job_run_get(run["id"])
+    assert [("two letters" in t.text, "post-watch" in t.text) for t in h.here.turns] == [(True, True)] * found
+    assert (row["result"], row["delivery"]) == (("output", jobs.WAITING) if found else ("nothing", "silent (no output)"))
+    if found:
+        h.end()
+    h.restart()
+    assert len(h.here.turns) == found and h.ops.notified == h.rec.sent == []
+
+
+@pytest.mark.parametrize("command", ["exit 1", "echo two letters"])
+def test_one_that_ended_more_than_a_day_before_the_start_is_closed_with_no_word(house, command):
+    h = house(table("doors", command) + table("beds", command))
+    old, new = killed(h, "doors"), killed(h, "beds")
+    h.ledger.job_run_set(old["id"], ended=time.time() - 86400 - 60)
+    h.ledger.job_run_set(new["id"], ended=time.time() - 86400 + 60)
+    h.restart()
+    row = h.ledger.job_run_get(old["id"])
+    assert (row["delivery"], row["message_ids"], row["ended"]) == ("not told: found more than a day after its end", None, row["ended"])
+    assert "doors" not in str([h.ops.notified, h.rec.sent, [t.text for t in h.here.turns]]) and "beds" in str([h.ops.notified, h.rec.sent])
+    h.restart()
+    assert h.ledger.job_run_get(old["id"]) == row
+
+
+def test_a_runner_that_is_still_alive_hands_its_run_over_itself(house, monkeypatch):
+    """Its end is in the ledger and the hand-off is on its way as the daemon starts: the walk leaves it, and it is told once, by the runner's own word. The
+    same when it comes while the walk reads the units, whose list then has it gone. A later run of the job in that unit says that this one's runner is over."""
+    h, handed = house(table("doors", "exit 1") + table("beds", "echo two letters") + table("sheds", "exit 1")), []
+    run = killed(h, "doors", at=handed.append)
+    h.sd.active.add("yerk-job-doors.service")
+    h.restart()
+    assert h.ledger.job_run_get(run["id"])["delivery"] is None and nobody(h)
+    assert asyncio.run(h.j.handle("", handed[0]["job"]))["ok"] and len(h.ops.notified) == 1
+    h.sd.active.clear()
+    h.restart()
+    assert len(h.ops.notified) == 1 and h.ledger.job_run_get(run["id"])["delivery"] == "alert"
+    run, real = killed(h, "beds", at=handed.append), h.sd.going
+
+    def going():                                         # on a thread of the walk's, as the hand-off arrives
+        if (payload := handed[-1]) is not None:
+            handed.append(None)
+            asyncio.run(h.j.handle("", payload["job"]))
+        return real()
+    monkeypatch.setattr(h.sd, "going", going)
+    h.restart()
+    assert h.rec.sent == [("r", "two letters", f"job-{run['id']}-out")] and h.ledger.job_run_get(run["id"])["delivery"] == "delivered"
+    monkeypatch.setattr(h.sd, "going", real)
+    run = killed(h, "sheds")
+    started(h.ledger, "sheds", 1)
+    h.sd.active.add("yerk-job-sheds.service")
+    h.restart()
+    assert len(h.ops.notified) == 2 and h.ledger.job_run_get(run["id"])["delivery"] == "alert"
+
+
+def test_no_end_is_told_on_a_unit_list_that_cannot_be_read_and_none_is_asked_for_where_there_is_no_such_run(house, monkeypatch):
+    h = house(table("doors", "exit 1"))
+    h.run("doors")
+    lists = h.sd.lists
+    h.restart()
+    assert h.sd.lists == lists
+    run, real = killed(h, "doors"), h.sd.going
+    said = len(h.ops.notified)
+
+    def shut():
+        raise OSError("no bus")
+    monkeypatch.setattr(h.sd, "going", shut)
+    h.restart()
+    assert h.ledger.job_run_get(run["id"])["delivery"] is None and len(h.ops.notified) == said
+    monkeypatch.setattr(h.sd, "going", real)
+    h.restart()
+    assert h.ledger.job_run_get(run["id"])["delivery"] == "alert"
+
+
 def test_a_one_shot_that_failed_while_no_daemon_was_up_asks_with_what_it_was_booked_with_though_it_has_left_the_file(house):
     h = house(table("move-boxes", "echo no such shelf >&2; exit 1", when=ONCE) + table("shelf", "true", when=ONCE))
     run, good = h.unheard("move-boxes"), h.unheard("shelf")

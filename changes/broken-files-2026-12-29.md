@@ -14,3 +14,7 @@
   settings yerkd started with. The line is gone at the first ask after the file is mended. A deploy or a setting's restart that waits meanwhile ends at its
   next look and says that line, and `yerk setup list` says it and lists what does not hang on that file. Before, there was no status and no list, and what
   waited did so for an hour and gave up with only "yerkd not answering".
+- **A script job's run whose end was never handed over is told at the next start.** What runs a job can be killed right after it wrote how the run ended,
+  before it said so. One that failed is said now as it would have been then, in the machine room and to the job's room; one that ended well has its output
+  posted late; one with nothing to say is closed. A runner that is still at it is left to say so itself, and a run that ended more than a day before is
+  closed with no word. Before, no start ever found such a run.

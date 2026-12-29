@@ -132,7 +132,7 @@ LINKED = {("turns", "inbound"): "id", ("inbound", "reply_ids"): "message_id", ("
 # event loop, 2026-12-25). A query is served only by naming the same condition word for word
 LOUD = f"delivery != '{QUIET}'"
 RUN_INDEXES = {"job_runs_loud": f"(job, delivery) WHERE {LOUD}", "job_runs_told": "(job, told) WHERE told IS NOT NULL",
-               "job_runs_going": "(job) WHERE ended IS NULL"}
+               "job_runs_going": "(job) WHERE ended IS NULL", "job_runs_unsaid": "(job) WHERE ended IS NOT NULL AND delivery IS NULL"}
 INDEXES = """CREATE INDEX IF NOT EXISTS inbound_room_received ON inbound (room, received);
 CREATE INDEX IF NOT EXISTS inbound_channel_created ON inbound (channel, created, received);
 CREATE INDEX IF NOT EXISTS inbound_state ON inbound (state);
@@ -1011,9 +1011,9 @@ class Ledger:
     def job_run_for_worker(self, worker_id: str) -> dict[str, Any] | None:
         return self._first("SELECT * FROM job_runs WHERE worker = ? ORDER BY id DESC LIMIT 1", (worker_id,))
 
-    def job_runs(self, job: str | None = None, limit: int = 50, undelivered: bool = False, unended: bool = False,
+    def job_runs(self, job: str | None = None, limit: int = 50, undelivered: bool = False, unended: bool = False, unsaid: bool = False,
                  delivery: str | None = None, before: int = 0, generation: str | None | EllipsisType = ...) -> list[dict[str, Any]]:
-        """The newest runs (of one job when named); `undelivered`: runs whose delivery waits on a daemon; `unended`: no end yet;
+        """The newest runs (of one job when named); `undelivered`: runs whose delivery waits on a daemon; `unended`: no end yet; `unsaid`: an end and no delivery;
         `delivery`: runs whose delivery reads exactly that; `before`: runs with a lower id (jobs.paged); `generation`: runs of that one
         taking of the name alone (None: from before takings were kept); with `before`, the read ends at the first run of another."""
         sql, args = "", tuple[Any, ...]()
@@ -1029,7 +1029,9 @@ class Ledger:
             sql = sql + f" AND delivery LIKE 'undelivered:%' AND {LOUD}"
         if unended:
             sql = sql + " AND ended IS NULL"
-        if not job and (undelivered or unended or delivery is not None):       # of every job: the ids off the index first, never the whole table
+        if unsaid:
+            sql = sql + " AND ended IS NOT NULL AND delivery IS NULL"
+        if not job and (undelivered or unended or unsaid or delivery is not None):       # of every job: the ids off the index first, never the whole table
             sql = f" AND id IN (SELECT id FROM job_runs WHERE 1{sql})"
         sql = "SELECT * FROM job_runs WHERE 1" + sql
         if generation is ... or not before:

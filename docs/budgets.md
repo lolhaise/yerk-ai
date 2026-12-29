@@ -1821,7 +1821,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, broken-files-2026-12-29: a yerkd.toml that does not read leaves /status answering, and ends a wait at once: backup.py 0, deploy.py 3, setup.py 17, status.py 4, words.py 1. 64,111.
 
-- `lines = 64111`
+2026-12-29, broken-files-2026-12-29: a run that ended and was never handed over is told at the next start: jobs.py 26, ledger.py 2, words.py 2. 64,141.
+
+- `lines = 64141`
 
 ## Uncapped
 
