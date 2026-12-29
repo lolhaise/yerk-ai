@@ -4130,4 +4130,6 @@ secs = 60
 # room's own search gives each half twelve seconds, keeps the half it has and says which was out: daemon.py 4, memory.py 30, words.py 4. 64,227.
 # 2026-12-29, recall-late-2026-12-29: a start's asks between its Yerkd and its first task are one function, and the look before a restart asks it:
 # daemon.py 36. 64,263.
-lines = 64263
+# 2026-12-29, recall-late-2026-12-29: a setting's restart asks the whole look, and what a setting wrote that a start refuses is taken back: setup.py
+# 10, words.py 1. 64,274.
+lines = 64274

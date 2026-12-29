@@ -2,7 +2,7 @@
 and which line, and the need whose deploy it was goes again once the file is mended. The file breaks while the deploy waits, while its checks run, or before it
 begins; it does not read, or it reads and a start refuses it. And a yerkd.toml that does not read leaves /status answering, so whatever waits on that answer
 ends at once and says the line. What a start asks once its Yerkd is made and before its first task is asked by the same look, held to that start itself: an
-emptied rooms.toml, a [discord] table that is not whole. The rooms, their turns, the unit and the
+emptied rooms.toml, a [discord] table that is not whole. And a setting's restart asks all of it as a deploy does. The rooms, their turns, the unit and the
 clock are stand-ins; git is a real repository."""
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from test_deploy import Fake, layer, repo, rows, where
 from test_observe import FAKE
 from test_deploy_hold import GUEST, box, no_unit, seed  # noqa: F401  (no_unit: no test here reaches a real unit)
 from test_needs_pipeline import OWN_UNIT, host_tmp, pipe, row, shipping  # noqa: F401
-from test_restart_waits import BROKEN, FILES, WORD, install  # noqa: F401
+from test_restart_waits import BROKEN, FILES, OWN, WORD, install  # noqa: F401
 
 from yerk_ai import cli, deploy, memory, setup, status, words
 from yerk_ai.channels import discord as dmod
@@ -520,3 +520,56 @@ def test_a_deploy_never_restarts_yerkd_onto_an_emptied_rooms_toml(box, when):  #
     (b.priv / "rooms.toml").write_text(whole)
     b.turns[GUEST] = False
     assert b.deploy() == 0 and b.restarts == [b.ids[1]]
+
+
+# a setting's restart (setup.restarting, setup.restart) asks that whole look too, as it is asked for and behind its wait
+REFUSED = {"rooms.toml": (NO_LIST, 5), "accounts.toml": ("\n[accounts.one]\n", 2), "yerkd.toml": ('\n[style]\ndialect = "bruv"\n', 3)}
+
+
+def refuses(i, file):
+    """`file` as an install has it with a thing in it that a start refuses: its line."""
+    whole = (i.priv / file).read_text() if (i.priv / file).is_file() else ""
+    (i.priv / file).write_text(whole + REFUSED[file][0])
+    return whole.count("\n") + REFUSED[file][1]
+
+
+@pytest.mark.parametrize("file", REFUSED)
+def test_a_setting_s_restart_is_not_begun_on_a_file_a_start_refuses_and_goes_once_it_is_mended(install, file):  # noqa: F811
+    """It looked at whether the files parse and no more, restarted, and met the file a minute later: yerkd did not come up, and what the setting wrote was put
+    back, which mended nothing."""
+    i = install({OWN: True, GUEST: True}, wait_rooms=[GUEST])
+    whole = (i.priv / file).read_text() if (i.priv / file).is_file() else ""
+    line = f"{words.NOT_DONE} no restart: {file} stops a start at line {refuses(i, file)}, and yerkd would not start on it; mend the file, then restart yerkd"
+    assert i.ask(OWN) == i.ask() == line and (i.begun, i.went, setup.waits(i.state)) == ([], [], {})
+    assert (i.priv / file).read_text() == whole + REFUSED[file][0] and WORD not in line       # as whoever wrote it left it
+    (i.priv / file).write_text(whole)
+    assert "yerkd restarts once a run it waits for has ended" in i.ask(OWN) and len(i.begun) == 1
+
+
+@pytest.mark.parametrize("when", ["in-the-wait", "as-its-run-begins"])
+@pytest.mark.parametrize("file", REFUSED)
+def test_a_setting_s_restart_that_meets_a_file_a_start_refuses_gives_up_and_yerkd_runs_on(install, file, when):  # noqa: F811
+    """Inside the hours: one that meets the file as its run begins waits none of them out for it."""
+    i, at = install({OWN: False}, not_between=["08:00-10:00"]), []
+    i.ask(OWN)
+    if when == "in-the-wait":
+        i.clock.then = [(600.0, lambda: at.append(refuses(i, file)))]
+    else:
+        at.append(refuses(i, file))
+    code, said, told = i.run()
+    took = "1 h 50 min" if when == "in-the-wait" else "0 s"
+    line = f"{words.PLAIN} waited {took} and gave up, {file} stops a start at line {at[0]}: not restarted; the files stay as written and yerkd's next start reads them"
+    assert (code, i.went, said[-1], told) == (1, [], line, [{"room": OWN, "line": line}]) and setup.waits(i.state) == {}
+
+
+@pytest.mark.parametrize("whose", ["its-own", "another-s"])
+def test_what_a_setting_wrote_that_a_start_refuses_is_taken_back_as_it_was_and_nobody_else_s(install, whose):  # noqa: F811
+    """A bad setting was put back once yerkd did not come up on it. It is refused before that now, and must not stand there for the next start all the same."""
+    i, sound = install({OWN: True}), "# by hand\n"
+    (i.priv / "rooms.toml").write_text(before := sound if whose == "its-own" else sound + NO_LIST)
+    change = {"name": "c", "op": "on", "texts": setup.texts(i.priv), "journal": None, "written": [], "moved": [], "room": OWN}
+    (i.priv / "rooms.toml").write_text(wrote := before + (NO_LIST if whose == "its-own" else "# and c\n"))
+    said = setup.restarting(i.priv, i.state, change, "")
+    why = f"{words.NOT_DONE} no restart: rooms.toml stops a start at line 6, and yerkd would not start on it; "
+    assert said == why + ("put back what on c wrote" if whose == "its-own" else "mend the file, then restart yerkd")
+    assert (i.priv / "rooms.toml").read_text() == (before if whose == "its-own" else wrote) and (i.begun, i.went, setup.waits(i.state)) == ([], [], {})

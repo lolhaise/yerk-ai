@@ -1968,6 +1968,7 @@ SETUP_NOT_STARTED = "the restart did not start ({why}): restart yerkd by hand"
 FILE_UNREAD, FILE_SHUT = "{file} does not read at line {line}", "{file} cannot be read ({why})"
 FILE_STOPS = "{file} stops a start at line {line}"      # one that reads, and that yerkd's start refuses (setup.unfit)
 SETUP_NO_START = "no restart: {why}, and yerkd would not start on it; mend the file, then restart yerkd"
+SETUP_NO_START_BACK = "no restart: {why}, and yerkd would not start on it; put back what {op} {name} wrote"      # that change's own doing
 SETUP_RESTARTED = "restarted {unit}: yerkd answers its status"
 SETUP_WAITED, SETUP_CUT = "; it waited {took} first", "; it waited {took} first and cut a run still going, picked up again where it was"
 # what became of the channel the new_room tool made, when what it wrote is put back (setup.put_back, setup.channel_line)

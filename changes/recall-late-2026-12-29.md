@@ -11,3 +11,5 @@
   assistants, and that one room has a channel. A deploy that meets such a file gives up, yerkd runs on, and the machine room is told the file and the line, also
   when rooms.toml names no room any more. An install with no [discord] table is asked none of it. Before, an emptied rooms.toml, as a full disk can leave one,
   passed the look, and every room was down until somebody mended it.
+- **A setting's restart asks the same look as a deploy's**, as it is asked for and again behind its wait: whether yerkd would start on the three files, where
+  it asked only whether they parse. What the setting itself wrote is taken back when that alone is why it would not.

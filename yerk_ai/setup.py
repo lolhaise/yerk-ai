@@ -558,31 +558,38 @@ def brings(text: str, no: Callable[[str], Any]) -> int:
     return low + 1
 
 
+def must(private: Path) -> dict[str, str]:
+    """The texts of MUST as they stand now, "" for one that is not there."""
+    return {f: (private / f).read_text() if (private / f).is_file() else "" for f in MUST}
+
+
+def refused(private: Path, folder: Path, new: dict[str, str]) -> tuple[str, str]:
+    """(the file, why) where a start would refuse these texts of MUST, else ("", ""): load_accounts, starts, Yerkd.refuses."""
+    from .daemon import Yerkd                      # late: daemon reads this module
+    try:
+        accounts = load_accounts(private / "accounts.toml", new["accounts.toml"])
+    except (ValueError, TypeError, AttributeError, KeyError) as e:
+        return "accounts.toml", str(e)
+    what, why = starts(private, folder, {**new, "jobs.toml": None})
+    if what:
+        return "yerkd.toml" if what == "yerkd" else "rooms.toml", why
+    return Yerkd.refuses(private, folder, tomllib.loads(new["yerkd.toml"]), accounts, rooms(private, text=new["rooms.toml"]))
+
+
 def unfit(private: Path, folder: Path, line: bool = True) -> str:
     """Why yerkd would not start on the private folder's files as they stand now, "" when it would: the first of MUST that does not read, else the one a start
-    refuses (load_accounts, starts, Yerkd.refuses), with the `line` that makes it (brings). No word of a file, as in Unread. jobs.toml is none of them."""
-    from .daemon import Yerkd                      # late: daemon reads this module
+    refuses (refused), with the `line` that makes it (brings). No word of a file, as in Unread. jobs.toml is none of them."""
     if why := start_files(private)[1]:
         return why
-    now = {f: (private / f).read_text() if (private / f).is_file() else "" for f in MUST}
-
-    def refused(new: dict[str, str]) -> tuple[str, str]:
-        try:
-            accounts = load_accounts(private / "accounts.toml", new["accounts.toml"])
-        except (ValueError, TypeError, AttributeError, KeyError) as e:
-            return "accounts.toml", str(e)
-        what, why = starts(private, folder, {**new, "jobs.toml": None})
-        if what:
-            return "yerkd.toml" if what == "yerkd" else "rooms.toml", why
-        return Yerkd.refuses(private, folder, tomllib.loads(new["yerkd.toml"]), accounts, rooms(private, text=new["rooms.toml"]))
+    now = must(private)
 
     def cut(text: str) -> tuple[str, str] | None:
         try:
             tomllib.loads(text)
         except ValueError:
             return None
-        return refused({**now, file: text})
-    file = refused(now)[0]
+        return refused(private, folder, {**now, file: text})
+    file = refused(private, folder, now)[0]
     return words.FILE_STOPS.format(file=file, line=brings(now[file], cut) if line else 0) if file else ""
 
 
@@ -1229,19 +1236,22 @@ def unread(hold: deploy.Waits) -> str:
 
 
 def restarting(private: Path, folder: Path, change: dict[str, Any], by_hand: str) -> str:
-    """One road for the terminal and the card: the unit running this install's yerkd found from its pid (never by a name), then `yerk setup restart`
-    started as a transient unit of the user's manager, which restarts it as soon as nothing holds it; one runs at a time, a second change joining its
-    list, its `room`, whose turn asked for it and ends first, kept with the time of the ask. The one line said, with what it waits for (held)."""
+    """One road for the terminal and the card: the unit running this install's yerkd found from its pid (never by a name), then `yerk setup restart` as a transient
+    unit, which restarts it as soon as nothing holds it; one runs at a time, a second change joining its list with its `room` and the time of the ask. The one
+    line said, with what it waits for (held). None on files a deploy would not restart onto (unfit): what this change wrote is taken back where it alone is why."""
     W, room = words, str(change.get("room") or "")
-    toml, why = start_files(private)
-    if why:                                       # before all else: one that waits gives up on it, and one by hand would leave no yerkd
+    if why := unfit(private, folder):             # before all else: one that waits gives up on it, and one by hand would leave no yerkd
+        now = {} if start_files(private)[1] else must(private)
+        if (was := {f: str(dict(change.get("texts", {})).get(f, t) or "") for f, t in now.items()}) != now and not refused(private, folder, was)[0]:
+            gone = channel_line(put_back(private, folder, [change]))
+            return f"{W.NOT_DONE} " + W.SETUP_NO_START_BACK.format(why=why, op=change["op"], name=change["name"]) + (f"; {gone}" if gone else "")
         return f"{W.NOT_DONE} " + W.SETUP_NO_START.format(why=why)
     if not status.alive(folder):
         return f"{W.PLAIN} " + W.SETUP_NOT_RUNNING.format(name=change["name"])
     if not (unit := deploy.unit_of(folder)):
         return f"{W.DONE} {by_hand}"
     from .jobs import locked
-    hold = deploy.Waits(toml)
+    hold = deploy.Waits(start_files(private)[0])
     with locked(folder / WAITS):                  # its run may be at its end: once that took the record away, nothing waits
         if (rec := waits(folder)) and deploy.Systemd(UNIT).active():
             keep_waits(folder, {**rec, "changes": [*rec["changes"], change], "last": time.time(), "asked": {**({room: time.time()} if room else {}), **(rec.get("asked") or {})}})
@@ -1342,13 +1352,13 @@ def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[floa
         near = {r for r, at in asked_by(waits(folder)).items() if abs(time.time() - (at or began)) < ASKED}
         return bool(near) and any(r.get("busy") and r["room"] in near for r in (status.ask(folder) or {}).get("rooms", []))
     while (rec := waits(folder)).get("changes"):
-        toml, why = start_files(private)
+        toml, why = start_files(private)[0], unfit(private, folder)
         sd, hold = deploy.Systemd(str(rec.get("unit", ""))), deploy.Waits(toml)          # each restart on counts of its own
         cap, why = float(dict(toml.get("deploy", {})).get("cap_minutes", 60)) * 60, why or unread(hold)
         while not why and not (why := hold.wait(look, cap, sleep, W.WAITS_SETTING, say)) and in_turn():
             sleep(1.0)
         secs = hold.spent["rebuild"]
-        if off := start_files(private)[1]:      # broken while it waited: yerkd runs on, never ended for a start that cannot come
+        if off := unfit(private, folder):       # broken while it waited: yerkd runs on, never ended for a start that cannot come
             why, secs = off, sum(hold.spent.values())
         if why:
             line = f"{W.PLAIN} " + W.SETUP_GAVE_UP.format(cap=W.span(secs), why=why.removeprefix(W.PLAIN).strip())
