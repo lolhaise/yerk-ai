@@ -667,6 +667,16 @@ def test_a_need_whose_deploy_was_killed_before_the_restart_goes_again_said_once_
     assert row(y, day)["state"] == "deploying" and len(units.argv) == 1 and rec.lines[lines:] == [again, words.NEED_DEPLOYING.format(n=1, pr=7)]
 
 
+def test_a_killed_deploy_is_judged_by_the_commit_yerkd_runs_and_by_no_other(pipe, monkeypatch):
+    """What was merged, and what the deploy was on its way to, both hold the merge: asked of either, the need would be live on the commit before it."""
+    y, rec, hub, units, rooms = pipe
+    y.commit, asked = "b" * 40, []
+    monkeypatch.setattr(y.pipeline, "holds", lambda after, r: asked.append(after) or False)
+    day, _ = shipping(y, "c" * 40), deployed(y, OWN_UNIT, "begun", after="c" * 40)
+    asyncio.run(y.pipeline.tick())
+    assert asked == ["b" * 40] and row(y, day)["state"] == "merged"
+
+
 def test_a_killed_deploy_s_row_that_was_closed_as_yerkd_stopped_is_no_failure_at_the_next_start(pipe):
     """The row is closed first, so a stop right behind it leaves a need that is deploying beside a row that says killed."""
     y, rec, hub, units, rooms = pipe
