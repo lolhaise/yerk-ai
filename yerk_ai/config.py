@@ -224,6 +224,8 @@ ROOM_WORDS = {
     "tick = true in a stdio Playwright MCP server's table runs it behind the web plug-in's hand proxy, which clicks a robot check's box on a "
     "page the server answers from once itself and puts how that went first in the answer; hand = true in such a table does the same and "
     "adds browser_hand (browser-hand); behind that proxy the room has browser_mouse, the pointer at a point of the page (browser-mouse); "
+    "settle = \"log\" beside either writes, for each wait of a number of seconds the room asks of that browser, when one that ended as the page "
+    "came to rest would have ended (numbers alone, <state>/waits, which `yerk waits` adds up), and ends none; unset is off; "
     "reads_logins = true in a person's room's stdio server table says it reads the room's browser.env when it starts (a launcher that works "
     "that file out from the room's name), so a login made or saved there starts it again in the same sitting (logins-now)",
     "mention_recall": "the people and things a message names, with their best lines, in its recall part (default true)",
@@ -614,7 +616,16 @@ def room_defaults(doc: dict[str, Any]) -> dict[str, Any]:
         raise SystemExit("rooms.toml: [defaults] mcp must be a table of servers, like [defaults.mcp.web], each one a table")
     worker_addons("[defaults]", base)
     gates_off("[defaults]", base)
+    settles("[defaults]", base)
     return base
+
+
+def settles(where: str, conf: dict[str, Any]) -> None:
+    """Each mcp server table of a room's (or [defaults]', `where` naming it) that has a `settle`: "log", the waits' shadow behind the hand
+    proxy (mcp_server.handed), or the start stops with one line, so a word that is none is never read as off."""
+    for s, t in (m.items() if isinstance(m := conf.get("mcp"), dict) else ()):
+        if isinstance(t, dict) and "settle" in t and t["settle"] != "log":
+            raise SystemExit(f'rooms.toml: {where} mcp.{s} settle must be "log", like settle = "log" (with no such line it is off), not {t["settle"]!r}')
 
 
 def gates_off(where: str, conf: dict[str, Any]) -> list[str]:
@@ -710,6 +721,7 @@ def rooms(private: Path, text: str | None = None, own: bool = False) -> dict[str
         if not isinstance(c.get("watch_audit", False), bool):   # so does a `watch_audit` that is not true or false
             raise SystemExit(f"rooms.toml: {n}: watch_audit must be true or false, like watch_audit = true, not {c['watch_audit']!r}")
         worker_addons(f"{n}:", c)                       # and a `worker_addons` that is not a list of add-on names
+        settles(f"{n}:", c)                             # and a browser's `settle` that is no "log"
         if "gates_off" in c and str(c.get("privacy", "owner")) != "owner":   # and a `gates_off` on a room with people, whatever it holds
             raise SystemExit(f"rooms.toml: {n}: gates_off is for the owner's rooms; a room with people keeps every gate: delete the line")
         gates_off(f"{n}:", c)                           # and an owner room's that is not a list of rule names
