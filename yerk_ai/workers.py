@@ -48,7 +48,7 @@ from .gates import ALWAYS, EXTERNAL, GATE_FILES, room_external
 from .jobrun import ENV_KEEP
 from .ledger import Ledger
 from .lifted.classify import FailureTable
-from .room import GO_ON, LATE, WHOLE, CardText, Inbound, begun, go_on, goes
+from .room import GO_ON, LATE, WHOLE, CardText, Inbound, begun, go_on, goes, mends
 from .usage import reset_at
 
 log = logging.getLogger("yerk.workers")
@@ -1737,19 +1737,19 @@ def retold(end: dict[str, Any]) -> str:
 
 
 def bare(m: Inbound) -> str:
-    """A reminder's or a finding's text for a turn of several: without its reply's limit and the line on its cut reply, each said once there."""
+    """A reminder's, a finding's or a failed job's text for a turn of several: without its reply's limit and the line on its cut reply, each said once there."""
     text, limit = m.text.removesuffix(m.cut[0][1] if m.cut else ""), words.under(m.cap)
     return "".join(text.rsplit(limit, 1)) if limit else text
 
 
 def one_turn(turn: list[Inbound]) -> None:
-    """The reminders and findings of `turn` (Workers.together) made one message (Inbound.along): Yerk AI's own line above them, then each
+    """The reminders, findings and failed jobs of `turn` (Workers.together) made one message (Inbound.along): Yerk AI's own line above them, then each
     bare, a blank line between two, and under the last the line on their cut reply, the same for each, since one turn was cut."""
     cut = turn[-1].cut
     for m in turn:
         m.text, m.cut = bare(m) + "\n", ()
     turn[-1].text, turn[-1].cut = turn[-1].text[:-1] + (cut[0][1] if cut else ""), cut
-    turn[0].text = f"{words.TOGETHER.format(n=len(turn), under=words.under(turn[0].cap))}\n\n{turn[0].text}"
+    turn[0].text = f"{words.together(len(turn), sum(map(mends, turn)), turn[0].cap)}\n\n{turn[0].text}"
     turn[0].along = tuple(turn[1:])
 
 
@@ -2776,10 +2776,10 @@ class Workers:
         return held
 
     # harness turns: one at a time per room, in order, when it is idle, each alone but the reminders and findings that waited, and what long turns left (together)
-    def ask(self, room: str, msg: Inbound) -> None:
-        """Queue a harness turn for `room`; it runs when the room is idle, no other harness turn
-        of this daemon is running there and no copy of the room's session is to be waited for (copying)."""
-        self.waiting.setdefault(room, []).append(msg)
+    def ask(self, room: str, *msgs: Inbound) -> None:
+        """Queue a harness turn for `room`, or several at once, all in line before any starts; it runs when the room is idle, no other
+        harness turn of this daemon is running there and no copy of the room's session is to be waited for (copying)."""
+        self.waiting.setdefault(room, []).extend(msgs)
         self.pump(room)
 
     def ask_next(self, room: str, msg: Inbound) -> None:
@@ -2831,6 +2831,9 @@ class Workers:
         q, room = self.waiting.get(name), self.rooms.get(name)
         if self.filling or not q or room is None or self.asked.get(name) or room.idle_reason(self.conf.idle_seconds):
             return
+        self.owners_alone(name, q)
+        if not q:
+            return
         self.passed_by(name, q, room)
         if (at := self.cut_first(q, room)) is None:
             self.in_place(q)
@@ -2862,6 +2865,15 @@ class Workers:
         log.info("harness turn %s asked in %s", mids, name)   # first: the turn runs on the room's thread, and a short one was over before this line
         room.submit(msg)
 
+    def owners_alone(self, name: str, q: list[Inbound]) -> None:
+        """What a failed job asks (mends) is for a room that answers the owner alone, read here, as the line goes on: in any other it is dropped,
+        its row closed and nothing said there. The machine room has the job's line."""
+        if (asks := [m for m in q if mends(m)]) and self.answering(name) != OWNER_AUDIENCE:
+            q[:] = [m for m in q if not mends(m)]
+            for m in asks:
+                self.ledger.inbound_set(m.id, state="abandoned", note=words.JOB_ASK_DROPPED)
+                log.info("harness turn %s dropped in %s: %s", m.id, name, words.JOB_ASK_DROPPED)
+
     def cut_first(self, q: list[Inbound], room: Any) -> int | None:
         """Where the first turn a restart cut stands in the line of a room with `copy_first_at` or `handover_at`, None when none
         does. It goes ahead of every other, since it was in the middle of something: at once, on its own whole session, never on a
@@ -2879,7 +2891,7 @@ class Workers:
                 m.passed = self.ledger.owner_left(name, GO_ON, self.ledger.cut_of(turn).get("at", self.began))
 
     def together(self, name: str, q: list[Inbound], msg: Inbound) -> list[Inbound]:
-        """The turn `msg` of the line `q` is next in: `msg` alone, or, for a reminder or a watch's finding (Inbound.due), with every other such one
+        """The turn `msg` of the line `q` is next in: `msg` alone, or, for a reminder, a watch's finding or a failed job (Inbound.due), with every other such one
         for who the room answers now, oldest first, whole ones and TOGETHER_MOST characters at most: a turn each was slower than they come. What
         long turns left (go_on) goes in one turn the same way. One a restart cut goes with those of the turn it was cut in alone."""
         def like(m: Inbound) -> tuple[str, str, bool]:

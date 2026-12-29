@@ -1081,6 +1081,13 @@ class Ledger:
         return [float(r["told"]) for r in self._select(f"SELECT told FROM job_runs WHERE job = ? AND told >= ?{of} ORDER BY told",
                                                        (job, since, *([generation] if generation is not ... else [])))]
 
+    def job_asked(self, job: str, channel: str, since: float) -> int:
+        """How many failed runs of the job's name, whatever its takings, had their room asked since `since` (jobs.Jobs.broke): their asks' own rows,
+        of `channel`, whose id is that and the run's, but one dropped before any turn of it began."""
+        return int((self._first("SELECT COUNT(*) AS n FROM inbound i JOIN job_runs r ON r.id = CAST(substr(i.message_id, ?) AS INTEGER) WHERE i.channel = ? "
+                                "AND i.received >= ? AND r.job = ? AND (i.state != 'abandoned' OR i.attempts > 0)",
+                                (len(channel) + 2, channel, since, job)) or {}).get("n") or 0)
+
     def job_takings(self, job: str, delivery: str) -> list[str | None]:
         """The takings of job `job` (generations; None for its runs from before takings were kept) that have runs whose delivery
         reads `delivery`, newest first: which of a watch's queues hold findings (jobs.Jobs.release), never a run of them."""
