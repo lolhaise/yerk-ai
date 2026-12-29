@@ -1304,7 +1304,7 @@ def test_a_room_asked_to_read_a_bill_behind_a_payment_pages_own_button_hears_the
     y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
     for ask in ("the pay page only shows a total, can you open the invoice behind its button?",
                 "could you look at the bill before anything is paid on that link",
-                "press view invoice and tell me the lines on it"):
+                "press view invoice and tell me the lines on it", "can you check the invoice before it goes through?"):
         found = abilities.asked(ask, y.memory, TAB)
         assert [e["key"] for e in found] == ["bill-view"], (ask, [e["key"] for e in found])
     ab = TAB["bill-view"]

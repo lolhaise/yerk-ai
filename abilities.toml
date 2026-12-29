@@ -840,7 +840,7 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["view invoice", "view the invoice", "the invoice behind", "the bill behind", "open the invoice on the pay", "look at the invoice before",
             "look at the bill before", "read the invoice on the pay", "see the invoice before", "see the bill before", "itemized bill on the pay",
-            "what the invoice lists"]
+            "what the invoice lists", "check the invoice before", "check the bill before"]
 
 # need-2026-12-13-193: a room asked for a signed-in site's own data, a list its page shows a screen at a time, opened the
 # site's JSON API address in the browser, and the site answered Page Not Found: a page load sends no header of the room's,
