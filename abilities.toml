@@ -821,6 +821,27 @@ asked_as = ["use a different card", "pay with a different card", "use another ca
             "not the saved card", "use my other card", "a different card than the one saved", "add a new card at checkout",
             "use a different payment method"]
 
+# need-2026-12-29-226: a room asked to check a bill before it was paid opened the pay page the bill came on and read its
+# total; the bill itself sat behind the page's own button, and the browser pressed nothing on a payment page without the
+# owner's word, and on it only a box, a choice or the control for another card, so the bill could not be read.
+[abilities.bill-view]
+state = "built"
+what = "Reads the bill behind a payment page's own button before anything is paid: the browser presses the page's own control that shows its bill, such as View invoice, with no word from the owner, and nothing else on that page without it."
+how = [
+  "The page's own control, by its whole words: View, See, Show, Open or Download, then invoice, bill, statement, receipt, estimate or quote, with the, your, my or this, full, detailed, itemized or PDF, and details around them; a pay button, a checkout step, an order, a paper that is sent or agreed to and a paper named with an outward word are none of them.",
+  "Pressed with no word, by its label only: on a payment page the browser lets a click past its refusal only when the label is such words whole, then judges the control the label finds by its own words and presses it in one page call, a button that sends no form or a link, so a pay button drawn there between the look and the press is never pressed; asked by position it is refused with that way.",
+  "Never one that sends the checkout's form: a form's submit button, the default, can pay with a card the page keeps, so it is refused, the owner's word or not, and the owner opens the bill on that tab themselves by the tab hold.",
+  "Then the bill is read: a window the press opened is named in the reply and read as any tab, a bill drawn on the page is read off a new picture of the tab, and a file is saved in the room's work folder by the browser's download with the same label.",
+  "Everything else there waits as before: a box or a choice on the owner's word, the card and the pay button by pay alone, for the total they said yes to; an order form and a look-alike ask their word for every click, this one too.",
+]
+tier = "free"
+needs = "the browser ability in its plug-in at a version that presses a payment page's own control for its bill"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["view invoice", "view the invoice", "the invoice behind", "the bill behind", "open the invoice on the pay", "look at the invoice before",
+            "look at the bill before", "read the invoice on the pay", "see the invoice before", "see the bill before", "itemized bill on the pay",
+            "what the invoice lists"]
+
 # need-2026-12-13-193: a room asked for a signed-in site's own data, a list its page shows a screen at a time, opened the
 # site's JSON API address in the browser, and the site answered Page Not Found: a page load sends no header of the room's,
 # and that API answers only a request carrying the header the site's own pages send (its app's id).
@@ -3425,6 +3446,7 @@ abilities = [
   "site-accounts",
   "buy",
   "another-card",
+  "bill-view",
   "site-data",
   "booking-box",
   "intake-forms",
