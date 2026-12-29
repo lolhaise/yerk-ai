@@ -535,6 +535,49 @@ def start_files(private: Path) -> tuple[dict[str, Any], str]:
         return {}, str(e)
 
 
+def brings(text: str, no: Callable[[str], Any]) -> int:
+    """The line of `text` that makes `no` say of it what it says: the last without which it says something else, looked for from the end back, a table at a
+    time and then in that table. A cut `no` gives None for, one inside a value, is passed over."""
+    lines, said = text.splitlines(keepends=True), no(text)
+    low, at = 0, len(lines)
+    for cuts in ([n for n, x in enumerate(lines) if x.startswith("[")], range(at)):
+        for n in reversed(cuts):
+            if low < n < at and (got := no("".join(lines[:n]))) is not None:
+                if got != said:
+                    low = n
+                    break
+                at = n
+    return low + 1
+
+
+def unfit(private: Path, folder: Path, line: bool = True) -> str:
+    """Why yerkd would not start on the private folder's files as they stand now, "" when it would: the first of MUST that does not read, else the one a start
+    refuses (load_accounts, starts, Yerkd.refuses), with the `line` that makes it (brings). No word of a file, as in Unread. jobs.toml is none of them."""
+    from .daemon import Yerkd                      # late: daemon reads this module
+    if why := start_files(private)[1]:
+        return why
+    now = {f: (private / f).read_text() if (private / f).is_file() else "" for f in MUST}
+
+    def refused(new: dict[str, str]) -> tuple[str, str]:
+        try:
+            accounts = load_accounts(private / "accounts.toml", new["accounts.toml"])
+        except (ValueError, TypeError, AttributeError, KeyError) as e:
+            return "accounts.toml", str(e)
+        what, why = starts(private, folder, {**new, "jobs.toml": None})
+        if what:
+            return "yerkd.toml" if what == "yerkd" else "rooms.toml", why
+        return Yerkd.refuses(private, folder, tomllib.loads(new["yerkd.toml"]), accounts, rooms(private, text=new["rooms.toml"]))
+
+    def cut(text: str) -> tuple[str, str] | None:
+        try:
+            tomllib.loads(text)
+        except ValueError:
+            return None
+        return refused({**now, file: text})
+    file = refused(now)[0]
+    return words.FILE_STOPS.format(file=file, line=brings(now[file], cut) if line else 0) if file else ""
+
+
 def tables_there(private: Path, entry: dict[str, Any]) -> bool:
     conf = read(private / "yerkd.toml")
     return all(isinstance(conf.get(t), dict) and all(k in conf[t] for k in v) for t, v in dict(entry.get("yerkd", {})).items())
@@ -729,7 +772,7 @@ def starts(private: Path, folder: Path, new: dict[str, str | None]) -> tuple[str
         what = "yerkd"
         conf = tomllib.loads(new["yerkd.toml"] or "")
         models(conf)
-        mem = memory.settings(private, folder, dict(conf.get("memory", {})))
+        mem = memory.settings(private, folder, dict(conf.get("memory", {})), rs, keep=False)      # a look: a running yerkd asks for it too
         location.settings(conf.get("location"), private)
         what = "walls"
         context.walls(private, folder, mem.scope.roots, rs)

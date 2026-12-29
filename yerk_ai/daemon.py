@@ -237,10 +237,7 @@ class Yerkd:
         self.ledger, self.failures = Ledger(state / "ledger.sqlite"), FailureTable.load(table("failures.toml"))
         self.cooldowns = Cooldowns(state / "cooldowns.json")
         self.meters = Meters(state / "meters.json")
-        style = self.conf.get("style", {})
-        if not isinstance(style, dict) or not isinstance(style.get("dialect", []), list) or not all(isinstance(w, str) for w in style.get("dialect", [])):
-            raise SystemExit('yerkd.toml: [style] dialect must be a list of words, like dialect = ["bruv", "innit"]')
-        words.dialect(style.get("dialect", []))     # the owner's own filler words join the neutral lists; the package ships none
+        words.dialect(self.dialect(self.conf))      # the owner's own filler words join the neutral lists; the package ships none
         self.memory = self.memory_of(self.room_confs)
         self.location = location.settings(self.conf.get("location"), private)     # None: no room gets a place part
         me = str(self.conf.get("import", {}).get("me") or "")       # the name the owner's own words go by (decision 22: never in code)
@@ -456,6 +453,29 @@ class Yerkd:
         except Exception:                        # a start ends on it too; its own words go to the log (STYLE.md rule 4)
             log.exception("new room %s: its block could not be read", name)
             return {}, words.NEW_ROOM_UNREAD
+
+    @staticmethod
+    def dialect(conf: dict[str, Any]) -> list[str]:
+        """yerkd.toml's [style] dialect; one that is no list of words stops the start."""
+        style = conf.get("style", {})
+        if not isinstance(style, dict) or not isinstance(style.get("dialect", []), list) or not all(isinstance(w, str) for w in style.get("dialect", [])):
+            raise SystemExit('yerkd.toml: [style] dialect must be a list of words, like dialect = ["bruv", "innit"]')
+        return list(style.get("dialect", []))
+
+    @classmethod
+    def refuses(cls, private: Path, state: Path, conf: dict[str, Any], accounts: list[Account], confs: dict[str, dict[str, Any]]) -> tuple[str, str]:
+        """(the file, why) where a start would refuse yerkd.toml's table `conf` or one of the rooms `confs`, else ("", ""): its own readers and its own checks of
+        each room (CHECKS), asked with no start and no yerkd made. Nothing is written."""
+        y, file = cls.__new__(cls), "yerkd.toml"
+        y.private, y.state, y.conf, y.accounts, y.room_confs = private, state, conf, accounts, RoomTable()
+        try:
+            cls.dialect(conf), gates.settings(conf.get("gates")), deletes.kept(dict(conf.get("deletes") or {})), int(conf.get("http", {}).get("port", 0))
+            workers.settings(state, dict(conf.get("workers", {})), budgets(conf), dict(conf.get("needs", {})))
+            file = "rooms.toml"
+            y.checked(confs, y.memory_of(confs, keep=False), *CHECKS)
+        except (Exception, SystemExit) as e:             # a start ends on either
+            return file, str(e) or type(e).__name__
+        return "", ""
 
     async def rewall(self) -> str:
         """Every room with a wall given one that names each room there is now: its process closed, all at once, its session going
@@ -4895,7 +4915,7 @@ class Yerkd:
             memory.HEARD_BY.reset(heard)
         if isinstance(payload.get("morning") or payload.get("machine"), dict):   # the morning diff, a deploy card:
             req = dict(payload.get("morning") or payload["machine"])                # the machine room only (L197)
-            name = str(req.get("room", ""))
+            name = str(req.get("room", "")) or next((n for n, c in self.room_confs.items() if c.get("role") == "machine"), "")   # no name: deploy.say's
             if self.room_confs.get(name, {}).get("role") != "machine" or name not in self.channels:
                 return {"ok": False, "error": f"no machine room {name!r} runs here"}
             ids = await self.channels[name].send_text(name, str(req.get("text", "")), key=str(req.get("key") or "") or None)

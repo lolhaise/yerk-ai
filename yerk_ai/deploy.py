@@ -6,6 +6,7 @@ proves that. Its design: DESIGN 11, L153, L203, L226.
   last days' real tool calls asked of both versions (replay.said: a line, never a stop).
 - The restart then comes at once, whatever any room is in the middle of: a reply it cuts is taken up again. It waits for a full memory index rebuild, and
   for the rooms and the hours an install's own [deploy] settings name (Waits); a rollback waits for the rebuild alone.
+- No restart onto files yerkd would not start from (setup.unfit), looked at as the deploy begins and right before it: it gives up. A rollback goes all the same.
 - The proof: the unit active, the channel connected, /status answering with the new commit and every room served before. Each deploy and rollback is a
   ledger row, written before its restart. A fault or a Ctrl-C is never a traceback: once the daemon may be stopped it is a failed proof (run.settle).
 - With no --private and no $YERK_PRIVATE the folders are the daemon's own, else it refuses: the fast tests never read the example layer."""
@@ -834,18 +835,25 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     passed (the morning diff says it again); 130 stopped by Ctrl-C, SIGTERM or SIGHUP, and rolled back or nothing stopped. The
     checks run on a copy of the target (copied) and the checkout moves onto it at the restart (onto), so the old daemon runs
     over new files only from that move to its exit, which comes next: a turn running then is cut and taken up again."""
+    from . import setup                                 # late: setup reads this module
     taken = daemon_layer(state, sd, proc, systemd) if private.resolve() == EXAMPLE_PRIVATE.resolve() else None
     private, state = taken or (private, state)        # no --private, no $YERK_PRIVATE: the layer the daemon serves
-    toml = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
+    toml = setup.start_files(private)[0]                # nothing of one that does not read: `shut` refuses it
+
+    def shut() -> list[str]:
+        """The card's lines on a file yerkd would not start on as it stands now (setup.unfit), [] while there is none."""
+        return [f"{words.PLAIN} {x}" for x in (why, words.NO_START_ON)] if (why := setup.unfit(private, state)) else []
     W, conf, waits, ledger = words, dict(toml.get("deploy", {})), Waits(toml), Ledger(state / "ledger.sqlite")
     named = str(conf.get("unit") or "")
     found = "" if named or sd else unit_of(state, proc, lambda u: systemd(u).show("MainPID"))
     ix = unit_of(state, proc, lambda u: systemd(u).show("MainPID"), "memory/index.json", (b"yerk_ai.memindex",))
     was = ask(state) if status.alive(state) else None
-    if (example := private.resolve() == EXAMPLE_PRIVATE.resolve()) or not (sd or named or found):   # refused before anything is touched
-        reason = W.line(f"{W.PLAIN} {W.NO_LAYER if example else W.NO_UNIT}")
-        ledger.deploy(kind="deploy", unit="", ran=ran_in(), before=str((was or {}).get("commit") or ""), after="", outcome="refused", cut=0, note=reason)
-        return say(private, state, [W.line(f"{W.NOT_DONE} {W.NOT_DEPLOYED}"), reason], post)
+    example = private.resolve() == EXAMPLE_PRIVATE.resolve()
+    if example or (off := [] if waits.unread else shut()) or not (sd or named or found):   # refused before anything is touched
+        reason = [W.line(f"{W.PLAIN} {W.NO_LAYER}")] if example else off or [W.line(f"{W.PLAIN} {W.NO_UNIT}")]
+        ledger.deploy(kind="deploy", unit="", ran=ran_in(), before=str((was or {}).get("commit") or ""), after="", cut=0, note="; ".join(reason),
+                      outcome="refused" if example or not off else "gave up")      # no fault of the need whose deploy meets it (Pipeline.ship)
+        return say(private, state, [W.line(f"{W.NOT_DONE} {W.NOT_DEPLOYED}"), *reason], post)
     sd = sd or systemd(named or found)
     swept(state)                                        # a copy a deploy killed outright left
     tree = Path(conf.get("tree") or sd.show("WorkingDirectory") or REPO)
@@ -885,10 +893,10 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         return tell([W.line(f"{W.NOT_DONE} {W.NOT_DEPLOYED}"), *why, *waits.lines(False), *lost], 130 if stopped else 1)
 
     def settle(kind: str, want: str, came_from: str, restart: Callable[[], Any],
-               first: Callable[[], list[str]] | None = None) -> tuple[bool, list[str], str]:
+               first: Callable[[], tuple[list[str], str]] | None = None) -> tuple[bool, list[str], str]:
         """Wait out a memory index rebuild (or its cap) and a deploy's Waits, then the restart and the proof: (proven, why it never restarted, the
         outcome). The row is written before the restart, so even a SIGKILL leaves one the morning diff names. A fault or a signal is never a traceback:
-        once the daemon may be stopped it is the outcome "fault", and the way back runs. `first`, a deploy's (onto), may refuse right before it."""
+        once the daemon may be stopped it is the outcome "fault", and the way back runs. `first`, a deploy's (onto), may refuse right before it: (why, the outcome)."""
         nonlocal served
         hold, since_then = waits if kind == "deploy" else Waits({}), time.time()    # a rollback waits for no room and no span
         n, ok, outcome, begun, counted = 0, False, "", False, False
@@ -911,8 +919,8 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
                         return False, [W.line(f"{W.PLAIN} {W.WENT_BEFORE}")], "gave up"     # what let this one go let that one go too
                 else:                                   # a rollback runs with or without its row
                     lost = ledgered(kind, before=came_from, after=want, outcome="begun")
-                if first and (refused := first()):
-                    return False, refused, "refused"
+                if first and (refused := first())[0]:
+                    return False, *refused
                 begun = True
                 restart()
                 if ix and not (index := stays(state, private, tree)):   # yerk-index next, on the same code (it ran an older
@@ -965,28 +973,30 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         except NoCopy as e:
             return no("no copy", W.line(f"{W.PLAIN} {W.NO_COPY.format(commit=target[:7])}"), W.line(f"{W.PLAIN} {e}"), after=target)
     if outcome:                                       # the fast tests, each add-on's and the live controls, behind the wall
-        return no(outcome, *tested, after=target)
+        return no("gave up" if (off := shut()) else outcome, *off, *tested, after=target)      # a file that broke meanwhile, which they read, fails them
     where = [] if on else [W.line(f"{W.PLAIN} {W.DETACHED.format(commit=target[:7])}")]
     shifted: list[str] = []                           # the checkout's move begun: a way out that stopped nothing puts it back
     made: list[dict[str, Any]] = []                   # the ledger's copy this deploy kept (keep)
 
-    def onto() -> list[str]:
-        """The restart's first half: the checkout looked at again (on the branch and commit found, no tracked file changed),
-        else the reason nothing moves or restarts; on a deploy that raises the ledger's layout, the ledger's copy kept (keep),
-        else the reason; then moved onto the target, so the unit reads its file there."""
+    def onto() -> tuple[list[str], str]:
+        """The restart's first half, (why it may not go, the outcome) or ([], ""): the checkout looked at again (on the branch and commit found, no tracked file
+        changed); on a deploy that raises the ledger's layout, the ledger's copy kept (keep); the files yerkd starts on (shut), after what may be hours of
+        waiting; then the checkout moved onto the target, so the unit reads its file there."""
         if (branch(tree), head(tree)) != (on, found):
-            return [W.line(f"{W.PLAIN} {W.TREE_MOVED}")]
+            return [W.line(f"{W.PLAIN} {W.TREE_MOVED}")], "refused"
         if git(tree, "status", "--porcelain", "--untracked-files=no"):
-            return [W.line(f"{W.PLAIN} {W.DIRTY}")]
+            return [W.line(f"{W.PLAIN} {W.DIRTY}")], "refused"
         if raises:                                    # before the move: a copy not made or not sound moves nothing
             try:
                 made.append(keep(ledger, state, {"version": v, "to": to, "target": target, "before": before, "on": on, "unit": sd.unit}))
             except Exception as e:
-                return [W.line(f"{W.PLAIN} {W.NO_LEDGER_COPY}"), W.line(f"{W.PLAIN} {fault(e)}")]
+                return [W.line(f"{W.PLAIN} {W.NO_LEDGER_COPY}"), W.line(f"{W.PLAIN} {fault(e)}")], "refused"
             unit.append(W.line(f"{W.PLAIN} " + (W.LEDGER_COPY.format(old=v, new=to) if to is not None else W.LEDGER_COPY_UNREAD)))
+        if off := shut():
+            return off, "gave up"
         shifted.append(target)
         move(tree, on, target)
-        return []
+        return [], ""
     ok, why, outcome = settle("deploy", target, before, (lambda: sd.move(tree, home, moved)) if unit_file else sd.restart, onto)
     if why:                                           # nothing was stopped: a checkout the restart moved goes back
         if shifted and (branch(tree), head(tree)) != (on, found):
@@ -998,6 +1008,13 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
             shutil.rmtree(state / KEPT, ignore_errors=True)
         return tell([W.line(f"{W.DONE} {W.DEPLOYED.format(commit=target[:7])}"), *tested, *card, *where, *timers(tree, home, ctl)], 0)
     first = [W.line(f"{W.NOT_DONE} {(W.BROKE_OFF if outcome == 'fault' else W.FAILED_PROOF).format(commit=target[:7])}"), *tested, *card]
+
+    def down(lines: list[str], code: int) -> int:
+        """The card of a failed proof, whatever the way back came to, and only then a look at the files: with one yerkd would not start on, if there is."""
+        off = list[str]()
+        with contextlib.suppress(Exception):
+            off = shut()
+        return tell([*lines, *off], code)
     card.clear()
     risen = True                                      # a number that cannot be read: nothing is restarted onto it
     with contextlib.suppress(sqlite3.Error):
@@ -1013,15 +1030,15 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
                 home_ok, lines = way_back(state, tree, sd, facts, ask, served, wait, sleep, n,
                                       (lambda: sd.back(moved)) if moved.get("stopped") else None, ix, systemd)
             except BaseException as e:                # the unit stays stopped: `yerk deploy --ledger-back` finishes it
-                return tell([*first, W.line(f"{W.NOT_DONE} {W.ROLLBACK_NEVER.format(commit=before[:7])}"),
+                return down([*first, W.line(f"{W.NOT_DONE} {W.ROLLBACK_NEVER.format(commit=before[:7])}"),
                              W.line(f"{W.NOT_DONE} {fault(e)}"), W.line(f"{W.PLAIN} {W.LEDGER_HOW}")], 2)
             lost = logged(state, row["deploy"], **mine) if mine else []   # the copy holds the deploy's row as begun
-            return tell([*first, *lines, *lost], (130 if stopped else 1) if home_ok else 2)
+            return down([*first, *lines, *lost], (130 if stopped else 1) if home_ok else 2)
         n = since(state, facts["marks"]) if facts else None
         lost = ledgered("rollback", before=target, after=before, outcome="ledger kept", cut=0,
                         note=counted(n) if facts else "no copy kept")
         ways = [*said(facts, n), W.line(f"{W.PLAIN} {W.LEDGER_HOW}")] if facts else [W.line(f"{W.PLAIN} {W.NO_KEPT}")]
-        return tell([*first, W.line(f"{W.NOT_DONE} {W.ROLLBACK_NEVER.format(commit=before[:7])}"),
+        return down([*first, W.line(f"{W.NOT_DONE} {W.ROLLBACK_NEVER.format(commit=before[:7])}"),
                      W.line(f"{W.PLAIN} {W.LEDGER_AHEAD}"), *ways, *lost, *where], 2)
 
     def restart_before() -> bool:
@@ -1030,25 +1047,30 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     back, why, how = settle("rollback", before, target, restart_before)
     if why:                                           # held to the cap, or a fault first: the daemon and the checkout stay on the target
         lost = ledgered("rollback", before=target, after=before, outcome=how, cut=0, note="; ".join(why))
-        return tell([*first, W.line(f"{W.NOT_DONE} {W.ROLLBACK_NEVER.format(commit=before[:7])}"), *why, *lost, *where], 2)
-    return tell([*first, W.line(f"{W.DONE if back else W.NOT_DONE} "
+        return down([*first, W.line(f"{W.NOT_DONE} {W.ROLLBACK_NEVER.format(commit=before[:7])}"), *why, *lost, *where], 2)
+    return down([*first, W.line(f"{W.DONE if back else W.NOT_DONE} "
                                 f"{(W.ROLLED_BACK if back else W.ROLLBACK_FAILED).format(commit=before[:7])}"),
                  *card, *moved_back(tree, on, target)], (130 if stopped else 1) if back else 2)
 
 
 def say(private: Path, state: Path, lines: list[str], post: Callable[[dict[str, Any]], dict[str, Any]] | None, code: int = 1, key: str = "") -> int:
-    """The card to the machine room through the running yerkd, and always to the terminal; `key`, its post's own, else one by the second."""
+    """The card to the machine room through the running yerkd, and always to the terminal; `key`, its post's own, else one by the second. While
+    rooms.toml cannot be read the room has no name here, and yerkd posts to the machine room it runs with (Yerkd.control)."""
     text = "\n".join(lines)
     with contextlib.suppress(OSError):                # a terminal closed under it: the machine room still gets it
         print(text, flush=True)
-    if (machine := [n for n, c in rooms(private).items() if c.get("role") == "machine"]):
+    try:
+        machine = [n for n, c in rooms(private).items() if c.get("role") == "machine"]
+    except (Exception, SystemExit):
+        machine = [""]
+    if machine:
         req = {"machine": {"room": machine[0], "text": text, "key": key or f"deploy-{int(time.time())}"}}
         try:
             out = (post or (lambda p: jobs.post_control(state, p, 60)))(req)
         except (OSError, ValueError) as e:
             out = {"ok": False, "error": type(e).__name__}
         if not out.get("ok"):
-            warn(f"deploy: the card did not reach {machine[0]}: {out.get('error')}")
+            warn(f"deploy: the card did not reach {machine[0] or 'the machine room'}: {out.get('error')}")
     return code
 
 

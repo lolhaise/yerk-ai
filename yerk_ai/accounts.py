@@ -6,6 +6,7 @@ import json
 import os
 import re
 import time
+import tomllib
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -30,11 +31,11 @@ class Account:
     bill_day: int | None = None       # the day of the month the plan bills (`yerk status` shows the next one)
 
 
-def load_accounts(path: Path) -> list[Account]:
-    """[accounts] name = { config_dir, order, token, bill_day }; tried in ascending order, then file order.
+def load_accounts(path: Path, text: str | None = None) -> list[Account]:
+    """[accounts] name = { config_dir, order, token, bill_day } of the file, or of `text` in its place; tried in ascending order, then file order.
     `token` is relative to the file's folder; it defaults to secrets/claude-<name>.token. `bill_day`, optional,
     is a day of the month, 1 to 31; any other value is left out."""
-    rows = load_toml(path).get("accounts", {})
+    rows = (load_toml(path) if text is None else tomllib.loads(text)).get("accounts", {})
     out = [Account(name, Path(r["config_dir"]).expanduser(), int(r.get("order", i)),
                    path.parent / str(r.get("token", f"secrets/claude-{name}.token")),
                    d if type(d := r.get("bill_day")) is int and 1 <= d <= 31 else None)

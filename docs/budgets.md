@@ -1817,7 +1817,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, deploy-ends-2026-12-29: a rehearsal gives a folder it moved by a copy its owner's rights before it deletes it: rehearse.py 2. 63,986.
 
-- `lines = 63986`
+2026-12-29, broken-files-2026-12-29 (main aa3c984d, at 63,986): what the package is with each of its seven mends and no more, not folded to fit. No deploy restarts onto a file yerkd cannot start from: accounts.py 1, deploy.py 22, pipeline.py 11, setup.py 43, words.py 3. 64,086.
+
+- `lines = 64086`
 
 ## Uncapped
 

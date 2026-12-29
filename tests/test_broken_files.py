@@ -1,0 +1,262 @@
+"""Checks a deploy that meets a settings file yerkd would not start from (setup.unfit): no restart, the old yerkd goes on, the card and the row say which file
+and which line, and the need whose deploy it was goes again once the file is mended. The file breaks while the deploy waits, while its checks run, or before it
+begins; it does not read, or it reads and a start refuses it. The rooms, their turns, the unit and the clock are stand-ins; git is a real repository."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+
+import pytest
+from test_deploy import Fake, layer, repo, rows, where
+from test_deploy_hold import GUEST, box, no_unit, seed  # noqa: F401  (no_unit: no test here reaches a real unit)
+from test_needs_pipeline import OWN_UNIT, host_tmp, pipe, row, shipping  # noqa: F401
+from test_restart_waits import BROKEN, FILES, WORD
+
+from yerk_ai import deploy, memory, setup, words
+from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.daemon import Yerkd
+from yerk_ai.ledger import Ledger
+
+NO_LIST = f'\n[rooms.{WORD}]\nchannel = "discord:7"\nprivacy = "family"\npeople = "{WORD}"\n'       # it reads, and a start refuses it: at its fifth line
+SHUT = f"{words.PLAIN} yerkd would not start on it"
+
+
+def breaks(b, file, how="not-toml"):
+    """`file` broken in the way `how`: the line the card has for it."""
+    p = b.priv / file
+    if how == "no-list":
+        whole = p.read_text() if p.is_file() else ""
+        p.write_text(whole + NO_LIST)
+        return f"{words.PLAIN} {file} stops a start at line {whole.count(chr(10)) + 5}"
+    p.write_bytes(BROKEN[how][0].encode("utf-8", "surrogateescape"))
+    return f"{words.PLAIN} {file} does not read at line {BROKEN[how][1]}"
+
+
+@pytest.mark.parametrize(("file", "how"), [(f, "not-toml") for f in FILES] + [("yerkd.toml", "cut-off"), ("rooms.toml", "no-text"), ("rooms.toml", "no-list")])
+def test_a_file_that_breaks_while_a_deploy_waits_restarts_nothing_and_its_line_is_said(box, file, how):  # noqa: F811
+    """The new yerkd met the file, did not come up, and the way back started the old one on the same file: every room was down. Now the old one goes on where it
+    is, the checkout too, and nothing the file holds is on the card or in the row."""
+    b, said = box({GUEST: True}, wait_rooms=[GUEST]), []
+    b.clock.then = [(600.0, lambda: said.append(breaks(b, file, how))), (900.0, b.turn(GUEST, False))]
+    assert b.deploy() == 1 and (b.went, b.restarts, where(b.tree)) == ([], [], ("main", b.ids[0]))
+    assert b.posts[-1] == [f"{words.NOT_DONE} not deployed", said[0], SHUT, f"{words.PLAIN} fast tests skipped", f"{words.PLAIN} waited 15 min for guest-a"]
+    got = Ledger(b.state / "ledger.sqlite").rows(10, "deploys")
+    assert [(r["kind"], r["outcome"], r["after"], r["cut"]) for r in got] == [("deploy", "gave up", b.ids[1], 0)] and got[0]["note"].startswith(f"{said[0]}; {SHUT}; ")
+    assert WORD not in str(b.posts) + str(got)
+
+
+@pytest.mark.parametrize(("file", "how"), [(f, "not-toml") for f in FILES] + [("rooms.toml", "no-list")])
+def test_a_deploy_asked_on_a_broken_file_is_refused_before_its_checks_run(box, file, how):  # noqa: F811
+    b, ran = box({GUEST: False}), []
+    said = breaks(b, file, how)
+    assert b.deploy(tests=True, wall=lambda argv, **k: ran.append(argv)) == 1 and ran == b.went == []
+    assert b.posts == [[f"{words.NOT_DONE} not deployed", said, SHUT]] and where(b.tree) == ("main", b.ids[0])
+    assert [(r["outcome"], r["before"], r["note"]) for r in Ledger(b.state / "ledger.sqlite").rows(10, "deploys")] == [("gave up", b.ids[0], f"{said}; {SHUT}")]
+
+
+def test_a_file_that_breaks_while_the_checks_run_is_what_the_deploy_gave_up_on(box):  # noqa: F811
+    """The checks read the private folder too, so they fail on such a file: no fault of the change they were run for."""
+    b, said = box({GUEST: False}), []
+
+    def wall(argv, **k):
+        said[:] = [breaks(b, "rooms.toml")]
+        return deploy.subprocess.CompletedProcess(argv, 1, "/a/tests/test_budget.py:9: AssertionError: no such room\n", "")
+    assert b.deploy(tests=True, wall=wall) == 1 and b.went == []
+    assert b.posts[-1][:3] == [f"{words.NOT_DONE} not deployed", said[0], SHUT] and [r[3] for r in rows(b.state)] == ["gave up"]
+    shutil.copy(EXAMPLE_PRIVATE / "rooms.toml", b.priv / "rooms.toml")                     # and with every file whole they fail as ever
+    assert b.deploy(tests=True, wall=lambda argv, **k: deploy.subprocess.CompletedProcess(argv, 1, "", "")) == 1
+    assert [r[3] for r in rows(b.state)] == ["gave up", "tests failed"]
+
+
+@pytest.mark.parametrize("when", ["at-the-start", "in-the-wait"])
+def test_a_jobs_file_that_does_not_read_refuses_no_deploy_and_nor_does_a_file_mended_in_time(box, when):  # noqa: F811
+    """yerkd starts with a jobs.toml it cannot read, and says so itself."""
+    b = box({GUEST: True}, wait_rooms=[GUEST])
+    whole = (b.priv / "rooms.toml").read_text()
+    b.clock.then = [(300.0, lambda: breaks(b, "rooms.toml")), (600.0, lambda: (b.priv / "rooms.toml").write_text(whole)), (900.0, b.turn(GUEST, False))]
+    if when == "in-the-wait":
+        b.clock.then.insert(0, (60.0, lambda: breaks(b, "jobs.toml", "no-text")))
+    else:
+        breaks(b, "jobs.toml", "no-text")
+    assert b.deploy() == 0 and b.went == [900.0] and rows(b.state) == [("deploy", b.ids[0], b.ids[1], "proven", 0)]
+    assert not [x for x in b.posts[-1] if ".toml" in x or x == SHUT]
+
+
+@pytest.mark.parametrize(("nth", "back"), [(1, True), (1, False), (2, False)], ids=["the-old-one-comes-up", "neither-does", "it-breaks-behind-the-proof"])
+def test_a_rollback_runs_on_a_broken_file_and_its_card_names_it(box, nth, back):  # noqa: F811
+    """The file breaks as the new yerkd starts, or as the old one does, so the look before the restart could not see it: yerkd is down by then, and the way back
+    runs whatever the file says."""
+    b, said = box({GUEST: False}, proof_seconds=0), []
+    b.connected = lambda commit: commit == b.ids[0] and back
+    real = b.restart
+
+    def restart():
+        if len(b.restarts) + 1 == nth:
+            said.append(breaks(b, "rooms.toml"))
+        return real()
+    b.restart = restart
+    looks, real_look = [], setup.unfit
+
+    def look(*a):                                        # none stands between the failed proof and the restart of the old one, whatever it would come to
+        looks.append(len(b.restarts))
+        return real_look(*a)
+    setattr(setup, "unfit", look)
+    try:
+        assert b.deploy() == (1 if back else 2) and b.restarts == [b.ids[1], b.ids[0]]
+    finally:
+        setattr(setup, "unfit", real_look)
+    assert looks == [0, 0, 2]
+    card = b.posts[-1]
+    assert card[0] == f"{words.NOT_DONE} {b.ids[1][:7]} failed its proof" and card.count(said[0]) == 1 and card.index(SHUT) == card.index(said[0]) + 1
+    assert [r[3] for r in rows(b.state)] == ["proof failed", "proven" if back else "proof failed"]
+
+
+def test_a_need_whose_deploy_met_a_broken_file_waits_unblamed_and_goes_again_once_it_is_whole(pipe, tmp_path, monkeypatch):  # noqa: F811
+    """The deploy itself, on a scratch tree with a stand-in unit, writes the row the pipeline reads. The need was held for it and every need behind it: now it is
+    merged again, no deploy is asked for while the file is broken, which is said once, and the first tick after asks for one."""
+    y, rec, hub, units, rooms = pipe
+    y.conf["needs"]["at_once"] = 2                       # above 1 a failed deploy pauses the land line too
+    monkeypatch.setattr(deploy.scope, "group", lambda pid="self": f"/app.slice/{OWN_UNIT}.service")      # run in the need's own unit
+    (y.state / "yerkd.json").write_text(json.dumps({"pid": os.getpid(), "port": 1}))
+    (sub := tmp_path / "deploys").mkdir()
+    tree, ids = repo(sub)
+    y.private, _ = layer(sub, tree)
+    whole = (y.private / "rooms.toml").read_text()
+    (y.private / "rooms.toml").write_text(BROKEN["not-toml"][0])
+    day, f = shipping(y, "e" * 40, 30.0), Fake(tree)
+    assert deploy.run(y.private, y.state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=lambda s: None) == 1
+    lines = len(rec.lines)
+    for _ in range(4):
+        asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], row(y, day)["unit"], units.argv, y.pipeline.paused()) == ("merged", "", [], False)
+    assert rec.lines[lines:] == [f"{words.WORKING} need 1: PR 7 is not deployed yet: rooms.toml does not read at line 3, and yerkd would not start on it; it goes once "
+                                 "that is mended"]
+    (y.private / "rooms.toml").write_text(whole)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "deploying" and len(units.argv) == 1 and rec.lines[lines + 1:] == [words.NEED_DEPLOYING.format(n=1, pr=7)]
+    # broken once more behind the next one: said again
+    asyncio.run(y.pipeline.set(row(y, day), {"state": "merged", "unit": ""}))
+    (y.private / "accounts.toml").write_text("[accounts.one]\n")
+    looked, real = [], setup.brings
+    monkeypatch.setattr(setup, "brings", lambda *a: looked.append(1) or real(*a))
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    assert len(units.argv) == 1 and rec.lines[lines + 2:] == [words.NEED_DEPLOY_WAITS.format(n=1, pr=7, why="accounts.toml stops a start at line 1")]
+    assert len(looked) == 1, "the line is looked for as it is said, not on every tick"
+
+
+def test_a_card_reaches_the_machine_room_while_rooms_toml_does_not_read(pipe, tmp_path):  # noqa: F811
+    """The deploy cannot read which room that is, and yerkd runs with it: it posts there and nowhere else."""
+    y, rec, *_ = pipe
+    (tmp_path / "rooms.toml").write_text(BROKEN["not-toml"][0])
+    sent = []
+
+    async def send_text(room, text, key=None):
+        sent.append((room, text, key))
+        return ["m-1"]
+    rec.send_text = y.channels["example-room"].send_text = send_text
+    assert deploy.say(tmp_path, y.state, ["a", "b"], lambda p: asyncio.run(y.control(p)), key="k") == 1
+    assert sent == [("ops-room", "a\nb", "k")]
+    assert asyncio.run(y.control({"machine": {"room": "example-room", "text": "c"}}))["ok"] is False and len(sent) == 1
+
+
+ROOMS = """[defaults]
+allow = []
+
+[rooms.one]
+channel = "discord:1"
+privacy = "owner"
+
+# the room of a family
+[rooms.two]
+channel = "discord:2"
+privacy = "family"
+layer = "two"
+people = [
+  "11",
+  "12",
+]
+
+[rooms.three]
+channel = "discord:3"
+privacy = "owner"
+"""
+ACCOUNTS = '[accounts.one]\n# its folder\nconfig_dir = "/a/one"\n\n[accounts.two]\nconfig_dir = "/a/two"\norder = 2\n\n[accounts.three]\nconfig_dir = "/a/three"\n'
+YERKD = '[deploy]\nwait_rooms = []\n\n[location]\nfile = "fixes.jsonl"\nstale_after = "3h"\n\n[memory]\ntimezone = "UTC"\n'
+
+
+@pytest.mark.parametrize(("file", "old", "new", "line"), [
+    ("rooms.toml", 'privacy = "family"', 'privacy = "owner"', 13),                     # people in an owner's room: the line that lets them in
+    ("rooms.toml", '  "12",', '  "a name",', 13),                                       # inside a list of lines: the one it begins at
+    ("rooms.toml", 'channel = "discord:3"', 'channel = "discord:3"\nwatch = "discord:1"', 20),
+    ("rooms.toml", "allow = []", 'allow = "web"', 2),
+    ("rooms.toml", 'layer = "two"\n', "", 12),                                          # a room with people and no folder of its own
+    ("rooms.toml", 'channel = "discord:3"', 'channel = "discord:3"\nread = "~/notes"', 20),
+    ("rooms.toml", 'channel = "discord:3"', 'channel = "discord:3"\nread = ["/"]', 20),
+    ("rooms.toml", 'channel = "discord:3"', 'channel = "discord:3"\nalso = ["~/nowhere"]', 20),
+    ("rooms.toml", 'privacy = "owner"\n\n# the room', 'privacy = "owner"\n[rooms.one.mcp.yerk-web]\ncommand = "node"\n\n# the room', 7),
+    ("accounts.toml", 'config_dir = "/a/two"', 'config_dri = "/a/two"', 5),             # nothing on a line of its own: the table it is missing from
+    ("accounts.toml", "order = 2", 'order = "last"', 7),
+    ("yerkd.toml", '"3h"', '"soon"', 6), ("yerkd.toml", '"UTC"', '"Mars/Base"', 9), ("yerkd.toml", "\n[location]", '\n[workers]\nhome = "shut"\n[location]', 5)])
+def test_a_file_a_start_refuses_is_named_with_the_line_that_makes_it(tmp_path, file, old, new, line):
+    """Read as a start reads them, with every other file whole; and nothing the start says of it, which quotes the file, is passed on."""
+    whole = {"rooms.toml": ROOMS, "accounts.toml": ACCOUNTS, "yerkd.toml": YERKD}
+    (tmp_path / "state").mkdir()
+    for f, text in whole.items():
+        (tmp_path / f).write_text(text)
+    assert setup.unfit(tmp_path, tmp_path / "state") == ""
+    assert whole[file].count(old) == 1
+    (tmp_path / file).write_text(whole[file].replace(old, new))
+    assert setup.unfit(tmp_path, tmp_path / "state") == f"{file} stops a start at line {line}"
+
+
+TRUSTED = '\n[rooms.shed]\nchannel = "discord:9"\nprivacy = "family"\nshell = "trusted"\ntools = ["Bash"]\nlayer = "."\n'
+
+
+@pytest.mark.parametrize("text", ["", 'read = "~/notes"\n', 'also = "~/notes"\n', 'mcp = "web"\n', "people = 5\n", "read = [5]\n", 'watch_audit = "on"\n', TRUSTED,
+                                  'effort = "high"\nread = ["~/a-folder-of-notes"]\n'])
+def test_the_look_says_no_to_the_rooms_a_start_says_no_to_and_to_no_other(tmp_path, text):
+    """Held to a start itself: a yerkd made on a private folder with that in a room of it."""
+    held_to_a_start(tmp_path, "rooms.toml", text if text == TRUSTED else f'\n[rooms.shed]\nchannel = "discord:9"\n{text}')
+
+
+@pytest.mark.parametrize("text", ['[style]\ndialect = "bruv"\n', '[deletes]\nkeep = "~/Documents"\n', '[workers]\nhome = "shut"\n', '[workers]\nscratch = "here"\n',
+                                  '[workers]\ncap_minutes = "long"\n', '[gates]\nretired_marks = "x"\n', '[http]\nport = "x"\n', '[memory]\ntimezone = "Mars/Base"\n',
+                                  '[style]\ndialect = ["bruv"]\n[workers]\nhome = "needs"\n[http]\nport = 0\n[deletes]\nkeep = ["~/Documents/**"]\n'])
+def test_the_look_says_no_to_the_yerkd_toml_a_start_says_no_to_and_to_no_other(tmp_path, monkeypatch, text):
+    monkeypatch.setattr(words, "dialect", lambda own: None)          # a start's own words stay out of the other tests
+    held_to_a_start(tmp_path, "yerkd.toml", text)
+
+
+def held_to_a_start(tmp_path, file, text):
+    shutil.copytree(EXAMPLE_PRIVATE, priv := tmp_path / "private")
+    (tmp_path / "state").mkdir()
+    with (priv / file).open("a") as f:
+        f.write(text)
+    said = setup.unfit(priv, tmp_path / "state")
+    try:
+        Yerkd(priv, tmp_path / "state")
+        starts = True
+    except (Exception, SystemExit):
+        starts = False
+    assert (said == "") == starts and (starts or said.startswith(f"{file} stops a start at line ")), said
+
+
+def test_the_look_at_the_files_changes_nothing_a_running_yerkd_holds(tmp_path):
+    """The pipeline asks for it in yerkd itself: whose the files in each room's inbox are stays as that yerkd started with, whatever rooms.toml says by now."""
+    (tmp_path / "state").mkdir()
+    (tmp_path / "rooms.toml").write_text(ROOMS)
+    before = dict(memory.INBOXES)
+    assert setup.unfit(tmp_path, tmp_path / "state") == "" and memory.INBOXES == before
+
+
+def test_a_long_file_a_start_refuses_is_read_a_room_at_a_time_and_not_a_line(tmp_path, monkeypatch):
+    """Sixty rooms and the fault in the first of them: each cut is a parse of all of it, so it is one a room, and then one a line of that room alone."""
+    looks, real = [], setup.starts
+    monkeypatch.setattr(setup, "starts", lambda *a: looks.append(1) or real(*a))
+    (tmp_path / "state").mkdir()
+    many = "".join(f'[rooms.r{n}]\nchannel = "discord:{n}"\n' + "# a line of words\n" * 6 + 'privacy = "owner"\n\n' for n in range(1, 61))
+    (tmp_path / "rooms.toml").write_text(many.replace('privacy = "owner"', 'people = "me"', 1))
+    assert setup.unfit(tmp_path, tmp_path / "state") == "rooms.toml stops a start at line 9" and len(looks) < 60 + 12
