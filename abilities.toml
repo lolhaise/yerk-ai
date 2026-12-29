@@ -393,6 +393,23 @@ needs = "nothing; in yerkd.toml [gates] late_word names the held actions a word 
 free_path = "this is the free path"
 asked_as = ["approve late", "approved too late", "how long does approve count", "until when can i approve", "the approval expired", "held a second time"]
 
+# need-2026-12-28-224: a held text was shown, the owner's word came with the key beside Enter caught at its end, and the gate
+# read another word: the same call made again was held a second time, and the word had to be typed again.
+[abilities.slipped-key]
+state = "built"
+what = "The approval word still counts with a slipped key at its end: the word followed with no space by a backslash, a bracket, a quote or any other mark a keyboard types, caught on the way to Enter, releases the held action as the word alone does, so the same call is not held a second time. A question mark is never such a mark: the word with one at its end asks, and the action waits."
+how = [
+  "The word, then only marks: a message's first word is the word when nothing stands between it and the first space but marks a slipped key leaves, every one a keyboard types but the question mark, and the three a phone writes its own way (three full stops as one, a curly quote, single or double); a remark after a space counts as before.",
+  "Never a question: a question mark anywhere among those marks makes it no word, and so does a letter, a digit or an emoji after it, which make another word (\"approved\", the word with a thumbs down on it).",
+  "Only at its end: before the word a mark is dropped only where it was before (a sentence's own: . , ! : ;), so the word in quotes, brackets or code marks, which is talk about the word, is no word.",
+  "One reading: a room's turn, a reply to a text's card (the approval word, skip, edit) and the answer to a naming card (yes, no, skip) read their first word this way; a plain go-ahead (\"send it\") and a text card's plain send are read whole as before, since a mark there can change what is meant.",
+  "The install's own word: [gates] word is read the same way with its own marks kept as part of it, and an empty word is said by no message.",
+]
+tier = "free"
+needs = "nothing; [gates] word in yerkd.toml names the word (approve unless set)"
+free_path = "this is the free path"
+asked_as = ["slipped key", "stray key", "key beside enter", "approve with a backslash", "approve with a bracket", "a mark after approve"]
+
 [abilities.mail-watch]
 state = "built"
 what = "A watch on the owner's mail that tells its room once when an email the room sent is answered, or when mail from a named sender or with named words in its subject lands: a script job with deliver \"tell\" whose line is `yerk mail-watch` reads the headers of new mail each run with no model, prints nothing until a mail matches, then prints one line that says where each mail is and never a word its sender wrote, and tells of each mail once."
@@ -3597,6 +3614,7 @@ abilities = [
   "schedule",
   "scripts",
   "sheet",
+  "slipped-key",
   "stance",
   "standing-rooms",
   "standing-word",

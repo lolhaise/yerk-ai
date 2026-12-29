@@ -30,7 +30,7 @@ from .cgroups import Groups
 from .config import OWNER_AUDIENCE, STARTS, audience, change_override, fast_on, flag, json_to_change, kept_json, override, owner_alone, pinned, room_id, write_private
 from .context import MOVE_KEPT_DAYS, PACK, PACK_KEPT, carried, kept_pack, moved, packless
 from .hooks import record
-from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionTable, Side, Turn, answers, fast_reaches, made_for
+from .engine import FAST_MODELS, RoomProcess, RoomSpec, SessionLock, SessionTable, Side, Turn, answers, fast_reaches, made_for
 from .evidence import DOCUMENT, QUOTED, Evidence, fiction, pasted, people, quotes, read_any, sheet_written, shipped
 from .ledger import COMPACTED_IN_TURN, Ledger
 from .lifted.classify import Failure, FailureTable
@@ -675,6 +675,17 @@ class Room:
         most, whoever ends it and for whatever reason. One the room made since is none of them and is not waited for."""
         end = time.monotonic() + wait
         while not all(rp.over() for rp in before):
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.02)
+        return True
+
+    def _freed(self, sid: str, wait: float) -> bool:
+        """Whether session `sid`'s lock is let go of, waited for `wait` seconds at most. A process that is over (RoomProcess.over) holds it
+        until its close, on whatever thread, comes to that step, and a start on the session before then finds it busy (SessionBusy). Asked
+        with the room held, so nothing of the room's takes the lock meanwhile (SessionLock.held)."""
+        lock, end = SessionLock(self.state / "locks" / f"{sid}.lock"), time.monotonic() + wait
+        while lock.held():
             if time.monotonic() >= end:
                 return False
             time.sleep(0.02)
@@ -1338,7 +1349,9 @@ class Room:
         try:
             if rp:
                 self._closed(rp)
-            self.gone(up, 20)                     # `from`'s own process, when it is still closing: it holds that session's lock
+            end = time.monotonic() + 20
+            self.gone(up, 20)                     # `from`'s own process, when it is still closing: it holds that session's lock,
+            self._freed(str(rec["from"]), end - time.monotonic())   # past its own end too, until its close (_took's thread) lets it go
             SessionTable(self.state / "sessions.json").bind(self.name, sid := str(rec["from"]), str(rec.get("from_account") or ""),
                                                             transcript=str(rec.get("from_transcript") or ""), audience=str(rec.get("from_audience") or ""))
             self._take_fresh()                    # a fresh start asked before this (/new, a refusal's) goes too: the later ask wins
