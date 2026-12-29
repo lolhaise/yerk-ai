@@ -12,7 +12,8 @@ test's hand runs as the test's own child, never a unit of the box's
 systemd (Hands below): it outlives the daemon object as a unit outlives yerkd, and any still running ends with the test. Every test's
 yerkd was handed no memory group: none is made for a room in the box's own cgroup tree (tests/test_cgroups.py makes up a tree). No test
 ends before the turns and the copies its rooms still run (rooms_over): what one says goes into no other test's output. No test leaves
-a process of its rooms' engines behind (engines_over)."""
+a process of its rooms' engines behind (engines_over). Every test's sweep and doctor ask who holds a file open of a process list with
+this run alone in it (a_process_list_of_its_own), so the suite is as green behind a unit's signal wall as outside it."""
 import atexit
 import contextlib
 import gc
@@ -28,7 +29,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from yerk_ai import abilities, cgroups, doctor, engine, handoff, jobs, science, usage, workers
+from yerk_ai import abilities, cgroups, doctor, engine, handoff, jobs, retention, science, scope, usage, workers
 from yerk_ai.channels import page
 
 
@@ -177,9 +178,26 @@ def no_timers(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def a_kernel_with_the_wall(monkeypatch):
-    """The doctor's look at this kernel's signal wall (scope.walled) answers yes in every test, so its report reads the same on a
-    machine whose kernel has none; test_scope.py asks the kernel itself."""
-    monkeypatch.setattr(doctor, "scope", SimpleNamespace(walled=lambda: True))
+    """Yerk's own look at this kernel's signal wall (scope.walled: the doctor's line, an open worker's, a room's note) answers yes in
+    every test, so each reads the same on a machine whose kernel has none; test_scope.py asks the kernel itself."""
+    monkeypatch.setattr(scope, "walled", lambda: True)
+
+
+@pytest.fixture(scope="session")
+def this_run(tmp_path_factory):
+    """A process list with this run's own process alone in it, each entry the kernel's own."""
+    at = tmp_path_factory.mktemp("proc")
+    for name in ("self", str(os.getpid())):
+        (at / name).symlink_to(f"/proc/{name}")
+    return at
+
+
+@pytest.fixture(autouse=True)
+def a_process_list_of_its_own(monkeypatch, this_run):
+    """Who holds a file open (retention.held, which the sweep and the doctor's mend ask) is asked of `this_run` where a test gives no list, never of
+    the machine's: what else runs here is no part of a test, and from behind a unit's wall, where an open worker runs its gate, it is refused."""
+    real = retention.held
+    monkeypatch.setattr(retention, "held", lambda proc=retention.PROC: real(this_run if proc == Path("/proc") else proc))
 
 
 @pytest.fixture(autouse=True)

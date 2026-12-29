@@ -25,7 +25,8 @@ from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import RoomSpec
 
 PY, FAKE, REPO = sys.executable, Path(__file__).with_name("fake_claude.py"), Path(__file__).parent.parent
-MARK = "bystander-of-the-wall-test"
+MARK = f"bystander-of-the-wall-test-{os.urandom(5).hex()}"       # this run's alone: another run on the machine has a bystander too
+WALLED = scope.walled               # this kernel's own answer: every other test's is conftest's, a yes
 needs_wall = pytest.mark.skipif(not scope.walled(), reason="this kernel scopes no signals (Landlock's signal scope, Linux 6.12)")
 
 
@@ -114,6 +115,23 @@ def test_behind_the_wall_what_another_process_holds_open_is_not_read_and_held_re
         holder.wait()
 
 
+def test_the_tests_ask_who_holds_a_file_of_a_process_list_with_this_run_alone_in_it(tmp_path):
+    """What makes the sweep's and the doctor's tests as green behind a unit's wall as outside it (conftest, a_process_list_of_its_own): the
+    machine's own list names the file another process holds, or refuses to say, and theirs names what this run holds and no more."""
+    (ours := tmp_path / "ours.txt").write_text("x")
+    (another := tmp_path / "another.txt").write_text("x")
+    with open(another) as f:
+        holder = subprocess.Popen(["sleep", "120"], stdin=f)
+    try:
+        with open(ours) as f:
+            seen, at = retention.held(), [((st := os.stat(p)).st_dev, st.st_ino) for p in (ours, another)]
+        assert at[0] in seen and at[1] not in seen
+        assert at[1] in retention.held(listed(tmp_path, holder.pid))              # a list a test gives is read as it is
+    finally:
+        holder.kill()
+        holder.wait()
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads every process's open files")
 def test_a_process_that_shows_no_one_its_open_files_is_no_wall_and_held_goes_on_as_before(tmp_path):
     """One of this user's own that keeps them from every other process (not dumpable: the user's own session keeps such a one) is
@@ -152,13 +170,15 @@ def test_a_stop_from_outside_reaches_a_process_behind_the_wall_and_it_is_the_com
 
 def test_the_command_has_the_environment_folder_streams_and_signals_it_has_without_the_wall(tmp_path):
     env = {"A": "1", "PATH": os.environ["PATH"]}     # no LANG: the wall's interpreter sets LC_CTYPE for itself, never for the command
-    shown = "echo \"$(env | sort | tr '\\n' ' ')|$(pwd)|$(cat)|$(grep -E '^Sig(Ign|Blk)' /proc/$$/status | tr -s ' \\t\\n' ' ')\"; echo e >&2; exit 7"
+    # its signals are read by the shell itself: a fork holds them all back for a moment, and a reader it forks can come upon it in one
+    shown = ("while read -r k v; do case $k in SigIgn:|SigBlk:) s=\"$s $k $v\";; esac; done </proc/$$/status; "
+             "echo \"$(env | sort | tr '\\n' ' ')|$(pwd)|$(cat)|$s\"; echo e >&2; exit 7")
 
     def run(argv):
         return subprocess.run(argv, input="the prompt", capture_output=True, text=True, env=env, cwd=tmp_path, timeout=30)
     plain, walled = run(["sh", "-c", shown]), run(scope.behind(["sh", "-c", shown]))
     assert (walled.returncode, walled.stdout, walled.stderr) == (plain.returncode, plain.stdout, plain.stderr) == (7, plain.stdout, "e\n")
-    assert f"|{tmp_path}|the prompt|" in walled.stdout and "LC_CTYPE" not in walled.stdout
+    assert f"|{tmp_path}|the prompt| SigBlk: " in walled.stdout and " SigIgn: " in walled.stdout and "LC_CTYPE" not in walled.stdout
 
 
 def test_a_command_the_wall_cannot_start_is_127_and_one_line(tmp_path):
@@ -177,7 +197,7 @@ def test_a_kernel_with_no_such_wall_starts_the_command_all_the_same_and_the_doct
         found: list[str] = []
         doctor.checks(y.private, y.state, {}, y.memory, time.time(), {}, found, True)
         return [x for x in found if "signals" in x]
-    monkeypatch.setattr(doctor, "scope", scope)                       # the doctor asks this kernel, as it does outside a test
+    monkeypatch.setattr(scope, "walled", WALLED)                      # the doctor asks this kernel, as it does outside a test
     assert said() == ([] if scope.walled() else [f"{words.WORKING} {words.NO_SIGNAL_WALL}"])
     assert scope.WALL.count("c_long(444)") == 1
     monkeypatch.setattr(scope, "WALL", scope.WALL.replace("c_long(444)", "c_long(100444)"))
