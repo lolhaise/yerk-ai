@@ -14,8 +14,10 @@ yerkd was handed no memory group: none is made for a room in the box's own cgrou
 ends before the turns and the copies its rooms still run (rooms_over): what one says goes into no other test's output. No test leaves
 a process of its rooms' engines behind (engines_over). Every test's sweep and doctor ask who holds a file open of a process list with
 this run alone in it (a_process_list_of_its_own), so the suite is as green behind a unit's signal wall as outside it."""
+import ast
 import atexit
 import contextlib
+import functools
 import gc
 import os
 import shutil
@@ -29,7 +31,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from yerk_ai import abilities, cgroups, doctor, engine, handoff, jobs, ledger, memory, retention, science, scope, usage, workers
+from yerk_ai import abilities, cgroups, doctor, engine, handoff, jobs, ledger, memindex, memory, retention, science, scope, usage, workers
 from yerk_ai.channels import page
 
 
@@ -196,6 +198,17 @@ def inboxes_let_go():
     yield
     table.clear()
     table.update(before)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def code_read_once():
+    """What yerk-index runs on (memindex.runs_on) is told from the syntax of eleven modules of the package, near a second of work each time: the
+    same text is parsed, walked and written out once a process. A module whose text a test changed is read as the new text it is."""
+    real, once = (memindex.ast, memindex.uses), functools.lru_cache(maxsize=8192)
+    memindex.ast = SimpleNamespace(**{**vars(ast), "parse": functools.lru_cache(maxsize=32)(ast.parse), "dump": once(ast.dump)})
+    memindex.uses = once(memindex.uses)
+    yield
+    memindex.ast, memindex.uses = real
 
 
 @pytest.fixture(autouse=True)
