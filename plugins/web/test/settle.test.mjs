@@ -38,8 +38,7 @@ function wired({ settle = true, look = () => undefined, ...more } = {}) {
     got.order.push(k);
     got.codes.push(msg.params.arguments.code);
     const said = look(k);
-    const plain = { content: [{ type: "text", text: `### Result\n"${MARK}:load-1:-:-:0:0:0:${MARK}"` }] };
-    const result = said ?? (k === "before" ? thrown("ok") : k === "after" ? thrown(TIMES) : plain);
+    const result = said ?? thrown(k === "before" ? "ok" : k === "after" ? TIMES : "load-1:-:-:0:0:0");
     const send = () => p.server(JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...(result.error ? result : { result }) }));
     if (said === null) return got.held.push(send);
     setImmediate(send);
