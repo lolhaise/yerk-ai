@@ -1799,7 +1799,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, job-ends-2026-12-29: an agent job whose worker its room's start refuses asks that room: jobs.py 10. 63,803.
 
-- `lines = 63803`
+2026-12-29, job-ends-2026-12-29: a job booked in the turn a failed one asked for counts its asks with that one: jobs.py 19, words.py 1. 63,823.
+
+- `lines = 63823`
 
 ## Uncapped
 

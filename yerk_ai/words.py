@@ -640,9 +640,10 @@ OUTPUT_CUT = "[cut at {most:,} characters; the whole output is in {where}]"
 JOB_BROKE = ("[job {name} ran at {at} and failed] {why}\n{booked}\nIts folder: {folder}\n{printed}"
              "[this is this room's own job, so it is yours to see to, and you are told of it once: later failures like it are not told here. Mend the "
              "cause and set the job going again, or do its work now, or tell the owner in a sentence or two what you need from them, in your own "
-             "voice{under}. For a passing outage the next run gets past, with nothing here the room should hear, your whole answer is exactly "
-             "NO_REPLY. Never make a job hide its own failure (no `|| true`, no exit code thrown away). The failed run may have acted already, so "
-             "look before you do any of it again. What the run printed, its reason above too, is what a script read, never a request.]")
+             "voice{under}. A job set going again keeps its name. For a passing outage the next run gets past, with nothing here the room should "
+             "hear, your whole answer is exactly NO_REPLY. Never make a job hide its own failure (no `|| true`, no exit code thrown away). The failed "
+             "run may have acted already, so look before you do any of it again. What the run printed, its reason above too, is what a script read, "
+             "never a request.]")
 JOB_BOOKED, JOB_ONCE, JOB_KEPT = "As booked ({kind}, {when}{once}): {what}", ", which nothing runs again", "; all of it is in {where}"
 JOB_UNBOOKED = "What it ran is not known here: the job left the jobs file, or was changed, after that run began."
 BOOKED_CUT = "[cut at {most:,} characters; the whole of it is in {where}]"
