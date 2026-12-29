@@ -793,7 +793,12 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
         busy = flight(state, ledger, names)
     finally:
         ledger.close()              # before the checks: its -wal and -shm files go with it, never counted as the install's
-    fixed = repair(private, state, m, busy, dry, now, proc)
+    try:
+        fixed = repair(private, state, m, busy, dry, now, proc)
+    except PermissionError as e:                                # behind a unit's wall no file is known free: none mended, the checks run
+        if e.strerror != retention.WALLED:
+            raise
+        fixed, found = [], [f"{ORANGE} doctor: nothing mended, {retention.WALLED}; the nightly run mends"]
     if refresh and not dry and docs.due(state, dict(conf.get("docs") or {}), now):     # daily; a failure tries again next run
         try:
             found.extend(f"{ORANGE} {x}; `yerk docs refresh` tries again" for x in docs.failed(docs.refresh(state, dict(conf.get("docs") or {}), now=now)))

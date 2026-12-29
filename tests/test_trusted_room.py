@@ -147,10 +147,10 @@ def test_a_trusted_people_room_starts_with_the_owner_tools_and_its_shell_inside_
 
 
 def test_a_trusted_rooms_wall_takes_the_whole_home_but_its_own_folders(tmp_path, monkeypatch):
-    # this machine's own resolver file kept out of the wall read here: the one a wall re-opens is test_room_wall_doors.py's, made up
-    monkeypatch.setattr(workers, "resolver", lambda *a, **k: [])
     """Live 2026-11-03: a wall of the roots the daemon knew left the rest of the home open to the shell (a private key, every
     account's token file, the backups, the shell history). The home is walled around the room's own folders now."""
+    # this machine's own resolver file kept out of the wall read here: the one a wall re-opens is test_room_wall_doors.py's, made up
+    monkeypatch.setattr(workers, "resolver", lambda *a, **k: [])
     home, private, state = layout(tmp_path, monkeypatch)
     strays = [home / ".ssh" / "id", home / ".claude-x" / ".credentials.json", home / "backups" / "a.tar", home / ".bash_history"]
     for f in strays:

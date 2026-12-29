@@ -360,6 +360,28 @@ def test_a_room_with_a_turn_in_flight_or_a_message_waiting_is_never_mended(tree,
     assert (assembled.read_bytes(), sid.read_bytes()) == before and not (state / "trash").exists()
 
 
+def test_behind_a_units_wall_the_doctor_mends_nothing_says_so_and_its_checks_still_run(tree, capsys, monkeypatch):
+    """From a room's shell or a job's script no other process's open files can be read (retention.held refuses, tests/test_scope.py),
+    so a file another process holds open is not told from a free one: none is rewritten, and another refusal is the failure it was."""
+    def refused(why):
+        def held(proc):
+            raise OSError(13, why)
+        return held
+    (priv, state, _, assembled, sid), real = tree, retention.held
+    for p in (assembled, sid):
+        p.write_bytes(p.read_bytes() + b"\0" * 40 + b"\n")
+    before = assembled.read_bytes(), sid.read_bytes()
+    monkeypatch.setattr(retention, "held", refused(retention.WALLED))
+    assert doctor.main(priv, state) == 1
+    assert capsys.readouterr().out.splitlines() == [f"{words.WORKING} doctor: nothing mended, {retention.WALLED}; the nightly run mends"]
+    assert (assembled.read_bytes(), sid.read_bytes()) == before and not (state / "trash").exists()
+    monkeypatch.setattr(retention, "held", refused("Permission denied"))
+    assert doctor.main(priv, state) == 2 and "doctor failed: PermissionError" in capsys.readouterr().out
+    assert (assembled.read_bytes(), sid.read_bytes()) == before
+    monkeypatch.setattr(retention, "held", real)
+    assert doctor.main(priv, state) == 1 and b"\0" not in assembled.read_bytes() + sid.read_bytes()      # outside it: mended as ever
+
+
 def test_a_rooms_toml_key_no_loader_reads_is_named_with_its_room(tree, capsys):
     priv, state, *_ = tree
     rooms = priv / "rooms.toml"

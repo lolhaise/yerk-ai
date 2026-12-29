@@ -51,6 +51,7 @@ KEEP, NOTE = "KEEP", "RETENTION.md"   # in a top folder of work/: the room keeps
 SHOWN = 6                             # the rooms' top folders the morning line names, the biggest first, then "and N more"
 EARLY, ROOM = 0.25, 0.40              # of the workers' disk: under the one free, what ended workers left there goes before its days (early), until the other is
 WID = re.compile(r"[0-9a-f]{6}")      # a worker's id, its ground's name (Workers.start): no other name on that disk is an orphan's
+WALLED = "behind a unit's signal wall (a room's shell, a job's script) no other process's open files can be read"   # held
 
 
 def day(t: float) -> str:
@@ -65,13 +66,25 @@ def keep(conf: dict[str, Any]) -> dict[str, float]:
 
 
 def held(proc: Path = PROC) -> set[tuple[int, int]]:
-    """(device, inode) of every file a process holds open and every folder one runs in; no /proc, no guess."""
+    """(device, inode) of every file a process holds open and every folder one runs in; no /proc, no guess. Nor from behind a
+    unit's wall (scope.py), which keeps them from this process: there a link this user owns is refused, and this raises WALLED."""
     if not (proc / "self" / "fd").is_dir():
         raise OSError(2, "no /proc here to say which files are open")
-    found = set()
-    for p in [*proc.glob("[0-9]*/fd/*"), *proc.glob("[0-9]*/cwd")]:
+    found, me, walled = set[tuple[int, int]](), (os.geteuid(), os.getegid()), False
+    for d in proc.glob("[0-9]*"):
+        links = [d / "cwd"]
         with contextlib.suppress(OSError):
-            found.add(((st := p.stat()).st_dev, st.st_ino))
+            links += (d / "fd").iterdir()
+        for p in links:
+            try:
+                found.add(((st := p.stat()).st_dev, st.st_ino))
+            except PermissionError:    # another user's process, or one that shows no one its files (its links are root's): as ever
+                with contextlib.suppress(OSError):
+                    walled = walled or ((st := p.lstat()).st_uid, st.st_gid) == me
+            except OSError:
+                pass
+    if walled:
+        raise OSError(13, WALLED)
     return found
 
 

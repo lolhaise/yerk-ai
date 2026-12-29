@@ -4087,4 +4087,8 @@ secs = 60
 # 2026-12-26, package-cut-2026-12-26 (main d0987330, at 64,639): lowered from 65,000 to what the package is after that cut,
 # 61,972, plus 1,500. Out went code nothing called, twins made one, and the docstring lines past what a function promises
 # (tests/test_budget.py holds them to 12 lines a file, 3 a function, 6 a long one), so what went stays gone.
-lines = 63472
+# 2026-12-28, need-2026-12-28-225 (main d7ca9b70, at 63,313): 63,472 to 63,478. The branch stood at 63,460; from behind a unit's
+# signal wall the sweep and the doctor's mend read no other process's open files, and both took that as none held, so the
+# sweep fails there and the doctor mends nothing and says so, not folded to fit: retention.py 13 (held reads each process's
+# links itself and tells the wall's refusal by the link's owner), doctor.py 5 (run). 18 lines, 6 of them past the ceiling.
+lines = 63478

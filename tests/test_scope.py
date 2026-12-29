@@ -18,13 +18,13 @@ from types import SimpleNamespace as NS
 import pytest
 
 from helpers import Driven
-from yerk_ai import cli, deploy, doctor, jobrun, jobs, memory, scope, status, words, workers
+from yerk_ai import cli, deploy, doctor, jobrun, jobs, memory, retention, scope, status, words, workers
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import RoomSpec
 
-PY, FAKE = sys.executable, Path(__file__).with_name("fake_claude.py")
+PY, FAKE, REPO = sys.executable, Path(__file__).with_name("fake_claude.py"), Path(__file__).parent.parent
 MARK = "bystander-of-the-wall-test"
 needs_wall = pytest.mark.skipif(not scope.walled(), reason="this kernel scopes no signals (Landlock's signal scope, Linux 6.12)")
 
@@ -58,11 +58,77 @@ def test_pkill_and_killall_behind_the_wall_end_nothing_outside_it(bystander):
     p = behind(f'pkill -KILL -f "[b]{MARK[1:]}"; echo "pkill $?"')
     assert "Operation not permitted" in p.stderr and bystander.poll() is None
     if shutil.which("killall"):
-        q = behind(f"killall -KILL {Path(PY).resolve().name}; echo done")
-        assert q.stdout == "done\n" and bystander.poll() is None
+        # killall goes by a process's name: a bystander that takes a name this run made up (prctl 15, PR_SET_NAME; a copy of sleep
+        # under it does not run where sleep is one program of many), so the line names that one process and no other on the
+        # machine. The same line with no wall then ends it: the name found it, and the refusal was the wall's
+        name = f"wall{os.urandom(5).hex()}"
+        named = subprocess.Popen([PY, "-I", "-S", "-c", "import ctypes, sys, time\nctypes.CDLL(None).prctl(15, sys.argv[1].encode(), 0, 0, 0)\n"
+                                  "print(1, flush=True)\ntime.sleep(120)", name], stdout=subprocess.PIPE)
+        try:
+            assert named.stdout is not None and named.stdout.readline() == b"1\n"             # it bears the name from here
+            q = behind(f'killall -KILL {name}; echo "killall $?"')
+            assert q.stdout == "killall 1\n" and "Operation not permitted" in q.stderr and named.poll() is None
+            assert subprocess.run(["killall", "-KILL", name], capture_output=True, timeout=60).returncode == 0
+            assert named.wait(timeout=30) == -signal.SIGKILL
+        finally:
+            named.kill()
+            named.wait()
     if shutil.which("bash"):                                           # bash's own kill, the number in a variable
         b = subprocess.run(scope.behind(["bash", "-c", f'P={bystander.pid}; kill -KILL "$P"; echo "bash $?"']), capture_output=True, text=True, timeout=60)
         assert b.stdout == "bash 1\n" and "Operation not permitted" in b.stderr and bystander.poll() is None
+
+
+# what another process holds open is not read from behind the wall: the sweep's and the doctor's look at it (retention.held) refuses
+SEES = """import os, sys
+from pathlib import Path
+from yerk_ai import retention
+want = {((st := os.stat(p)).st_dev, st.st_ino) for p in sys.argv[2:]}
+try:
+    print("sees", len(want & retention.held(Path(sys.argv[1]))))
+except OSError as e:
+    print("refused:", e.strerror)
+"""
+
+
+def listed(tmp_path, pid):
+    """A process list of process `pid` alone, each entry the kernel's own: what held reads says nothing of the machine's other processes."""
+    (proc := tmp_path / "proc").mkdir()
+    for name in ("self", str(pid)):
+        (proc / name).symlink_to(f"/proc/{name}")
+    return proc
+
+
+@needs_wall
+def test_behind_the_wall_what_another_process_holds_open_is_not_read_and_held_refuses_where_it_said_nothing_is_held(tmp_path):
+    (runs_in := tmp_path / "runs-in").mkdir()
+    (opened := tmp_path / "open.txt").write_text("x")
+    with open(opened) as f:
+        holder = subprocess.Popen(["sleep", "120"], stdin=f, cwd=runs_in)        # outside the wall: a file open, running in a folder
+    try:
+        argv = [PY, "-c", SEES, str(listed(tmp_path, holder.pid)), str(opened), str(runs_in)]
+        plain = subprocess.run(argv, capture_output=True, text=True, timeout=60, cwd=REPO)
+        walled = subprocess.run(scope.behind(argv), capture_output=True, text=True, timeout=60, cwd=REPO)
+        assert (plain.stdout, walled.stdout) == ("sees 2\n", f"refused: {retention.WALLED}\n"), (plain.stderr, walled.stderr)
+    finally:
+        holder.kill()
+        holder.wait()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every process's open files")
+def test_a_process_that_shows_no_one_its_open_files_is_no_wall_and_held_goes_on_as_before(tmp_path):
+    """One of this user's own that keeps them from every other process (not dumpable: the user's own session keeps such a one) is
+    refused with no wall too, and the kernel gives its links to root: held passes it by as it does another user's."""
+    shy = subprocess.Popen([PY, "-I", "-S", "-c", "import ctypes, time\nctypes.CDLL(None).prctl(4, 0, 0, 0, 0)\nprint(1, flush=True)\ntime.sleep(120)"],
+                           stdout=subprocess.PIPE)
+    try:
+        assert shy.stdout is not None and shy.stdout.readline() == b"1\n"
+        proc = listed(tmp_path, shy.pid)
+        with pytest.raises(PermissionError):
+            os.stat(proc / str(shy.pid) / "cwd")
+        assert os.lstat(proc / str(shy.pid) / "cwd").st_uid != os.geteuid() and retention.held(proc) == set()
+    finally:
+        shy.kill()
+        shy.wait()
 
 
 @needs_wall

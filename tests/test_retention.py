@@ -9,12 +9,14 @@ import json
 import os
 import shutil
 import stat
+import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
 
-from yerk_ai import cli, context, curate, hooks, morning, rehearse, retention, words
+from yerk_ai import cli, context, curate, hooks, morning, rehearse, retention, scope, words
 from yerk_ai.accounts import Cooldowns, load_accounts
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.engine import project_dir
@@ -468,6 +470,34 @@ def test_a_built_tree_a_process_holds_stays_that_sweep_and_goes_on_the_next_once
     r = retention.run(priv, state, now=NOW + DAY, proc=proc)
     assert not (w / "wt" / ".venv").exists() and not (w / "wt" / ".mypy_cache").exists() and r["kinds"]["built"] == [2, nbytes]
     assert trashed(state) == [] and "error" not in r
+
+
+@pytest.mark.skipif(not scope.walled(), reason="this kernel scopes no signals (Landlock's signal scope, Linux 6.12)")
+def test_the_sweep_from_behind_a_units_wall_refuses_and_deletes_nothing_where_it_took_a_held_tree_for_a_free_one(tmp_path):
+    """Run from a room's shell or a job's script, the sweep reads no other process's open files (scope.py): it fails and says why. The
+    kernel's own /proc, and a process outside the wall that has a file of the environment open and runs in the cache folder."""
+    priv, state, projects, led = layer(tmp_path)
+    w = state / "workers" / "aaaaaa"
+    so = put(w / "wt" / ".venv" / "lib" / "x.so", "s" * 4)
+    put(w / "wt" / ".venv" / "pyvenv.cfg", "home = /usr/bin\n")
+    runs_in = put(w / "wt" / ".mypy_cache" / "3.13" / "m.json", "m" * 2).parent
+    led.worker_add(id="aaaaaa", room="room-a", staging=str(w), started=NOW - 3 * DAY, finished=NOW - 2 * DAY)
+    sweep = [sys.executable, "-c", "import sys\nfrom pathlib import Path\nfrom yerk_ai import retention\n"
+             "sys.exit(retention.main(Path(sys.argv[1]), Path(sys.argv[2]), now=float(sys.argv[3])))", str(priv), str(state), str(NOW)]
+    with open(so) as f:
+        holder = subprocess.Popen(["sleep", "120"], stdin=f, cwd=runs_in)
+    try:
+        before = files(w)
+        p = subprocess.run(scope.behind(sweep), capture_output=True, text=True, timeout=120, cwd=Path(retention.__file__).parent.parent)
+        assert p.returncode == 1 and f"retention failed: PermissionError: [Errno 13] {retention.WALLED}" in p.stderr, (p.stdout, p.stderr)
+        assert files(w) == before and json.loads((state / retention.LAST).read_text())["kinds"] == {}
+        key, said = retention.line(state, NOW + 60) or ("", "")
+        assert key == "retention failed" and said.startswith(f"{words.NOT_DONE} retention failed: behind a unit's")
+    finally:
+        holder.kill()
+        holder.wait()
+    r = retention.run(priv, state, now=NOW)               # outside the wall, the process ended: both trees were due all along
+    assert r["kinds"]["built"][0] == 2 and "error" not in r and not (w / "wt" / ".venv").exists() and not runs_in.exists()
 
 
 def test_built_days_come_from_yerkd_toml_and_a_value_not_a_positive_number_is_the_default(tmp_path):
