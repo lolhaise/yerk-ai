@@ -713,6 +713,44 @@ def test_a_deploy_that_runs_yet_is_never_taken_for_a_killed_one(pipe, how):
     assert row(y, day)["state"] == "deploying" and rec.lines[lines:] == [] and [d["outcome"] for d in y.ledger.deploys(0)] == ["begun"]
 
 
+@pytest.mark.parametrize("at_once", [1, 2])
+def test_a_need_whose_own_deploy_was_proven_on_a_commit_without_its_merge_goes_again_once(pipe, at_once):
+    """What its deploy fetched was older than its merge. The row is no failure and holds nothing of the need, so it stood deploying for good. Said once and asked
+    for anew; and one that comes to the same again is held, since each of them restarts yerkd."""
+    y, rec, hub, units, rooms = pipe
+    y.conf["needs"]["at_once"] = at_once
+    day, sha = shipping(y, "e" * 40), head(REPO)         # a merge the deployed commit does not hold
+    lines = len(rec.lines)
+    deployed(y, OWN_UNIT, "proven", after=sha)
+    asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], row(y, day)["unit"], units.argv, y.pipeline.paused()) == ("merged", "", [], False)
+    again = f"{words.WORKING} need 1: the deploy of PR 7 went to {sha[:7]}, which does not hold its merge, so it runs again"
+    assert rec.lines[lines:] == [again]
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "deploying" and len(units.argv) == 1 and rec.lines[lines:] == [again, words.NEED_DEPLOYING.format(n=1, pr=7)]
+    deployed(y, row(y, day)["unit"], "proven", after=sha)
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], row(y, day)["why"]) == ("held", "deploy failed: two deploys in a row went to a commit without its merge")
+    assert len(units.argv) == 1 and rec.lines[-1] == words.NEED_HELD.format(n=1, ability=ASK[2], why=row(y, day)["why"])
+
+
+def test_a_need_sent_again_is_live_with_the_deploy_that_brings_its_merge(pipe, monkeypatch):
+    y, rec, hub, units, rooms = pipe
+    sha = head(REPO)
+    day = shipping(y, sha)
+    monkeypatch.setattr(y.pipeline, "holds", lambda after, r: after == sha)
+    deployed(y, OWN_UNIT, "proven", after="b" * 40)
+    asyncio.run(y.pipeline.tick())
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "deploying" and len(units.argv) == 1
+    deployed(y, row(y, day)["unit"], "proven", after=sha)
+    lines = len(rec.lines)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "live" and rec.lines[lines:] == [words.NEED_LIVE.format(n=1, ability=ASK[2])]
+
+
 def test_another_need_behind_a_killed_deploy_goes_on_and_a_row_by_hand_is_left_as_it_is(pipe):
     """The row stopped every other need's deploy for two hours. One of a deploy by hand is not the need's to close: that one may run yet."""
     y, rec, hub, units, rooms = pipe

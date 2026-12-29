@@ -1837,7 +1837,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, recall-late-2026-12-29: a restart that came to nothing is told to its rooms by the yerkd that runs on, once: daemon.py 7, setup.py 15, words.py 2. 64,298.
 
-- `lines = 64298`
+2026-12-29, recall-late-2026-12-29: a need whose own deploy went to a commit without its merge goes again, once: pipeline.py 6, words.py 2. 64,306.
+
+- `lines = 64306`
 
 ## Uncapped
 

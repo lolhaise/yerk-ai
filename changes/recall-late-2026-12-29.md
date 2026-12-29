@@ -17,3 +17,5 @@
   at its next start; one whose run died is said before the next ask begins a run of its own. With a yerkd that does not answer, or a channel that is down, the
   line waits for the next start, as before. Before, it always did, and that start can be days away; a dead run's rooms heard nothing at all.
 - **A watch that failed while yerkd was down says why**: its room is told the last line of its errors, as a script job's room is.
+- **A need whose own deploy went to a commit without its merge is deployed again**, said once. When that one does too, the need is held and says so, since each
+  of them restarts yerkd. Before, it stood deploying for good.

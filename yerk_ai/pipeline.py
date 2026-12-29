@@ -1250,6 +1250,12 @@ class Pipeline:
                 await self.set(r, {"state": "merged", "unit": ""}, "deploying")
                 if await self.fit(r):
                     await self.say(words.NEED_DEPLOY_KILLED.format(n=needs.called(self.y.state, r), pr=r["pr"]))
+            elif mine and r.get("missed"):               # and so was the one before: never yerkd restarted for it over and over
+                await self.failed(r, words.NEED_DEPLOY_MISSED)
+            elif mine:                                   # proven, on a commit without its merge (holds, above): what it fetched was older
+                await self.set(r, {"state": "merged", "unit": "", "missed": True}, "deploying")
+                if await self.fit(r):
+                    await self.say(words.NEED_DEPLOY_WITHOUT.format(n=needs.called(self.y.state, r), pr=r["pr"], commit=str(mine[-1].get("after") or "?")[:7]))
             elif not mine and self.now() - float(r.get("deploy_at") or 0) > 60:
                 await self.failed(r, "deploy failed: its unit ended with no deploy row (the fetch, or the unit itself)")
             return
