@@ -1807,7 +1807,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, deploy-ends-2026-12-29: a room's stream log is rolled as a process of the room starts, and the sweep packs a busy room's parts: config.py 11, engine.py 13, hooks.py -6, retention.py 11. 63,914.
 
-- `lines = 63914`
+2026-12-29, deploy-ends-2026-12-29: a stop is a room's own only as the waiting restart makes it, and a record nothing waits for is closed at a start: daemon.py 4, deploy.py 4, setup.py 27, words.py 1. 63,950.
+
+- `lines = 63950`
 
 ## Uncapped
 

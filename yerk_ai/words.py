@@ -1966,6 +1966,7 @@ SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back 
                   "again")
 SETUP_GAVE_UP = "waited {cap} and gave up, {why}: not restarted; the files stay as written and yerkd's next start reads them"
 SETUP_NONE_WAITS = "nothing waits for a restart"
+SETUP_LEFT = "yerkd has started again since: what this room asked for is in, and nothing waits for a restart any more"      # setup.left
 # the `config` tool (daemon.tool_config): an owner room changes Yerk's own settings on the owner's word; no line holds an
 # address, a token or a key's bytes
 CONFIG_OWNER_ONLY = "not changed: config answers in the owner's own rooms only"

@@ -368,6 +368,10 @@ class Systemd:
     def active(self) -> bool:
         return self.ctl("is-active", self.unit).stdout.strip() == "active"
 
+    def gone(self) -> bool:
+        """It does not run, by systemd's own word. No word at all is no answer: not gone, nor `active`."""
+        return self.ctl("is-active", self.unit).stdout.strip() in ("inactive", "failed", "unknown")
+
     def show(self, prop: str) -> str:
         return self.ctl("show", "-p", prop, "--value", self.unit).stdout.strip()
 

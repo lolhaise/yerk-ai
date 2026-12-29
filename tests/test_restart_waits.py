@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +15,7 @@ from test_config_tool import box as config_box, config  # noqa: F401  (config_bo
 from test_deploy_hold import Clock, at
 from test_setup import Quiet
 
-from yerk_ai import deploy, setup, words
+from yerk_ai import deploy, jobs, setup, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 
@@ -40,6 +41,7 @@ class Install:
         self.clock = Clock(monkeypatch, at(start))
         monkeypatch.setattr(setup, "time", deploy.time)                 # one clock for both
         self.went, self.asked, self.begun, self.up, self.rebuilding, self.began = [], 0, [], True, False, self.clock.now - 3600
+        self.own = []                                                   # whose own ask each restart of yerkd was, as yerkd reads it at its stop
         monkeypatch.setattr(setup.status, "alive", lambda state: self.up)
         monkeypatch.setattr(setup.status, "ask", self.status)
         monkeypatch.setattr(deploy, "unit_of", lambda *a, **k: "yerkd-standin")
@@ -53,6 +55,7 @@ class Install:
 
     def restart(self):
         self.went.append(self.clock.now - self.clock.start)
+        self.own.append(sorted(setup.own_stop(self.state, self.began)))
         self.began, self.up = self.clock.now, True
 
     def ask(self, room="", name="c"):
@@ -196,6 +199,69 @@ def test_a_deploy_let_go_by_the_same_run_s_end_is_the_restart(install, ago, up, 
     i.clock.then = [(600.0, ends)]
     code, _, told = i.run()
     assert (code, i.went, told) == (0, went, [{"room": OWN, "line": f"{DONE}; it waited 10 min first"}])
+
+
+def test_a_stop_is_the_asking_room_s_own_only_as_the_waiting_restart_makes_it(install):
+    """The record names the room for the whole wait. A deploy restarts yerkd ten minutes in: nobody's own. The waiting restart itself then is, until yerkd is up
+    again; a room whose change joins while it restarts keeps its place in the record, and the next stop is not its own either."""
+    i = install({OWN: False, GUEST: True}, wait_rooms=[GUEST])
+    i.ask(OWN)
+    i.clock.then = [(600.0, i.restart), (1200.0, lambda: i.turns.update({GUEST: False}))]
+    real, after = i.restart, []
+
+    def joined():
+        real()
+        i.clock.now += 1                                                # as long as its start takes
+        if len(i.went) == 2:
+            i.ask(OTHER)
+            after.append(setup.own_stop(i.state, i.began))
+    i.restart = joined
+    assert i.run()[0] == 0 and i.went == [600.0, 1200.0, 1201.0] and i.own == [[], [OWN], [OTHER]] and after == [{}]
+    assert setup.waits(i.state) == {} and setup.own_stop(i.state, 0.0) == {}
+
+
+def test_a_restart_systemd_would_not_do_leaves_no_word_that_the_next_stop_is_its_own(install):
+    """yerkd ran on through it, and another room's change waits on, now for a run that began: a deploy's stop a minute later is nobody's own."""
+    i, stops, real = install({OWN: False, GUEST: True}, wait_rooms=[GUEST]), [], None
+    i.ask(OWN)
+
+    def refused():
+        i.went.append(i.clock.now - i.clock.start)
+        i.ask(OTHER)
+        i.turns[GUEST], i.restart = True, real
+    real, i.restart = i.restart, refused
+    i.clock.then = [(600.0, lambda: i.turns.update({GUEST: False})), (660.0, lambda: stops.append(setup.own_stop(i.state, i.began))),
+                    (1200.0, lambda: i.turns.update({GUEST: False}))]
+    assert i.run()[0] == 0 and i.went == [600.0, 1200.0] and stops == [{}] and i.own == [[OTHER]]
+
+
+def test_a_change_asked_for_as_the_waiting_run_ends_begins_a_run_of_its_own(install):
+    """The run took its record away and its unit is not gone yet: a change that joined it then was waited for by nobody, its record left for good."""
+    i = install({OWN: False})
+    i.ask(OWN)
+    setup.keep_waits(i.state, {})                                       # its last act; `active` says yes still
+    assert "yerkd restarts once this room's reply has ended" in i.ask(OWN) and len(i.begun) == 2 and len(setup.waits(i.state)["changes"]) == 1
+
+
+def test_a_change_that_joins_as_the_waiting_run_takes_its_own_changes_out_is_waited_for(install, monkeypatch):
+    """The run's last act and a new ask at one moment: the ask read the record, the run took it away, and the ask wrote it back whole, for a run that was over.
+    One of the two waits for the other now, so the change that joined is what is left in the record, and the run goes on for it."""
+    i, ends = install({OWN: False}), []
+    i.ask(OWN)
+
+    def run_ends():
+        with jobs.locked(i.state / setup.WAITS):
+            setup.keep_waits(i.state, {**(rec := setup.waits(i.state)), "changes": rec["changes"][1:]})
+
+    def active():
+        ends.append(threading.Thread(target=run_ends))
+        ends[-1].start()
+        ends[-1].join(0.5)                                              # done by then, where nothing keeps it out
+        return True
+    monkeypatch.setattr(deploy, "Systemd", lambda unit: SimpleNamespace(unit=unit, active=active))
+    assert i.ask(name="d").startswith(f"{words.DONE} a restart already waits")
+    ends[0].join(20)
+    assert [c["name"] for c in setup.waits(i.state)["changes"]] == ["d"] and len(i.begun) == 1
 
 
 @pytest.mark.parametrize("start, conf", [
