@@ -6,3 +6,7 @@
   held: its deploy is asked for again once the file is mended, and until then one line in the machine room says what it waits for. A rollback runs all the
   same, and its card names the file. Before, the new yerkd met the file alone and did not come up, the rollback started the old one on the same file, and
   every room was down until somebody mended it.
+- **A web page with a frame that never answers no longer holds up every browser call.** After each call in a room's browser, Yerk looks for a robot
+  check's box in every frame of the page. The frames have one second now, all of them at once, and one that gave no word is not asked again until it has a
+  new document or the page is loaded anew. A box in any other frame is found and ticked as before. Before, one such frame held each call 15 seconds. The
+  browser's own server waits on such a page too, up to 30 seconds for its picture of the page, and that is as it was.

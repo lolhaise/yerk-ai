@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import dns from "node:dns/promises";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -328,6 +329,12 @@ async function person(page, frame, find, text) {
   for (let k = 0; k < 25 && !(await frame.evaluate(() => document.hasFocus())); k++) (await sleep(80), await tap());
   await asServer(page, CODE.text(text));
 }
+// What was read off a page against what the page was made with, each number within a pixel: one engine gives 65.94 where another gives 66.
+function drawnAt(got, want) {
+  const near = (a, b) => (typeof b === "number" && typeof a === "number" && Math.abs(a - b) <= 1 ? b : Array.isArray(b) && Array.isArray(a) ? a.map((x, i) => near(x, b[i])) : a);
+  const box = got?.box && want?.box ? { x: near(got.box.x, want.box.x), y: near(got.box.y, want.box.y) } : null;
+  assert.deepEqual(box ? { ...got, box } : near(got, want), want);
+}
 const valueIn = (frame, find) => frame.evaluate(find);
 const pwOf = () => document.getElementById("pw").value;
 
@@ -554,8 +561,8 @@ for (const { engine, settings, opts } of ENGINES) {
     await Promise.all(page.frames().filter((f) => f !== page.mainFrame()).map((f) => f.waitForSelector("#recaptcha-anchor")));
     const origin = await page.evaluate(() => performance.timeOrigin);
     const look = () => tickLook(page, tickFrame, tickShown, challenge);
-    assert.deepEqual(await look(), { key: `${origin} https://jobs.test/apply`, box: { x: 66, y: 138 }, passed: false, round: false, away: false });
-    assert.deepEqual(await lookedAt(page, CODE.look()), { key: encodeURIComponent(`${origin} https://jobs.test/apply`), box: { x: 66, y: 138 }, passed: false, round: false, away: false });
+    drawnAt(await look(), { key: `${origin} https://jobs.test/apply`, box: { x: 66, y: 138 }, passed: false, round: false, away: false });
+    drawnAt(await lookedAt(page, CODE.look()), { key: encodeURIComponent(`${origin} https://jobs.test/apply`), box: { x: 66, y: 138 }, passed: false, round: false, away: false });
     const tapped = new Set();
     const t = await tickOnce({ look, tap: (x, y) => clickDrawn(page, x, y), tapped });
     assert.equal(t.line, "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.");
@@ -567,9 +574,9 @@ for (const { engine, settings, opts } of ENGINES) {
   }));
 
   // The tick's scroll on a real page: T10's page made long (a block 3000 px high before its box frame, the frame at the
-  // page's bottom, below the window, 720 high): the plain look, web_browser's and the proxy's, takes no box, says it is
+  // page's bottom, below the window): the plain look, web_browser's and the proxy's, takes no box, says it is
   // away and scrolls nothing; tickOnce scrolls the frame into the window (as far as the page goes: the frame at the
-  // window's bottom, 642 to 720), clicks once at the box's centre there, and the look then says passed.
+  // window's bottom, its last 78 points), clicks once at the box's centre there, and the look then says passed.
   test(`${engine}: tick scroll T5: a box at the bottom of a long page, below the window: tickOnce scrolls it into view, clicks once at its centre, and the look then says passed`, opts, () => run(async (page) => {
     const { tickFrame, tickLook, tickOnce, tickShown } = browserLib;
     await page.route("**/*", (r) => r.abort());
@@ -582,17 +589,54 @@ for (const { engine, settings, opts } of ENGINES) {
     const look = (scroll) => tickLook(page, tickFrame, tickShown, challenge, scroll);
     assert.deepEqual(await look(false), { key, box: null, passed: false, round: false, away: true });
     assert.deepEqual(await lookedAt(page, CODE.look()), { key: encodeURIComponent(key), box: null, passed: false, round: false, away: true });
-    assert.deepEqual(await page.evaluate(() => [scrollY, innerHeight, document.querySelector("iframe").getBoundingClientRect().top]), [0, 720, 3020]);
+    const high = await page.evaluate(() => innerHeight); // 720 on the plug-in's Chromium, its own on CloakBrowser
+    drawnAt(await page.evaluate(() => [scrollY, document.querySelector("iframe").getBoundingClientRect().top]), [0, 3020]);
     const taps = [];
     const tapped = new Set();
     const t = await tickOnce({ look, tap: (x, y) => (taps.push([x, y]), clickDrawn(page, x, y)), tapped });
-    assert.deepEqual(await page.evaluate(() => [scrollY, document.querySelector("iframe").getBoundingClientRect().top]), [2378, 642]);
-    assert.deepEqual(taps, [[66, 680]]);
+    drawnAt(await page.evaluate(() => [scrollY, document.querySelector("iframe").getBoundingClientRect().top]), [3098 - high, high - 78]);
+    drawnAt(taps, [[66, high - 40]]);
     assert.equal(t?.line, "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.");
     assert.deepEqual([...tapped], [key]);
     const shown = page.frames().find((f) => f.url().includes("k=x"));
     assert.equal(await shown.evaluate(() => document.getElementById("recaptcha-anchor").getAttribute("aria-checked")), "true");
     assert.deepEqual(await look(false), { key, box: null, passed: true, round: false, away: false });
+  }));
+
+  // A dead frame on a real page: its loopback server takes the request and never answers, so nothing asked of it is ever answered. The box in the frame
+  // beside it is found, by web_browser's look and by the proxy's, and the dead one is asked once on this load and once on the next.
+  test(`${engine}: a frame whose server never answers holds the tick's look a second, once a load, and the box beside it is found`, opts, () => run(async (page) => {
+    const { tickFrame, tickLook, tickShown } = browserLib;
+    const socks = new Set();
+    const mute = net.createServer((s) => (socks.add(s), s.on("error", () => {})));
+    await new Promise((go) => mute.listen(0, "127.0.0.1", go));
+    try {
+      const at = await listen((_, res) => (res.writeHead(200, { "content-type": "text/html" }), res.end(`<body style="margin:0"><iframe src="http://localhost:${mute.address().port}/never"></iframe><iframe src="${RC}/anchor?k=x&size=normal" width="304" height="78" style="position:absolute;left:40px;top:100px;border:0"></iframe></body>`)), "127.0.0.1");
+      await page.route((u) => !["127.0.0.1", "localhost"].includes(u.hostname), (r) => r.abort());
+      await page.route(`${RC}/anchor**`, (r) => r.fulfill({ contentType: "text/html", body: `<body style="margin:0"><span id="recaptcha-anchor" role="checkbox" aria-checked="false" style="position:absolute;left:12px;top:24px;width:28px;height:28px"></span></body>` }));
+      const asks = [];
+      for (const load of [1, 2]) {
+        const before = socks.size;
+        await page.goto(`http://127.0.0.1:${at}/apply`, { waitUntil: "commit" });
+        await page.waitForFunction(() => document.querySelectorAll("iframe").length === 2);
+        const frames = () => page.frames().filter((f) => f !== page.mainFrame());
+        for (const t0 = Date.now(); frames().length < 2 || !frames().some((f) => f.url().includes("k=x")) || socks.size === before; await sleep(20)) assert.ok(Date.now() - t0 < 20000, "the frames did not come");
+        await frames().find((f) => f.url().includes("k=x")).waitForSelector("#recaptcha-anchor");
+        const dead = frames().find((f) => !f.url().includes("k=x"));
+        const real = dead.evaluate.bind(dead);
+        dead.evaluate = (...a) => (asks.push(load), real(...a));
+        const looks = [() => tickLook(page, tickFrame, tickShown, challenge), () => lookedAt(page, CODE.look()), () => tickLook(page, tickFrame, tickShown, challenge)];
+        for (const look of looks) {
+          let timer;
+          const { box } = await Promise.race([look(), new Promise((_, no) => (timer = setTimeout(() => no(new Error("the look never ended")), 20000)))]).finally(() => clearTimeout(timer));
+          drawnAt([box?.x, box?.y], [66, 138]);
+        }
+      }
+      assert.deepEqual(asks, [1, 2]);
+    } finally {
+      for (const s of socks) s.destroy();
+      mute.close();
+    }
   }));
 
   // The mouse on a real page (CODE.point, the code the proxy sends for browser_mouse): a made-up drawing board, one
