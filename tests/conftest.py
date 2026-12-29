@@ -221,6 +221,18 @@ def code_read_once():
     memindex.ast, memindex.uses = real
 
 
+def pytest_configure():
+    """No collector until the tests are collected: what that makes is kept, and it was walked again and again, an eighth of the time it took."""
+    gc.disable()
+
+
+def pytest_collection_finish():
+    """What the imports and the collection made stays to the end of the run: the collector no longer walks it, which was most of what a pass took."""
+    gc.enable()
+    gc.collect()
+    gc.freeze()
+
+
 @pytest.fixture(autouse=True)
 def timers_enabled(monkeypatch):
     monkeypatch.setattr(doctor, "systemctl", lambda *a, **k: subprocess.CompletedProcess(a, 0, "enabled\n" * (len(a) - 1), ""))
