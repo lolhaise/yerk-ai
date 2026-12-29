@@ -98,7 +98,7 @@ class Units:
 def drop_local(repo: str | Path, branch: str) -> str:
     """`branch` deleted in `repo`: "" when it is gone or never was, else why it stays. Only once HEAD holds it (-d alone would go
     by an upstream the branch has). -d also refuses a branch a worktree is on, and a worker's worktree stays on its branch when
-    the worker ends, so each linked one on it is detached first, its files untouched."""
+    the worker ends, so each linked one on it is detached first, its files untouched, or its record goes where its folder is gone."""
     ref = f"refs/heads/{branch}"
     if needs.git(repo, "show-ref", "--verify", "--quiet", ref).returncode == 1:
         return ""
@@ -106,7 +106,8 @@ def drop_local(repo: str | Path, branch: str) -> str:
         return words.line(held.stderr or "its HEAD does not hold it", 200)
     for block in needs.git(repo, "worktree", "list", "--porcelain").stdout.split("\n\n")[1:]:  # the main checkout, first in git's list, never
         if f"branch {ref}" in (lines := block.splitlines()):
-            needs.git(lines[0].removeprefix("worktree "), "checkout", "--quiet", "--detach")
+            at = lines[0].removeprefix("worktree ")       # the record of this one alone: a prune takes each whose disk is only not mounted; git keeps a locked one
+            needs.git(*((at, "checkout", "--quiet", "--detach") if os.path.lexists(at) else (repo, "worktree", "remove", at)))
     p = needs.git(repo, "branch", "-d", branch)
     return words.line(p.stderr or "git refused", 200) if p.returncode else ""
 

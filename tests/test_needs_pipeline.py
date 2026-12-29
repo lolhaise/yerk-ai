@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -967,6 +968,56 @@ def test_live_drops_the_needs_branch_here_then_on_github_and_frees_the_worktrees
         assert git(w, "rev-parse", "HEAD") == sha and (w / "server.mjs").read_text() == "the need\n"
         assert subprocess.run(["git", "-C", str(w), "symbolic-ref", "-q", "HEAD"]).returncode == 1
     assert git(tmp_path / "next-wt", "symbolic-ref", "--short", "HEAD") == f"{branch}0"
+
+
+def linked(tree) -> dict[str, list[str]]:
+    """git's records of the linked worktrees, each folder's lines after its first."""
+    return {(x := b.splitlines())[0].removeprefix("worktree "): x[1:] for b in git(tree, "worktree", "list", "--porcelain").split("\n\n")[1:]}
+
+
+def test_a_live_need_s_branch_goes_when_the_folder_of_its_worktree_is_gone_and_no_other_record_with_it(pipe, tmp_path):
+    """The sweep takes a finished worker's folder, and git keeps the worktree on record: the detach there failed, and the branch stayed for good. Its record goes,
+    of a builder's and a fixer's both; one of another branch whose folder is not there now (its disk not mounted) stays, and so does one that stands."""
+    y, rec, hub, units, rooms = pipe
+    branch, gone, fixer, away = "need-2026-01-02-1", tmp_path / "worker-wt", tmp_path / "ground" / "wt", tmp_path / "disk" / "wt"
+    tree = shipped(y, tmp_path, branch)
+    git(tree, "worktree", "add", "-q", "--force", str(fixer), branch)
+    git(tree, "worktree", "add", "-q", str(away), "-b", "another", "main")
+    git(tree, "worktree", "add", "-q", str(tmp_path / "next-wt"), "-b", f"{branch}0", "main")
+    for d in (gone, fixer.parent, away.parent):
+        shutil.move(d, tmp_path / f"was-{d.name}")
+    assert pipeline.drop_local(tree, branch) == "" and git(tree, "branch", "--list", branch) == ""
+    assert set(linked(tree)) == {str(away), str(tmp_path / "next-wt")} and git(tree, "branch", "--list", "another")
+    shutil.move(tmp_path / "was-disk", away.parent)
+    assert git(away, "symbolic-ref", "--short", "HEAD") == "another"      # its disk is there again: a worktree as it was
+
+
+def test_a_worktree_that_stands_is_detached_with_its_changed_file_beside_one_that_is_gone(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    branch, stands, gone = "need-2026-01-02-1", tmp_path / "worker-wt", tmp_path / "fixer-wt"
+    tree = shipped(y, tmp_path, branch)
+    git(tree, "worktree", "add", "-q", "--force", str(gone), branch)
+    shutil.move(gone, tmp_path / "was")
+    (stands / "server.mjs").write_text("changed, in no commit\n")
+    (stands / "new.txt").write_text("nor is this\n")
+    assert pipeline.drop_local(tree, branch) == "" and git(tree, "branch", "--list", branch) == ""
+    assert (stands / "server.mjs").read_text() == "changed, in no commit\n" and (stands / "new.txt").read_text() == "nor is this\n"
+    assert set(linked(tree)) == {str(stands)} and "detached" in linked(tree)[str(stands)]
+
+
+@pytest.mark.parametrize("there", [True, False], ids=["its-folder-there", "its-folder-gone"])
+def test_a_locked_worktree_s_record_is_never_taken_out(pipe, tmp_path, there):
+    """A lock says that a folder which is not there comes back, a disk that is only away: the branch then stays, and why is said. With the folder there, it is
+    detached as any other and its lock stands."""
+    y, rec, hub, units, rooms = pipe
+    branch, wt = "need-2026-01-02-1", tmp_path / "worker-wt"
+    tree = shipped(y, tmp_path, branch)
+    git(tree, "worktree", "lock", "--reason", "on a disk that comes and goes", str(wt))
+    if not there:
+        shutil.move(wt, tmp_path / "was")
+    why = pipeline.drop_local(tree, branch)
+    assert "locked on a disk that comes and goes" in linked(tree)[str(wt)] and bool(git(tree, "branch", "--list", branch)) != there
+    assert why == "" if there else str(wt) in why
 
 
 SETUP = "add `mcp__SERVER__example_tool` to the allow of each room that is to use it; the room's next process start lists the tool."

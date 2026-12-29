@@ -1813,7 +1813,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, deploy-ends-2026-12-29: a control asked while yerk-index is away is asked again, and is late, never missed: deploy.py 6, memory.py 15, words.py 1. 63,983.
 
-- `lines = 63983`
+2026-12-29, deploy-ends-2026-12-29: the record of a live need's worktree whose folder is gone goes before its branch: pipeline.py 1. 63,984.
+
+- `lines = 63984`
 
 ## Uncapped
 
