@@ -22,6 +22,7 @@ import logging
 import os
 import re
 import secrets
+import shlex
 import signal
 import socket
 import sqlite3
@@ -38,7 +39,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Coroutine, ParamSpec
 from zoneinfo import ZoneInfo
 
 from . import (beat, cgroups, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
-               handoff, hidden, mcp_server, memory, mentions, motion, move, needs, nolink, paycards, pictures, pipeline, render, science, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+               handoff, hidden, mcp_server, memory, mentions, motion, move, needs, nolink, paycards, pictures, pipeline, render, science, scope, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
                walls, watch, workers)
 from .walls import SANDBOX, WALL, around, site_packages  # noqa: F401  (moved: walls.py)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
@@ -2432,6 +2433,29 @@ class Yerkd:
         most = self.groups.together()
         return words.ROOMS_KILLED.format(n=n, most=words.ROOMS_HAVE.format(most=words.size(most)) if most else "")
 
+    def refused_told(self, room: str, payload: dict[str, Any]) -> str:
+        """The line beside the very call whose kill, pkill or killall this start's wall refused (scope.py), "" for any other: what its result says
+        (hooks.refused) held to what runs, asked from outside every wall, so a process that is gone and another user's bring none. Then, where the
+        room's own shell can run it, the command that ends one an earlier start of the room left running."""
+        said, named, typed = hooks.refused(payload)
+        if not (said or typed) or room not in self.rooms:
+            return ""
+        conf, rp = self.room_confs[room], self.rooms[room].rp
+        claude, box = rp.proc.pid if rp and rp.proc else 0, conf.get("sandbox", SANDBOX)
+        bare = self.owner(room) and not (isinstance(box, dict) and box.get("enabled"))      # in Claude Code's sandbox a process list is its own
+
+        def older(p: int) -> bool:      # no kill says it was this one: it was, where the process is older than this start
+            return bare and 0 < int(scope.born(p) or 0) < int(scope.born(claude) or 0) and scope.walled()
+        left = [p for p in named or typed if scope.runs(p) and (named or older(p))]
+        if not left and (named or not said):
+            return ""
+        log.info("room %s: its start's wall refused a signal, told with the call", room)
+        line, own = words.KILL_REFUSED.format(pids=words.few([str(p) for p in left], 8) or words.KILL_NAMELESS), scope.group(claude)
+        if bare and {"Bash", "Bash(*)"} & set(conf.get("allow") or []) and scope.roomed(own):      # where `yerk stop` runs and works
+            mine = [str(p) for p in left if scope.group(p) == own] or [str(p) for p in left] or ["PID"]     # those it would signal, where any is
+            line += words.KILL_LEFT.format(command=shlex.join([*setup.yerk_argv(), "stop", *mine]))
+        return line
+
     def texting_told(self, room: str) -> str:
         """The block in the `report` room's context every turn while [texting] is dry or live (J29): what texting is, that a
         card is the code's and the owner's word on one is taken before the turn, and what is the room's to answer; "" anywhere else."""
@@ -4541,7 +4565,8 @@ class Yerkd:
                     self.uses.discard(use)        # through on a word is back; one the stop itself cut off is not, and may have run
                     await asyncio.to_thread(self.ledger.released_ended, use)
             out = hidden.answer(payload)      # a result with a character a screen does not show, in its own shape without it; a failure's: {}
-            if name and (line := await asyncio.to_thread(self.killed_told, name, sid)):     # off the loop: it waits for the groups' lock
+            told = [await asyncio.to_thread(self.killed_told, name, sid), await asyncio.to_thread(self.refused_told, name, payload)] if name else []
+            if line := "\n".join(x for x in told if x):          # both off the loop: one waits for the groups' lock, one asks what runs
                 out = {"hookSpecificOutput": {"hookEventName": event, **out.get("hookSpecificOutput", {}), "additionalContext": line}}
             return out
         if event == "Stop":

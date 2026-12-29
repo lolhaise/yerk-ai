@@ -789,7 +789,7 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
-WHOLE = ("memindex", "due", "embeddings", "hidden", "lessons", "memory", "mentions", "nolink")    # the modules main() loads, read whole ...
+WHOLE = ("memindex", "due", "embeddings", "hidden", "lessons", "memory", "mentions", "nolink", "scope")    # the modules main() loads, read whole ...
 PARTS = ("config", "words")     # ... and the two it uses a few names of: most deploys move one of them, few a name in use here
 
 

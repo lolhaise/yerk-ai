@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import __version__, backup, config, jobs, latency, usage, words, workers
+from . import __version__, backup, config, jobs, latency, scope, usage, words, workers
 from .accounts import Account, Cooldowns, pick
 from .engine import FAST_MODELS
 from .ledger import Ledger
@@ -223,8 +223,7 @@ def midnight(now: float, days: int = 0) -> float:
 
 def alive(state: Path) -> bool:
     try:
-        os.kill(int(json.loads((state / "yerkd.json").read_text())["pid"]), 0)
-        return True
+        return scope.runs(int(json.loads((state / "yerkd.json").read_text())["pid"]))     # behind a unit's wall too
     except (OSError, ValueError, KeyError):
         return False
 

@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 
 from . import hidden, lessons, memindex, mentions, nolink, words
 from .config import INDEX_HEADER, OWNER_AUDIENCE, REPO, RoomTable, audience as answering, flag, kept_json, load_toml, people, room_id, set_aside, write_private
+from .scope import runs as process_runs
 
 MARK = re.compile(r"\[m:([^\]\s]+)\]$", re.M)        # the message id that ends each captured line
 READ_MAX = 400                                       # read_memory: lines per call
@@ -1502,9 +1503,9 @@ def meaning_state(s: Settings) -> str:
     if not st or not st.get("port"):
         return "no-index"
     try:
-        if os.environ.get(INDEX_SEEN) != str(st.get("pid")):   # a walled check's process list is its own: the deploy saw it
-            os.kill(int(st.get("pid", 0)), 0)
-    except (OSError, ValueError):
+        if os.environ.get(INDEX_SEEN) != str(st.get("pid")) and not process_runs(int(st.get("pid", 0))):
+            return "no-index"                                  # a walled check's process list is its own: the deploy saw it
+    except ValueError:
         return "no-index"
     if not emb.get("key"):
         return "no-key"

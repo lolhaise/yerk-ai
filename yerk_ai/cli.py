@@ -508,7 +508,6 @@ def cmd_status(a: argparse.Namespace) -> int:
     """The card (status.py): the running yerkd's /status, else what the files say, at phone width and
     state first (STYLE.md). --full: the developer detail (pid, units, how old each meter reading is,
     today's stall rows and their dumps)."""
-    import os
     import time
     from . import status, words
     from .ledger import Ledger
@@ -532,7 +531,8 @@ def cmd_status(a: argparse.Namespace) -> int:
         return 0
     try:
         st = json.loads((state / "yerkd.json").read_text())
-        os.kill(int(st["pid"]), 0)
+        if not status.alive(state):
+            raise ProcessLookupError
         print(f"yerkd: running ({st['mode']}), pid {st['pid']}, rooms {', '.join(st['rooms'])}")
     except (OSError, ValueError, KeyError):
         print(words.NOT_RUNNING)
@@ -603,6 +603,17 @@ def cmd_location(a: argparse.Namespace) -> int:
         return 1
     print(line or f"nothing written: no fix at a named place on {on}")
     return 0
+
+
+def cmd_stop(a: argparse.Namespace) -> int:
+    """A room's shell on what an earlier start of its room left running (scope.stop): each process named gets the signal only where it is
+    in the caller's own group. One line each, state first, "stopped" only of one that is gone; 1 when any was not stopped."""
+    from . import scope, words
+    done = scope.stop(a.pid, "KILL" if a.kill else "TERM")
+    for pid, how in zip(a.pid, done):
+        print({"stopped": words.DONE, "asked": words.WORKING}.get(how, words.NOT_DONE) + " "
+              + words.STOP_SAID["held" if a.kill and how == "asked" else how].format(pid=pid))
+    return int(any(how != "stopped" for how in done))
 
 
 def cmd_doctor(a: argparse.Namespace) -> int:
@@ -1371,6 +1382,11 @@ def parser() -> argparse.ArgumentParser:
     said = ("the daily check (the private folder's layout, rooms.toml keys, memory classes, tokens, the index, hooks, disk growth, "
             "the rule files' shape) and the crash repair of NUL lines, each file backed up first; once a day it also fetches "
             "the Claude docs from the web ([docs] fetch = false in yerkd.toml turns that off)")
+    sp = sub.add_parser("stop", help="in a room's shell: end a process an earlier start of this room left running, which the shell's own "
+                        "kill no longer reaches; only one in the room's own group gets the signal, and it says stopped once the process is gone, "
+                        "which it looks for five seconds")
+    sp.add_argument("pid", type=int, nargs="+", help="the process's number")
+    sp.add_argument("--kill", action="store_true", help="KILL in place of TERM")
     dc = sub.add_parser("doctor", help=said, description=said)
     dc.add_argument("--dry-run", action="store_true", help="say what would be mended or scrubbed, change nothing")
     dc.add_argument("--scrub", action="store_true", help="only the scrub: each secret-shaped line's value, and each saved login's "
@@ -1463,7 +1479,7 @@ def main(argv: list[str] | None = None) -> int:
                 "recall-bench": cmd_recall_bench, "due": cmd_due, "cards": cmd_cards, "bench": cmd_bench, "waits": cmd_waits, "eval": cmd_eval, "abilities": cmd_abilities, "explain": cmd_explain, "config": cmd_config,
                 "add": cmd_add, "remove": cmd_add, "setup": cmd_setup,
                 "deploy": cmd_deploy, "replay": cmd_replay, "rehearse": cmd_rehearse, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
-                "doctor": cmd_doctor,
+                "doctor": cmd_doctor, "stop": cmd_stop,
                 "docs": cmd_docs, "changelog": cmd_changelog, "sites": cmd_sites,
                 "curate": cmd_curate, "needs": cmd_needs, "calls": cmd_calls, "texting": cmd_texting}[a.cmd](a))
 

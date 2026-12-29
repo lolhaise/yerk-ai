@@ -16,6 +16,8 @@ import time
 from contextlib import suppress
 from types import SimpleNamespace
 
+from .scope import behind
+
 TYPE_CHECKING = False               # mypy reads it as true; typing's own import would be a fifth of a run
 if TYPE_CHECKING:
     from typing import Any, Callable
@@ -63,7 +65,8 @@ def run_script(job: Job | SimpleNamespace, folder: str | os.PathLike[str]) -> di
         env["YERK_WATCH_STATE"] = watch
     t0 = time.time()
     with open(os.path.join(folder, "stdout"), "wb") as out, open(os.path.join(folder, "stderr"), "wb") as err:
-        p = subprocess.Popen(["/bin/sh", "-c", job.payload], cwd=folder, env=env, stdout=out, stderr=err,
+        # behind the wall: the script and all it starts signal each other and nothing else of the user's (scope.py)
+        p = subprocess.Popen(behind(["/bin/sh", "-c", job.payload]), cwd=folder, env=env, stdout=out, stderr=err,
                              stdin=subprocess.DEVNULL, start_new_session=True)
         try:
             rc, timed_out = p.wait(timeout=job.cap * 60), False

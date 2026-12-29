@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
-from . import addons, backup, jobs, memindex, memory, replay, status, words, workers
+from . import addons, backup, jobs, memindex, memory, replay, scope, status, words, workers
 from .config import EXAMPLE_PRIVATE, REPO, head, load_toml, rooms, write_private
 from .ledger import MIGRATIONS, Ledger
 from .workers import systemctl, unit_line
@@ -572,8 +572,7 @@ def indexed(state: Path, what: str = "commit") -> str:
     index.json before the vectors load; "" when none runs."""
     try:
         d = json.loads((state / "memory" / "index.json").read_text())
-        os.kill(int(d["pid"]), 0)
-        return str(d.get(what) or "")
+        return str(d.get(what) or "") if scope.runs(int(d["pid"])) else ""
     except (OSError, ValueError, KeyError, TypeError):
         return ""
 
@@ -632,8 +631,8 @@ def index_held(state: Path) -> Iterator[None]:
             conn = memindex.connect(db, readonly=True)
             conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-        os.kill(pid := int(json.loads((state / "memory" / "index.json").read_text())["pid"]), 0)
-        os.environ[memory.INDEX_SEEN] = str(pid)
+        if scope.runs(pid := int(json.loads((state / "memory" / "index.json").read_text())["pid"])):
+            os.environ[memory.INDEX_SEEN] = str(pid)
     try:
         yield
     finally:
@@ -649,14 +648,8 @@ class NoCopy(Exception):
 
 
 def live(pid: int) -> bool:
-    """A process runs under `pid` (another user's too)."""
-    try:
-        os.kill(pid, 0) if pid > 0 else None
-    except PermissionError:
-        return True
-    except (OSError, OverflowError):
-        return False
-    return pid > 0
+    """A process of this user's runs under `pid`."""
+    return scope.runs(pid)
 
 
 def swept(state: Path) -> None:

@@ -37,7 +37,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
 
-from . import cuts, hold, logins, memory, nolink, words
+from . import cuts, hold, logins, memory, nolink, scope, words
 from .walls import WALL, room_browser  # noqa: F401  (moved: walls.py)
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
@@ -156,6 +156,11 @@ GIT_WALL = ("- Git works in here: a worktree add, a commit, a merge and a fetch 
 # told with it: RestrictSUIDSGID (WALLS) refuses openat2, which tar 1.35 opens what it unpacks with; Python's tarfile does not use it
 TAR_WALL = ("- tar cannot unpack in here (\"Function not implemented\"): that is your unit's wall and nothing is broken, and "
             "`python3 -m tarfile -e FILE DIR` does it.\n")
+# told before it is met, to a worker whose home is open (one it is hidden from sees no process but its own) where the kernel has the wall
+# (scope.walled): its unit's signals reach only what it started, and a script that outlived its shell has the user's systemd for a parent
+SIGNAL_WALL = ("- A signal from in here reaches only what your run started: kill, pkill and killall on any other process answer "
+               "\"Operation not permitted\", which is your unit's wall and nothing broken. Stop a script of yours by its own number, "
+               "never by its parent's: once its shell has ended, that parent is the system's own.\n")
 # told beside the text about its folder to every worker but a room with people's (Workers._start): what nothing in its unit writes (Systemd.closed)
 # and the way instead; {but}: its job's own folder in there (its spec's `writes`). To one whose home is open, what git does there too (GIT_WALL)
 CLOSED = ("- Nothing in here can write to the owner's private folder ({private}{but}) or the code Yerk AI runs from ({code}, and each add-on's own "
@@ -836,7 +841,7 @@ class Systemd:
                "-p", "KillMode=control-group", "-p", "TimeoutStopSec=20",
                # past the ceiling the kernel kills the unit's biggest process, never the box's; the unit goes on without it
                "-p", f"MemoryMax={self.memory_max}", "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue", *self.sandbox(cwd, env),
-               *[f"--setenv={k}={v}" for k, v in env.items()], "--", *(init(argv) if self.hides(self._spec(cwd)) else argv)]
+               *[f"--setenv={k}={v}" for k, v in env.items()], "--", *(init(argv) if self.hides(self._spec(cwd)) else scope.behind(argv))]
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         if p.returncode:
             raise OSError(words.SCRATCH_GONE if disk and mount(at) is None else f"systemd-run exited {p.returncode}: {p.stderr.strip()[:300]}")
@@ -2264,6 +2269,7 @@ class Workers:
         report, tasks_md = d / REPORT, d / TASKS
         bind, yerk = str((more or {}).get("bind") or ""), [t for t in WORKER_TOOLS if t in self.conf.yerk_tools]   # one list: words, worker.json, server
         hide = self.launcher.hides({**(more or {}), "room": room})            # [workers] home: as the unit will read it
+        fenced = not hide and await asyncio.to_thread(scope.walled)
         if (unseen := self.launcher.unseen(room, bind, own_token(acct), named(brief), {**(more or {}), "yerk_tools": yerk, **own}, d)):   # told,
             log.info("worker %s: its brief names %d path(s) its unit hides", wid, len(unseen))   # never refused: a brief may quote what it never reads
         (d / "BRIEF.md").write_text(brief)
@@ -2292,7 +2298,7 @@ class Workers:
             + "- Your tool calls pass Yerk AI's gates: a plain delete in your folder goes to the trash; a delete "
             "elsewhere or after a cd, an external action (a post, a login, money, a message out) and a change to "
             "Yerk AI's own config are refused. Put what you could not do in your report.\n"
-            + (GIT_WALL + TAR_WALL if hide and not people else "")
+            + (GIT_WALL + TAR_WALL if hide and not people else SIGNAL_WALL * fenced)
             + (f"- Not there for you, since your unit hides them: {', '.join(unseen)}. The brief names them; name them in your "
                "report's first lines, with what you did without them.\n" if unseen else "")
             + (f"- A file meant for the room goes in its work folder, {work}: the one place the room can read it, and your shell writes there. "

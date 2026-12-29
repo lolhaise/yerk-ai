@@ -178,6 +178,21 @@ ROOMS_KILLED = ("[killed] The memory all rooms share ran out{most}, so the syste
 ROOMS_HAVE = " ({most} for all of them together)"
 ROOMS_TOGETHER = ("rooms' memory: yerkd has no group apart from its rooms', so one room's heavy commands can slow or stop them "
                   "all; run it from units/yerkd.service as that file is now (systemd 254 or newer)")
+# `yerk stop PID` in a room's shell, by scope.stop's answer: what an earlier start of the room left running, which its own kill no longer reaches;
+# "asked" after a KILL is "held"
+STOP_SAID = {"stopped": "stopped {pid}", "gone": "no process {pid} runs", "other": "{pid} is not a process this room started: nothing sent",
+           "failed": "{pid} not stopped: the system's own manager did not send it",
+           "asked": "{pid} was asked to stop and still runs: it ends in its own time, or at once with --kill",
+           "held": "{pid} was sent KILL and still runs: the system ends it once what it waits for lets it go"}
+# what a room is told beside the result of the very call whose kill, pkill or killall its start's wall refused (daemon.refused_told); {pids}: its numbers,
+# or KILL_NAMELESS where the refusal names none. Then, to a room whose own shell can run it, the command that ends what an earlier start left
+KILL_REFUSED = ("[signals] Refused, and nothing is broken: a kill in here reaches only what this start of the room started, and that leaves "
+                "out {pids}.")
+KILL_NAMELESS = "this process"
+KILL_LEFT = " One that an earlier start of this room left running is ended by `{command}`."
+# yerk doctor's line on a kernel that scopes no signals (scope.walled): a worker, a job's script and a room's shell start with no wall
+NO_SIGNAL_WALL = ("signals: this kernel keeps no unit's signals to itself (Linux 6.12 or newer with Landlock does), so a kill "
+                  "in a room's shell, a worker or a job still reaches any process of yours")
 WHY = {                                   # a failed turn, in plain words: the failure class, else the outcome
     "auth": "the account's login was refused", "quota": "out of usage on every account",
     "transient": "Claude was busy; ask again", "overflow": "the conversation is too long",

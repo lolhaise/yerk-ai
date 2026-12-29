@@ -23,7 +23,7 @@ import pytest
 
 from fake_channel import ConsoleChannel
 from helpers import Driven, ask
-from yerk_ai import cgroups, context, doctor, hidden, hooks, retention, words
+from yerk_ai import cgroups, context, doctor, hidden, hooks, retention, scope, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE, budgets, rooms
 from yerk_ai.daemon import Yerkd
@@ -202,7 +202,7 @@ def test_t2_a_yerkd_handed_no_group_starts_its_rooms_as_before_writes_nothing_an
     room = y.add_room(ROOM, ConsoleChannel())
     try:
         room._start(y.accounts[0], fresh=True)
-        assert y.groups.unit is None and room.rp.proc.args == room.rp.argv()             # Claude Code itself, through no shell
+        assert y.groups.unit is None and room.rp.proc.args == scope.behind(room.rp.argv())   # Claude Code behind its wall, through no shell
         assert ask(room.rp, "the plan for the week", 20).text == "echo: the plan for the week"
     finally:
         room.shutdown()
@@ -225,7 +225,7 @@ def test_t2_a_group_the_kernel_refuses_costs_the_room_nothing_but_the_group(unit
     rp = process(tmp_path, groups)
     try:
         rp.start(fresh=True)
-        assert rp.proc.args == rp.argv() and f"room {ROOM}: no memory group of its own, it starts in yerkd's" in caplog.text
+        assert rp.proc.args == scope.behind(rp.argv()) and f"room {ROOM}: no memory group of its own, it starts in yerkd's" in caplog.text
         assert rp.ask("the plan for the week", 20).text == "echo: the plan for the week"
     finally:
         rp.close()

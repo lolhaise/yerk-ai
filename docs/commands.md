@@ -384,6 +384,13 @@ an archive back, read whole against its manifest first: into an empty folder, or
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
+### yerk stop PID
+
+in a room's shell: end a process an earlier start of this room left running, which the shell's own kill no longer reaches; only one in the room's own group gets the signal, and it says stopped once the process is gone, which it looks for five seconds
+
+- `PID`: the process's number
+- `--kill`: KILL in place of TERM
+
 ### yerk doctor
 
 the daily check (the private folder's layout, rooms.toml keys, memory classes, tokens, the index, hooks, disk growth, the rule files' shape) and the crash repair of NUL lines, each file backed up first; once a day it also fetches the Claude docs from the web ([docs] fetch = false in yerkd.toml turns that off)
