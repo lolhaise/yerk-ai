@@ -649,6 +649,118 @@ def test_a_failure_no_daemon_took_of_a_room_with_people_or_of_a_job_that_asks_fo
     assert h.here.turns == [] and len(h.ops.notified) == 2 and h.rec.sent == h.rec.notified == []
 
 
+# an agent job whose worker its room's start refuses
+BRIEF, TOLD_LINE = "Count the shelves.", W.job_line("think", "did not start")
+REFUSALS = {"no account": ('account = "three"\n', "no account 'three'; accounts: one, two"),
+            "an add-on": ('addons = ["mcp__shelf__count"]\n', "this room has no add-on tool 'mcp__shelf__count'; its add-on tools: none"),
+            "its unit": ("", "the unit did not start: systemd said no")}
+
+
+def think(house, extra="", when=HOURLY, **kw):
+    return house(table("think", BRIEF, when=when, kind="agent", extra=extra), **kw)
+
+
+def no_unit(h, monkeypatch):
+    monkeypatch.setattr(h.w.launcher, "start", lambda *a, **k: (_ for _ in ()).throw(OSError("systemd said no")))
+
+
+@pytest.mark.parametrize("when", [HOURLY, ONCE], ids=["repeating", "one-shot"])
+@pytest.mark.parametrize("why", list(REFUSALS))
+def test_an_agent_job_whose_worker_is_refused_asks_its_room_with_the_reason_at_the_first_of_a_streak(house, monkeypatch, why, when):
+    """A one-shot whose account was gone was one line in a room its own room does not read, and nothing ran it again."""
+    extra, said = REFUSALS[why]
+    h = think(house, extra, when)
+    if why == "its unit":
+        no_unit(h, monkeypatch)
+    run = h.run("think")
+    booked = "(agent, calendar `*:00` UTC)" if when == HOURLY else (
+        f"(agent, one-shot Mon 2099-03-09 09:00:00 UTC, which nothing runs again; all of it is in {run['folder']}/{jobs.BOOKED})")
+    folder = h.ledger.worker_get(run["worker"])["staging"] if run["worker"] else None
+    assert [t.text for t in h.here.turns] == [told(run, said, f"As booked {booked}: {BRIEF}", folder=folder)] and h.row(run["id"])["state"] == "running"
+    assert (run["exit"], run["result"], run["delivery"], run["note"]) == ("not run", "did not start", f"undelivered: {said}", said)
+    assert set(h.ops.notified) == {("ops", TOLD_LINE)} and ("think" in h.j.jobs()) == (when == HOURLY)
+    if when == HOURLY:
+        lines = len(h.ops.notified)
+        h.end()
+        again = [h.row(h.run("think")["id"]) for _ in range(2)]
+        assert again == [None, None] and len(h.here.turns) == 1 and len(h.ops.notified) == 3 * lines, "told once a streak; the machine room's line each time"
+        h.restart()
+        assert len(h.here.turns) == 1 and len(h.ops.notified) == 3 * lines, "and a start says nothing of any of them"
+
+
+HOLDS = {"its name taken again": lambda h: jobs.take(h.state, "think", h.j.jobs()["think"]),
+         "its room answers others": lambda h: h.here.conf.update(FAMILY),
+         "no walls of its own": lambda h: h.j.room_confs["r"].update(FAMILY),
+         "a worker of its room runs": lambda h: (h.j.room_confs["r"].update(FAMILY), setattr(h.j, "people", lambda room: True),
+                                                 h.ledger.worker_add(id="w7", room="r", started=time.time())),
+         "a line on its account's week": lambda h: None}
+
+
+@pytest.mark.parametrize("why", list(HOLDS))
+def test_a_run_that_is_held_asks_nothing_and_the_refusal_after_it_is_the_first_of_its_streak(house, why):
+    h = think(house, "week_under = 70\n" if why.startswith("a line") else REFUSALS["no account"][0])
+    gen, room, conf = jobs.taken(h.state, "think"), dict(h.here.conf), dict(h.j.room_confs["r"])
+    rid = h.ledger.job_run_add(job="think", kind="agent", room="r", planned=h.at, fired=h.at, folder=str(h.state), made=OWNER_AUDIENCE, deliver="announce",
+                               generation=gen, cap=15.0, tz="UTC", week_under=70.0 * why.startswith("a line"))
+    HOLDS[why](h)
+    assert asyncio.run(h.j.fire("think", rid)) == {"ok": True, "run": rid, "held": True}
+    run = h.ledger.job_run_get(rid)
+    assert (run["result"], run["delivery"].split(":")[0], h.row(rid)) == ("did not start", "held", None) and h.here.turns == [] and len(h.ops.notified) == 1
+    for had, now in ((room, h.here.conf), (conf, h.j.room_confs["r"])):
+        now.clear()
+        now.update(had)
+    if why.startswith("a line"):
+        (h.priv / "jobs.toml").write_text((h.priv / "jobs.toml").read_text().replace("week_under = 70", 'account = "three"'))
+    run = h.run("think")
+    assert run["note"] == REFUSALS["no account"][1] and h.asked() == [[run["id"]]]
+
+
+def test_a_run_no_daemon_took_that_no_start_fires_again_asks_nothing_and_one_it_fires_and_that_is_refused_asks(house):
+    h = think(house, REFUSALS["no account"][0])
+    runs = [h.unheard("think") for _ in range(2)]                 # the first has a later one of its job after it
+    h.restart()
+    assert [h.ledger.job_run_get(r["id"])["note"] for r in runs] == [f"{jobs.NOT_RETRIED}: a later run of it has fired since", REFUSALS["no account"][1]]
+    assert h.asked() == [[runs[1]["id"]]] and h.row(runs[0]["id"]) is None
+
+
+def test_a_refusal_after_another_failure_and_after_a_good_run_is_told_and_three_a_day_are_all(house):
+    h = think(house, REFUSALS["no account"][0])
+
+    def ended(**row):
+        rid = started(h.ledger, "think", 30, "agent")
+        h.ledger.db.execute("UPDATE job_runs SET generation = ? WHERE id = ?", (jobs.taken(h.state, "think"), rid))
+        h.ledger.job_run_set(rid, ended=time.time(), **row)
+    asked = []
+    for _ in range(4):
+        asked.append(h.row(h.run("think")["id"]) is not None)
+        if h.here.hand:
+            h.end()
+        ended(exit="done", result="done", delivery="delivered")
+    assert asked == [True, True, True, False] and len(h.here.turns) == 3
+    h.ledger.inbound_set(h.here.turns[0].id, received=time.time() - 86401)
+    ended(exit="died", result="died", delivery="alert", message_ids="n9")
+    assert h.row(h.run("think")["id"]) is not None, "a worker that died and one that was refused are two failures"
+
+
+def test_a_room_with_people_whose_agent_job_is_refused_is_told_no_word_of_it(house):
+    h = think(house, when=ONCE)
+    h.here.conf.update(FAMILY)
+    h.j.room_confs["r"].update(FAMILY)
+    h.j.people = lambda room: True
+    jobs.stamp(h.state, "think", "r", h.w.answering("r"), jobs.taken(h.state, "think"))
+    run = h.run("think")
+    why = "room r has no layer of its own, and a worker from a room with people reads that alone"
+    assert (run["result"], run["note"]) == ("did not start", why) and h.here.turns == [] and h.rec.notified == h.rec.sent == []
+    assert h.ops.notified == [("ops", W.JOB_WALLED_REFUSED_LINE.format(name="think", room="r", why=why))]
+    assert (h.row(run["id"])["state"], h.row(run["id"])["note"]) == ("abandoned", W.JOB_ASK_DROPPED)
+
+
+def test_a_refused_agent_job_with_repair_false_is_the_machine_rooms_line_alone(house):
+    h = think(house, REFUSALS["no account"][0] + "repair = false\n", ONCE)
+    run = h.run("think")
+    assert h.here.turns == [] and h.row(run["id"]) is None and h.ops.notified == [("ops", TOLD_LINE)]
+
+
 # a restart
 WHY = "exit 2: the shelf is not there"
 BOOKED = make_job("shelf", {"kind": "script", "at": "2099-03-09 09:00", "tz": "UTC", "room": ROOM, "command": "ls /the/shelf"})

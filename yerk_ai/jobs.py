@@ -70,6 +70,7 @@ HELD, BATCHED = "held: past its wakes in the hour", "held: told with run "   # a
 HELD_BACK = "told for the findings held back before it"                     # the note of the run that told them
 REPAIRS, DAY = 3, 86400.0            # the turns failed runs of one job's name ask its room for in any 24 hours, at most (Jobs.unasked)
 GONE = ("cut", "lost")               # the results of a run whose runner, or its worker, went with no end written
+NOT_RETRIED = "not retried"          # the head of the note of an agent run no daemon took that no start fires again (Jobs.retry)
 BOOKED = ".booked.json"              # a one-shot as it was booked, in its run's folder, for what its room is asked if that fails (Jobs.booked)
 ALERT_MAX, STOP_WAIT = 300, 150      # STOP_WAIT: seconds `systemctl stop` may take (systemd's 90 s stop wait, then SIGKILL)
 DEFAULT_CAP = {"script": 10.0, "agent": 15.0, "note": 0.0}     # a note runs nothing: no cap
@@ -1233,6 +1234,13 @@ def failure(r: dict[str, Any]) -> bool:
     return r["kind"] == "agent" and r["result"] not in ("done", "no_reply", "did not start", "stopped", None)
 
 
+def refused(r: dict[str, Any]) -> bool:
+    """An agent job's run whose worker its room's start refused (Jobs._fire), its reason in its note, which the runner reads back over the alert's word
+    (run). No hold, whose delivery is its own words, nor a run no daemon took. `failure` counts it as neither a failure nor a good run."""
+    return (r["exit"], r["result"]) == ("not run", "did not start") and r["delivery"] in ("alert", f"undelivered: {r['note']}") and not str(
+        r["note"]).startswith(NOT_RETRIED)
+
+
 def paged(read: Callable[..., list[dict[str, Any]]], **at: Any) -> Iterator[dict[str, Any]]:
     """One job's runs newest first, a page at a time, the next read only once this one is all taken: `read(**at, limit=FEW)`,
     then with `before=` the oldest id read (Ledger.job_runs and the doctor's reader take the same), each page longer up to PAGE: most
@@ -1646,6 +1654,7 @@ class Jobs:
             self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start", delivery="alert", note=why)
             await self.alert(job, words.JOB_WALLED_REFUSED_LINE.format(name=name, room=room, why=why) if walled else
                              words.job_line(name, "did not start"), run_id, owners=walled)
+            self.ask(self.broke(run_id))
             return {**out, "error": why} if walled else out   # the runner's row reads why
         self.ledger.job_run_set(run_id, worker=out["id"])
         return {"ok": True, "worker": out["id"], "run": run_id}
@@ -1991,7 +2000,7 @@ class Jobs:
         owner alone is not read here but as its turn would start (Workers.owners_alone)."""
         name, room, result, gone = str(run["job"]), str(run["room"]), run["result"], run["result"] in GONE
         once, known = job is not None and job.when == "at", job or self.jobs().get(name)
-        if not gone and not failure(run) or name in self.stopping:
+        if not gone and not failure(run) and not refused(run) or name in self.stopping:
             return "it is no failure, or a person is stopping it"
         if known is not None and not known.repair:
             return "repair = false"
@@ -2001,7 +2010,8 @@ class Jobs:
             return "it was cut, and its job comes round again or has run since"
         if not once:                                     # the runs its post in the machine room is edited for, that post there or not (streak)
             gen = generation_of(run)
-            if (last := next(ended(paged(self.ledger.job_runs, job=name, before=int(run["id"]), **by_taking(gen))), None)) and last["result"] == result:
+            if (last := next(ended(paged(self.ledger.job_runs, job=name, before=int(run["id"]), **by_taking(gen))), None)) and \
+                    last["result"] == result and refused(last) == refused(run):          # a hold reads "did not start" too
                 return "a later failure of its streak"
         return f"{REPAIRS} asks for its name in a day" if self.ledger.job_asked(name, REPAIR, time.time() - DAY) >= REPAIRS else ""
 
@@ -2190,7 +2200,7 @@ class Jobs:
                                                                                   *self.ledger.job_runs(job=name, limit=1, generation=None)]) != rid else
                "a worker of it started since" if r["worker"] or any(w.get("job") == name and float(w.get("started") or 0) >= float(
                    r["fired"]) for w in self.ledger.workers(limit=200)) else "")
-        self.ledger.job_run_set(rid, delivery="alert" if why else None, note=f"not retried: {why}" if why else "retried at a daemon start")
+        self.ledger.job_run_set(rid, delivery="alert" if why else None, note=f"{NOT_RETRIED}: {why}" if why else "retried at a daemon start")
         if why:
             await self.alert(job, words.JOB_NOT_RETRIED.format(name=name, when=when_text(job.planned(float(r["fired"])), job.tz), why=why), rid)
             return

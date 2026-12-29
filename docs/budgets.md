@@ -1797,7 +1797,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, job-ends-2026-12-29 (main 1e601dfb, at 63,784): what the package is with each of its four mends and no more, not folded to fit. A script's run that failed while no daemon was up is judged as at its end, and a one-shot's keeps what it was booked with: jobs.py 9. 63,793.
 
-- `lines = 63793`
+2026-12-29, job-ends-2026-12-29: an agent job whose worker its room's start refuses asks that room: jobs.py 10. 63,803.
+
+- `lines = 63803`
 
 ## Uncapped
 
