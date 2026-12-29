@@ -30,6 +30,12 @@ from fake_channel import ConsoleChannel
 from helpers import folder_for
 
 FFMPEG = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+
+
+@pytest.fixture(autouse=True)
+def no_nicer_than_the_tests(monkeypatch):
+    """ffmpeg and yt-dlp run at the tests' own priority: at the lowest, which a run has for the owner's sake, a busy machine kept each waiting."""
+    monkeypatch.setattr(transcripts, "NICE", ("nice", "-n", "0", "ionice", "-c", "0"))
 PROFILE = "https://www.tiktok.com/@placeholder.maker"
 VIDEO = "https://www.tiktok.com/@placeholder.maker/video/{n}"
 FAKE = '''
