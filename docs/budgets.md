@@ -1853,7 +1853,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, quiet-ends-2026-12-29: a worker's unit refused at once is told by one road: jobs.py 1. 64,422.
 
-- `lines = 64422`
+2026-12-29, quiet-ends-2026-12-29: a stop ends the process that is only coming up, and none is made after it: room.py 9. 64,431.
+
+- `lines = 64431`
 
 ## Uncapped
 
