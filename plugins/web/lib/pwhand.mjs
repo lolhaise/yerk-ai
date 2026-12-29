@@ -23,7 +23,9 @@
 // browser_close; an error goes on untouched; none while a hand holds the tab) is held while this proxy's own calls look
 // for a robot check's box on the page (CODE.look) and, on a load not tapped yet, tap it once (CODE.tap) and look again;
 // a box off the screen on a load not tapped yet is scrolled into it first by the look made once more (CODE.look(true));
-// then the reply goes on with the tick's line first, or as it came when the look found no box to tap.
+// then the reply goes on with the tick's line first, or as it came when the look found no box to tap. The look answers by
+// an error of its own, as the waits' looks below do and for their reason, so it takes milliseconds of the room's call; the
+// tap returns, since the page answers it in the half second the server rests then.
 // The mouse (need 209), with `point` on: one more tool, browser_mouse, answered by this proxy through one call of its own
 // (CODE.point): the pointer moved, clicked, dragged, pressed or let go at a point of the server's current tab, for what
 // no element names (a canvas, a map, a slider, a picture in another site's frame), where browser_click and browser_drag
@@ -45,7 +47,8 @@
 // fails or takes LOOK_MS is left out and counted. None is made before a tab is known to be open (the server would open
 // one for it), nor while a hand holds the tab, nor beside a wait that is watched already. Each look answers by an error
 // of its own: browser_run_code_unsafe rests half a second after code that returns, and none after code that throws, so a
-// look takes milliseconds of the room's wait.
+// look takes milliseconds of the room's wait. Nor does that server write an answer of its own for code that throws, which
+// would take the page's news since the last one (a new title, a console line, a download) from the room's next answer.
 import { challenge, TICK_MS, tickFrame, tickLook, tickOnce, tickShown } from "./browser.mjs";
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 import { hiddenOut } from "./hidden.mjs";
@@ -172,7 +175,8 @@ export const CODE = {
     if (!Object.hasOwn(acts, action)) throw new Error("not an action");
     return shape(`const v = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); const pw = ${num(pw)}, ph = ${num(ph)}; const size = ":" + v.width + ":" + v.height + ":"; if (pw && Math.abs(v.width * ph - v.height * pw) > 0.02 * v.height * pw) return m + ":moved" + size + m; const at = (x, y) => (pw ? [Math.round((x * v.width) / pw), Math.round((y * v.height) / ph)] : [Math.round(x), Math.round(y)]); const a = at(${num(x)}, ${num(y)}), b = at(${num(tx)}, ${num(ty)}); if ([a, b].some((q) => q[0] < 0 || q[1] < 0 || q[0] > v.width || q[1] > v.height)) return m + ":off" + size + m; ${acts[action]} return m + ":ok" + size + a.join(":") + ":" + b.join(":") + ":" + m;`);
   },
-  look: (scroll) => shape(`const r = await (${tickLook})(page, ${tickFrame}, ${tickShown}, ${challenge}, ${scroll === true ? "true" : "false"}); return m + ":" + [encodeURIComponent(r.key), r.box ? r.box.x : "-", r.box ? r.box.y : "-", r.passed ? 1 : 0, r.round ? 1 : 0, r.away ? 1 : 0].join(":") + ":" + m;`),
+  // the tick's look, above, its answer thrown, never returned
+  look: (scroll) => shape(`const r = await (${tickLook})(page, ${tickFrame}, ${tickShown}, ${challenge}, ${scroll === true ? "true" : "false"}); throw new Error(m + ":" + [encodeURIComponent(r.key), r.box ? r.box.x : "-", r.box ? r.box.y : "-", r.passed ? 1 : 0, r.round ? 1 : 0, r.away ? 1 : 0].join(":") + ":" + m);`),
   // the waits' shadow (settle.mjs): the look before a wait, which ends by itself `ms` after it began when no look after
   // comes, and the look after, its answer the times watchOff gives; each answer thrown, never returned
   before: (ms) => shape(`await (${watchOn})(page, ${JSON.stringify(`(${told})(${STILL * 1000}, ${EVERY})`)}, ${num(ms)}); throw new Error(m + ":ok:" + m);`),
@@ -239,9 +243,9 @@ export function marked(result) {
   return m;
 }
 
-// The same for a look of the waits' shadow, whose answer is an error its code threw; one with no mark throws, garbled when
-// it was no error.
-function thrown(result) {
+// The same for a look, the tick's or one of the waits' shadow, whose answer is an error its code threw; one with no mark
+// throws, garbled when it was no error: an error of the server's own says the look did not run, never that it saw nothing.
+export function thrown(result) {
   const m = between(wordsOf(result));
   if (m === undefined) throw Object.assign(new Error("the look gave no word"), { garbled: !result?.isError });
   return m;
@@ -634,7 +638,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
   // on with the line first, the note of a hand's end after it; with no box tapped, as it came.
   async function held(msg, line, name) {
     ticking++;
-    const look = async (scroll) => looked(marked(await run(CODE.look(scroll === true))));
+    const look = async (scroll) => looked(thrown(await run(CODE.look(scroll === true))));
     const tap = async (x, y) => void marked(await run(CODE.tap(x, y)));
     const t = await tickOnce({ look, tap, tapped, ms: TICK_MS, ...deps.tick }).catch(() => null);
     ticking--;

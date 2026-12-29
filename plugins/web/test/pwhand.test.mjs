@@ -14,8 +14,8 @@ const JPEG = Buffer.from("a frame's bytes");
 // as 1280 by 720, the emptying with `count` fields and, when the code sweeps (it names DOM.getDocument), `swept` fields
 // more, `unreached` frames and `flag(got)` (1: the tab is at about:blank); `drives` false answers that tool as unknown,
 // as a server without it does; `fail(code)` answers it as a page that threw, and `hold(code)` keeps the answer in
-// got.held until the test sends it; the tick's look (CODE.look, the scrolling one too) is answered with `look(got)`, the
-// look's own code last in got.codes; the mouse's code (it names the picture's width, pw) with `point(code)`, and the measure
+// got.held until the test sends it; the tick's look (CODE.look, the scrolling one too) is answered with `look(got)`, in the
+// error its code throws, the look's own code last in got.codes; the mouse's code (it names the picture's width, pw) with `point(code)`, and the measure
 // of a picture that came as a file (it gives a picture's first 24 bytes) with `size(code)`. Every other line is kept,
 // and got.order has every message in the order it came, a code as its text; got.raw has each line the client got as it came.
 function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = () => 0, fail = () => false, hold = () => false, look = () => "-", point = () => "ok", size = () => head(800, 600) } = {}) {
@@ -34,7 +34,8 @@ function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = ()
     got.codes.push(code);
     const emptied = code.includes("DOM.getDocument") ? `${count}:${swept}:${unreached}:${flag(got)}` : `${count}`;
     const out = isSize(code) ? `${MARK}:${size(code)}:${MARK}` : code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : code === CODE.look?.() || code === CODE.look?.(true) ? `${MARK}:${look(got)}:${MARK}` : code.includes("const pw = ") ? `${MARK}:${point(code)}:${MARK}` : `${MARK}:ok:${MARK}`;
-    const result = drives && !fail(code)
+    const threw = drives && !fail(code) && (code === CODE.look?.() || code === CODE.look?.(true));
+    const result = threw ? { content: [{ type: "text", text: `### Error\nError: ${out}` }], isError: true } : drives && !fail(code)
       ? { content: [{ type: "text", text: `### Ran Playwright code\n${code}\n### Result\n${JSON.stringify(out)}` }] }
       : { content: [{ type: "text", text: drives ? "### Error\nError: the page threw" : `Tool "${DRIVE}" not found` }], isError: true };
     const send = () => p.server(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
@@ -926,7 +927,7 @@ test("tick scroll T3: a look that says the box is away, on a load not tapped: th
   assert.deepEqual(kinds(got), ["look", "scrolling look", CODE.tap(152, 241.5), "look"]);
   assert.equal(got.toClient.length, 1);
   // the flag is a literal of the shape's own, and the answer's sixth field is read as strictly as the rest
-  assert.ok(CODE.look().includes(", false); return m + ") && CODE.look(true).includes(", true); return m + "), CODE.look(true));
+  assert.ok(CODE.look().includes(", false); throw new Error(m + ") && CODE.look(true).includes(", true); throw new Error(m + "), CODE.look(true));
   assert.equal(CODE.look("true"), CODE.look());
   assert.deepEqual(looked(AWAY("k")), { key: "k", box: null, passed: false, round: false, away: true });
   assert.deepEqual(looked(LOOK("k", BOX)), { key: "k", box: { x: 152, y: 241.5 }, passed: false, round: false, away: false });

@@ -1546,7 +1546,7 @@ def test_the_recall_step_searches_each_control_on_the_exact_half_and_a_miss_ther
     calls: list = []
 
     def search(meaning_only=(), nowhere=()):
-        def find(_s, query, k, deadline_s=5.0, wide=True):
+        def find(_s, query, k, deadline_s=5.0, wide=True, wait=5.0):
             cid = "ctrl-" + query.rsplit(" ", 1)[1]
             calls.append((cid, wide))
             hit = cid not in nowhere and (wide or cid not in meaning_only)

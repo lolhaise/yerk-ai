@@ -2128,7 +2128,9 @@ def rank_of(hits: list[dict[str, Any]], q: dict[str, Any], stale: re.Pattern[str
 
 KINDS = ("recall", "episodic", "self")     # the bench's question sets: [memory] bench, then <kind>-questions.json beside it
 AWAY = frozenset({"no-index", "index-timeout", "provider-timeout", "provider-error", "failure"})     # a meaning half that should have answered
+SLOW = frozenset({"index-timeout", "provider-timeout"})    # and those of them that ran out of time: no word on whether the fact is there
 BENCH_WAIT, BENCH_LOOK = 90.0, 2.0         # the seconds a bench run waits for one in all (a deploy's restart of yerk-index: 22), and between asks
+CONTROLS_WAIT = 150.0                      # the seconds the controls ask in, in all: a deploy ends their check, its start in it, at deploy.RECALL_WAIT
 
 
 def question_files(qfile: Path) -> list[tuple[str, Path]]:
@@ -2227,23 +2229,36 @@ def bench(s: Settings, questions: Path | None = None, k: int = 6, days: bool = F
             **more}
 
 
-def controls(s: Settings, questions: Path | None = None, k: int = 6, find: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The bench's controls alone, as `yerk deploy` holds them, writing nothing: each through the exact half (`ranked`, meaning off), a
-    miss there once more as a room's recall runs, meaning half and its MEANING_WAIT; `none`: nothing held, no controls or no index."""
-    qfile, find = questions or s.bench, find or ranked
+def controls(s: Settings, questions: Path | None = None, k: int = 6, find: Callable[..., dict[str, Any]] | None = None,
+             clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
+    """The bench's controls alone, as `yerk deploy` holds them, writing nothing: each by the exact half, a miss there as a room's recall runs, meaning
+    half and all, and one that had no time to answer again, twice as long each time, inside CONTROLS_WAIT. `missed`: each not found; `late`: those of
+    them no search answered for (an older deploy reads `missed` alone, and holds). `none`: nothing held, no controls or no index."""
+    qfile, find, end = questions or s.bench, find or ranked, clock() + CONTROLS_WAIT
     data = json.loads(qfile.read_text()) if qfile.is_file() else {"questions": []}
     qs = [q for q in data["questions"] if q.get("control")]
     none = "no controls" if not qs else "" if memindex.live(s.index_db).is_file() else "no index"
     stale = re.compile(str(data.get("stale") or r"(^|/)overwrite-backups/"))
-    meant, missed = [], []
-    for q in [] if none else qs:
-        for wide in (False, True):
-            if (r := find(s, str(q["q"]), k, deadline_s=30.0, wide=wide))["ok"] and rank_of(r["hits"], q, stale):
-                meant += [q["id"]] * wide
-                break
-        else:
-            missed.append(q["id"])
-    return {"of": len(qs), "hit": 0 if none else len(qs) - len(missed), "meaning": meant, "missed": missed, "none": none}
+
+    def ask(q: dict[str, Any], wide: bool, wait: float = MEANING_WAIT) -> str:
+        """The half that found it, exact or meaning; missed; or late: no answer in the time it had, or no time left to ask."""
+        if (left := end - clock()) <= ASIDE_MORE:
+            return "late"
+        r = find(s, str(q["q"]), k, deadline_s=min(30.0, left), wide=wide, wait=min(wait, left - ASIDE_MORE))
+        if r["ok"] and rank_of(r["hits"], q, stale):
+            return "meaning" if wide else "exact"
+        return "late" if r.get("status") == "timeout" or r.get("meaning") in SLOW else "missed"
+    got, wait = [] if none else ["exact" if ask(q, False) == "exact" else ask(q, True) for q in qs], MEANING_WAIT
+    while "late" in got and end - clock() - ASIDE_MORE > wait:
+        for i, q in enumerate(qs):
+            if got[i] == "late" and end - clock() - ASIDE_MORE > wait:       # longer than it had the last time, or it is not asked
+                got[i] = ask(q, True, wait * 2)
+        wait *= 2
+
+    def of(*how: str) -> list[str]:
+        return [q["id"] for q, x in zip(qs, got) if x in how]
+    return {"of": len(qs), "hit": len(of("exact", "meaning")), "meaning": of("meaning"), "missed": of("missed", "late"),
+            **({"late": late} if (late := of("late")) else {}), "none": none}
 
 
 def ratchet(rows: list[dict[str, Any]], drops: list[str], slack: int = 1, kind: str = "recall") -> str | None:

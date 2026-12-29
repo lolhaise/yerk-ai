@@ -11,10 +11,12 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -121,8 +123,8 @@ def together(*jobs):
         return [f.result() for f in [pool.submit(j) for j in jobs]]
 
 
-def answers(i: Install, tree: Path, record: Path, settings: Path | None = None) -> replay.Asked:
-    """What `tree` answers on `record`, the asker run as `run` runs it."""
+def asker(i: Install, tree: Path, record: Path, settings: Path | None = None) -> list[str]:
+    """The asker's command for `tree` on `record`, as `run` writes it."""
     at = settings or i.private
     doc = replay.tomllib.loads((at / "rooms.toml").read_text())["rooms"]
     rec = {"workers": {d.name: str(d) for d in (i.state / "workers").glob("*") if d.is_dir()}}
@@ -131,8 +133,13 @@ def answers(i: Install, tree: Path, record: Path, settings: Path | None = None) 
     (given := record.parent / f"{record.stem}-settings").mkdir(exist_ok=True)
     for f in replay.SETTINGS:
         (given / f).write_text((at / f).read_text())
-    p = subprocess.run([sys.executable, "-B", str(tree / "yerk_ai" / "replay.py"), "ask", "--tree", str(tree), "--settings", str(given), "--record", str(record),
-                        "--facts", str(facts)], capture_output=True, text=True, cwd=record.parent)
+    return [sys.executable, "-B", str(tree / "yerk_ai" / "replay.py"), "ask", "--tree", str(tree), "--settings", str(given), "--record", str(record),
+            "--facts", str(facts)]
+
+
+def answers(i: Install, tree: Path, record: Path, settings: Path | None = None) -> replay.Asked:
+    """What `tree` answers on `record`, the asker run as `run` runs it."""
+    p = subprocess.run(asker(i, tree, record, settings), capture_output=True, text=True, cwd=record.parent)
     assert p.returncode == 0, p.stderr
     return replay.answered(p.stdout)
 
@@ -684,10 +691,10 @@ def test_t10_a_deploy_goes_on_with_its_line_whatever_its_replay_ends_in(tmp_path
 
     def late(side, argv, k):
         (r := workers.Ran(argv, 143, "", "")).limit = int(k["timeout"])                     # systemd ended it at the time it was given
-        assert 0 < k["timeout"] <= replay.LIMIT == 300
+        assert 0 < k["timeout"] <= replay.LIMIT == 900
         return r
     s.said = late
-    assert s.go(capsys) == (0, [f"{words.WORKING} replay: did not finish in 5 min"], proven)
+    assert s.go(capsys) == (0, [f"{words.NOT_DONE} not replayed: 15 min ran out", f"{words.PLAIN} 0 of 3 calls asked", WENT_ON], proven)
     shutil.rmtree(tmp_path / "claude")                                                     # the transcripts gone
     s.asked.clear()
     assert s.go(capsys) == (0, [f"{words.NOTHING} {words.REPLAYED_NONE}"], proven) and s.asked == []
@@ -708,13 +715,100 @@ def test_t10_a_target_whose_checks_failed_is_replayed_by_no_one(tmp_path, capsys
 def test_t10_replay_false_runs_none_and_the_limit_is_the_whole_replays(tmp_path, capsys):
     s = Shipping(tmp_path, replay=False)
     assert s.go(capsys) == (0, [], ("deploy", s.ids[0], "proven", 0)) and s.asked == []
-    ticks = iter([0.0, 1.0, 2.0, 400.0])                                                   # the record read in time, the asking past it
+    ticks = iter([0.0, 1.0, 2.0, 1000.0])                                                  # the record read in time, the asking past it
 
     def said(**k):
         with deploy.copied(s.tree, s.target, s.state) as copy:
             return replay.said(s.priv, s.state, {}, s.tree, s.ids[0], s.target, copy, s.wall, **k)
-    assert said(clock=lambda: next(ticks, 400.0)) == [f"{words.WORKING} replay: did not finish in 5 min"]
+    assert said(clock=lambda: next(ticks, 1000.0)) == [f"{words.NOT_DONE} not replayed: 15 min ran out", f"{words.PLAIN} 0 of 3 calls asked", WENT_ON]
     assert said() == [f"{words.DONE} replay: 3 calls, all the same"]
+
+
+WENT_ON = f"{words.PLAIN} the deploy went on without it"
+
+
+class Timed:
+    """A deploy's replay over 1,234 calls on a made-up clock: each version, once both were asked, takes `takes[side]` seconds, and one stopped at the time it
+    was given has said how far it came (`far[side]`), as an asker does."""
+
+    def __init__(self, tmp_path: Path, **takes: float):
+        self.s, self.now, self.takes, self.far, self.both = Shipping(tmp_path, calls=1234), 0.0, takes, {"old": 750, "new": 500}, threading.Barrier(2)
+        self.s.said = self.one
+
+    def one(self, side, argv, k):
+        self.both.wait(20)
+        took = self.takes[side]
+        self.now = max(self.now, min(took, k["timeout"]))
+        if took <= k["timeout"]:
+            return subprocess.CompletedProcess(argv, 0, json.dumps({**LAST, "asked": 1234}) + "\n", "")
+        (r := workers.Ran(argv, 143, "".join(f'{{"at": {n}}}\n' for n in range(250, self.far[side] + 1, 250)), "")).limit = int(k["timeout"])
+        return r
+
+    def said(self) -> tuple[list[str], dict]:
+        kept: dict = {}
+        with deploy.copied(self.s.tree, self.s.target, self.s.state) as copy:
+            lines = replay.said(self.s.priv, self.s.state, {}, self.s.tree, self.s.ids[0], self.s.target, copy, self.s.wall, clock=lambda: self.now, kept=kept)
+        return lines, kept
+
+
+@pytest.mark.parametrize("takes, lines, took", [
+    ({"old": 361.0, "new": 340.0}, [f"{words.DONE} replay: 1,234 calls, all the same"], 361),
+    ({"old": 899.0, "new": 12.0}, [f"{words.DONE} replay: 1,234 calls, all the same"], 899),
+    ({"old": 2000.0, "new": 340.0}, [f"{words.NOT_DONE} not replayed: 15 min ran out", f"{words.PLAIN} 750 of 1,234 calls asked", WENT_ON], 900),
+    ({"old": 340.0, "new": 2000.0}, [f"{words.NOT_DONE} not replayed: 15 min ran out", f"{words.PLAIN} 500 of 1,234 calls asked", WENT_ON], 900),
+    ({"old": 2000.0, "new": 2000.0}, [f"{words.NOT_DONE} not replayed: 15 min ran out", f"{words.PLAIN} 500 of 1,234 calls asked", WENT_ON], 900)],
+    ids=["six-minutes", "just-in-time", "late-in-the-first", "late-in-the-second", "late-in-both"])
+def test_a_replay_has_fifteen_minutes_and_one_that_ran_out_says_it_was_not_done_and_how_far_it_came(tmp_path, takes, lines, took):
+    """Both versions asked side by side: six minutes of one is a replay done. One that ran out is no work in progress: not replayed, how many calls both
+    versions were asked of how many, and that the deploy went on. How long it took is kept each time."""
+    assert Timed(tmp_path, **takes).said() == (lines, {"note": f"replay took {took} s of 900"})
+    assert all(words.width(x) <= words.PHONE for x in lines)
+
+
+def test_a_record_not_read_in_time_and_a_replay_that_broke_say_so(tmp_path):
+    t, ticks = Timed(tmp_path, old=1.0, new=1.0), iter([0.0, 0.0])
+    with deploy.copied(t.s.tree, t.s.target, t.s.state) as copy:
+        def said(**k):
+            return replay.said(t.s.priv, t.s.state, {}, t.s.tree, t.s.ids[0], t.s.target, copy, t.s.wall, **k)
+        assert said(clock=lambda: next(ticks, 901.0)) == [f"{words.NOT_DONE} not replayed: 15 min ran out", f"{words.PLAIN} no call asked, the record not read yet",
+                                                          WENT_ON]
+        t.takes, kept = {}, {}                                                             # each version's asking ends in a fault
+        assert said(kept=kept) == [f"{words.WORKING} replay: could not run", f"{words.PLAIN} KeyError in one"] and kept["note"].startswith("replay took ")
+
+
+def test_a_deploy_whose_replay_ran_out_is_proven_with_its_time_on_its_row_and_a_failed_ones_row_keeps_its_own_reason(tmp_path, capsys):
+    """It never stops one. A row that is no proven one's says why in its note, which the needs pipeline reads: the replay's time is in the deploy's log alone."""
+    t = Timed(tmp_path, old=2000.0, new=2000.0)
+    code, lines, _ = t.s.go(capsys)
+    row = Ledger(t.s.state / "ledger.sqlite").rows(1, "deploys")[0]
+    assert (code, lines[0], row["outcome"]) == (0, f"{words.NOT_DONE} not replayed: 15 min ran out", "proven")
+    assert re.fullmatch(r"replay took [0-9]+ s of 900", row["note"])
+    f = td.Fake(t.s.tree)
+    f.connected = lambda commit: commit != t.s.target
+    assert deploy.run(t.s.priv, t.s.state, t.s.target, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=td.nap, wall=t.s.wall) == 1
+    rows = Ledger(t.s.state / "ledger.sqlite").rows(2, "deploys")
+    assert {r["outcome"]: r["note"] for r in rows if r["kind"] == "deploy"} == {"proof failed": None} and "replay took " in capsys.readouterr().err
+
+
+def test_an_asker_says_how_far_it_is_while_it_asks_and_an_older_version_reads_past_it(tmp_path, base):
+    """A real asker whose record has not ended: after two hundred and fifty calls its line is out, so a stop at the limit leaves it to count by. With the
+    record's end its answers are the same with that line as without, read by code that knows nothing of it."""
+    i, record = Install(tmp_path), tmp_path / "r.jsonl"
+    text = recorded(record, *[call("own", "Bash", {"command": "ls", "description": "x"}, "/x")] * 250, call("own", *GH, "/x")).read_text()
+    record.unlink()
+    os.mkfifo(record)
+    with subprocess.Popen(asker(i, base, record), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd=tmp_path) as p:
+        given_up = threading.Timer(60, p.kill)                                             # only when the line never comes
+        given_up.start()
+        with open(record, "w") as f:
+            f.write(text)
+            f.flush()
+            assert p.stdout.readline() == '{"at": 250}\n'                                 # it is still asking: the record is open
+        out = '{"at": 250}\n' + p.stdout.read()
+        given_up.cancel()
+    was = replay.answered(out)
+    assert was == replay.answered(out.replace('{"at": 250}\n', "")) and list(was.calls) == [250] and was.says["asked"] == 251
+    assert [replay.reached(x) for x in (out, out.encode(), '{"at": 250}\n{"at": 500}\n{"at": 7', "", None)] == [250, 250, 500, 0, 0]
 
 
 def test_a_room_in_one_rooms_toml_alone_is_asked_of_neither_and_said(tmp_path, base):

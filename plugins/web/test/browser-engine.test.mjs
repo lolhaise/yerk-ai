@@ -312,6 +312,12 @@ async function asServer(page, code) {
   const text = `### Ran Playwright code\n${code}\n### Result\n${JSON.stringify(out)}`;
   return { got: marked({ content: [{ type: "text", text }] }), text };
 }
+// The tick's look as the server runs it, read as the proxy reads it: an error its code throws, since the server rests half a
+// second after code that returns.
+async function lookedAt(page, code) {
+  const err = await vm.runInContext("(" + code + ")", vm.createContext({}))(page).then((v) => assert.fail(`it returned (${v})`), (e) => e);
+  return pwLib.looked(pwLib.thrown({ content: [{ type: "text", text: `### Error\n${err}` }], isError: true }));
+}
 // The person's tap on the element the page's own world names, then their text, through the hand's own code.
 async function person(page, frame, find, text) {
   const box = await (await frame.evaluateHandle(find)).asElement().boundingBox();
@@ -549,8 +555,7 @@ for (const { engine, settings, opts } of ENGINES) {
     const origin = await page.evaluate(() => performance.timeOrigin);
     const look = () => tickLook(page, tickFrame, tickShown, challenge);
     assert.deepEqual(await look(), { key: `${origin} https://jobs.test/apply`, box: { x: 66, y: 138 }, passed: false, round: false, away: false });
-    const { got } = await asServer(page, pwLib.CODE.look());
-    assert.deepEqual(pwLib.looked(got), { key: encodeURIComponent(`${origin} https://jobs.test/apply`), box: { x: 66, y: 138 }, passed: false, round: false, away: false });
+    assert.deepEqual(await lookedAt(page, CODE.look()), { key: encodeURIComponent(`${origin} https://jobs.test/apply`), box: { x: 66, y: 138 }, passed: false, round: false, away: false });
     const tapped = new Set();
     const t = await tickOnce({ look, tap: (x, y) => clickDrawn(page, x, y), tapped });
     assert.equal(t.line, "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.");
@@ -576,8 +581,7 @@ for (const { engine, settings, opts } of ENGINES) {
     const key = `${await page.evaluate(() => performance.timeOrigin)} https://jobs.test/apply`;
     const look = (scroll) => tickLook(page, tickFrame, tickShown, challenge, scroll);
     assert.deepEqual(await look(false), { key, box: null, passed: false, round: false, away: true });
-    const { got } = await asServer(page, pwLib.CODE.look());
-    assert.deepEqual(pwLib.looked(got), { key: encodeURIComponent(key), box: null, passed: false, round: false, away: true });
+    assert.deepEqual(await lookedAt(page, CODE.look()), { key: encodeURIComponent(key), box: null, passed: false, round: false, away: true });
     assert.deepEqual(await page.evaluate(() => [scrollY, innerHeight, document.querySelector("iframe").getBoundingClientRect().top]), [0, 720, 3020]);
     const taps = [];
     const tapped = new Set();
