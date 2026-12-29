@@ -2,6 +2,7 @@
 in order, order is by the stored time, the indexes exist, a rename is one idempotent step. The step that turned old comma text into rows left in
 shrink-1: the one install had run it. This is restart test R4. Every value here is a placeholder."""
 import sqlite3
+import threading
 
 import pytest
 
@@ -157,3 +158,99 @@ def test_a_ledger_ready_made_is_the_one_the_code_makes_on_the_spot(tmp_path, led
     assert now == own != was and "ran TEXT" in str(was) and "ran TEXT" not in str(now)
     with pytest.raises(sqlite3.OperationalError, match="unable to open"):          # no folder there: the code's own words
         L.Ledger(tmp_path / "nowhere" / "ledger.sqlite")
+
+
+class Gated(sqlite3.Connection):
+    """A connection that waits at its first write of the open it is made in until `gate` lets it: an open that has read what is missing and added nothing."""
+    gate = None
+
+    def execute(self, sql, *a):
+        if Gated.gate and sql.startswith(("ALTER TABLE", "BEGIN")) and not getattr(self, "through", False):
+            self.through = True
+            Gated.gate.wait(30)
+        return super().execute(sql, *a)
+
+
+def a_column_behind(path):
+    """A ledger from before the code gained its newest column of the workers' table: that column's name."""
+    L.Ledger(path).close()
+    newest = [*L.ADDED["workers"]][-1]
+    db = sqlite3.connect(path)
+    db.execute(f"ALTER TABLE workers DROP COLUMN {newest}")
+    db.commit()
+    db.close()
+    return newest
+
+
+@pytest.mark.parametrize("from_nothing", [False, True], ids=["a-column-the-code-gained", "a-ledger-from-before-versions"])
+def test_two_that_open_the_ledger_as_a_column_is_new_both_come_up_and_it_is_there_once(tmp_path, monkeypatch, from_nothing):
+    """Each had found it missing and each added it: `duplicate column name`, and the one that died could be yerkd at its start after a deploy."""
+    path = tmp_path / "l.sqlite"
+    if from_nothing:
+        db = sqlite3.connect(path)
+        db.executescript(L.SCHEMA)
+        db.close()
+    newest = [*L.ADDED["workers"]][-1] if from_nothing else a_column_behind(path)
+    real, came, died = sqlite3.connect, [], []
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: real(*a, factory=Gated, **k))
+    monkeypatch.setattr(Gated, "gate", threading.Barrier(2))
+
+    def open_it():
+        try:
+            came.append(L.Ledger(path))
+        except Exception as e:
+            died.append(repr(e))
+    two = [threading.Thread(target=open_it) for _ in range(2)]
+    for t in two:
+        t.start()
+    for t in two:
+        t.join(60)
+    assert died == [] and len(came) == 2
+    for led in came:
+        cols = [r[1] for r in led.db.execute("PRAGMA table_info(workers)")]
+        assert cols.count(newest) == 1 and set(L.ADDED["workers"]) <= set(cols) and led.version() == L.MIGRATIONS[-1][0] and not led.db.in_transaction
+
+
+def test_an_open_told_that_a_new_ledger_is_locked_as_another_switches_it_to_its_log_asks_again(tmp_path, monkeypatch):
+    """SQLite tells one of the two so at once, whatever its timeout: the second of them died of it, on a state folder with no ledger yet or one put back from a copy."""
+    real, told, faults = sqlite3.connect, [], [("database is locked", sqlite3.SQLITE_BUSY)] * 3
+
+    class Second(sqlite3.Connection):
+        def execute(self, sql, *a):
+            if sql == "PRAGMA journal_mode=WAL" and faults:
+                what, code = faults.pop()
+                told.append(e := sqlite3.OperationalError(what))
+                e.sqlite_errorcode = code
+                raise e
+            return super().execute(sql, *a)
+    sqlite3.connect(tmp_path / "l.sqlite").close()
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: real(*a, factory=Second, **k))
+    led = L.Ledger(tmp_path / "l.sqlite")
+    assert len(told) == 3 and led.db.execute("PRAGMA journal_mode").fetchone()[0] == "wal" and led.version() == L.MIGRATIONS[-1][0]
+    faults += [("disk I/O error", sqlite3.SQLITE_IOERR)] * 2                     # any other fault is told at once
+    with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+        L.Ledger(tmp_path / "l.sqlite")
+    assert len(told) == 4
+
+
+def test_an_open_that_misses_nothing_waits_for_no_other_writer(tmp_path):
+    """Every hook call opens the ledger, beside a daemon that writes to it all day."""
+    L.Ledger(path := tmp_path / "l.sqlite").close()
+    other = sqlite3.connect(path, isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")                                  # it holds the write lock for as long as this test runs
+    led = L.Ledger(path)
+    assert led.migrated == [] and led.version() == L.MIGRATIONS[-1][0] and other.in_transaction
+    with pytest.raises(sqlite3.OperationalError, match="locked"):     # held it was
+        led.db.execute("PRAGMA busy_timeout=0")
+        led.db.execute("BEGIN IMMEDIATE")
+
+
+def test_a_column_that_cannot_be_added_leaves_none_of_them_half_added(tmp_path, monkeypatch):
+    path = tmp_path / "l.sqlite"
+    L.Ledger(path).close()
+    with monkeypatch.context() as m:
+        m.setattr(L, "ADDED", {**L.ADDED, "workers": {**L.ADDED["workers"], "a_new_one": "TEXT", "1 none": "TEXT"}})
+        with pytest.raises(sqlite3.OperationalError):
+            L.Ledger(path)
+    led = L.Ledger(path)
+    assert "a_new_one" not in {r[1] for r in led.db.execute("PRAGMA table_info(workers)")} and led.version() == L.MIGRATIONS[-1][0]

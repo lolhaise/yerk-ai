@@ -214,14 +214,17 @@ def known(cols: dict[str, Any], allowed: tuple[str, ...] | set[str], table: str)
 
 # the migrations, in order: (version, what it does). Each runs once, inside one transaction, on a
 # ledger whose user_version is below it; the version is written as the step's last statement.
+def missing(db: sqlite3.Connection) -> list[str]:
+    """What adds each column newer than a table's first shape (ADDED) that this ledger has not. A look alone: it takes no write lock."""
+    have = {table: {r[1] for r in db.execute(f"PRAGMA table_info({table})")} for table in ADDED}
+    return [f"ALTER TABLE {table} ADD COLUMN {col} {kind}" for table, cols in ADDED.items() for col, kind in cols.items() if col not in have[table]]
+
+
 def add_columns(db: sqlite3.Connection) -> None:
-    """Every column newer than a table's first shape (add-only, idempotent: the first migration, and
-    the one run on every open so a column added in the code is there before anything reads it)."""
-    for table, cols in ADDED.items():
-        have = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
-        for col, kind in cols.items():
-            if col not in have:
-                db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+    """Every such column added (idempotent: the first migration, and run on an open that misses one, so it is there before anything reads it). In a write
+    transaction (Ledger.whole), what is missing being looked for in it: two opens that had both seen one missing both added it, and one of them died."""
+    for add in missing(db):
+        db.execute(add)
 
 
 MIGRATIONS: list[tuple[int, str, Callable[[sqlite3.Connection], Any]]] = [
@@ -243,7 +246,15 @@ class Ledger:
         self.lock = threading.Lock()
         # WAL with NORMAL sync: a commit no longer waits on a disk sync (10 to 400 ms each on this box
         # under load, paid by every hook call); a crash still leaves the file consistent
-        self.db.execute("PRAGMA journal_mode=WAL")
+        until = time.monotonic() + 5
+        while True:                                    # of two that switch a new file to it at one moment one is told `locked` at once, whatever the timeout
+            try:
+                self.db.execute("PRAGMA journal_mode=WAL")
+                break
+            except sqlite3.OperationalError as e:
+                if getattr(e, "sqlite_errorcode", 0) & 255 != sqlite3.SQLITE_BUSY or time.monotonic() > until:
+                    raise
+                time.sleep(0.01)
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.execute("PRAGMA secure_delete=ON")     # a row changed or deleted is zeroed where it stood: `yerk room erase` finds no copy
         self.db.execute("PRAGMA busy_timeout=5000")    # the CLI, the units and the daemon all write it
@@ -251,7 +262,8 @@ class Ledger:
             raise SystemExit(f"the ledger {path} is schema version {v}, newer than this code's {MIGRATIONS[-1][0]}: run the "
                              "version that wrote it, or restore the ledger from a backup; nothing was changed")
         self.db.executescript(SCHEMA)
-        add_columns(self.db)                           # a column the code gained is there before any read
+        if missing(self.db):                           # a column the code gained is there before any read; with none, every hook call's open, no write
+            self.whole(add_columns)
         self.migrated = self.migrate()
 
     def close(self) -> None:
@@ -277,17 +289,20 @@ class Ledger:
         for n, what, step in MIGRATIONS:
             if self.version() >= n:
                 continue
-            with self.lock:
-                self.db.execute("BEGIN IMMEDIATE")
-                try:
-                    step(self.db)
-                    self.db.execute(f"PRAGMA user_version = {int(n)}")
-                    self.db.execute("COMMIT")
-                except Exception:
-                    self.db.execute("ROLLBACK")
-                    raise
+            self.whole(lambda db: (step(db), db.execute(f"PRAGMA user_version = {int(n)}")))
             done.append(n)
         return done
+
+    def whole(self, step: Callable[[sqlite3.Connection], Any]) -> None:
+        """`step` in one write transaction: all of it or none."""
+        with self.lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                step(self.db)
+                self.db.execute("COMMIT")
+            except Exception:
+                self.db.execute("ROLLBACK")
+                raise
 
     def _insert(self, table: str, row: dict[str, Any]) -> int:
         cols = ", ".join(row)

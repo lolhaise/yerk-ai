@@ -11,3 +11,7 @@
   reply that it had never opened the pictures it had read and filed: a finished reply was sent back, the pictures opened again and the reply written twice. A picture
   filed with `seen`, a recording with its transcript, and a video with its frames and its transcript count as opened now, by the files they left. What was never
   opened, or read and not filed, is asked for as before.
+- **Two that open the ledger at one moment never trip over a new column.** After an update that adds one, yerkd's start and a timer's command could both find it
+  missing and both add it, and one of them died of it (`duplicate column name`). What is missing is looked for again and added in one write transaction. An open
+  that misses nothing takes no write lock, as before. On a ledger that is new, or put back from a copy, one of two could also be told `database is locked` as both
+  switched it to its write-ahead log: it asks again.

@@ -1859,7 +1859,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, timers-stay-2026-12-29: a turn is not asked again for what a process before a restart had opened, by the file each picture, recording and video is left with: pictures.py 10, room.py 4, transcribe.py 5, watch.py 11. 64,531.
 
-- `lines = 64531`
+2026-12-29, timers-stay-2026-12-29: a column the ledger misses is looked for again and added in one write transaction, the migrations' own, and an open told that a new ledger is locked as another switches it to its log asks again: ledger.py 15. 64,546.
+
+- `lines = 64546`
 
 ## Uncapped
 
