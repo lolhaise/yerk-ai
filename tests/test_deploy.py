@@ -4,6 +4,7 @@ card), the move onto units/yerkd.service, READY=1 only once the port listens, th
 from the message, the card that cuts the name and never the fact, job alerts to the machine room, and the upgrade drill.
 systemd, the channel and the daemon's /status are fakes; git is a real repository in tmp_path. Layer 7, run 2."""
 import asyncio
+import atexit
 import calendar
 import contextlib
 import functools
@@ -17,6 +18,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -47,6 +49,7 @@ def no_unit(monkeypatch):
     def refused(*_a, **_k):
         raise AssertionError("a deploy test reached the real wall: give it wall=")
     monkeypatch.setattr(workers, "checked", refused)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")          # half of what a tree's own fast tests, a pytest of one line, took to start
 
 
 def noon(monkeypatch):
@@ -57,10 +60,29 @@ def noon(monkeypatch):
     monkeypatch.setattr(time, "time", lambda real=time.time: real() + off)
 
 
+BUILT = {}                                             # each `files` a test asked for: the folder its repository was built in, and its commits
+
+
 def repo(tmp_path, files=None):
     """Three commits in a row, each with `files` (name: text) too, as the deploy's checks find only what a commit holds, and a
     yerk_ai/ledger.py whose MIGRATIONS end at the code's own layout (a deploy that changes no layout); a bare origin whose
-    main is the second; the tree on main at the first, one behind origin/main, as the merge lane leaves the daemon's checkout."""
+    main is the second; the tree on main at the first, one behind origin/main, as the merge lane leaves the daemon's checkout.
+    Its twenty calls of git run once a process for the same `files`, and each test has a copy of both that is its own to write."""
+    if (key := json.dumps(files)) not in BUILT:
+        at = Path(tempfile.mkdtemp(prefix="deploy-repo-"))
+        atexit.register(lambda mine: os.getpid() == mine and shutil.rmtree(at, ignore_errors=True), os.getpid())     # never as a forked child ends
+        BUILT[key] = at, build(at, files)
+    at, ids = BUILT[key]
+    for name in ("tree", "origin.git"):
+        shutil.copytree(at / name, tmp_path / name, symlinks=True)
+    conf = tmp_path / "tree" / ".git" / "config"
+    conf.write_text(conf.read_text().replace(str(at / "origin.git"), str(tmp_path / "origin.git")))
+    git(tmp_path / "tree", "update-index", "-q", "--refresh")          # the index knows its files by their inodes too: these are the copy's
+    return tmp_path / "tree", list(ids)
+
+
+def build(tmp_path, files):
+    """repo's tree and its origin, made with git in `tmp_path`: the three commits."""
     t = tmp_path / "tree"
     t.mkdir()
     files = {"yerk_ai/ledger.py": LAYOUT, **(files or {})}
@@ -85,7 +107,7 @@ def repo(tmp_path, files=None):
     g("fetch", "-q", "origin")
     g("branch", "-q", "--set-upstream-to=origin/main", "main")
     g("reset", "-q", "--hard", ids[0])
-    return t, ids
+    return ids
 
 
 def git(tree, *a):

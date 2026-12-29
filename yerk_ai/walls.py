@@ -56,11 +56,11 @@ def around(root: Path, own: list[Path]) -> list[Path]:
         return []
     out: list[Path] = []
     for c in kids:
-        t = c.resolve()
-        if not c.is_symlink():
+        if c.is_symlink():                             # a link alone is resolved: a home or /var/tmp holds hundreds of entries that are none
+            t = c.resolve()
+            out += [] if any(o.is_relative_to(t) or t.is_relative_to(o) for o in own) else [t]
+        else:
             out += around(c, own)
-        elif not any(o.is_relative_to(t) or t.is_relative_to(o) for o in own):
-            out.append(t)
     return out
 
 
@@ -90,11 +90,8 @@ def walled(name: str, room_confs: dict[str, dict[str, Any]], private: Path, stat
     if not build:  # a listing of a home with hundreds of folders takes seconds (Yerkd.room_checks)
         return []
     tops = sorted({(home / p.relative_to(home).parts[0]).resolve() for p in theirs if p.is_relative_to(home) and p != home})
-    out: list[Path] = []
-    for p in (q for root in (*known, *tops, home) for q in around(root, own)):
-        if not any(p.is_relative_to(q) for q in out):
-            out = [q for q in out if not q.is_relative_to(p)] + [p]
-    return out
+    every = dict.fromkeys(q for root in (*known, *tops, home) for q in around(root, own))
+    return [p for p in every if not any(a in every for a in p.parents)]     # each once, none that one of the others holds
 
 
 def secrets_at(private: Path, state: Path, conf: dict[str, Any], names: Iterable[str], accounts: Iterable[Any]) -> tuple[list[Path], list[Path]]:

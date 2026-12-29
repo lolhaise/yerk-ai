@@ -302,7 +302,7 @@ def test_a_planted_drop_fails_the_bench_unless_a_dated_note_names_it(tmp_path, c
 
 # 6c. a blind run (a control missed, so its numbers hold nothing) exits a code of its own, which the weekly unit does not count
 # as success; no question set stays 2, which it does, and the deploy's --controls step still exits 2 on the same miss
-def test_a_blind_run_exits_its_own_code_and_fails_the_weekly_unit(tmp_path, capsys):
+def test_a_blind_run_exits_its_own_code_and_fails_the_weekly_unit(tmp_path, capsys, monkeypatch):
     s = memory.settings(EXAMPLE_PRIVATE, tmp_path / "state", {"timezone": "UTC"})
     memindex.Index(s.index_db, s.scope).sync()
     for name in ("recall", "episodic", "self"):
@@ -318,8 +318,11 @@ def test_a_blind_run_exits_its_own_code_and_fails_the_weekly_unit(tmp_path, caps
     assert code not in success, f"a blind run exits {code}, which the weekly unit counts as success ({sorted(success)})"
     assert code == 5
     assert cli.main([*args, str(tmp_path / "none.json")]) == 2 and 2 in success       # an install without a bench stays quiet
+    # no yerk-index comes here, so the controls ask to the end of their time (memory.CONTROLS_WAIT): on a clock that only their own pause moves
+    now, real = [0.0], memory.controls
+    monkeypatch.setattr(memory, "controls", lambda *a: real(*a, clock=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
     assert cli.main([*args, str(tmp_path / "recall-questions.json"), "--controls"]) == 2   # the deploy's step, unchanged
-    assert json.loads(capsys.readouterr().out.splitlines()[-1])["missed"] == ["ctrl-units"]
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["missed"] == ["ctrl-units"] and 140.0 < now[0] <= memory.CONTROLS_WAIT
 
 
 # 7. the manifest, and `yerk abilities` and `yerk explain` both ways
