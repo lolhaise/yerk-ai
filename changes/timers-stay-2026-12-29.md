@@ -23,3 +23,4 @@
 - **`yerk doctor` calls a number of [texting] none only where texting's start does.** It said `not a number above 0; texting stays off` of a 0 and of a number in quotes for
   all ten of them, and the start takes both for seven. One function reads each of them now, for the start and for the doctor. And `parallel = inf`, which ended the
   start of yerkd, keeps texting off as any other that is no number does.
+- **The guide's paragraph on the abilities holds no figure**, so no change that adds or builds one has to write it again: `yerk abilities` counts them.
