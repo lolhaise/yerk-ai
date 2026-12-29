@@ -174,6 +174,21 @@ def test_a_part_a_process_still_writes_in_and_what_came_after_it_wait_for_the_ne
     assert log.read_text() == "d\n"
 
 
+def test_the_parts_of_a_room_at_work_are_packed_after_all_that_hangs_on_who_was_at_rest(tmp_path, monkeypatch):
+    """A long part takes minutes, and a room that was at rest as the sweep began may be at work before it is done: what goes of that room, its scratch, has gone
+    before the first row of the busy room's part is cut, so no turn that began meanwhile loses a file."""
+    priv, state, projects, led = layer(tmp_path)
+    rolls(state / "logs" / "room-b.jsonl", ("a\n", 1), live="b\n")
+    draft, there, real = put(state / "rooms" / "room-a" / "work" / "draft.txt", days=40), [], gzip.open
+
+    def cut(path, *args, **kw):
+        if Path(path).name.startswith("room-b."):
+            there.append(draft.exists())
+        return real(path, *args, **kw)
+    monkeypatch.setattr(retention.gzip, "open", cut)
+    assert "error" not in retention.run(priv, state, now=NOW) and there == [False]
+
+
 def test_a_row_is_counted_once_by_the_latency_bench_in_a_part_and_once_it_is_packed(tmp_path):
     """The bench knew a log's first part alone, so a row in any other was in no count; a row that is in a part and in its archive would be in it twice."""
     priv, state, projects, led = layer(tmp_path)
