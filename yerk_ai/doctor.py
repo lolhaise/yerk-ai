@@ -19,7 +19,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Callable
 
-from . import addons, backup, cgroups, deploy, docs, emails, files, gates, hooks, jobs, location, logins, memindex, memory, paycards, pictures, retention, scope, status, texts, words
+from . import addons, backup, cgroups, deploy, docs, emails, files, gates, hooks, jobs, location, logins, memindex, memory, paycards, pictures, retention, scope, status, texting, texts, words
 from . import shape as rule_shape                      # the check named "rule shape"; "layout" is the private folder's
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
@@ -401,10 +401,11 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
             found.extend([] if mode == 0o600 else [f"{RED} secret {p.name}: " + (f"mode {mode:o}, not 600; `chmod 600 {p}`" if mode else
                                                                                    "missing; write it 0600 or fix its name in yerkd.toml or accounts.toml")])
         if (tx := dict(conf.get("texting") or {})) and (tmode := str(tx.get("mode") or "off")) != "off":   # texting/: on, so it must hold
-            found.extend(f"{RED} [texting] {k}: not a number above 0; texting stays off" for k in (
-                "burst_quiet", "burst_cap", "catch_up_hours", "hold_hours", "first_shot_window", "claim_seconds", "stale_minutes",
-                "decide_seconds", "check_seconds", "parallel")
-                         if k in tx and (isinstance(tx[k], bool) or not isinstance(tx[k], (int, float)) or tx[k] <= 0))
+            for k in (*texting.INTAKE, *(texting.REPORT if str(tx.get("report") or "") in rs else ())):     # as a start reads them
+                try:
+                    texting.number(tx, k)
+                except ValueError as e:
+                    found.append(f"{RED} [texting] {e}; texting stays off")
             for k in (k for k in ("first_shot", "send_delay", "morning", "quiet") if k in tx):    # as texting/sender.py reads them
                 try:
                     tsender.quiet_of(tx[k]) if k == "quiet" else tsender.pair(tx[k], (0.0, 0.0))

@@ -20,6 +20,7 @@ from typing import Any, Awaitable, Callable
 
 from .. import gates, texts, words
 from ..ledger import Ledger
+from . import number
 from .bridge import BridgeDown, BridgeError
 from .check import never, precheck
 from .hands import parts as sendable
@@ -129,7 +130,7 @@ class Holds:
     def __init__(self, conf: dict[str, Any], file: Path, state: Path, ledger: Ledger, to: str,
                  thread: Callable[[str], Awaitable[list[dict[str, Any]]]], show: Callable[[str, str, str], Awaitable[str]],
                  out: bool = True, window_s: float = 1800.0, word: str = "approve", clock: Callable[[], float] = time.time):
-        self.mode, self.to, self.hours = str(conf.get("mode") or "off"), to, float(conf.get("hold_hours", 6))
+        self.mode, self.to, self.hours = str(conf.get("mode") or "off"), to, number(conf, "hold_hours")
         self.names = never(conf.get("never_say"))
         self.file, self.state, self.ledger, self.thread, self.show, self.out = file, state, ledger, thread, show, out
         self.window, self.approve, self.clock = window_s, word, clock

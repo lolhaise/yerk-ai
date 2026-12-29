@@ -20,3 +20,6 @@
 - **On a yerkd.toml that does not read, `yerk room erase` and `yerk mail-watch` say so, with the line.** They took it for an empty one and said that [erase] rooms names no
   room, and that [gmail] has no user. Their exits are as they were. `yerk recall-bench` ends with 1 on such a file and no longer with 2, which its weekly unit counts
   as an install with no question set: the unit fails.
+- **`yerk doctor` calls a number of [texting] none only where texting's start does.** It said `not a number above 0; texting stays off` of a 0 and of a number in quotes for
+  all ten of them, and the start takes both for seven. One function reads each of them now, for the start and for the doctor. And `parallel = inf`, which ended the
+  start of yerkd, keeps texting off as any other that is no number does.

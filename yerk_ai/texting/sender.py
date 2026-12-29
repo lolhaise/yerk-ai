@@ -25,6 +25,7 @@ from typing import Any, Awaitable, Callable
 from .. import words
 from ..config import json_to_change, write_private
 from ..ledger import Ledger
+from . import number
 from .bridge import BridgeDown, BridgeError, is_tapback, when_of
 from .hands import DOWN, MAYBE, REFUSED, job, parts
 from .intake import digest
@@ -112,14 +113,11 @@ class Sender:
         self.machine, self.day_file = machine, day_file       # a line to the machine room (Daemon.to_machine); the last day said
         self.day: date | None = None
         self.edits = edits if edits is not None else []     # the holds' card edits (Holds.edits), made at their next pass
-        self.stale, self.claim_s = float(conf.get("stale_minutes", 30)) * 60, float(conf.get("claim_seconds", 180))
+        self.stale, self.claim_s = number(conf, "stale_minutes") * 60, number(conf, "claim_seconds")
         self.wait = WAITS.get(self.mode, "queued")
-        self.first_shot, self.window = pair(conf.get("first_shot"), (150.0, 240.0)), float(conf.get("first_shot_window", 300))
+        self.first_shot, self.window = pair(conf.get("first_shot"), (150.0, 240.0)), number(conf, "first_shot_window")
         self.send_delay, self.morning = pair(conf.get("send_delay"), (0.0, 30.0)), pair(conf.get("morning"), (10.0, 90.0))
         self.quiet = quiet_of(conf.get("quiet", ("23:30", "07:30")))
-        for k in ("first_shot_window", "claim_seconds", "stale_minutes"):
-            if k in conf and not (isinstance(conf[k], (int, float)) and not isinstance(conf[k], bool) and conf[k] > 0):
-                raise ValueError(f"{k} is not a number above 0")
         self.rand = rand or random.Random()
         self.who: People | None = None
         self.cancels: list[tuple[int, str, float]] = []      # (row, handle, until): a cancel job owed to the Mac

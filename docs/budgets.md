@@ -1865,7 +1865,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, timers-stay-2026-12-29: the erase, the mail watch and the recall bench on a yerkd.toml that does not read: cli.py 1, erase.py 7, mailwatch.py 2, words.py 1. 64,560.
 
-- `lines = 64560`
+2026-12-29, timers-stay-2026-12-29: [texting]'s ten numbers read by one function, for its start and for the doctor: doctor.py 1, texting/__init__.py 17, texting/check.py 1, texting/holds.py 1, texting/sender.py -2, texting/writer.py 1. 64,579.
+
+- `lines = 64579`
 
 ## Uncapped
 

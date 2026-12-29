@@ -16,6 +16,7 @@ from typing import Any, Awaitable, Callable
 
 from .. import words
 from ..ledger import Ledger
+from . import number
 from .bridge import attached, is_tapback, when_of
 from .pairs import HEARD, Pairs
 from .people import People, Person
@@ -42,8 +43,7 @@ class Intake:
         self.people, self.ledger, self.capture, self.post, self.clock = people, ledger, capture, post, clock
         self.pairs = Pairs(file, ledger) if file is not None else None     # `file` the reply list's path: with none, no reply pair
         self.mode = str(conf.get("mode") or "off")
-        self.quiet, self.cap = float(conf.get("burst_quiet", 20)), float(conf.get("burst_cap", 120))
-        self.hours = float(conf.get("catch_up_hours", 6))
+        self.quiet, self.cap, self.hours = number(conf, "burst_quiet"), number(conf, "burst_cap"), number(conf, "catch_up_hours")
         self.to = str(conf.get("dry_report") or "") if self.mode == "dry" else str(conf.get("report") or "")
         self.bursts: dict[str, Burst] = {}
         self.withdraw: Callable[[Person, float | None], None] | None = None   # the holds' (holds.Holds.withdraw), once made

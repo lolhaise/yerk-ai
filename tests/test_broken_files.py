@@ -24,7 +24,7 @@ from test_needs_pipeline import OWN_UNIT, host_tmp, pipe, row, shipping  # noqa:
 from test_restart_waits import BROKEN, FILES, OWN, WORD, install  # noqa: F401
 from test_texting_link import listed
 
-from yerk_ai import cli, config, deploy, doctor, erase, jobs, memory, scope, setup, status, words
+from yerk_ai import cli, config, deploy, doctor, erase, jobs, memory, scope, setup, status, texting, words
 from yerk_ai.channels import discord as dmod
 from yerk_ai.accounts import load_accounts
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, rooms as rooms_of
@@ -591,7 +591,35 @@ def test_a_number_of_texting_that_is_a_word_keeps_texting_off_and_never_the_room
         y = Yerkd(priv, state)
         assert y.texting() == [] and y.holds is y.texting_link is None
     assert len([r for r in caplog.records if r.getMessage().startswith("texting is off: ")]) == 2
-    assert f"{words.NOT_DONE} [texting] {key}: not a number above 0; texting stays off" in doctor.run(priv, state, dry=True)
+    assert f"{words.NOT_DONE} [texting] {key}: not a number{' above 0' * (key == 'claim_seconds')}; texting stays off" in doctor.run(priv, state, dry=True)
+
+
+@pytest.mark.parametrize("value", ["0", '"30"', '"long"', "-1", "true", "[1]", "inf", "nan", '"2.5"', "2.5"])
+def test_the_doctor_says_a_number_of_texting_is_none_exactly_where_a_start_of_it_does(tmp_path, caplog, value):
+    """It called a 0 and a number in quotes none for all ten, and said that texting stays off, where the start takes both for seven of them."""
+    keys, said = [*texting.INTAKE, *texting.REPORT], {}
+    for report in ("one", "nowhere"):                                         # with no report room only the intake runs, and reads its own three
+        text = "".join(f"{k} = {value}\n" for k in keys)
+        priv, state = on_discord(tmp_path / report / "private", tmp_path / report / "state",
+                                 f'{DISCORD}\n[texting]\nmode = "dry"\nreport = "{report}"\n{text}\n[imessage]\nhost = "mac"\nsocket = "/Users/someone/bridge.sock"\n')
+        (priv / "texting").mkdir()
+        listed(priv / "texting")
+        y, said[report] = Yerkd(priv, state), {}
+        table = y.conf["texting"]
+        for k in keys:                                                        # each by itself: a start ends on the first
+            y.conf["texting"] = {"mode": "dry", "report": report, k: table[k]}
+            caplog.clear()
+            tasks = y.texting()
+            for t in tasks:
+                t.close()
+            off = [r.getMessage().removeprefix("texting is off: ") for r in caplog.records if r.getMessage().startswith("texting is off: ")]
+            assert (tasks == []) == bool(off)
+            said[report].update({k: x for x in off})
+        assert [x for x in doctor.run(priv, state, dry=True) if re.search(r"\[texting\] \w+: not a number", x)] == [
+            f"{words.NOT_DONE} [texting] {x}; texting stays off" for x in said[report].values()]
+    none = {'"long"': keys, "[1]": keys, "inf": ["parallel"], "nan": ["parallel", *texting.SENDER], '"2.5"': ["parallel", *texting.SENDER], "2.5": []}
+    assert sorted(said["one"]) == sorted(none.get(value, texting.SENDER))
+    assert said["nowhere"] == {k: x for k, x in said["one"].items() if k in texting.INTAKE}
 
 
 @pytest.mark.parametrize("when", ["in-the-wait", "as-it-is-asked"])

@@ -74,7 +74,7 @@ def test_doctor_names_what_keeps_texting_off(tmp_path):
     assert said("") == [] and said('[texting]\nmode = "off"\nburst_cap = "soon"\n') == []
     on, mac = '[texting]\nmode = "dry"\nreport = "example-room"\n', '\n[imessage]\nhost = "mac"\nsocket = "/Users/someone/bridge.sock"\n'
     missing = said(on + 'burst_cap = "soon"\ndry_report = "nowhere"\n' + mac)
-    assert missing[0] == "[texting] burst_cap: not a number above 0; texting stays off"
+    assert missing[0] == "[texting] burst_cap: not a number; texting stays off"
     assert missing[1].startswith("[texting] people: ") and missing[1].endswith("; texting stays off")
     assert missing[2:] == ["[texting] dry_report: nowhere is not an owner room in rooms.toml"]
     (priv / "texting").mkdir()
