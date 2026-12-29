@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import curate, lessons, memory, shape
-from .config import budgets, load_toml, write_private
+from .config import Unread, budgets, load_toml, write_private
 from .mentions import OLD
 
 FILE = "lessons-{day}.md"          # in <memory>/rules-proposals/
@@ -1051,6 +1051,8 @@ def main(private: Path, state: Path, apply_to: str = "", undo_day: str = "", sta
     except RuntimeError as e:
         print(f"refused: {e}")
         return 1
+    except Unread:                                       # cli.main says it
+        raise
     except (Exception, SystemExit) as e:
         print(f"curate --lessons failed: {type(e).__name__}: {str(e)[:160]}")
         return 2

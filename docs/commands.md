@@ -462,7 +462,7 @@ a commit onto the running yerkd: fast-forward only, fast tests, the restart at o
 
 ### yerk replay [REF]
 
-would a commit's gate answer the last days' real tool calls as the running one's does: both are asked, nothing is run, and each call they answer differently is listed, in kinds, under a mark. Exit 0: all the same and the replay believed, or --read with its mark; 3: something differs, or the replay is not to be believed, and nobody read it; 1: it could not run; 2: usage
+would a commit's gate answer the last days' real tool calls as the running one's does: both are asked, nothing is run, and each call they answer differently is listed, in kinds, under a mark. Exit 0: all the same and the replay believed, or --read with its mark; 3: something differs, or the replay is not to be believed, and nobody read it; 1: it could not run; 2: usage, or a settings file that does not read
 
 - `[REF]`: the commit to ask beside the running one (default: the checkout's branch on its remote, as last fetched)
 - `--days DAYS`: how many days of calls (default 7)

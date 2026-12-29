@@ -30,7 +30,7 @@ from typing import Any, Callable
 
 from . import context, docs, doctor, due, hidden, lessons, memindex, memory, mentions, needs, retention, scope, shape, taste, words
 from .accounts import account_env, load_accounts
-from .config import budgets, flag, json_to_change, kept_json, load_toml, rooms, write_private
+from .config import Unread, budgets, flag, json_to_change, kept_json, load_toml, rooms, write_private
 from .engine import claude_bin
 
 LAST, RUN, PROMPTS = "curate.json", "curate-run.json", Path(__file__).with_name("curate.md")   # RUN: this run, its lines on trial
@@ -489,7 +489,9 @@ def main(private: Path, state: Path, since: str = "", dry: bool = False) -> int:
     when there is anything to read, 2 when it could not run."""
     try:
         r = run(private, state, since, dry)
-    except Exception as e:                               # yerkd.toml unreadable, a worker that failed: the morning says it
+    except Unread:                                       # cli.main says it
+        raise
+    except Exception as e:                               # a worker that failed: the morning says it
         print(f"curate failed: {type(e).__name__}: {words.no_paths(str(e))[:160]}")
         return 2
     for k in ("changed", "found", "landed", "corrections", "checked", "dropped") + (("proposed",) if dry else ()):
@@ -1248,6 +1250,8 @@ def rules_main(private: Path, state: Path, dry: bool = False) -> int:
     try:
         conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
         r = rules(private, state, memory.settings(private, state, dict(conf.get("memory", {}))), dry, time.time())
+    except Unread:                                       # cli.main says it
+        raise
     except (Exception, SystemExit) as e:
         print(f"curate failed: {type(e).__name__}: {words.no_paths(str(e))[:160]}")
         return 2
@@ -1261,6 +1265,8 @@ def apply_main(private: Path, state: Path, day: str, which: str) -> int:
     """`yerk curate --apply DAY N[,N...]` or `--apply DAY undo`: what it wrote, a line each; exits 2 refused."""
     try:
         print("\n".join(apply(private, state, day, which)))
+    except Unread:                                       # cli.main says it
+        raise
     except (OSError, ValueError, RuntimeError) as e:
         print(f"curate --apply refused: {words.no_paths(str(e))[:200]}")
         return 2

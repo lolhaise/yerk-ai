@@ -1843,7 +1843,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, quiet-ends-2026-12-29 (main 7ae960ed with #267, at 64,316): what the package is with each of its seven mends and no more, not folded to fit. The look before a restart refuses a yerkd.toml with no [discord] while a yerkd serves Discord, and asks every table a start asks, by the start's own function: daemon.py 11, doctor.py 1, setup.py 1, status.py 7. 64,336.
 
-- `lines = 64336`
+2026-12-29, quiet-ends-2026-12-29: a settings file that does not read ends any command in one line, the file and the line of it, said by the one loader and the command line's one end: cli.py 16, config.py 17, conversion.py 2, curate.py 6, doctor.py 2, replay.py 2, retention.py 6, setup.py -9. 64,378.
+
+- `lines = 64378`
 
 ## Uncapped
 

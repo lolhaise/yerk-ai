@@ -29,7 +29,7 @@ from typing import Any
 
 from . import nolink, rehearse, scope, status, words, workers
 from .accounts import load_accounts
-from .config import kept_json, load_toml, rolled, write_private
+from .config import Unread, kept_json, load_toml, rolled, write_private
 from .engine import project_dir
 from .gates import BIN
 from .jobs import HELD, cleared, quiet
@@ -564,6 +564,7 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
             raise stuck[0]
     except Exception as e:      # any failure is said, kept for the morning diff, exits 1; what moved before it stays counted
         out["error"], out["why"] = f"{type(e).__name__}: {e}", words.no_paths(getattr(e, "strerror", None) or type(e).__name__)
+        out |= {"unread": e} if isinstance(e, Unread) else {}
     except KeyboardInterrupt as e:                        # its unit's limit, a stop or Ctrl-C (deploy.interruptible): so is a sweep that was cut
         out |= {"error": words.SWEEP_CUT_BY.format(what=e or "Ctrl-C"), "why": words.SWEEP_CUT, "kept": None}     # not measured
     return out
@@ -590,10 +591,15 @@ def note(work: Path, took: list[str], now: float, days: float) -> None:
 
 def main(private: Path, state: Path, dry: bool = False, now: float | None = None, proc: Path = PROC) -> int:
     """A line per kind that moved, every kind on a dry run and, with [workers] scratch, one on the workers' disk; the run kept in
-    <state>/retention.json (never a dry one). One ended partway by a signal says what had gone by then, and exits 1."""
+    <state>/retention.json (never a dry one). One ended partway by a signal says what had gone by then, and exits 1; one that met a settings file that
+    does not read is kept so too, and raises it."""
     from .deploy import interruptible                  # late: `yerk explain` and the daemon read this module for a line
     with interruptible():
         r = run(private, state, dry, now, proc)
+    if unread := r.pop("unread", None):                              # before anything moved: kept for the morning, and said by cli.main
+        if not dry:
+            write_private(state / LAST, json.dumps(r))
+        raise unread
     for kind in dict.fromkeys([*DAYS, *r["kinds"]]) if dry else r["kinds"]:     # a dry run names every kind, zeros too, and a ground when there is one
         n, nbytes = r["kinds"].get(kind, (0, 0))
         verb = ("would be " if dry else "") + ("deleted" if kind.endswith("trash") or kind in DELETED else "moved to the trash")

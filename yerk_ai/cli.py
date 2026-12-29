@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, context, lessons, memory, taste
-from .config import EXAMPLE_PRIVATE, budgets, flag, private_dir, rooms, state_dir, uncapped, write_private
+from .config import EXAMPLE_PRIVATE, SETTINGS, Unread, budgets, flag, private_dir, rooms, state_dir, uncapped, write_private
 
 
 def cmd_map(a: argparse.Namespace) -> int:
@@ -306,6 +306,7 @@ def cmd_jobs(a: argparse.Namespace) -> int:
     fire read back from systemd; list: the read-back alone. Both work with the daemon down; stop NAME ends a job's run in
     progress (a script's with the daemon down too), its timer left as it is."""
     from . import jobs
+    from .config import load_toml
     priv, state = private_dir(a.private), state_dir(a.state)
     units, path = jobs.Systemd(), private_dir(a.private) / jobs.FILE
     try:
@@ -313,6 +314,8 @@ def cmd_jobs(a: argparse.Namespace) -> int:
             out = jobs.stop_now(priv, state, units, a.name or "")
             print(json.dumps(out) if a.json else out.get("line") or out.get("error"))
             return 0 if out.get("ok") else 1
+        if path.is_file():                               # one that does not read ends it here (main), before a timer is looked at
+            load_toml(path)
         if a.action == "sync":
             p, back = jobs.sync(path, units, jobs.env_for(priv, state))
             lines = jobs.diff_lines(p) + ["next fire, read back from systemd:"] + jobs.read_lines(back, p.jobs)
@@ -383,6 +386,8 @@ def cmd_schedule(a: argparse.Namespace) -> int:
     priv, state = private_dir(a.private), state_dir(a.state)
     conf = load_toml(priv / "yerkd.toml") if (priv / "yerkd.toml").is_file() else {}
     rs, units, env, path = rooms(priv), jobs.Systemd(), jobs.env_for(priv, state), priv / jobs.FILE
+    if path.is_file():                                   # one that does not read ends it here (main), as the two above do
+        load_toml(path)
     if a.action == "list":
         out = jobs.schedule_list(path, units)
     elif a.action == "remove":
@@ -706,7 +711,7 @@ def cmd_deploy(a: argparse.Namespace) -> int:
 def cmd_replay(a: argparse.Namespace) -> int:
     """`yerk replay [REF]` (replay.py): the running version and REF asked what each would answer on the last days' real tool
     calls; what they answer differently in kinds, its mark, and why it is not to be believed, when it is not. Exit 0: all the
-    same and believed, or --read with this mark; 3: read the list first; 1: it could not run; 2: usage."""
+    same and believed, or --read with this mark; 3: read the list first; 1: it could not run; 2: usage, or a settings file that does not read."""
     from . import replay
     from .config import state_dir
     return replay.main(private_dir(a.private, quiet=True), state_dir(a.state), a.ref or "", a.days, a.settings or "", a.text, a.read or "")
@@ -1443,7 +1448,7 @@ def parser() -> argparse.ArgumentParser:
     rp = sub.add_parser("replay", help="would a commit's gate answer the last days' real tool calls as the running one's does: both are "
                         "asked, nothing is run, and each call they answer differently is listed, in kinds, under a mark. Exit 0: all the same "
                         "and the replay believed, or --read with its mark; 3: something differs, or the replay is not to be believed, and "
-                        "nobody read it; 1: it could not run; 2: usage")
+                        "nobody read it; 1: it could not run; 2: usage, or a settings file that does not read")
     rp.add_argument("ref", nargs="?", help="the commit to ask beside the running one (default: the checkout's branch on its remote, as last fetched)")
     rp.add_argument("--days", type=days, default=7.0, help="how many days of calls (default 7)")
     rp.add_argument("--settings", help="a folder with the rooms.toml and yerkd.toml REF will read; one it does not hold is the install's own")
@@ -1473,7 +1478,18 @@ def days(text: str) -> float:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """The command; and for each of them its end on a settings file that does not read: which file and which line, never a word of it, on stderr, exit 2."""
     a = parser().parse_args(argv)
+    try:
+        return run(a)
+    except Unread as e:
+        if e.path.name not in SETTINGS:
+            raise
+        print(e, file=sys.stderr)
+        return 2
+
+
+def run(a: argparse.Namespace) -> int:
     return int({"map": cmd_map, "setup-room": cmd_setup_room, "room": cmd_room, "import": cmd_room, "worker": cmd_worker, "pictures": cmd_pictures, "files": cmd_files,
                 "jobs": cmd_jobs, "schedule": cmd_schedule, "web-watch": cmd_web_watch, "mail-watch": cmd_mail_watch, "accounts": cmd_accounts, "status": cmd_status, "morning": cmd_morning,
                 "recall-bench": cmd_recall_bench, "due": cmd_due, "cards": cmd_cards, "bench": cmd_bench, "waits": cmd_waits, "eval": cmd_eval, "abilities": cmd_abilities, "explain": cmd_explain, "config": cmd_config,

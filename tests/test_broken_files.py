@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import tomllib
 from types import SimpleNamespace
 
 import pytest
@@ -18,11 +19,12 @@ from fake_channel import ConsoleChannel
 from test_deploy import Fake, layer, repo, rows, where
 from test_observe import FAKE
 from test_deploy_hold import GUEST, box, no_unit, seed  # noqa: F401  (no_unit: no test here reaches a real unit)
+from test_jobs import FakeSystemd
 from test_needs_pipeline import OWN_UNIT, host_tmp, pipe, row, shipping  # noqa: F401
 from test_restart_waits import BROKEN, FILES, OWN, WORD, install  # noqa: F401
 from test_texting_link import listed
 
-from yerk_ai import cli, deploy, doctor, memory, scope, setup, status, words
+from yerk_ai import cli, config, deploy, doctor, jobs, memory, scope, setup, status, words
 from yerk_ai.channels import discord as dmod
 from yerk_ai.accounts import load_accounts
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, rooms as rooms_of
@@ -701,3 +703,94 @@ def test_what_a_setting_wrote_that_a_start_refuses_is_taken_back_as_it_was_and_n
     why = f"{words.NOT_DONE} no restart: rooms.toml stops a start at line 6, and yerkd would not start on it; "
     assert said == why + ("put back what on c wrote" if whose == "its-own" else "mend the file, then restart yerkd")
     assert (i.priv / "rooms.toml").read_text() == (before if whose == "its-own" else wrote) and (i.begun, i.went, setup.waits(i.state)) == ([], [], {})
+
+
+# a `yerk` command that ends on a settings file that does not read (cli.main): one line on stderr, the file and the line of it, and exit 2
+COMMANDS = {"yerkd.toml": ("abilities", "backup", "deploy --check", "due", "explain jobs", "morning", "schedule list", "doctor --dry-run", "curate --dry-run", "retention --dry-run",
+                           "config get", "docs list", "map example-room", "location day", "recall-bench", "replay", "curate --rules", "curate --lessons", "curate --apply 2026-01-01 1"),
+            "rooms.toml": ("morning", "schedule list", "map example-room"), "accounts.toml": ("morning", "status", "status --json", "accounts"),
+            "jobs.toml": ("schedule list", "jobs list", "jobs sync", "schedule remove no-such")}
+
+
+@pytest.fixture
+def yerk(tmp_path, monkeypatch, capsys):
+    """An install of the example layer and `yerk` on it: yerk("due") -> (its exit, its stdout, its stderr). `yerk.priv`, its private folder."""
+    shutil.copytree(EXAMPLE_PRIVATE, priv := tmp_path / "private")
+    monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
+
+    def run(line):
+        code = cli.main([*line.split(), "--private", str(priv), "--state", str(tmp_path / "state")])
+        return (code, *capsys.readouterr())
+    run.priv, run.state = priv, tmp_path / "state"
+    return run
+
+
+@pytest.mark.parametrize(("file", "command"), [(f, c) for f, all_ in COMMANDS.items() for c in all_])
+def test_a_command_on_a_settings_file_that_does_not_read_says_the_file_and_the_line_and_no_more(yerk, file, command):
+    """It was a traceback, or a `failed:` with tomllib's words: neither said which file, and tomllib's words here hold a word of it."""
+    (yerk.priv / file).write_text(BROKEN["twice"][0])
+    with pytest.raises(tomllib.TOMLDecodeError, match=WORD):
+        tomllib.loads(BROKEN["twice"][0])
+    assert yerk(command) == (2, "", f"{file} does not read at line 4\n")
+
+
+@pytest.mark.parametrize("command", ["jobs sync", "schedule remove one"])
+def test_no_command_takes_the_timers_out_over_a_jobs_file_that_does_not_read(yerk, tmp_path, monkeypatch, command):
+    """A sync read no job off such a file, so each timer was one whose job was gone: one bad bracket and all of them were taken out, that of every job."""
+    whole = "".join(f'[jobs.{n}]\nkind = "script"\nroom = "example-room"\nschedule = "*:00"\ntz = "UTC"\ncommand = "true"\n\n' for n in ("one", "two"))
+    (yerk.priv / "jobs.toml").write_text(whole)
+    yerk.state.mkdir()
+    jobs.sync(yerk.priv / "jobs.toml", sd := FakeSystemd(tmp_path / "units"), jobs.env_for(yerk.priv, yerk.state))
+    monkeypatch.setattr(jobs, "Systemd", lambda *a: sd)
+    (yerk.priv / "jobs.toml").write_text(whole + BROKEN["twice"][0])
+    had, asked = sorted(sd.enabled), len(sd.calls)
+    assert yerk(command) == (2, "", "jobs.toml does not read at line 18\n") and len(had) == 2
+    assert (sorted(sd.enabled), sd.calls[asked:], (yerk.priv / "jobs.toml").read_text()) == (had, [], whole + BROKEN["twice"][0])
+
+
+@pytest.mark.parametrize("how", BROKEN)
+def test_however_a_settings_file_breaks_a_command_says_its_line(yerk, how):
+    (yerk.priv / "yerkd.toml").write_bytes(BROKEN[how][0].encode("utf-8", "surrogateescape"))
+    assert yerk("due") == (2, "", f"yerkd.toml does not read at line {BROKEN[how][1]}\n")
+
+
+def test_a_command_that_answers_on_a_broken_yerkd_toml_answers_as_it_does(yerk):
+    whole = yerk("accounts")
+    (yerk.priv / "yerkd.toml").write_text(BROKEN["twice"][0])
+    assert yerk("accounts") == whole and whole[0] == 0 and whole[1].startswith("one (order 1): ")
+    assert yerk("status")[0] == 0 and yerk("setup list")[0] == 1 and yerk("needs list") == (0, "no needs filed\n", "")
+    (yerk.priv / "yerkd.toml").unlink()
+    (yerk.priv / "jobs.toml").write_text(BROKEN["twice"][0])
+    assert yerk("accounts") == whole and yerk("explain jobs")[0] == 0
+
+
+def test_a_command_s_other_faults_end_it_as_they_did(yerk, monkeypatch):
+    """Another file that does not read, the package's own or an add-on's, a settings file that is not there, and any other error: a traceback, never that line."""
+    (yerk.priv / "rooms.toml").rename(yerk.priv / "gone")
+    with pytest.raises(FileNotFoundError):
+        yerk("map example-room")
+    (yerk.priv / "gone").rename(yerk.priv / "rooms.toml")
+    (yerk.priv / "yerkd.toml").write_text("limits = 5\n")                                # it reads, and holds what no command can use
+    with pytest.raises(TypeError):
+        yerk("map example-room")
+    (yerk.priv / "yerkd.toml").unlink()
+    (own := yerk.priv / "budgets.toml").write_text(BROKEN["twice"][0])
+    monkeypatch.setattr(config, "table", lambda name: own if name == own.name else REPO / name)
+    with pytest.raises(tomllib.TOMLDecodeError, match="^budgets.toml does not read at line 4$") as e:
+        yerk("map example-room")
+    assert WORD in str(e.value.__cause__)                                                # tomllib's own words are in that traceback, as before
+
+
+def test_a_rehearsal_that_met_a_broken_file_still_says_that_nothing_ran(yerk):
+    """Its exit is the rehearsed command's own, so 125 alone says that none ran: the pipeline reads it."""
+    (yerk.priv / "yerkd.toml").write_text(BROKEN["twice"][0])
+    code = cli.main(["rehearse", "--private", str(yerk.priv), "--state", str(yerk.state), "HEAD", "--", "yerk", "status"])
+    assert (code, yerk("due")[2]) == (125, "not rehearsed: yerkd.toml does not read at line 4\nyerkd.toml does not read at line 4\n")
+
+
+@pytest.mark.parametrize("file", ["rooms.toml", "accounts.toml", "jobs.toml"])
+def test_the_doctor_names_the_line_of_a_file_it_checks_and_goes_on(yerk, file):
+    (yerk.priv / file).write_text(BROKEN["twice"][0])
+    code, out, err = yerk("doctor --dry-run")
+    assert code == 1 and err == "" and WORD not in out and f"layout: not checked, Unread: {file} does not read at line 4\n" in out
+    assert len([x for x in out.splitlines() if ".toml" not in x]) and (file != "jobs.toml" or "(jobs.toml does not read at line 4); no job was reviewed" in out)

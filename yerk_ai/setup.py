@@ -31,7 +31,7 @@ from typing import Any, Callable, NamedTuple
 
 from . import abilities, addons, deploy, status, words
 from .accounts import load_accounts
-from .config import EXAMPLE_PRIVATE, REPO, flag, json_to_change, kept_json, load_toml, rooms, table, write_private
+from .config import EXAMPLE_PRIVATE, REPO, Unread, flag, json_to_change, kept_json, load_toml, rooms, table, write_private
 from .engine import claude_bin
 
 WEB = REPO / "plugins" / "web"
@@ -509,21 +509,12 @@ def allowed(private: Path, tools: list[str]) -> int:
                 for n, srv in c["mcp"].items() if runs_plugin(srv)], default=0)
 
 
-class Unread(ValueError):
-    """A settings file that is there and does not read. Its words are the file's name and the line, never a word of the file."""
-
-
 def read(path: Path) -> dict[str, Any]:
     """A settings file's table, {} for none. One that is there and does not read is never taken for none: Unread."""
     try:
         return load_toml(path) if path.is_file() else {}
     except OSError as e:
-        raise Unread(words.FILE_SHUT.format(file=path.name, why=e.strerror or type(e).__name__)) from None
-    except UnicodeDecodeError as e:
-        n = e.object[:e.start].count(b"\n") + 1
-    except ValueError as e:                        # tomllib's own words may quote the file; at the end of it they name no line
-        n = int(m[1]) if (m := re.search(r"\(at line (\d+), column \d+\)$", str(e))) else path.read_text().rstrip("\n").count("\n") + 1
-    raise Unread(words.FILE_UNREAD.format(file=path.name, line=n))
+        raise Unread(words.FILE_SHUT.format(file=path.name, why=e.strerror or type(e).__name__), path) from None
 
 
 def start_files(private: Path) -> tuple[dict[str, Any], str]:

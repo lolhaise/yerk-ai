@@ -58,9 +58,26 @@ def head(tree: Path) -> str:
         return ""
 
 
+SETTINGS = ("yerkd.toml", "rooms.toml", "accounts.toml", "jobs.toml")      # the private folder's, written by hand: how a command ends on a bad one (cli.main)
+
+
+class Unread(tomllib.TOMLDecodeError):
+    """A TOML file that is there and does not read. Its words are the file's name and the line, never a word of the file; `path`, the file."""
+    def __init__(self, why: str, path: Path):
+        ValueError.__init__(self, why)
+        self.strerror, self.path = why, path
+
+
 def load_toml(path: Path) -> dict[str, Any]:
-    """The table a TOML file holds as it stands now, the caller's own to write. The same text is parsed once: budgets.toml takes 11 ms each time."""
-    return copy.deepcopy(_parsed(path.read_text()))
+    """The table a TOML file holds as it stands now, the caller's own to write; Unread for one that does not read. The same text is parsed once: budgets.toml
+    takes 11 ms each time."""
+    try:
+        return copy.deepcopy(_parsed(path.read_text()))
+    except ValueError as e:                        # tomllib's own words may quote the file; at the end of it they name no line
+        from . import words                        # late: only here
+        n = (e.object[:e.start].count(b"\n") + 1 if isinstance(e, UnicodeDecodeError) else
+             int(m[1]) if (m := re.search(r"\(at line (\d+), column \d+\)$", str(e))) else path.read_text().rstrip("\n").count("\n") + 1)
+        raise Unread(words.FILE_UNREAD.format(file=path.name, line=n), path) from e
 
 
 def kept_json(path: Path, kind: type = dict) -> Any:

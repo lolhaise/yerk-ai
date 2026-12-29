@@ -46,7 +46,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import cuts, jobrun, scope, usage, words
 from .accounts import Account
-from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, kept_json, set_aside, toml_value, write_private
+from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, Unread, kept_json, load_toml, set_aside, toml_value, write_private
 from .config import rooms as read_rooms
 from .engine import answers
 from .jobrun import cleared, run_script
@@ -370,9 +370,9 @@ def load(path: Path, now: float | None = None) -> tuple[dict[str, Job], dict[str
     if not path.is_file():
         return {}, {}
     try:
-        data = tomllib.loads(path.read_text())
-    except (tomllib.TOMLDecodeError, OSError) as e:
-        return {}, {"(file)": f"{path} does not parse: {e}"}
+        data = load_toml(path)
+    except (Unread, OSError) as e:
+        return {}, {"(file)": str(e)}
     jobs, errors = {}, {}
     table = data.get("jobs", {})
     if not isinstance(table, dict):

@@ -18,7 +18,7 @@ import pytest
 
 from yerk_ai import cli, context, curate, hooks, latency, morning, rehearse, retention, scope, words
 from yerk_ai.accounts import Cooldowns, load_accounts
-from yerk_ai.config import EXAMPLE_PRIVATE, roll
+from yerk_ai.config import EXAMPLE_PRIVATE, Unread, roll
 from yerk_ai.engine import project_dir
 from yerk_ai.ledger import Ledger
 
@@ -1297,8 +1297,10 @@ def test_a_failure_exits_1_and_the_morning_diff_opens_with_it(tmp_path, capsys):
     assert said and words.width(said[0]) <= words.PHONE and "retention failed" in stamp["findings"]
     assert lines[0].startswith(f"{words.NOT_DONE} morning:")
     (priv / "yerkd.toml").write_text("[retention\n")                            # a yerkd.toml that does not parse
-    assert retention.main(priv, state, now=NOW + 120) == 1
-    assert retention.line(state, NOW + 180) == ("retention failed", f"{words.NOT_DONE} retention failed: TOMLDecodeError")
+    with pytest.raises(Unread, match="^yerkd.toml does not read at line 1$"):       # `yerk retention` ends on it as every command does (cli.main)
+        retention.main(priv, state, now=NOW + 120)
+    assert capsys.readouterr() == ("", "") and "unread" not in json.loads((state / "retention.json").read_text())
+    assert retention.line(state, NOW + 180) == ("retention failed", f"{words.NOT_DONE} retention failed: yerkd.toml does...")      # a phone's width of it
 
 
 def test_the_days_come_from_yerkd_toml_and_explain_says_them(tmp_path, capsys):
