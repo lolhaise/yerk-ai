@@ -3347,7 +3347,8 @@ how = [
   "What still works: stopping what it started itself, by number, by name or by group; a stop from outside (yours, the daemon's, the system's) reaches it as before; a worker the home is hidden from sees no process but its own already.",
   "Told before it is met: an open worker's opening lines say the refusal is its unit's wall and nothing broken, and that a script is stopped by its own number, never by its parent's.",
   "Its own checks of whether the daemon or the index runs read that refusal as running, so `yerk status`, a job's delivery and a room's tools work from behind the wall.",
-  "Behind it a program gains no rights from a setuid one (`sudo`), and reads no other process's environment or open files; the process list still shows them all. A room's wall is its Claude Code's: what its shell left running under an earlier start it cannot signal.",
+  "Behind it a program gains no rights from a setuid one (`sudo`), and reads no other process's environment or open files; the process list still shows them all.",
+  "A room's wall is its Claude Code's, a new one each start: what its shell left running under an earlier start is ended with `yerk stop PID`, which sends the signal only to a process in the room's own group, by the system's own manager; every room's rules name it.",
   "`yerk doctor` says where the kernel has no such wall; there each starts as before.",
 ]
 tier = "free"

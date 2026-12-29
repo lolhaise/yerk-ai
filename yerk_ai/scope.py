@@ -6,7 +6,8 @@ wherever the number came from (typed, a variable, another command's answer): the
   each other and nobody else, for good; a signal to them from outside (yerkd's stop, systemd's) arrives as before. No path, socket or
   network rule is in it. The kernel takes it only from a process that gains no rights by a setuid program after, so sudo is refused.
 - It also keeps them from tracing a process outside, or reading its environment and open files; a process list still names them all.
-- A room's wall is its Claude Code's, each start a new one: what its shell left running under an earlier start is outside it.
+- A room's wall is its Claude Code's, each start a new one: what its shell left running under an earlier start is outside it, and
+  `stop` (`yerk stop PID`) ends one of those, in the room's own group alone, by the user's systemd.
 - A signal that only asks whether a process is there is refused the same way: `runs` reads that answer as "it is there".
 - A kernel without it starts the command with no wall, and `walled` says so (`yerk doctor`)."""
 from __future__ import annotations
@@ -59,6 +60,9 @@ os._exit(127)
 """
 
 
+PROC, ROOM = "/proc", "room-"       # a room's own group under yerkd's unit is ROOM and its name (cgroups.ROOM)
+
+
 def behind(argv: Sequence[str]) -> list[str]:
     """`argv` as it starts behind the wall: WALL by this interpreter, which then becomes it."""
     return [sys.executable, "-I", "-S", "-c", WALL, *argv]
@@ -81,3 +85,38 @@ def runs(pid: int) -> bool:
     except (OSError, OverflowError):
         return False
     return pid > 0
+
+
+def group(pid: int | str = "self") -> str:
+    """The group (cgroup v2) process `pid` is in, this process's own by default; "" where it cannot be read."""
+    try:
+        with open(f"{PROC}/{pid}/cgroup") as f:
+            return next((x[3:].strip() for x in f if x.startswith("0::")), "")
+    except OSError:
+        return ""
+
+
+def stop(pid: int, sig: str = "TERM") -> str:
+    """`yerk stop`: `sig` to process `pid` only where it is in the caller's own group, sent from here or, where this start's wall
+    refuses it in a room's group, by the user's systemd in a unit of a moment. "sent", "gone" (no such process), "other" (not in
+    this group: nothing sent) or "failed"."""
+    import signal
+    own, its = group(), group(pid)
+    if not its:
+        return "gone"
+    if not own or its != own:
+        return "other"
+    try:
+        os.kill(pid, getattr(signal, f"SIG{sig}"))
+        return "sent"
+    except ProcessLookupError:
+        return "gone"
+    except PermissionError:
+        if not own.rpartition("/")[2].startswith(ROOM):
+            return "failed"
+    try:
+        p = subprocess.run(["systemd-run", "--user", "--wait", "--collect", "--quiet", "kill", f"-{sig}", str(pid)],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return "failed"
+    return "sent" if p.returncode == 0 else "failed"

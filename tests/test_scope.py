@@ -18,7 +18,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from helpers import Driven
-from yerk_ai import deploy, doctor, jobrun, jobs, memory, scope, status, words, workers
+from yerk_ai import cli, deploy, doctor, jobrun, jobs, memory, scope, status, words, workers
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
@@ -220,3 +220,43 @@ def test_a_room_whose_claude_code_is_not_on_the_path_fails_its_start_as_before(t
     rp = Driven(RoomSpec(room="a-room", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path / "state")
     with pytest.raises(FileNotFoundError):
         rp.start(fresh=True)
+
+
+# what an earlier start of a room left running: its shell's own kill no longer reaches it, and `yerk stop` does, in the room's own group alone
+def made_up_proc(tmp_path, monkeypatch, own):
+    """A process list in a folder: this process in group `own`, 4242 beside it in the same group, 4243 the system's own, and no 4244."""
+    for pid, group in (("self", own), ("4242", own), ("4243", "/user.slice/init.scope")):
+        (tmp_path / "proc" / pid).mkdir(parents=True)
+        (tmp_path / "proc" / pid / "cgroup").write_text(f"0::{group}\n")
+    monkeypatch.setattr(scope, "PROC", str(tmp_path / "proc"))
+    sent: list[tuple[int, int]] = []
+    asked: list[list[str]] = []
+    monkeypatch.setattr(scope.subprocess, "run", lambda argv, **k: asked.append(argv) or NS(returncode=0))
+    return sent, asked
+
+
+def test_yerk_stop_reaches_a_process_of_the_rooms_own_group_and_no_other(tmp_path, monkeypatch, capsys):
+    sent, asked = made_up_proc(tmp_path, monkeypatch, "/user.slice/yerkd.service/room-a-room")
+    monkeypatch.setattr(os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    assert scope.group() == scope.group(4242) == "/user.slice/yerkd.service/room-a-room" and scope.group(4244) == ""
+    assert scope.stop(4242) == "sent" and sent == [(4242, signal.SIGTERM)] and asked == []      # this start's own: sent from here
+    assert scope.stop(4243) == "other" and scope.stop(4244) == "gone" and len(sent) == 1 and asked == []
+    assert cli.main(["stop", "4242", "4243", "4244", "--kill"]) == 1 and sent[1:] == [(4242, signal.SIGKILL)]
+    assert capsys.readouterr().out.splitlines() == [f"{words.DONE} stopped 4242", f"{words.NOT_DONE} 4243 is not a process this room started: nothing sent",
+                                                    f"{words.NOT_DONE} no process 4244 runs"]
+    assert cli.main(["stop", "4242"]) == 0
+
+
+def test_what_this_starts_wall_refuses_the_users_systemd_sends_in_a_rooms_group_and_nowhere_else(tmp_path, monkeypatch):
+    def refused(pid, sig):
+        raise PermissionError(1, "Operation not permitted")
+    sent, asked = made_up_proc(tmp_path, monkeypatch, "/user.slice/yerkd.service/room-a-room")
+    monkeypatch.setattr(os, "kill", refused)
+    assert scope.stop(4242) == "sent" and asked == [["systemd-run", "--user", "--wait", "--collect", "--quiet", "kill", "-TERM", "4242"]]
+    assert scope.stop(4243) == "other" and scope.stop(4244) == "gone" and len(asked) == 1           # never asked for another group's
+    monkeypatch.setattr(scope.subprocess, "run", lambda argv, **k: NS(returncode=1))
+    assert scope.stop(4242, "KILL") == "failed"
+    (tmp_path / "proc" / "self" / "cgroup").write_text("0::/user.slice/yerkd.service/daemon\n")     # no group of its room's own: the daemon's
+    (tmp_path / "proc" / "4242" / "cgroup").write_text("0::/user.slice/yerkd.service/daemon\n")
+    monkeypatch.setattr(scope.subprocess, "run", lambda argv, **k: pytest.fail("asked the system's manager outside a room's group"))
+    assert scope.stop(4242) == "failed"

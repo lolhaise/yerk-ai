@@ -605,6 +605,16 @@ def cmd_location(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_stop(a: argparse.Namespace) -> int:
+    """A room's shell on what an earlier start of its room left running (scope.stop): each process named gets the signal only where it is
+    in the caller's own group. One line each, state first; 1 when any was not stopped."""
+    from . import scope, words
+    done = [scope.stop(pid, "KILL" if a.kill else "TERM") for pid in a.pid]
+    for pid, how in zip(a.pid, done):
+        print(f"{words.DONE if how == 'sent' else words.NOT_DONE} " + words.STOP_SAID[how].format(pid=pid))
+    return int(any(how != "sent" for how in done))
+
+
 def cmd_doctor(a: argparse.Namespace) -> int:
     """The daily check and the crash repair (doctor.py): a line per finding, one green line when all is well; --dry-run
     changes nothing; --scrub swaps the value on each line the check names (a saved login's password too), each file
@@ -1359,6 +1369,10 @@ def parser() -> argparse.ArgumentParser:
     said = ("the daily check (the private folder's layout, rooms.toml keys, memory classes, tokens, the index, hooks, disk growth, "
             "the rule files' shape) and the crash repair of NUL lines, each file backed up first; once a day it also fetches "
             "the Claude docs from the web ([docs] fetch = false in yerkd.toml turns that off)")
+    sp = sub.add_parser("stop", help="in a room's shell: end a process an earlier start of this room left running, which the shell's own "
+                        "kill no longer reaches; only one in the room's own group gets the signal")
+    sp.add_argument("pid", type=int, nargs="+", help="the process's number")
+    sp.add_argument("--kill", action="store_true", help="KILL in place of TERM")
     dc = sub.add_parser("doctor", help=said, description=said)
     dc.add_argument("--dry-run", action="store_true", help="say what would be mended or scrubbed, change nothing")
     dc.add_argument("--scrub", action="store_true", help="only the scrub: each secret-shaped line's value, and each saved login's "
@@ -1451,7 +1465,7 @@ def main(argv: list[str] | None = None) -> int:
                 "recall-bench": cmd_recall_bench, "due": cmd_due, "cards": cmd_cards, "bench": cmd_bench, "eval": cmd_eval, "abilities": cmd_abilities, "explain": cmd_explain, "config": cmd_config,
                 "add": cmd_add, "remove": cmd_add, "setup": cmd_setup,
                 "deploy": cmd_deploy, "replay": cmd_replay, "rehearse": cmd_rehearse, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
-                "doctor": cmd_doctor,
+                "doctor": cmd_doctor, "stop": cmd_stop,
                 "docs": cmd_docs, "changelog": cmd_changelog, "sites": cmd_sites,
                 "curate": cmd_curate, "needs": cmd_needs, "calls": cmd_calls, "texting": cmd_texting}[a.cmd](a))
 
