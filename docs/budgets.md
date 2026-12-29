@@ -1861,7 +1861,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, timers-stay-2026-12-29: a column the ledger misses is looked for again and added in one write transaction, the migrations' own, and an open told that a new ledger is locked as another switches it to its log asks again: ledger.py 15. 64,546.
 
-- `lines = 64546`
+2026-12-29, timers-stay-2026-12-29: a job's worker stopped before its unit started is told as stopped alone: jobs.py 2, workers.py 1. 64,549.
+
+- `lines = 64549`
 
 ## Uncapped
 

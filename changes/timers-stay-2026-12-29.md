@@ -15,3 +15,5 @@
   missing and both add it, and one of them died of it (`duplicate column name`). What is missing is looked for again and added in one write transaction. An open
   that misses nothing takes no write lock, as before. On a ledger that is new, or put back from a copy, one of two could also be told `database is locked` as both
   switched it to its write-ahead log: it asks again.
+- **A job's worker that somebody stopped before its unit had started is told as stopped, once.** Its run read `did not start`, the machine room had that line behind the
+  stopped one, and the job's room was asked to see to a job that a person had just stopped.

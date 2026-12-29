@@ -1716,6 +1716,8 @@ class Jobs:
                                        made=lambda wid: self.ledger.job_run_set(run_id, worker=wid))   # before any launch reads it
         if out.get("held"):                                      # its line read again at its own launch held it (launch_line)
             return {"ok": True, "run": run_id, "held": True}
+        if out.get("stopped"):                                   # before its unit started: its worker's end said so, and wrote the row (worker_done)
+            return {"ok": True, "run": run_id, "stopped": True}
         if not out.get("ok"):
             why = str(out.get("error", "") or out.get("line", ""))   # a people start's refusal of an add-on is a line (picked)
             await self.refusal(job, run, why)
