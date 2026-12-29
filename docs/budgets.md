@@ -1835,7 +1835,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, recall-late-2026-12-29: a setting's restart asks the whole look, and what a setting wrote that a start refuses is taken back: setup.py 10, words.py 1. 64,274.
 
-- `lines = 64274`
+2026-12-29, recall-late-2026-12-29: a restart that came to nothing is told to its rooms by the yerkd that runs on, once: daemon.py 7, setup.py 15, words.py 2. 64,298.
+
+- `lines = 64298`
 
 ## Uncapped
 

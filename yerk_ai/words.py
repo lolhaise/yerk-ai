@@ -1964,6 +1964,7 @@ SETUP_NOT_RUNNING = "no yerkd running: nothing to restart; its next start reads 
 SETUP_BY_HAND = "restart yerkd: the owner rooms have {name} {to} from their next session"
 SETUP_NO_RESTART = "{name}: nothing to restart; a key is read at its next call, a job runs as synced"
 SETUP_NOT_STARTED = "the restart did not start ({why}): restart yerkd by hand"
+SETUP_NO_WORD = "systemd gives no word on the one that waits already"      # whether its run goes on
 # a settings file that is there and does not read (setup.read), and the restart that is not begun on one yerkd would not start from
 FILE_UNREAD, FILE_SHUT = "{file} does not read at line {line}", "{file} cannot be read ({why})"
 FILE_STOPS = "{file} stops a start at line {line}"      # one that reads, and that yerkd's start refuses (setup.unfit)
@@ -1978,6 +1979,7 @@ PUT_BACK_CHANNEL = {"deleted": "its channel #{room} is deleted",
 SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back what {names} wrote, and restarted {unit} "
                   "again")
 SETUP_GAVE_UP = "waited {cap} and gave up, {why}: not restarted; the files stay as written and yerkd's next start reads them"
+SETUP_DIED = "the restart asked for here ended before it came: not restarted; the files stay as written and yerkd's next start reads them"     # its run died
 SETUP_NONE_WAITS = "nothing waits for a restart"
 SETUP_LEFT = "yerkd has started again since: what this room asked for is in, and nothing waits for a restart any more"      # setup.left
 # the `config` tool (daemon.tool_config): an owner room changes Yerk's own settings on the owner's word; no line holds an

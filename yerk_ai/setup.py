@@ -1156,7 +1156,7 @@ def keep_waits(folder: Path, d: dict[str, Any]) -> None:
 
 def told(folder: Path, changes: list[dict[str, Any]], line: str) -> None:
     """config-told.json (0600): `line` kept for each room that asked one of `changes` (the config tool's `room` on a change),
-    which yerkd says there at its next start (Yerkd.say_told) and then removes; a change of no room keeps nothing."""
+    which yerkd says there (Yerkd.say_told) at its next start, or at once where it runs on (tell_now), and then removes; a change of no room keeps nothing."""
     if asked := list(dict.fromkeys(str(c["room"]) for c in changes if c.get("room"))):
         from .jobs import locked
         with locked(folder / TOLD):                       # another process than the yerkd that says them
@@ -1178,6 +1178,14 @@ def untold(folder: Path, said: dict[str, str]) -> None:
             write_private(folder / TOLD, json.dumps(rows) + "\n")
         else:
             (folder / TOLD).unlink(missing_ok=True)
+
+
+def tell_now(folder: Path) -> None:
+    """The lines kept for rooms (told) said by the yerkd that runs on, now and once (Yerkd.say_told). One that does not answer has them for its next start."""
+    from .jobs import post_control
+    if (folder / TOLD).exists():
+        with contextlib.suppress(Exception):      # whatever came of it, a line not said is on file yet
+            post_control(folder, {"told": True}, 10)
 
 
 def begin(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -1253,10 +1261,16 @@ def restarting(private: Path, folder: Path, change: dict[str, Any], by_hand: str
     from .jobs import locked
     hold = deploy.Waits(start_files(private)[0])
     with locked(folder / WAITS):                  # its run may be at its end: once that took the record away, nothing waits
-        if (rec := waits(folder)) and deploy.Systemd(UNIT).active():
+        if (rec := waits(folder)) and (run := deploy.Systemd(UNIT)).active():
             keep_waits(folder, {**rec, "changes": [*rec["changes"], change], "last": time.time(), "asked": {**({room: time.time()} if room else {}), **(rec.get("asked") or {})}})
             comes = held(hold, folder, room)
             return f"{W.DONE} " + W.SETUP_WAITING.format(name=change["name"], to=change["op"]) + (W.SETUP_COMES.format(when=comes) if comes else "")
+        if rec and run.gone():                    # its run is no more and yerkd runs on: closed so, before this ask writes its own
+            told(folder, rec["changes"], f"{W.PLAIN} {W.SETUP_DIED}")
+            keep_waits(folder, {})
+        elif rec.get("changes"):                  # its run may go yet: a record is never written over on no word of it
+            return f"{W.NOT_DONE} " + W.SETUP_NOT_STARTED.format(why=W.SETUP_NO_WORD)
+    tell_now(folder)
     if why := unread(hold):                       # never a run cut by a setting nobody could read
         return f"{W.NOT_DONE} " + W.SETUP_NOT_STARTED.format(why=why)
     when = held(hold, folder, room, W.SETUP_WHEN[bool(room)].format(most=W.span(ASKED)))
@@ -1364,6 +1378,7 @@ def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[floa
             line = f"{W.PLAIN} " + W.SETUP_GAVE_UP.format(cap=W.span(secs), why=why.removeprefix(W.PLAIN).strip())
             told(folder, waits(folder).get("changes", []), line)
             keep_waits(folder, {})
+            tell_now(folder)                     # its next start may be days away
             say(line)
             return 1
         n, asks = len(done := (rec := waits(folder)).get("changes", [])), asked_by(rec)

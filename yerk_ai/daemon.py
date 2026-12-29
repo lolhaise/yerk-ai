@@ -279,6 +279,7 @@ class Yerkd:
         self.pastes: dict[str, tuple[tuple[str, memory.Heard | None], dict[str, tuple[str, str]]]] = {}   # room -> ((today, who it answers), its blocks)
         self.paste_lock = threading.Lock()
         self.rooms_lock = asyncio.Lock()     # rooms.toml's writers here, new_room and setup: each reads what the last one wrote
+        self.telling = asyncio.Lock()        # say_told, one at a time: this start's, and one a restart that gave up asks for (setup.tell_now)
         self.erasing: dict[str, Held] = {}   # a room `yerk room erase` holds, out of every table until it is served again (room_erase)
         # a worker's unit never sees the install's secret, any room's folder (each room's token, settings and override)
         # or the private layer's secrets/ (every provider key: money is the daemon's to spend, through its tools, their
@@ -3444,25 +3445,28 @@ class Yerkd:
         """say_told on a task of its own, a start-up step after recovery: the steps after it never wait on a restart."""
         self.later_on(self.say_told())
 
-    async def say_told(self, wait: float = 120.0, every: float = 2.0) -> None:
+    async def say_told(self, wait: float = 120.0, every: float = 2.0, stay: bool = False) -> None:
         """setup.restart's lines for a change the config tool asked (setup.told), each said in the room that asked when that room is the owner's
         at this start, else in the owner's machine room, else in the log alone, and then out of the file; until none is left there. Begun once
-        no change waits for the restart that started this yerkd, `wait` s at most."""
+        no change waits for the restart that started this yerkd, `wait` s at most. `stay`: one whose post failed is left there for the next start."""
         end = time.monotonic() + wait
         while setup.waits(self.state).get("changes") and time.monotonic() < end:
             await asyncio.sleep(every)
         machine = next((n for n, c in self.room_confs.items() if c.get("role") == "machine" and n in self.channels), "")
         home = machine if self.owner(machine) else ""          # the machine room only when it is the owner's
-        while (self.state / setup.TOLD).exists():               # read again after each: one kept there meanwhile is said too
-            t = next(iter(setup.told_lines(self.state)), {})    # {}: a file with no line in it, gone all the same
-            if t and not (to := t["room"] if t["room"] in self.channels and self.owner(t["room"]) else home):
-                log.warning("config: no room of the owner's to say it in: %s", t["line"])
-            elif t:
-                try:
-                    await self.channels[to].notify(to, t["line"])
-                except Exception:
-                    log.exception("config: not said in %s: %s", to, t["line"])
-            setup.untold(self.state, t)
+        async with self.telling:
+            while (self.state / setup.TOLD).exists():               # read again after each: one kept there meanwhile is said too
+                t = next(iter(setup.told_lines(self.state)), {})    # {}: a file with no line in it, gone all the same
+                if t and not (to := t["room"] if t["room"] in self.channels and self.owner(t["room"]) else home):
+                    log.warning("config: no room of the owner's to say it in: %s", t["line"])
+                elif t:
+                    try:
+                        await self.channels[to].notify(to, t["line"])
+                    except Exception:
+                        log.exception("config: not said in %s: %s", to, t["line"])
+                        if stay:
+                            return
+                setup.untold(self.state, t)
 
     def texting_read(self, file: Path, op: str, key: str, day: str) -> dict[str, Any]:
         """`sheet`: a person's sheet and standing release; `log`: their texts and decisions on `day` (YYYY-MM-DD, default
@@ -4974,6 +4978,9 @@ class Yerkd:
             return {"ok": bool(ids), "message_ids": ids}
         if isinstance(payload.get("erase"), dict):      # `yerk room erase ROOM --go ROOM`: the room held, then served again (room_erase)
             return await self.room_erase(*(str(payload["erase"].get(k) or "") for k in ("room", "step", "token")))
+        if "told" in payload:                           # a waiting restart that came to nothing: its rooms told now (setup.tell_now)
+            self.later_on(self.say_told(0.0, stay=True))
+            return {"ok": True}
         if "new" in payload:                            # `yerk room new ROOM`: /new's own (room_new)
             return await self.room_new(str(payload["new"]))
         if "stop" in payload:                           # `yerk room stop ROOM`: /stop's own (room_stop), from the box

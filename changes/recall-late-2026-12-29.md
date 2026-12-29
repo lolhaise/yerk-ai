@@ -13,3 +13,6 @@
   passed the look, and every room was down until somebody mended it.
 - **A setting's restart asks the same look as a deploy's**, as it is asked for and again behind its wait: whether yerkd would start on the three files, where
   it asked only whether they parse. What the setting itself wrote is taken back when that alone is why it would not.
+- **A restart that came to nothing is told to the rooms that asked for it at once.** One that gave up is said by the yerkd that runs on, once, and not again
+  at its next start; one whose run died is said before the next ask begins a run of its own. With a yerkd that does not answer, or a channel that is down, the
+  line waits for the next start, as before. Before, it always did, and that start can be days away; a dead run's rooms heard nothing at all.
