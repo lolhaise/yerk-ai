@@ -241,6 +241,12 @@ def logged(state: Path, row_id: int = 0, **cols: Any) -> list[str]:
         return [words.line(f"{words.NOT_DONE} {words.NO_ROW.format(kind=kind)}")]
 
 
+def ran_in() -> str | None:
+    """The unit this deploy itself runs in, by its control group, as its rows say it (`ran`): a need's own (Pipeline.argv), or the scope of a terminal's.
+    None where that cannot be read."""
+    return scope.group().rpartition("/")[2].removesuffix(".service") or None
+
+
 def unit_text(template: str, argv: list[str], cwd: str, env: list[str]) -> str:
     """units/yerkd.service with a unit's own command, folder and environment, every value exactly as
     systemd's bus holds it: % doubled (a specifier otherwise), \\ and " escaped inside the quotes, and $
@@ -367,6 +373,10 @@ class Systemd:
 
     def active(self) -> bool:
         return self.ctl("is-active", self.unit).stdout.strip() == "active"
+
+    def gone(self) -> bool:
+        """It does not run, by systemd's own word. No word at all is no answer: not gone, nor `active`."""
+        return self.ctl("is-active", self.unit).stdout.strip() in ("inactive", "failed", "unknown")
 
     def show(self, prop: str) -> str:
         return self.ctl("show", "-p", prop, "--value", self.unit).stdout.strip()
@@ -619,20 +629,25 @@ def transcripts(private: Path, state: Path) -> list[Path]:
     return []
 
 
+def index_seen(state: Path) -> None:
+    """The pid yerk-index is alive under now in YERK_INDEX_SEEN: a walled check's process list is its own, so the recall there would read a live index
+    as gone. Left as it was where none is alive."""
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        if scope.runs(pid := int(json.loads((state / "memory" / "index.json").read_text())["pid"])):
+            os.environ[memory.INDEX_SEEN] = str(pid)
+
+
 @contextlib.contextmanager
 def index_held(state: Path) -> Iterator[None]:
     """The live memory index open read-only out here while the checks run: behind the wall a WAL file's reader needs its -shm, which a
-    reader out here makes; with none every control would miss. A hold that fails is no hold. And the pid yerk-index is alive under in
-    YERK_INDEX_SEEN: a walled check's process list is its own, so the recall there would read a live index as gone."""
+    reader out here makes; with none every control would miss. A hold that fails is no hold. And yerk-index's pid (index_seen)."""
     from . import memindex, memory
     conn, was = None, os.environ.get(memory.INDEX_SEEN)
     with contextlib.suppress(Exception):
         if (db := memindex.live(state / "memory" / "index.sqlite")).is_file():
             conn = memindex.connect(db, readonly=True)
             conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
-    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-        if scope.runs(pid := int(json.loads((state / "memory" / "index.json").read_text())["pid"])):
-            os.environ[memory.INDEX_SEEN] = str(pid)
+    index_seen(state)
     try:
         yield
     finally:
@@ -713,6 +728,7 @@ def step(tree: Path, private: Path, state: Path, conf: dict[str, Any], go: Check
                         return "tests failed", [W.line(f"{W.PLAIN} {W.OF_ADDON.format(name=name) if name else W.TESTS_FAILED}"), *why, *off]
                     stop = W.named(f"{W.PLAIN} {said[0]}", name) if name else W.line(f"{W.PLAIN} {said[1]}")
                     return "tests failed", [stop, W.line(f"{W.PLAIN} {said[2]}"), *why, *off]
+            index_seen(state)                           # again: it may have started since the checks began
             held, rec = recalled((check or functools.partial(recall_check, go=go))(tree, private, state))   # the layer the daemon serves
         except workers.NoWall as e:
             return "no wall", [W.line(f"{W.PLAIN} {W.NO_WALL}"), W.line(f"{W.PLAIN} {W.no_paths(str(e))}")]
@@ -747,17 +763,17 @@ def check_step(private: Path, state: Path, *, sd: Systemd | None = None, wall: C
 
 def recalled(r: dict[str, Any]) -> tuple[bool, list[str]]:
     """(held, the card's lines): every control hit, how many only through the meaning half; else the ones missed and, apart from them, those no search
-    had time to answer for (`late`), which hold it too: the box was too busy to tell, so the same deploy may be asked again."""
+    answered for (`late`), which hold it too: the box was too busy to tell, or yerk-index was not running (`away`), so the same deploy may be asked again."""
     W = words
     if r.get("broke") or r.get("none"):
         return not r.get("broke"), [W.line(f"{W.PLAIN} {W.RECALL_BROKE if r.get('broke') else W.RECALL_NONE.format(why=r['none'])}")]
     said = W.RECALL.format(n=r["hit"], of=r["of"]) + (W.RECALL_BY.format(m=len(r["meaning"])) if r["meaning"] else "")
     late, held = list(r.get("late") or []), not r["missed"] and not r.get("late")
-    gone = [x for x in r["missed"] if x not in late]
+    gone, away = [x for x in r["missed"] if x not in late], [x for x in late if x in (r.get("away") or [])]
     missed = [W.named(f"{W.PLAIN} {W.MISSED}", ", ".join(gone))] if gone else []
-    if late:
-        missed += [W.named(f"{W.PLAIN} {W.LATE}", ", ".join(late)), W.line(f"{W.PLAIN} {W.LATE_WHY}")]
-        missed += [] if gone else [W.line(f"{W.PLAIN} {W.LATE_AGAIN}")]        # with one gone it would be refused again
+    for names, why in (([x for x in late if x not in away], W.LATE_WHY), (away, W.AWAY_WHY)):
+        missed += [W.named(f"{W.PLAIN} {W.LATE}", ", ".join(names)), W.line(f"{W.PLAIN} {why}")] if names else []
+    missed += [W.line(f"{W.PLAIN} {W.LATE_AGAIN}")] if late and not gone else []        # with one gone it would be refused again
     return held, [W.line(f"{W.DONE if held else W.PLAIN} {said}"), *missed]
 
 
@@ -828,7 +844,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     was = ask(state) if status.alive(state) else None
     if (example := private.resolve() == EXAMPLE_PRIVATE.resolve()) or not (sd or named or found):   # refused before anything is touched
         reason = W.line(f"{W.PLAIN} {W.NO_LAYER if example else W.NO_UNIT}")
-        ledger.deploy(kind="deploy", unit="", before=str((was or {}).get("commit") or ""), after="", outcome="refused", cut=0, note=reason)
+        ledger.deploy(kind="deploy", unit="", ran=ran_in(), before=str((was or {}).get("commit") or ""), after="", outcome="refused", cut=0, note=reason)
         return say(private, state, [W.line(f"{W.NOT_DONE} {W.NOT_DEPLOYED}"), reason], post)
     sd = sd or systemd(named or found)
     swept(state)                                        # a copy a deploy killed outright left
@@ -851,7 +867,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         """The row written, or set again once settle wrote it; a failed write is a stderr line and a card
         line, never a traceback that skips the rollback or the card."""
         try:
-            row[kind] = ledger.deploy(row.get(kind, 0), kind=kind, unit=sd.unit, **cols)
+            row[kind] = ledger.deploy(row.get(kind, 0), kind=kind, unit=sd.unit, ran=ran_in(), **cols)
             return []
         except Exception as e:
             warn(f"deploy: the {kind} row was not written: {fault(e)}")
@@ -890,7 +906,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
                     served = hold.served or served
                 opened = {str(r["message_id"]) for r in ledger.inbound_open() if r["room"] not in turns}   # not this restart's
                 if kind == "deploy":                    # no row, no restart
-                    row[kind] = ledger.deploy(kind=kind, unit=sd.unit, before=came_from, after=want, outcome="begun")
+                    row[kind] = ledger.deploy(kind=kind, unit=sd.unit, ran=ran_in(), before=came_from, after=want, outcome="begun")
                     if waited and any(d["kind"] == kind and d["id"] < row[kind] and d["outcome"] in WENT for d in ledger.deploys(since_then)):
                         return False, [W.line(f"{W.PLAIN} {W.WENT_BEFORE}")], "gave up"     # what let this one go let that one go too
                 else:                                   # a rollback runs with or without its row

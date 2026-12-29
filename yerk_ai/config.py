@@ -82,6 +82,17 @@ def set_aside(path: Path) -> bool:
     return True
 
 
+def rolled(path: Path) -> list[Path]:
+    """The parts a log at `path` was rolled to (roll), oldest first (<name>.1, .2, ...), until the nightly sweep cuts each into its day's
+    archive in that order (retention.py)."""
+    return sorted((p for p in path.parent.glob(f"{path.name}.*") if p.suffix[1:].isdigit()), key=lambda p: int(p.suffix[1:]))
+
+
+def roll(path: Path) -> None:
+    """The log at `path` made its next part, never over one. A process that has it open writes on in the part."""
+    os.replace(path, path.with_name(f"{path.name}.{int(done[-1].suffix[1:]) + 1 if (done := rolled(path)) else 1}"))
+
+
 def json_to_change(path: Path, kind: type = dict) -> Any:
     """`kept_json` for a file that is then written back: an empty one only where there is no file, since the write loses whatever a bad one held.
     One there that is not what it should be is set aside first; one that cannot be opened raises (OSError), so nothing is written over it."""

@@ -378,8 +378,8 @@ def test_no_run_sees_a_layer_wherever_the_state_folder_stands(made, sandbox, cap
 
 
 def test_a_live_database_is_read_whole_while_its_owner_writes(made, sandbox, capfdbinary):
-    """The ledger's writer never waits and its rows go on; the run reads one moment of it, and writes a copy."""
-    stop, n = threading.Event(), [0]
+    """The ledger's writer never waits and its rows go on; the run reads one moment of it, and writes a copy. It begins once the first of its rows are in."""
+    stop, wrote, n = threading.Event(), threading.Event(), [0]
     with contextlib.closing(sqlite3.connect(made.state / "ledger.sqlite", check_same_thread=False, isolation_level=None)) as db:
         def writes():
             while not stop.is_set():                        # two rows in one transaction: a copy that saw one of them is not whole
@@ -387,9 +387,11 @@ def test_a_live_database_is_read_whole_while_its_owner_writes(made, sandbox, cap
                 db.executemany("INSERT INTO turns (room) VALUES (?)", [("live",)] * 2)
                 db.execute("COMMIT")
                 n[0] += 2
+                wrote.set()
         t = threading.Thread(target=writes)
         t.start()
         try:
+            assert wrote.wait(60), "its owner wrote nothing"
             rc, out = run(made, capfdbinary, """
 import os, sqlite3
 db = sqlite3.connect(os.environ["YERK_STATE"] + "/ledger.sqlite")
@@ -488,6 +490,45 @@ print(sorted(os.listdir(state / "trash/old")), (priv / "a.txt").read_text(), (pr
 """)
     assert rc == 0 and "['c.txt', 'd.txt'] a b False" in out, out
     assert "files: 4 made, 4 gone" in out.splitlines(), out
+
+
+@pytest.fixture
+def shut(made):
+    """A folder of a room's its owner may not write in, a module cache as `go` leaves one, with a link in it to a folder as shut that is not moved, and one beside it."""
+    work = made.state / "rooms/one/work"
+    cache, beside, away = (write(p / "a.go", "package a").parent for p in (work / "shut/mod/pkg", work / "beside", made.home / "notes/shut"))
+    (cache.parent / "door").symlink_to(away)
+    closed_ = [cache, cache.parent, beside, away]
+    for d in closed_:
+        d.chmod(0o555)
+    yield work / "shut"
+    for d in closed_:
+        d.chmod(0o755)
+    for d in (work / "shut", beside, away):
+        shutil.rmtree(d)
+
+
+def test_a_folder_its_owner_may_not_write_in_is_moved_in_there_as_the_disk_under_it_moves_it(made, sandbox, capfdbinary, shut):
+    """The live sweep renames such a folder into the trash; the move by a copy ended on its delete, and `yerk rehearse REF -- yerk retention` showed half a sweep.
+    Whole now, by os.rename and by shutil.move alike, the copy with the modes it had, and nothing given to a folder that stays, beside it or at a link's end."""
+    before = made.real()
+    rc, out = run(made, capfdbinary, """
+import os, shutil, stat
+from pathlib import Path
+state, home = Path(os.environ["YERK_STATE"]), Path.home()
+def mode(p): return oct(stat.S_IMODE(os.lstat(p).st_mode))
+was = {p: mode(p) for p in (state / "rooms/one/work", state / "rooms/one", state / "rooms/one/work/beside", home / "notes/shut", home / "notes")}
+(state / "trash").mkdir()
+os.rename(state / "rooms/one/work/shut", state / "trash/shut")
+print("moved", not (state / "rooms/one/work/shut").exists(), (state / "trash/shut/mod/pkg/a.go").read_text(), mode(state / "trash/shut/mod"), mode(state / "trash/shut/mod/pkg"),
+      os.readlink(state / "trash/shut/mod/door") == str(home / "notes/shut"))
+shutil.move(state / "trash/shut", state / "again")
+print("again", not (state / "trash/shut").exists(), (state / "again/mod/pkg/a.go").read_text(), mode(state / "again/mod/pkg"))
+print("others", was == {p: mode(p) for p in was}, (home / "notes/shut/a.go").read_text())
+""")
+    assert rc == 0, out
+    assert [x for x in out.splitlines() if x.startswith(("moved", "again", "others"))] == ["moved True package a 0o555 0o555 True", "again True package a 0o555", "others True package a"], out
+    assert made.real() == before and shut.is_dir()
 
 
 def test_a_rename_between_two_real_disks_fails_in_there_too(tmp_path, monkeypatch):

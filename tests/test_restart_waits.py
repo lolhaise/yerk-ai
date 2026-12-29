@@ -1,11 +1,13 @@
 """Checks that a setting's restart (`yerk setup`, /setup, a room's own `config` restart) waits for what holds a deploy's, by the same helper
 (deploy.Waits): a run in one of [deploy] wait_rooms, `wait_most` seconds of it at most, and the end of the hours not_between names. The cases: a run
 and its end, the hours, the hours and then a run, past the cap, neither setting, one that does not read, and a deploy that restarts yerkd in the same
-moment; and in each what whoever asked is told, at once and after: a run or the hours, until when at the latest, and never whose run it is. The rooms,
-their turns, the unit and the clock are stand-ins."""
+moment; and in each what whoever asked is told, at once and after: a run or the hours, until when at the latest, and never whose run it is. And a settings
+file yerkd would not start from, broken when asked or while it waits: no restart. The rooms, their turns, the unit and the clock are stand-ins."""
 from __future__ import annotations
 
 import json
+import shutil
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -13,7 +15,9 @@ from test_config_tool import box as config_box, config  # noqa: F401  (config_bo
 from test_deploy_hold import Clock, at
 from test_setup import Quiet
 
-from yerk_ai import deploy, setup, words
+from yerk_ai import deploy, jobs, setup, words
+from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.daemon import Yerkd
 
 OWN, GUEST, OTHER = "example-room", "guest-a", "guest-b"
 DONE = f"{words.DONE} restarted yerkd-standin: yerkd answers its status"
@@ -37,6 +41,7 @@ class Install:
         self.clock = Clock(monkeypatch, at(start))
         monkeypatch.setattr(setup, "time", deploy.time)                 # one clock for both
         self.went, self.asked, self.begun, self.up, self.rebuilding, self.began = [], 0, [], True, False, self.clock.now - 3600
+        self.own = []                                                   # whose own ask each restart of yerkd was, as yerkd reads it at its stop
         monkeypatch.setattr(setup.status, "alive", lambda state: self.up)
         monkeypatch.setattr(setup.status, "ask", self.status)
         monkeypatch.setattr(deploy, "unit_of", lambda *a, **k: "yerkd-standin")
@@ -50,6 +55,7 @@ class Install:
 
     def restart(self):
         self.went.append(self.clock.now - self.clock.start)
+        self.own.append(sorted(setup.own_stop(self.state, self.began)))
         self.began, self.up = self.clock.now, True
 
     def ask(self, room="", name="c"):
@@ -195,6 +201,69 @@ def test_a_deploy_let_go_by_the_same_run_s_end_is_the_restart(install, ago, up, 
     assert (code, i.went, told) == (0, went, [{"room": OWN, "line": f"{DONE}; it waited 10 min first"}])
 
 
+def test_a_stop_is_the_asking_room_s_own_only_as_the_waiting_restart_makes_it(install):
+    """The record names the room for the whole wait. A deploy restarts yerkd ten minutes in: nobody's own. The waiting restart itself then is, until yerkd is up
+    again; a room whose change joins while it restarts keeps its place in the record, and the next stop is not its own either."""
+    i = install({OWN: False, GUEST: True}, wait_rooms=[GUEST])
+    i.ask(OWN)
+    i.clock.then = [(600.0, i.restart), (1200.0, lambda: i.turns.update({GUEST: False}))]
+    real, after = i.restart, []
+
+    def joined():
+        real()
+        i.clock.now += 1                                                # as long as its start takes
+        if len(i.went) == 2:
+            i.ask(OTHER)
+            after.append(setup.own_stop(i.state, i.began))
+    i.restart = joined
+    assert i.run()[0] == 0 and i.went == [600.0, 1200.0, 1201.0] and i.own == [[], [OWN], [OTHER]] and after == [{}]
+    assert setup.waits(i.state) == {} and setup.own_stop(i.state, 0.0) == {}
+
+
+def test_a_restart_systemd_would_not_do_leaves_no_word_that_the_next_stop_is_its_own(install):
+    """yerkd ran on through it, and another room's change waits on, now for a run that began: a deploy's stop a minute later is nobody's own."""
+    i, stops, real = install({OWN: False, GUEST: True}, wait_rooms=[GUEST]), [], None
+    i.ask(OWN)
+
+    def refused():
+        i.went.append(i.clock.now - i.clock.start)
+        i.ask(OTHER)
+        i.turns[GUEST], i.restart = True, real
+    real, i.restart = i.restart, refused
+    i.clock.then = [(600.0, lambda: i.turns.update({GUEST: False})), (660.0, lambda: stops.append(setup.own_stop(i.state, i.began))),
+                    (1200.0, lambda: i.turns.update({GUEST: False}))]
+    assert i.run()[0] == 0 and i.went == [600.0, 1200.0] and stops == [{}] and i.own == [[OTHER]]
+
+
+def test_a_change_asked_for_as_the_waiting_run_ends_begins_a_run_of_its_own(install):
+    """The run took its record away and its unit is not gone yet: a change that joined it then was waited for by nobody, its record left for good."""
+    i = install({OWN: False})
+    i.ask(OWN)
+    setup.keep_waits(i.state, {})                                       # its last act; `active` says yes still
+    assert "yerkd restarts once this room's reply has ended" in i.ask(OWN) and len(i.begun) == 2 and len(setup.waits(i.state)["changes"]) == 1
+
+
+def test_a_change_that_joins_as_the_waiting_run_takes_its_own_changes_out_is_waited_for(install, monkeypatch):
+    """The run's last act and a new ask at one moment: the ask read the record, the run took it away, and the ask wrote it back whole, for a run that was over.
+    One of the two waits for the other now, so the change that joined is what is left in the record, and the run goes on for it."""
+    i, ends = install({OWN: False}), []
+    i.ask(OWN)
+
+    def run_ends():
+        with jobs.locked(i.state / setup.WAITS):
+            setup.keep_waits(i.state, {**(rec := setup.waits(i.state)), "changes": rec["changes"][1:]})
+
+    def active():
+        ends.append(threading.Thread(target=run_ends))
+        ends[-1].start()
+        ends[-1].join(0.5)                                              # done by then, where nothing keeps it out
+        return True
+    monkeypatch.setattr(deploy, "Systemd", lambda unit: SimpleNamespace(unit=unit, active=active))
+    assert i.ask(name="d").startswith(f"{words.DONE} a restart already waits")
+    ends[0].join(20)
+    assert [c["name"] for c in setup.waits(i.state)["changes"]] == ["d"] and len(i.begun) == 1
+
+
 @pytest.mark.parametrize("start, conf", [
     ("08:10", {"wait_rooms": [GUEST]}), ("08:10", {"wait_rooms": [GUEST], "wait_most": 90}), ("08:10", {"not_between": ["08:00-10:00"]}),
     ("06:30", {"wait_rooms": [GUEST], "not_between": ["08:00-10:00"]}), ("09:59", {"wait_rooms": [GUEST], "not_between": ["08:00-10:00", "10:30-11:15"]}),
@@ -221,3 +290,97 @@ def test_the_latest_moment_is_a_day_and_an_hour_when_it_is_not_today_and_any_cou
         while left > 0 or w.span(t):
             t, left = t + 60, left - 60 * (not w.span(t))
         assert w.latest(at("07:10")) == t
+
+
+# a settings file that is there and does not read: each way one breaks, the line it breaks at, and a word in it that nobody is ever told
+WORD = "marmalade"
+BROKEN = {"not-toml": (f'[deploy]\nwait_rooms = ["{GUEST}"]\n{WORD} is here\n', 3), "cut-off": (f'[deploy]\nwait_rooms = ["{GUEST}",\n"{WORD}"\n', 3),
+          "twice": (f'[{WORD}]\na = 1\n\n[{WORD}]\n', 4), "no-text": (f"# {WORD}\n\na = 'ab\udcff'\n", 3)}
+FILES = ("yerkd.toml", "rooms.toml", "accounts.toml")
+
+
+def breaks(i, file, how="not-toml"):
+    (i.priv / file).write_bytes(BROKEN[how][0].encode("utf-8", "surrogateescape"))
+
+
+def unread(file, how="not-toml"):
+    return f"{file} does not read at line {BROKEN[how][1]}"
+
+
+@pytest.mark.parametrize("file, how", [(f, "not-toml") for f in FILES] + [("yerkd.toml", h) for h in ("cut-off", "twice", "no-text")])
+def test_no_restart_is_begun_on_a_file_yerkd_would_not_start_from_and_whoever_asked_is_told_which_line(install, file, how):
+    """A restart came on a broken rooms.toml or accounts.toml all the same, and yerkd did not start on it; a broken yerkd.toml was read as none, with no room
+    to wait for. The line names the file and the line of it, and never a word it holds; the same whoever asks, and with a restart that waits already."""
+    i = install({OWN: True, GUEST: True}, wait_rooms=[GUEST])
+    whole = (i.priv / file).read_text() if (i.priv / file).is_file() else None
+    breaks(i, file, how)
+    line = f"{words.NOT_DONE} no restart: {unread(file, how)}, and yerkd would not start on it; mend the file, then restart yerkd"
+    assert i.ask(OWN) == i.ask() == line and WORD not in line
+    assert i.begun == [] and setup.waits(i.state) == {} and i.went == []
+    (i.priv / file).unlink() if whole is None else (i.priv / file).write_text(whole)
+    assert "yerkd restarts once a run it waits for has ended" in i.ask(OWN)                  # mended: as ever
+    breaks(i, file, how)
+    assert i.ask(name="d") == line and [c["name"] for c in setup.waits(i.state)["changes"]] == ["c"]          # nor told that one already on its way brings it
+    i.up = False
+    assert i.ask() == line                                                                    # and no word that the next start of a yerkd that is down reads it
+
+
+def test_the_config_tool_begins_no_restart_on_a_broken_file_and_its_answer_is_no(config_box, monkeypatch):  # noqa: F811
+    quiet = Quiet(monkeypatch)
+    (config_box.priv / "accounts.toml").write_text(BROKEN["not-toml"][0])
+    assert config(config_box, "restart") == {"ok": False, "line": f"{words.NOT_DONE} no restart: {unread('accounts.toml')}, and yerkd would not start on it; "
+                                                                  "mend the file, then restart yerkd"}
+    assert quiet.started == [] and setup.waits(config_box.state) == {}
+
+
+@pytest.mark.parametrize("file", FILES)
+@pytest.mark.parametrize("start, took", [("08:10", "1 h 50 min"), ("07:50", "0 s")], ids=["in-the-hours", "at-once"])
+def test_a_restart_that_waits_and_meets_a_broken_file_at_its_end_gives_up_and_yerkd_runs_on(install, file, start, took):
+    """The file breaks while the restart waits out the hours, or as its run begins: nothing is restarted, over no run, and the room that asked is told why,
+    by the road of a [deploy] setting that does not read."""
+    i = install({OWN: False, GUEST: True}, start=start, not_between=["08:00-10:00"])
+    i.ask(OWN)
+    if start == "07:50":
+        breaks(i, file)
+    i.clock.then = [(600.0, lambda: breaks(i, file))]
+    line = f"{words.PLAIN} waited {took} and gave up, {unread(file)}: not restarted; the files stay as written and yerkd's next start reads them"
+    code, said, told = i.run()
+    assert (code, i.went, said[-1], told) == (1, [], line, [{"room": OWN, "line": line}]) and setup.waits(i.state) == {} and WORD not in str(said)
+    assert (i.priv / file).read_bytes() == BROKEN["not-toml"][0].encode()                    # and nothing was put back
+
+
+def test_a_file_mended_before_the_wait_is_over_holds_no_restart(install):
+    i = install({OWN: False}, not_between=["08:00-10:00"])
+    i.ask(OWN)
+    i.clock.then = [(600.0, lambda: breaks(i, "rooms.toml")), (1200.0, lambda: (i.priv / "rooms.toml").unlink())]
+    assert i.run()[0] == 0 and i.went == [6600.0]
+
+
+def test_a_settings_file_that_is_not_there_and_a_jobs_file_that_does_not_read_hold_nothing(install):
+    """None of the three files is there: as ever, with nothing to wait for. yerkd starts with a jobs.toml it cannot read, and says so itself."""
+    i = install({OWN: False, GUEST: True}, wait_rooms=[GUEST])
+    (i.priv / "yerkd.toml").unlink()
+    breaks(i, "jobs.toml")
+    assert not [f for f in FILES if (i.priv / f).exists()] and i.ask(OWN) == comes("once this room's reply has ended, 1 min at most")
+    assert i.run() == (0, [DONE], [{"room": OWN, "line": DONE}]) and i.went == [0.0]
+
+
+@pytest.mark.parametrize("file", [*FILES, "jobs.toml"])
+def test_the_files_that_hold_a_restart_are_those_yerkd_does_not_start_on(tmp_path, file):
+    """The list held to a start itself: a yerkd made on a private folder with one file broken, where it stops and where it does not."""
+    shutil.copytree(EXAMPLE_PRIVATE, priv := tmp_path / "private")
+    (tmp_path / "state").mkdir()
+    (priv / file).write_text(BROKEN["not-toml"][0])
+    try:
+        Yerkd(priv, tmp_path / "state")
+        starts = True
+    except ValueError:
+        starts = False
+    assert starts == (file not in setup.MUST) == (setup.start_files(priv)[1] == "")
+
+
+def test_a_menu_entry_whose_jobs_file_does_not_read_is_shown_as_before(tmp_path):
+    (tmp_path / "jobs.toml").write_text(BROKEN["not-toml"][0])
+    assert setup.job_there(tmp_path, {"job": {"command": "yerk morning"}}) is False
+    with pytest.raises(setup.Unread, match="^jobs.toml does not read at line 3$"):
+        setup.read(tmp_path / "jobs.toml")

@@ -22,7 +22,7 @@ from .ledger import Ledger
 DAY = 86400.0
 WHAT = {"first": "first line, s", "wait": "queue wait, s", "turn": "turn, s", "hook": "prompt hook, ms",
         "recall": "recall in it, ms", "daemon": "hooks per turn, ms", "tools": "yerk tools, ms", "cache": "cache hit, %"}
-LOG = re.compile(r"^(?P<name>.+?)(\.(?P<day>\d{4}-\d{2}-\d{2}))?\.jsonl(\.1)?(\.gz)?$")   # a log, live or rolled by retention
+LOG = re.compile(r"^(?P<name>.+?)(\.(?P<day>\d{4}-\d{2}-\d{2}))?\.jsonl(\.\d+)?(\.gz)?$")   # a log, live, a part of it (config.roll) or packed by retention
 UNMEASURED = (
     "the prompt hook as Claude Code waits for it (the curl process and the round trip): hook_calls holds the daemon's own "
     "handling only and the stream logs carry no hook event; the record: the hook command's start time, sent as a header",

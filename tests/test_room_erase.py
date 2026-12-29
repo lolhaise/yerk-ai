@@ -35,7 +35,7 @@ from test_served_now import CHANNEL, HERS, HOME, PERSON, PLAIN, WALLED, Process,
 
 from yerk_ai import cli, deploy, doctor, erase, jobs, logins, memindex, memory, move, needs, pipeline, retention, status, words
 from yerk_ai.channels.page import said_file
-from yerk_ai.config import read_secret, write_private
+from yerk_ai.config import read_secret, roll, write_private
 from yerk_ai.engine import SessionTable, project_dir
 from yerk_ai.ledger import Ledger
 
@@ -214,6 +214,32 @@ def lines_of(home, room=None):
     """The day logs' lines, all of them or one room's."""
     return [ln for f in sorted(home.m.daily.glob("*.md")) for ln in f.read_text().splitlines()
             if room is None or f" {room}#discord:{CH[room]} " in ln]
+
+
+@pytest.mark.parametrize("swept", [False, True], ids=["as-they-stand", "after-a-night"])
+def test_an_erase_takes_a_room_s_log_every_part_of_it_and_every_archive_wherever_the_sweep_left_them(home, swept):
+    """The parts a room's process starts roll its stream log to, by the code that makes them (config.roll): eleven, so a number of two digits too, in the logs'
+    folder and, after a night's sweep, in the trash with their archive in that folder; and where a second of one name got a longer one in the trash. None of them
+    is left, and none of the other room's is touched."""
+    logs, bins = home.state / "logs", home.state / "trash"
+    for room in (ROOM, OTHER):
+        for n in range(2, 12):
+            (logs / f"{room}.jsonl").write_text(f"marmalade {n}\n")
+            roll(logs / f"{room}.jsonl")
+        (logs / f"{room}.jsonl").write_text("marmalade today\n")
+        for twin in (f"{room}.jsonl.2", f"{room}.jsonl"):                    # as retention.move names one whose name is taken there
+            (bins / "2026-01-08" / "logs" / f"{twin}.{time.time_ns()}").write_text("marmalade\n")
+    if swept:
+        (proc := home.tmp / "proc" / "self" / "fd").mkdir(parents=True)          # no process holds a file open
+        r = retention.run(home.priv, home.state, now=time.time(), proc=proc.parents[1])
+        assert not r.get("error") and {p.suffix for p in logs.iterdir()} == {".gz"}
+
+    def its(room):
+        return sorted(str(p.relative_to(home.state)) for top in (logs, bins) for p in top.rglob(f"{room}.*") if p.is_file())
+    theirs = its(OTHER)
+    parts = [x.rpartition("/")[2].partition(".jsonl")[2] for x in theirs if x.startswith("trash/" if swept else "logs/")]
+    assert {"", *(f".{n}" for n in range(1, 12))} <= set(parts) and len(its(ROOM)) == len(theirs)
+    assert run(home, ROOM, ROOM)[0] == 0 and its(ROOM) == [] and its(OTHER) == theirs
 
 
 @pytest.mark.parametrize("room, why", [(GUEST, words.ERASE_NOT_LISTED), ("oak-rooms", words.ERASE_NOT_LISTED), ("OAK-ROOM", words.ERASE_NOT_LISTED),

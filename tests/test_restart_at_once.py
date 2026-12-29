@@ -314,16 +314,15 @@ class Box:
         return m
 
 
-def waiting(state, *rooms):
-    """setup's waiting record, as the config tool's restart leaves it for the rooms that asked."""
-    setup.keep_waits(state, {"unit": "yerkd-standin", "changes": [{"name": "config restart", "op": "restart", "room": r} for r in rooms]})
+def waiting(state, *rooms, **more):
+    """setup's waiting record, as the config tool's restart leaves it for the rooms that asked; `goes`, as its run writes it right before it restarts yerkd."""
+    setup.keep_waits(state, {"unit": "yerkd-standin", "changes": [{"name": "config restart", "op": "restart", "room": r} for r in rooms], **more})
 
 
 def test_only_a_restart_the_room_itself_asked_for_is_counted_and_the_fourth_ends_the_message(tmp_path, monkeypatch):
     """T3: two rooms mid-turn, four restarts asked by the first one (the waiting record names it): its message is taken up again
     after the third and ended after the fourth, said in its room; the other room's, cut by the same four, is taken up every time."""
     box = Box(tmp_path, monkeypatch, ((ROOM, ROOM_CH), (OTHER, OTHER_CH)))
-    waiting(box.state, ROOM)
 
     async def go():
         for n in range(1, 5):
@@ -332,6 +331,7 @@ def test_only_a_restart_the_room_itself_asked_for_is_counted_and_the_fourth_ends
                     await box.hear(dc, ROOM_CH, 101, "HANG restart yourself")
                     await box.hear(dc, OTHER_CH, 201, "HANG the plan")
                 await seen(lambda: all(r.reading and len(r.inflight) == 1 for r in y.rooms.values()))
+                waiting(box.state, ROOM, goes=time.time())
                 await box.stop(y)
                 assert state_of(y.ledger, "101", "201") == [("running", 0, y.rooms[ROOM].turn_key, n), ("running", 0, y.rooms[OTHER].turn_key, 0)]
             posted = [m.content for m in box.chans[ROOM_CH].sent]
@@ -343,6 +343,46 @@ def test_only_a_restart_the_room_itself_asked_for_is_counted_and_the_fourth_ends
     asyncio.run(go())
     assert CUT_MOST == 3 and [m.content for m in box.chans[ROOM_CH].sent][-1] == f"{words.NOT_DONE} {words.NOT_RUN_AGAIN}"
     assert not any(words.NOT_RUN_AGAIN in m.content for m in box.chans[OTHER_CH].sent)
+
+
+def test_a_deploy_s_stop_in_the_wait_is_no_room_s_own_and_the_waiting_restart_s_is_the_asking_room_s(tmp_path, monkeypatch):
+    """A room's restart waits for hours, and its record names the room all that time: whatever stopped yerkd meanwhile was one of the four stops of the room's
+    own after which its message is ended. Two stops in the wait, a deploy's, count for nobody; then the waiting run itself, as it runs, restarts yerkd."""
+    box = Box(tmp_path, monkeypatch, ((ROOM, ROOM_CH), (OTHER, OTHER_CH)))
+    waiting(box.state, ROOM, asked={ROOM: time.time() - 3600})
+    monkeypatch.setattr(setup.status, "alive", lambda state: True)
+    monkeypatch.setattr(setup.status, "ask", lambda state: {"rooms": []})
+
+    def cuts(y):
+        return [y.ledger.inbound_get(i)["cuts"] for i in ("101", "201")]
+
+    async def go():
+        for n in range(3):
+            async with box.up() as (y, dc):
+                if not n:
+                    await box.hear(dc, ROOM_CH, 101, "HANG restart yourself")
+                    await box.hear(dc, OTHER_CH, 201, "HANG the plan")
+                await seen(lambda: all(r.reading and len(r.inflight) == 1 for r in y.rooms.values()))
+                if n < 2:
+                    await box.stop(y)
+                    assert cuts(y) == [0, 0] and setup.asked_by(setup.waits(box.state)).keys() == {ROOM}
+                    continue
+                loop, said = asyncio.get_running_loop(), []
+                monkeypatch.setattr(setup.deploy, "Systemd", lambda unit: SimpleNamespace(
+                    unit=unit, restart=lambda: asyncio.run_coroutine_threadsafe(box.stop(y), loop).result(30)))
+                assert await asyncio.to_thread(setup.restart, EXAMPLE_PRIVATE, box.state, say=said.append) == 0, said
+                assert cuts(y) == [1, 0] and setup.waits(box.state) == {}
+    asyncio.run(go())
+
+
+def test_the_waiting_run_s_word_that_it_restarts_yerkd_is_good_for_that_stop_alone(tmp_path):
+    """`goes` in the record: of no use to a yerkd that began after it (the very start it led to), nor once its call can no longer be the one that stops yerkd (its
+    run ended between the two), nor when it is no time at all."""
+    now = time.time()
+    for goes, began, own in ((now, now - 5, {ROOM}), (now - 100, now - 200, {ROOM}), (now - 5, now - 1, set()), (now - 1000, now - 2000, set()),
+                             (None, now - 5, set()), ("soon", now - 5, set())):
+        waiting(tmp_path, ROOM, **({} if goes is None else {"goes": goes}))
+        assert setup.own_stop(tmp_path, began).keys() == own, (goes, began)
 
 
 def hooked(y, event, use, tool="Bash", ti=None, sid="sid-g", **more):
@@ -879,6 +919,7 @@ def test_the_waiting_record_keeps_when_each_room_first_asked_and_drops_it_with_t
     def restart():                                                     # a third room's ask joins while the unit restarts
         rec = setup.waits(r.state)
         counted.append(sorted(setup.asked_by(rec)))
+        assert setup.own_stop(r.state, r.clock.now - 60).keys() == set(counted[-1])
         if len(counted) == 1:
             setup.keep_waits(r.state, {**rec, "changes": [*rec["changes"], {"name": "d", "op": "on", "room": "third-room"}],
                                        "asked": {**rec["asked"], "third-room": r.clock.now}})

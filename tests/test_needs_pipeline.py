@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -590,10 +591,131 @@ def test_a_deploy_that_gave_up_waiting_for_quiet_is_merged_again_and_the_next_ti
     assert row(y, day)["state"] == "deploying" and len(units.argv) == 1 and rec.lines[-1] == words.NEED_DEPLOYING.format(n=1, pr=7)
 
 
-def test_a_need_whose_deploy_waited_for_a_room_and_then_past_the_cap_for_a_rebuild_deploys_again_as_today(pipe, tmp_path):
+HAND, OWN_UNIT = "session-4.scope", "yerk-deploy-0b0b0b"
+
+
+def shipping(y, sha: str, ago: float = 90.0) -> str:
+    """Need 1, merged as `sha`, its own deploy's unit started `ago` seconds since."""
+    day = need(y, "example-room", *ASK)["day"]
+    asyncio.run(y.pipeline.set(row(y, day), {"state": "deploying", "pr": 7, "merged_at": time.time() - 100, "merge": sha, "deploy_at": time.time() - ago, "unit": OWN_UNIT}))
+    return day
+
+
+def deployed(y, ran: str | None, outcome: str, note: str = "", after: str = "") -> int:
+    return y.ledger.deploy(kind="deploy", unit="yerkd", ran=ran, before="0" * 7, after=after, outcome=outcome, note=note)
+
+
+@pytest.mark.parametrize("outcome", ["refused", "tests failed", "proof failed", "gave up"])
+def test_a_deploy_by_hand_that_fails_while_a_need_s_own_unit_waits_for_its_hour_holds_nothing(pipe, outcome):
+    """A need's deploy can wait hours for a customer's run. Every row since it began was taken for its own, so a deploy somebody ran by hand meanwhile, and that
+    failed, held the need and paused the line, with the need's unit still on its way to live."""
+    y, rec, hub, units, rooms = pipe
+    y.conf["needs"]["at_once"] = 2                       # above 1 a failed deploy pauses the land line too
+    sha = head(REPO)
+    day, units.busy = shipping(y, sha), {OWN_UNIT}
+    lines = len(rec.lines)
+    deployed(y, HAND, outcome, "somebody's own mistake", after=sha)
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "deploying" and rec.lines[lines:] == [] and not y.pipeline.paused()
+    deployed(y, OWN_UNIT, "proven", after=sha)           # its hour came
+    units.busy = set()
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "live" and rec.lines[lines:] == [words.NEED_LIVE.format(n=1, ability=ASK[2])] and not y.pipeline.paused()
+
+
+def test_a_need_s_own_failed_deploy_holds_it_once_its_unit_is_over_and_never_for_a_row_that_is_not_its_own(pipe):
+    """Its own row, whoever else's came after it: held with its own why."""
+    y, rec, hub, units, rooms = pipe
+    day, units.busy = shipping(y, "e" * 40), {OWN_UNIT}
+    deployed(y, OWN_UNIT, "tests failed", "the fast tests failed")
+    deployed(y, HAND, "refused", "somebody's own mistake")
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "deploying"           # its unit posts its card yet: at the next tick it is over
+    units.busy = set()
+    asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], row(y, day)["why"]) == ("held", "deploy failed: the fast tests failed")
+
+
+def test_a_need_s_own_deploy_that_gave_up_goes_again_whatever_one_by_hand_came_to(pipe):
+    y, rec, hub, units, rooms = pipe
+    day = shipping(y, "e" * 40)
+    deployed(y, OWN_UNIT, "gave up", "the memory index is rebuilding")
+    deployed(y, HAND, "tests failed", "somebody's own mistake")
+    asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], row(y, day)["unit"]) == ("merged", "")
+    assert rec.lines[-1] == words.NEED_DEPLOY_AGAIN.format(n=1, pr=7, why="the memory index is rebuilding")
+
+
+@pytest.mark.parametrize(("ago", "state"), [(90.0, "held"), (30.0, "deploying")], ids=["past-a-minute", "in-its-first-minute"])
+def test_a_need_s_unit_that_ended_with_no_row_is_held_as_that_with_a_row_by_hand_beside_it(pipe, ago, state):
+    y, rec, hub, units, rooms = pipe
+    day = shipping(y, "e" * 40, ago)
+    deployed(y, HAND, "tests failed", "somebody's own mistake")
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == state
+    assert row(y, day).get("why", "") == ("deploy failed: its unit ended with no deploy row (the fetch, or the unit itself)" if state == "held" else "")
+
+
+def test_a_deploy_by_hand_that_holds_the_need_s_merge_makes_it_live_while_its_own_unit_waits(pipe):
+    y, rec, hub, units, rooms = pipe
+    sha = head(REPO)
+    day, units.busy = shipping(y, sha), {OWN_UNIT}
+    deployed(y, HAND, "proven", after=sha)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "live"
+
+
+def test_no_failed_row_is_read_while_nobody_can_say_whether_the_need_s_unit_runs(pipe):
+    y, rec, hub, units, rooms = pipe
+    day, units.running = shipping(y, "e" * 40), lambda *a: None
+    deployed(y, OWN_UNIT, "tests failed", "the fast tests failed")
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "deploying"
+
+
+def test_a_unit_that_writes_its_last_row_and_ends_as_the_tick_looks_is_read_whole(pipe):
+    """The units are asked first and the rows read after: the other way round a unit that ended between the two had written no row."""
+    y, rec, hub, units, rooms = pipe
+    day = shipping(y, "e" * 40)
+
+    def running(*a):
+        if not units.busy:
+            units.busy.add("written")
+            deployed(y, OWN_UNIT, "gave up", "the memory index is rebuilding")
+        return set()
+    units.running = running
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "merged" and rec.lines[-1] == words.NEED_DEPLOY_AGAIN.format(n=1, pr=7, why="the memory index is rebuilding")
+
+
+@pytest.mark.parametrize("ran", [OWN_UNIT, HAND])
+def test_a_deploy_says_in_every_row_the_unit_it_ran_in_and_the_need_knows_its_own_by_it(pipe, tmp_path, monkeypatch, ran):
+    """The deploy itself, on a scratch tree with a stand-in unit, once in the need's own unit and once in a terminal: refused before anything is looked at, and
+    once its restart failed the proof and was rolled back."""
+    y, rec, hub, units, rooms = pipe
+    monkeypatch.setattr(deploy.scope, "group", lambda pid="self": f"/user.slice/app.slice/{ran}" + ".service" * (ran == OWN_UNIT))
+    (y.state / "yerkd.json").write_text(json.dumps({"pid": os.getpid(), "port": 1}))
+    (sub := tmp_path / "deploys").mkdir()
+    tree, ids = repo(sub)
+    priv, _ = layer(sub, tree, wait_rooms="no-list", proof_seconds=0)
+    day, f = shipping(y, "e" * 40), Fake(tree, connected=lambda commit: commit != ids[1])
+
+    def deploys():
+        return deploy.run(priv, y.state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=lambda s: None)
+    assert deploys() == 1 and [(d["outcome"], d["ran"]) for d in y.ledger.deploys(0)] == [("refused", ran)]
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "held" and ("no deploy row" in row(y, day)["why"]) == (ran == HAND)
+    (priv / "yerkd.toml").write_text((priv / "yerkd.toml").read_text().replace('"no-list"', "[]"))
+    assert deploys() == 1
+    assert [(d["kind"], d["outcome"], d["ran"]) for d in y.ledger.deploys(0)][1:] == [("deploy", "proof failed", ran), ("rollback", "proven", ran)]
+
+
+def test_a_need_whose_deploy_waited_for_a_room_and_then_past_the_cap_for_a_rebuild_deploys_again_as_today(pipe, tmp_path, monkeypatch):
     """The deploy itself, on a scratch tree with a stand-in unit, writes the row the pipeline reads: with [deploy] wait_rooms set, a turn
     waited out and then a rebuild past cap_minutes, it is the row a rebuild alone leaves, to the letter, so the need is merged again."""
     y, rec, hub, units, rooms = pipe
+    monkeypatch.setattr(deploy.scope, "group", lambda pid="self": f"/app.slice/{OWN_UNIT}.service")      # run in the need's own unit
     day, left = need(y, "example-room", *ASK)["day"], []
     (y.state / "yerkd.json").write_text(json.dumps({"pid": os.getpid(), "port": 1}))
     for names in ({}, {"wait_rooms": ["example-*"]}):
@@ -846,6 +968,56 @@ def test_live_drops_the_needs_branch_here_then_on_github_and_frees_the_worktrees
         assert git(w, "rev-parse", "HEAD") == sha and (w / "server.mjs").read_text() == "the need\n"
         assert subprocess.run(["git", "-C", str(w), "symbolic-ref", "-q", "HEAD"]).returncode == 1
     assert git(tmp_path / "next-wt", "symbolic-ref", "--short", "HEAD") == f"{branch}0"
+
+
+def linked(tree) -> dict[str, list[str]]:
+    """git's records of the linked worktrees, each folder's lines after its first."""
+    return {(x := b.splitlines())[0].removeprefix("worktree "): x[1:] for b in git(tree, "worktree", "list", "--porcelain").split("\n\n")[1:]}
+
+
+def test_a_live_need_s_branch_goes_when_the_folder_of_its_worktree_is_gone_and_no_other_record_with_it(pipe, tmp_path):
+    """The sweep takes a finished worker's folder, and git keeps the worktree on record: the detach there failed, and the branch stayed for good. Its record goes,
+    of a builder's and a fixer's both; one of another branch whose folder is not there now (its disk not mounted) stays, and so does one that stands."""
+    y, rec, hub, units, rooms = pipe
+    branch, gone, fixer, away = "need-2026-01-02-1", tmp_path / "worker-wt", tmp_path / "ground" / "wt", tmp_path / "disk" / "wt"
+    tree = shipped(y, tmp_path, branch)
+    git(tree, "worktree", "add", "-q", "--force", str(fixer), branch)
+    git(tree, "worktree", "add", "-q", str(away), "-b", "another", "main")
+    git(tree, "worktree", "add", "-q", str(tmp_path / "next-wt"), "-b", f"{branch}0", "main")
+    for d in (gone, fixer.parent, away.parent):
+        shutil.move(d, tmp_path / f"was-{d.name}")
+    assert pipeline.drop_local(tree, branch) == "" and git(tree, "branch", "--list", branch) == ""
+    assert set(linked(tree)) == {str(away), str(tmp_path / "next-wt")} and git(tree, "branch", "--list", "another")
+    shutil.move(tmp_path / "was-disk", away.parent)
+    assert git(away, "symbolic-ref", "--short", "HEAD") == "another"      # its disk is there again: a worktree as it was
+
+
+def test_a_worktree_that_stands_is_detached_with_its_changed_file_beside_one_that_is_gone(pipe, tmp_path):
+    y, rec, hub, units, rooms = pipe
+    branch, stands, gone = "need-2026-01-02-1", tmp_path / "worker-wt", tmp_path / "fixer-wt"
+    tree = shipped(y, tmp_path, branch)
+    git(tree, "worktree", "add", "-q", "--force", str(gone), branch)
+    shutil.move(gone, tmp_path / "was")
+    (stands / "server.mjs").write_text("changed, in no commit\n")
+    (stands / "new.txt").write_text("nor is this\n")
+    assert pipeline.drop_local(tree, branch) == "" and git(tree, "branch", "--list", branch) == ""
+    assert (stands / "server.mjs").read_text() == "changed, in no commit\n" and (stands / "new.txt").read_text() == "nor is this\n"
+    assert set(linked(tree)) == {str(stands)} and "detached" in linked(tree)[str(stands)]
+
+
+@pytest.mark.parametrize("there", [True, False], ids=["its-folder-there", "its-folder-gone"])
+def test_a_locked_worktree_s_record_is_never_taken_out(pipe, tmp_path, there):
+    """A lock says that a folder which is not there comes back, a disk that is only away: the branch then stays, and why is said. With the folder there, it is
+    detached as any other and its lock stands."""
+    y, rec, hub, units, rooms = pipe
+    branch, wt = "need-2026-01-02-1", tmp_path / "worker-wt"
+    tree = shipped(y, tmp_path, branch)
+    git(tree, "worktree", "lock", "--reason", "on a disk that comes and goes", str(wt))
+    if not there:
+        shutil.move(wt, tmp_path / "was")
+    why = pipeline.drop_local(tree, branch)
+    assert "locked on a disk that comes and goes" in linked(tree)[str(wt)] and bool(git(tree, "branch", "--list", branch)) != there
+    assert why == "" if there else str(wt) in why
 
 
 SETUP = "add `mcp__SERVER__example_tool` to the allow of each room that is to use it; the room's next process start lists the tool."

@@ -13,6 +13,7 @@ import dataclasses
 import json
 import shutil
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -1217,6 +1218,70 @@ def test_a_room_made_while_a_restart_is_on_its_way_joins_it_as_it_always_has(mad
     got = tool(y, voice=str(voice))
     assert got["ok"] and got["line"].split("\n")[1:] == [words.NEW_ROOM_NOT_YET["waits"], f"{words.DONE} restart waits"] and len(changes) == 1
     assert "tryout-on-yerk" not in y.room_confs and "tryout-on-yerk" not in y.link.names
+
+
+def systemd_says(monkeypatch, word):
+    """What `systemctl is-active` prints of the waiting run's unit; every other word asked of it fails the test. The units asked about."""
+    units = []
+
+    def ctl(self, *args):
+        units.append(args)
+        return subprocess.CompletedProcess(args, 0, word and f"{word}\n", "")
+    monkeypatch.setattr(setup.deploy.Systemd, "ctl", ctl)
+    return units
+
+
+def left_behind(b, *rooms):
+    """The record of a restart that waits, asked for in each of `rooms` ("" at the terminal)."""
+    setup.keep_waits(b.state, {"unit": "yerkd-standin", "last": 1.0, "asked": {r: 1.0 for r in rooms if r},
+                               "changes": [{"name": f"c{i}", "op": "on", **({"room": r} if r else {})} for i, r in enumerate(rooms)]})
+
+
+@pytest.mark.parametrize("word", ["inactive", "failed", "unknown"])
+def test_a_waiting_restart_that_a_machine_took_down_with_it_is_closed_at_the_start_and_the_next_new_room_is_served_live(box, monkeypatch, word):
+    """The machine went down in the wait: the record stood for good with nothing waiting, and every new room was told that a restart was needed. This start has read
+    what its changes wrote, so the room that asked is told so, once however often it asked, and the next start says nothing more."""
+    units = systemd_says(monkeypatch, word)
+    left_behind(box, HOME, "", HOME)
+    y = box.start()
+    assert units == [("is-active", "yerk-setup-restart")] and setup.waits(box.state) == {}
+    line = f"{words.DONE} yerkd has started again since: what this room asked for is in, and nothing waits for a restart any more"
+    assert setup.told_lines(box.state) == [{"room": HOME, "line": line}]
+    box.add(block())
+    assert serve(y)[0] == "served" and box.asked == []
+    said = []
+
+    async def notify(room, text):
+        said.append((room, text))
+        return ["1"]
+    y.link.notify = notify
+    asyncio.run(y.say_told(wait=0.0, every=0.01))
+    assert said == [(HOME, line)] and setup.told_lines(box.state) == []
+    y = box.start()
+    assert setup.told_lines(box.state) == [] and len(units) == 1
+
+
+@pytest.mark.parametrize("word", ["active", "activating", "deactivating", ""], ids=["active", "activating", "deactivating", "no-answer"])
+def test_a_restart_that_waits_yet_keeps_its_record_through_any_number_of_other_starts(box, monkeypatch, word):
+    """Its unit runs, or systemd says nothing of it, which is no word that it is gone: nothing is told, and a new room joins it."""
+    systemd_says(monkeypatch, word)
+    left_behind(box, HOME)
+    was = (box.state / setup.WAITS).read_bytes()
+    for _ in range(3):
+        y = box.start()
+        assert (box.state / setup.WAITS).read_bytes() == was and setup.told_lines(box.state) == []
+    box.add(block())
+    assert serve(y) == ("restart", words.NEW_ROOM_NOT_YET["waits"])
+
+
+def test_a_record_that_cannot_be_closed_never_keeps_yerkd_from_its_start(box, monkeypatch, caplog):
+    left_behind(box, HOME)
+
+    def ctl(self, *args):
+        raise subprocess.TimeoutExpired("systemctl", 180)
+    monkeypatch.setattr(setup.deploy.Systemd, "ctl", ctl)
+    y = box.start()
+    assert y.link is not None and setup.waits(box.state)["changes"] and "could not be closed" in caplog.text
 
 
 def test_nothing_is_served_once_yerkd_is_stopping_whenever_the_stop_comes(box, monkeypatch):

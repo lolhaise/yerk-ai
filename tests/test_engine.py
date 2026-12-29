@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from helpers import Driven
-from yerk_ai import mcp_server
+from yerk_ai import config, engine, mcp_server
 from yerk_ai.accounts import Account
 from yerk_ai.config import table
 from yerk_ai.engine import STREAM_FLAGS, RoomSpec, SessionBusy, SessionLock, Turn, project_dir
@@ -443,6 +443,99 @@ def test_a_turn_with_keep_alive_lines_logs_shows_and_observes_none_of_them(make,
     assert any(x.get("e", {}).get("type") == "result" for x in logged)          # the log is there, the answer in it
     assert [e for e in shown if e.get("type") == "keep_alive"] == [] and any(e.get("type") == "result" for e in shown)
     assert [e for e in evidence.events if e.get("type") == "keep_alive"] == [] and evidence.events
+
+
+# the room's stream log, made its next part as a process of the room's starts (RoomProcess._roll)
+def logged(path):
+    return [json.loads(x).get("e", {}).get("result") or json.loads(x).get("row") for x in path.read_text().splitlines()
+            if '"type": "result"' in x or '"row"' in x]
+
+
+def last_written(path, rows, days):
+    """The log as an earlier process of the room's left it, its last line at noon so many days ago."""
+    path.write_text("".join(json.dumps({"t": 1.0, "row": r}) + "\n" for r in rows))
+    t = time.localtime()
+    noon = time.mktime((t.tm_year, t.tm_mon, t.tm_mday - days, 12, 0, 0, 0, 0, -1)) if days else time.time()
+    os.utime(path, (noon, noon))
+
+
+@pytest.mark.parametrize("days, most, parts, rolls", [(1, 64 << 20, 0, True), (40, 64 << 20, 11, True), (0, 64 << 20, 0, False), (0, 40, 0, True), (0, 40, 2, True)],
+                         ids=["yesterday", "a-month-ago-after-eleven", "today", "today-past-its-size", "past-its-size-after-two"])
+def test_a_log_last_written_on_an_earlier_day_or_past_its_size_is_made_its_next_part_as_a_process_starts(make, monkeypatch, tmp_path, days, most, parts, rolls):
+    """A process holds the log it opened for its whole life, so what is in it is packed by no sweep while the room is at work. As the next one starts it is renamed,
+    before it is opened, to the part after the last, never over one; one written today and not past the size goes on."""
+    assert engine.LOG_MAX == 64 << 20
+    monkeypatch.setattr(engine, "LOG_MAX", most)
+    log = tmp_path / "r1.jsonl"
+    for n in range(1, parts + 1):
+        (tmp_path / f"r1.jsonl.{n}").write_text(f"part {n}\n")
+    last_written(log, ["one", "two"], days)
+    with make() as rp:
+        rp.log_path = log
+        rp.start()
+        assert rp.ask("hi", timeout=20).outcome == "ok"
+    new = tmp_path / f"r1.jsonl.{parts + 1}"
+    assert new.exists() == rolls and logged(log) == (["echo: hi"] if rolls else ["one", "two", "echo: hi"])
+    assert not rolls or logged(new) == ["one", "two"]
+    assert [(tmp_path / f"r1.jsonl.{n}").read_text() for n in range(1, parts + 1)] == [f"part {n}\n" for n in range(1, parts + 1)]
+
+
+def test_a_copy_that_starts_beside_the_live_process_rolls_the_log_and_neither_loses_a_line(make, monkeypatch, tmp_path):
+    """A busy room goes on from copy to copy and may never start another way. The live process writes on in the part until it ends."""
+    monkeypatch.setattr(engine, "LOG_MAX", 40)
+    log = tmp_path / "r1.jsonl"
+    with make() as live, make() as copy:
+        live.log_path = copy.log_path = log
+        live.start()
+        live.ask("one", timeout=20)
+        copy.start(fork=True)
+        live.ask("two", timeout=20)
+        copy.ask("three", timeout=20)
+    assert logged(tmp_path / "r1.jsonl.1") == ["echo: one", "echo: two"] and logged(log) == ["echo: three"]
+
+
+def test_two_processes_that_start_at_once_make_one_part_and_no_line_is_written_over(make, monkeypatch, tmp_path):
+    """The look, the rename and the open are one step. Two that looked at once would both take the first free number, and the second would put the log the first
+    one had just begun over all that was in the part."""
+    monkeypatch.setattr(engine, "LOG_MAX", 1000)
+    log, real, looked, both = tmp_path / "r1.jsonl", config.rolled, [], threading.Event()
+    log.write_text(json.dumps({"row": "x" * 2000}) + "\n")
+
+    def rolled(path):
+        got = real(path)
+        looked.append(path)
+        if len(looked) == 1:
+            both.wait(1.0)                     # the other one looks now, if anything lets it in
+        else:
+            both.set()
+            end = time.monotonic() + 20
+            while not log.exists() and time.monotonic() < end:
+                time.sleep(0.01)               # until the first one has renamed the log and opened its own
+        return got
+    monkeypatch.setattr(config, "rolled", rolled)
+    pair = [make(room=r) for r in ("r1", "r2")]
+    for rp in pair:
+        rp.log_path = log
+    threads = [threading.Thread(target=rp.start) for rp in pair]
+    try:
+        [t.start() for t in threads]
+        [t.join(30) for t in threads]
+    finally:
+        [rp.close() for rp in pair]
+    assert logged(tmp_path / "r1.jsonl.1") == ["x" * 2000] and log.read_text().count('"argv"') == 2
+    assert sorted(p.name for p in tmp_path.glob("r1.jsonl*")) == ["r1.jsonl", "r1.jsonl.1"]
+
+
+def test_a_log_that_cannot_be_renamed_is_written_on(make, monkeypatch, tmp_path):
+    def refused(path):
+        raise PermissionError(1, "Operation not permitted")
+    monkeypatch.setattr(engine, "roll", refused)
+    last_written(tmp_path / "r1.jsonl", ["one"], 1)
+    with make() as rp:
+        rp.log_path = tmp_path / "r1.jsonl"
+        rp.start()
+        assert rp.ask("hi", timeout=20).outcome == "ok"
+    assert logged(tmp_path / "r1.jsonl") == ["one", "echo: hi"]
 
 
 @pytest.mark.parametrize("line", [{"type": "keep_alive_x"}, {"type": "system", "subtype": "keep_alive"}])

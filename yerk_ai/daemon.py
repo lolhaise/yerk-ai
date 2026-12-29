@@ -4983,7 +4983,7 @@ class Yerkd:
             return
         notify("STOPPING=1")
         self.stopping.set()
-        asked_it = setup.asked_by(setup.waits(self.state))       # the rooms whose own ask this stop is
+        asked_it = setup.own_stop(self.state, self.since)        # the rooms whose own ask this stop is
         cut = await asyncio.gather(*(asyncio.to_thread(r.shutdown, n in asked_it) for n, r in self.rooms.items()))
         self.page.close()                         # every live page's feed ends, so an open tab never holds the stop
         log.info("stopping: %d room(s) closed, %d turn(s) cut; a cut turn is taken up again at the next start", len(cut), sum(cut))
@@ -5071,6 +5071,10 @@ class Yerkd:
         self.workers.begin(asyncio.get_running_loop())
         self.page.begin(asyncio.get_running_loop())
         self.pipeline.begin()                            # before any task: a need's claim whose builder never started, queued
+        try:                                             # and a restart nothing waits for any more, before a room is asked for
+            await asyncio.to_thread(setup.left, self.state)
+        except Exception:                                # as it stood then: never what keeps yerkd from its start
+            log.exception("setup: the record of a restart that is over could not be closed")
         folded = await self.browsers()                   # before any room's process, so before its browser; said after the connect
 
         async def say_folded() -> None:

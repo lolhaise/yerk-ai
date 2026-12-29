@@ -4102,4 +4102,16 @@ secs = 60
 # 2026-12-29, job-ends-2026-12-29: a job booked in the turn a failed one asked for counts its asks with that one: jobs.py 19, words.py 1. 63,823.
 # 2026-12-29, job-ends-2026-12-29: an open row nothing in the release takes up is closed at a start and said: daemon.py 15, ledger.py 11, words.py 3.
 # 63,852.
-lines = 63852
+# 2026-12-29, deploy-ends-2026-12-29 (main 1e0bc9c1, at 63,852): what the package is with each of its seven mends and no more, not folded to fit. A
+# setting's restart on a file yerkd cannot start from is not begun, and one that waits gives up on it: setup.py 30, words.py 3. 63,885.
+# 2026-12-29, deploy-ends-2026-12-29: a room's stream log is rolled as a process of the room starts, and the sweep packs a busy room's parts:
+# config.py 11, engine.py 13, hooks.py -6, retention.py 11. 63,914.
+# 2026-12-29, deploy-ends-2026-12-29: a stop is a room's own only as the waiting restart makes it, and a record nothing waits for is closed at a
+# start: daemon.py 4, deploy.py 4, setup.py 27, words.py 1. 63,950.
+# 2026-12-29, deploy-ends-2026-12-29: a deploy's row says the unit it ran in, and a need reads its own alone, once that unit is over: deploy.py 6,
+# ledger.py 1, pipeline.py 4. 63,961.
+# 2026-12-29, deploy-ends-2026-12-29: a control asked while yerk-index is away is asked again, and is late, never missed: deploy.py 6, memory.py 15,
+# words.py 1. 63,983.
+# 2026-12-29, deploy-ends-2026-12-29: the record of a live need's worktree whose folder is gone goes before its branch: pipeline.py 1. 63,984.
+# 2026-12-29, deploy-ends-2026-12-29: a rehearsal gives a folder it moved by a copy its owner's rights before it deletes it: rehearse.py 2. 63,986.
+lines = 63986
