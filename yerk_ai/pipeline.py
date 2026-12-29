@@ -28,7 +28,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from . import github, hold, jobs, needs, rehearse, words, workers
+from . import github, hold, jobs, needs, rehearse, setup, words, workers
 from .accounts import Account
 from .config import REPO, flag, kept_json, write_private
 
@@ -1236,24 +1236,42 @@ class Pipeline:
             if running is None or r.get("unit") in running:          # or nobody can say: its end is not known yet
                 return
             mine = [d for d in rows if float(d["at"]) >= float(r.get("deploy_at") or 0) and d.get("ran") in (None, r.get("unit"))]     # None: an older release's
-            if (bad := [d for d in mine if d.get("outcome") not in ("begun", "proven")]) and bad[-1].get("outcome") == "gave up":
+            if (bad := [d for d in mine if d.get("outcome") not in ("begun", "proven", "killed")]) and bad[-1].get("outcome") == "gave up":
                 await self.set(r, {"state": "merged", "unit": ""}, "deploying")      # nothing failed, nothing deployed: again
-                await self.say(words.NEED_DEPLOY_AGAIN.format(n=needs.called(self.y.state, r), pr=r["pr"],
-                                                                why=words.line(str(bad[-1].get("note") or ""), 160)))
+                if await self.fit(r):
+                    await self.say(words.NEED_DEPLOY_AGAIN.format(n=needs.called(self.y.state, r), pr=r["pr"],
+                                                                  why=words.line(str(bad[-1].get("note") or ""), 160)))
             elif bad:
                 await self.failed(r, f"deploy failed: {words.line(str(bad[-1].get('note') or bad[-1]['outcome']), 160)}")
+            elif mine and mine[-1].get("outcome") != "proven":       # begun, its unit over: it was killed, and what yerkd runs now says how far it came
+                self.y.ledger.deploy(int(mine[-1]["id"]), outcome="killed", note=words.DEPLOY_KILLED)
+                if await asyncio.to_thread(self.holds, str(self.y.commit), r):
+                    return await self.live(r)
+                await self.set(r, {"state": "merged", "unit": ""}, "deploying")
+                if await self.fit(r):
+                    await self.say(words.NEED_DEPLOY_KILLED.format(n=needs.called(self.y.state, r), pr=r["pr"]))
             elif not mine and self.now() - float(r.get("deploy_at") or 0) > 60:
                 await self.failed(r, "deploy failed: its unit ended with no deploy row (the fetch, or the unit itself)")
             return
         if not tok or running is None or running or any(d.get("outcome") == "begun" and self.now() - float(d["at"]) < 7200 for d in rows):
             return                                       # no token: a person deploys; one deploy at a time, never two
-        if self.held():                                  # the machine is held: the first tick after it deploys
+        if self.held() or not await self.fit(r):         # the machine is held: the first tick after it deploys
             return
         uid = uuid.uuid4().hex[:6]
         if (why := await asyncio.to_thread(self.units.start, self.argv(uid, r))):
             return await self.failed(r, f"deploy failed: the unit did not start: {why}")
         await self.set(r, {"state": "deploying", "unit": f"{UNIT}{uid}", "deploy_at": self.now()}, "merged")
         await self.say(words.NEED_DEPLOYING.format(n=needs.called(self.y.state, r), pr=r["pr"]))
+
+    async def fit(self, r: dict[str, Any]) -> bool:
+        """yerkd would start on its files as they stand now (setup.unfit). While it would not no deploy is asked for, and that is one line in the machine room
+        (said again only after they were whole): each would give up on the same file."""
+        if not (why := await asyncio.to_thread(setup.unfit, self.y.private, self.y.state, "files" not in self.told)):     # its line is looked for once
+            self.told.discard("files")
+        elif "files" not in self.told:
+            self.told.add("files")
+            await self.say(words.NEED_DEPLOY_WAITS.format(n=needs.called(self.y.state, r), pr=r["pr"], why=why))
+        return not why
 
     def argv(self, uid: str, r: dict[str, Any]) -> list[str]:
         """The deploy unit: in the daemon's tree, on its PATH, `git fetch origin` through the askpass (the token file's path in

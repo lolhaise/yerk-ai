@@ -326,10 +326,9 @@ def test_a_run_a_person_stopped_asks_nothing_nor_does_an_end_that_comes_as_they_
     h.j.stopping.clear()
     rid = started(h.ledger, "think", 60, "agent")
     h.ledger.job_run_set(rid, worker="w1")
-    for how in ("stopped", "did not start"):
-        asyncio.run(h.j.worker_done({"id": "w1", "job": "think", "staging": "/nonexistent", "room": "r", "cap": 15.0, "started": time.time()},
-                                    {"exit": how, "finished": time.time(), "detail": "", "result": ""}))
-    assert h.here.turns == [] and len(h.ops.notified) == 4
+    asyncio.run(h.j.worker_done({"id": "w1", "job": "think", "staging": "/nonexistent", "room": "r", "cap": 15.0, "started": time.time()},
+                                {"exit": "stopped", "finished": time.time(), "detail": "", "result": ""}))
+    assert h.here.turns == [] and len(h.ops.notified) == 3       # one that did not start asks, as one refused at once (below)
 
 
 # a run that was cut
@@ -698,6 +697,129 @@ def test_a_run_that_ended_well_while_no_daemon_was_up_is_late_output_as_it_was(h
     assert h.here.turns == h.ops.notified == h.rec.notified == [] and h.row(run["id"]) is None
 
 
+# a run whose runner died between the end it wrote and its hand-off: an end, and nobody told
+def killed(h, name, at=None):
+    """The job runs as its unit does, and its runner is killed right behind the end it wrote."""
+    def gone(payload):
+        at(payload) if at else None
+        raise KeyboardInterrupt
+    h.at += 60
+    with pytest.raises(KeyboardInterrupt):
+        jobs.run(name, h.priv, h.state, units=h.sd, now=h.at, handoff=gone)
+    return h.ledger.job_runs(job=name, limit=1)[0]
+
+
+def nobody(h):
+    return h.here.turns == h.ops.notified == h.rec.sent == h.rec.notified == []
+
+
+def test_a_run_that_failed_and_was_never_handed_over_is_told_at_the_next_start_and_asks_its_room_once(house):
+    """Neither walk of a start found it: it has an end, and its delivery is not undelivered but nothing at all. So nobody heard that it had failed."""
+    h = house(table("doors", "echo no such door >&2; exit 1"))
+    run = killed(h, "doors")
+    assert (run["exit"], run["result"], run["delivery"]) == ("exited 1", None, None) and run["ended"] and nobody(h)
+    h.restart()
+    row = h.ledger.job_run_get(run["id"])
+    assert (row["result"], row["delivery"], row["note"]) == ("exit 1", "alert", "exit 1: no such door")
+    assert h.ops.notified == [("ops", f"{W.NOT_DONE} {FAILED.format('doors')}")]
+    assert [t.text for t in h.here.turns] == [told(run, "exit 1: no such door", "As booked (script, calendar `*:00` UTC): echo no such door >&2; exit 1")]
+    h.end()
+    h.restart()
+    assert len(h.ops.notified) == len(h.here.turns) == 1 and h.ledger.job_run_get(run["id"]) == row, "a second start says nothing again"
+
+
+@pytest.mark.parametrize("deliver, printed, delivery", [("announce", DOORS, "delivered late"), ("announce", "", "silent (late; no output or deliver = silent)"),
+                                                        ("silent", DOORS, "silent (late; no output or deliver = silent)")])
+def test_a_good_run_that_was_never_handed_over_is_posted_late_and_one_with_nothing_for_its_room_is_closed(house, deliver, printed, delivery):
+    """Its words go out under the key its own delivery has, so words that were in the room when the daemon and the runner both went are not said again."""
+    h = house(table("doors", FOUND.replace("exit 1", "exit 0") if printed else "true", extra=f'deliver = "{deliver}"\n'))
+    run = killed(h, "doors")
+    for _ in range(2):
+        h.restart()
+        said = f"(late: job doors ran at {jobs.when_text(run['fired'], 'UTC')}, and its end was not handed over then)\n{DOORS}"
+        assert h.rec.sent == ([("r", said, f"job-{run['id']}-out")] if delivery == "delivered late" else [])
+        row = h.ledger.job_run_get(run["id"])
+        assert (row["result"], row["delivery"], row["note"]) == ("output" if printed else "nothing", delivery, None) and jobs.quiet(row) == (not printed)
+        assert h.here.turns == h.ops.notified == h.rec.notified == []
+
+
+@pytest.mark.parametrize("found", [True, False], ids=["with a finding", "quiet"])
+def test_a_watch_s_run_that_was_never_handed_over_tells_its_room_what_it_found_and_a_quiet_one_nothing(house, found):  # noqa: F811
+    h = house(table("post-watch", "echo two letters" if found else "true", extra='deliver = "tell"\n'))
+    run = killed(h, "post-watch")
+    h.restart()
+    row = h.ledger.job_run_get(run["id"])
+    assert [("two letters" in t.text, "post-watch" in t.text) for t in h.here.turns] == [(True, True)] * found
+    assert (row["result"], row["delivery"]) == (("output", jobs.WAITING) if found else ("nothing", "silent (no output)"))
+    if found:
+        h.end()
+    h.restart()
+    assert len(h.here.turns) == found and h.ops.notified == h.rec.sent == []
+
+
+@pytest.mark.parametrize("command", ["exit 1", "echo two letters"])
+def test_one_that_ended_more_than_a_day_before_the_start_is_closed_with_no_word(house, command):
+    h = house(table("doors", command) + table("beds", command))
+    old, new = killed(h, "doors"), killed(h, "beds")
+    h.ledger.job_run_set(old["id"], ended=time.time() - 86400 - 60)
+    h.ledger.job_run_set(new["id"], ended=time.time() - 86400 + 60)
+    h.restart()
+    row = h.ledger.job_run_get(old["id"])
+    assert (row["delivery"], row["message_ids"], row["ended"]) == ("not told: found more than a day after its end", None, row["ended"])
+    assert "doors" not in str([h.ops.notified, h.rec.sent, [t.text for t in h.here.turns]]) and "beds" in str([h.ops.notified, h.rec.sent])
+    h.restart()
+    assert h.ledger.job_run_get(old["id"]) == row
+
+
+def test_a_runner_that_is_still_alive_hands_its_run_over_itself(house, monkeypatch):
+    """Its end is in the ledger and the hand-off is on its way as the daemon starts: the walk leaves it, and it is told once, by the runner's own word. The
+    same when it comes while the walk reads the units, whose list then has it gone. A later run of the job in that unit says that this one's runner is over."""
+    h, handed = house(table("doors", "exit 1") + table("beds", "echo two letters") + table("sheds", "exit 1")), []
+    run = killed(h, "doors", at=handed.append)
+    h.sd.active.add("yerk-job-doors.service")
+    h.restart()
+    assert h.ledger.job_run_get(run["id"])["delivery"] is None and nobody(h)
+    assert asyncio.run(h.j.handle("", handed[0]["job"]))["ok"] and len(h.ops.notified) == 1
+    h.sd.active.clear()
+    h.restart()
+    assert len(h.ops.notified) == 1 and h.ledger.job_run_get(run["id"])["delivery"] == "alert"
+    run, real = killed(h, "beds", at=handed.append), h.sd.going
+
+    def going():                                         # on a thread of the walk's, as the hand-off arrives
+        if (payload := handed[-1]) is not None:
+            handed.append(None)
+            asyncio.run(h.j.handle("", payload["job"]))
+        return real()
+    monkeypatch.setattr(h.sd, "going", going)
+    h.restart()
+    assert h.rec.sent == [("r", "two letters", f"job-{run['id']}-out")] and h.ledger.job_run_get(run["id"])["delivery"] == "delivered"
+    monkeypatch.setattr(h.sd, "going", real)
+    run = killed(h, "sheds")
+    started(h.ledger, "sheds", 1)
+    h.sd.active.add("yerk-job-sheds.service")
+    h.restart()
+    assert len(h.ops.notified) == 2 and h.ledger.job_run_get(run["id"])["delivery"] == "alert"
+
+
+def test_no_end_is_told_on_a_unit_list_that_cannot_be_read_and_none_is_asked_for_where_there_is_no_such_run(house, monkeypatch):
+    h = house(table("doors", "exit 1"))
+    h.run("doors")
+    lists = h.sd.lists
+    h.restart()
+    assert h.sd.lists == lists
+    run, real = killed(h, "doors"), h.sd.going
+    said = len(h.ops.notified)
+
+    def shut():
+        raise OSError("no bus")
+    monkeypatch.setattr(h.sd, "going", shut)
+    h.restart()
+    assert h.ledger.job_run_get(run["id"])["delivery"] is None and len(h.ops.notified) == said
+    monkeypatch.setattr(h.sd, "going", real)
+    h.restart()
+    assert h.ledger.job_run_get(run["id"])["delivery"] == "alert"
+
+
 def test_a_one_shot_that_failed_while_no_daemon_was_up_asks_with_what_it_was_booked_with_though_it_has_left_the_file(house):
     h = house(table("move-boxes", "echo no such shelf >&2; exit 1", when=ONCE) + table("shelf", "true", when=ONCE))
     run, good = h.unheard("move-boxes"), h.unheard("shelf")
@@ -880,6 +1002,85 @@ def test_a_refused_agent_job_with_repair_false_is_the_machine_rooms_line_alone(h
     h = think(house, REFUSALS["no account"][0] + "repair = false\n", ONCE)
     run = h.run("think")
     assert h.here.turns == [] and h.row(run["id"]) is None and h.ops.notified == [("ops", TOLD_LINE)]
+
+
+# an agent job whose worker waited in line, and then did not start
+def in_line(h, monkeypatch, run=True):
+    """The job's worker taken and in line, since the PC is held; and what lets the line go on, once."""
+    held = [True]
+
+    async def on():
+        return held[0]
+    monkeypatch.setattr(h.w, "held", on)
+    row = h.run("think") if run else None
+
+    def go():
+        held[0] = False
+        asyncio.run(h.w.next_in_line())
+        return h.ledger.job_run_get(row["id"]) if row else None
+    return row, go
+
+
+@pytest.mark.parametrize("when", [HOURLY, ONCE], ids=["repeating", "one-shot"])
+@pytest.mark.parametrize("why", ["systemd said no", W.SCRATCH_GONE])
+def test_an_agent_job_whose_worker_waited_in_line_and_did_not_start_asks_its_room_as_one_refused_at_once(house, monkeypatch, why, when):
+    """Its run ended by another road than one refused at once, and read as one that nobody is asked about: one line in the machine room, and a one-shot was
+    spent. Its room is asked now by the same road, at the first of a streak, and a one-shot is kept to be run again."""
+    h = think(house, when=when)
+    run, go = in_line(h, monkeypatch)
+    assert (run["ended"], run["worker"] is None) == (None, False) and h.here.turns == h.ops.notified == [] and ("think" in h.j.jobs()) == (when == HOURLY)
+    monkeypatch.setattr(h.w.launcher, "start", lambda *a, **k: (_ for _ in ()).throw(OSError(why)))
+    run = go()
+    said, folder = f"the unit did not start: {why}", h.ledger.worker_get(run["worker"])["staging"]
+    booked = "(agent, calendar `*:00` UTC)" if when == HOURLY else (
+        f"(agent, one-shot Mon 2099-03-09 09:00:00 UTC, which nothing runs again; all of it is in {run['folder']}/{jobs.BOOKED})")
+    assert [t.text for t in h.here.turns] == [told(run, said, f"As booked {booked}: {BRIEF}", folder=folder)] and h.ops.notified == [("ops", TOLD_LINE)]
+    assert (run["exit"], run["result"], run["delivery"], run["note"]) == ("not run", "did not start", "alert", said) and run["ended"]
+    if when == ONCE:
+        kept = jobs.Job(**{**(d := json.loads((Path(run["folder"]) / jobs.KEPT).read_text())), "addons": tuple(d["addons"])})
+        assert (kept.kind, kept.payload, kept.when, kept.room) == ("agent", BRIEF, "at", "r")
+    h.end()
+    again = [h.run("think") for _ in range(2)] if when == HOURLY else []               # refused at once, for the same reason: the streak's
+    assert [h.row(r["id"]) for r in again] == [None] * len(again) and len(h.here.turns) == 1
+    h.restart()
+    assert len(h.here.turns) == 1 and h.ledger.job_run_get(run["id"]) == run
+
+
+def test_one_in_line_across_a_restart_that_then_does_not_start_asks_once_too(house, monkeypatch):
+    h = think(house, when=ONCE)
+    run, go = in_line(h, monkeypatch)
+    h.w.live.clear()
+    asyncio.run(h.w.reattach())
+    h.restart()
+    h.w.hooks[:] = [h.j.worker_done]
+    no_unit(h, monkeypatch)
+    run = go()
+    assert h.asked() == [[run["id"]]] and run["note"] == "the unit did not start: systemd said no" and (Path(run["folder"]) / jobs.KEPT).is_file()
+
+
+def test_one_that_waited_and_then_started_and_a_worker_of_no_job_are_as_they_were(house, monkeypatch):
+    h, units = think(house, when=ONCE), []
+    run, go = in_line(h, monkeypatch)
+    monkeypatch.setattr(h.w.launcher, "start", lambda unit, *a, **k: units.append(unit))
+    run = go()
+    assert units == [h.ledger.worker_get(run["worker"])["unit"]] and (run["ended"], run["delivery"]) == (None, None) and h.here.turns == h.ops.notified == []
+    _, go = in_line(h, monkeypatch, run=False)
+    out = asyncio.run(h.w.start("r", "count them"))
+    no_unit(h, monkeypatch)
+    go()
+    row = h.ledger.worker_get(out["id"])
+    assert out["waiting"] and (row["exit"], row["relay"]) == ("did not start", "skipped") and h.here.turns == h.ops.notified == []
+
+
+def test_a_room_with_people_whose_worker_waited_and_did_not_start_is_told_no_word_of_it(house, monkeypatch):
+    h = think(house, when=ONCE)
+    run, go = in_line(h, monkeypatch)
+    h.here.conf.update(FAMILY)
+    h.j.room_confs["r"].update(FAMILY)
+    no_unit(h, monkeypatch)
+    run = go()
+    assert h.ops.notified == [("ops", W.JOB_WALLED_REFUSED_LINE.format(name="think", room="r", why="the unit did not start: systemd said no"))]
+    assert h.here.turns == h.rec.notified == h.rec.sent == [] and h.row(run["id"])["state"] == "abandoned"
 
 
 # a restart

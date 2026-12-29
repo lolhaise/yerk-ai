@@ -302,7 +302,8 @@ def test_a_copy_that_fails_or_takes_over_five_minutes_lets_the_turn_start_on_the
         pumping(y, lambda: state(y, "watch-1") == "answered")
         wait_idle(room)
         assert room.rp.session_id == live and room.context == size + 100
-        assert lines(caplog, "is dropped after") and lines(caplog, "starts on the live session: the copy failed or was dropped")
+        until(lambda: lines(caplog, "is dropped after"))      # the copy's own thread says it, a moment behind the turn it let go
+        assert lines(caplog, "starts on the live session: the copy failed or was dropped")
         gate.clear()                                          # the next copy, one that takes its time
         own(y, "watch-2", "TELL:100 found more")
         until(lambda: room.fork is not None)

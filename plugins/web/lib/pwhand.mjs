@@ -233,6 +233,9 @@ const firstLine = (t) => {
 };
 
 const wordsOf = (result) => (Array.isArray(result?.content) ? result.content : []).filter((c) => c?.type === "text").map((c) => String(c.text)).join("\n");
+// The page's address in an answer of the server's that says it, "" in any other; and the calls that make a page's load anew at any address.
+const addressOf = (result) => /^- Page URL: (.*)$/m.exec(wordsOf(result))?.[1] ?? "";
+const LOADS = /^browser_(?:navigate\w*|reload|tabs)$/;
 const between = (text) => new RegExp(`${MARK}:(.*?):${MARK}`, "s").exec(text)?.[1];
 
 // What one answer of the server's carries between the marks; a refusal, an error or an answer with no mark throws.
@@ -282,6 +285,9 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
   let sizing = 0; // the measures still on their way
   let pointing = 0; // the mouse's calls still on their way
   const tapped = new Set(); // the page loads the tick tapped on, by key
+  let load = 0; // the page loads this proxy can tell apart by what passes it: a call that makes one, an address new in an answer
+  let address = "";
+  let mute = -1; // the one of them whose look the server gave no answer to: not looked at again
   let ticking = 0; // replies held for the tick
   let tab = false; // the server is known to have a tab open: its newest answer to a call of the room's says so
   let ahead = null; // the look before a wait of the room's while it runs, over once that wait went on
@@ -598,6 +604,11 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
     const fine = !msg.error && !msg.result?.isError;
     if (was?.shuts) tab = false;
     else if (was && fine && !TABLESS.test(name)) tab = true;
+    if (was && fine) {
+      const to = addressOf(msg.result) || address;
+      if (to !== address || LOADS.test(name)) load++;
+      address = to;
+    }
     const w = reply ? waited.get(msg.id) : undefined;
     if (w) waited.delete(msg.id);
     // the window's newest picture, its measure when it came as a file, or none to read; one that comes while a hand holds the tab never reaches the room, so it is none of the room's
@@ -635,12 +646,25 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
 
   // The tick on a reply of the room's call: held while this proxy's own calls look and tap (their answers never reach the
   // client; TICK_MS at most in all, a refusal or a time run out the could-not line, never an end of the proxy), then sent
-  // on with the line first, the note of a hand's end after it; with no box tapped, as it came.
+  // on with the line first, the note of a hand's end after it; with no box tapped, as it came. A page load whose look had
+  // no answer in that time is not looked at again: the server takes as long over the next one (its own picture of a page
+  // with a dead frame in it, 30 s), and each of the room's calls would wait the tick's whole time out.
   async function held(msg, line, name) {
     ticking++;
-    const look = async (scroll) => looked(thrown(await run(CODE.look(scroll === true))));
+    const here = load;
+    let out = false; // the look on its way has no answer yet
+    const look = async (scroll) => {
+      out = true;
+      const r = await run(CODE.look(scroll === true)).catch((err) => {
+        out = Boolean(err.late);
+        throw err;
+      });
+      out = false;
+      return looked(thrown(r));
+    };
     const tap = async (x, y) => void marked(await run(CODE.tap(x, y)));
-    const t = await tickOnce({ look, tap, tapped, ms: TICK_MS, ...deps.tick }).catch(() => null);
+    const t = here === mute ? null : await tickOnce({ look, tap, tapped, ms: TICK_MS, ...deps.tick }).catch(() => null);
+    if (!t && out) mute = here;
     ticking--;
     const note = notes.get(msg.id);
     notes.delete(msg.id);

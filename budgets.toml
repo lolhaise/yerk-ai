@@ -4114,4 +4114,16 @@ secs = 60
 # words.py 1. 63,983.
 # 2026-12-29, deploy-ends-2026-12-29: the record of a live need's worktree whose folder is gone goes before its branch: pipeline.py 1. 63,984.
 # 2026-12-29, deploy-ends-2026-12-29: a rehearsal gives a folder it moved by a copy its owner's rights before it deletes it: rehearse.py 2. 63,986.
-lines = 63986
+# 2026-12-29, broken-files-2026-12-29 (main aa3c984d, at 63,986): what the package is with each of its seven mends and no more, not folded to fit.
+# No deploy restarts onto a file yerkd cannot start from: accounts.py 1, deploy.py 22, pipeline.py 11, setup.py 43, words.py 3. 64,086.
+# 2026-12-29, broken-files-2026-12-29: a yerkd.toml that does not read leaves /status answering, and ends a wait at once: backup.py 0, deploy.py 3,
+# setup.py 17, status.py 4, words.py 1. 64,111.
+# 2026-12-29, broken-files-2026-12-29: a run that ended and was never handed over is told at the next start: jobs.py 26, ledger.py 2, words.py 2.
+# 64,141.
+# 2026-12-29, broken-files-2026-12-29: an agent job whose worker waited in line and did not start asks its room by the road of one refused at once:
+# jobs.py 12, words.py 1. 64,154.
+# 2026-12-29, broken-files-2026-12-29: a need whose deploy was killed goes by what yerkd runs, or is deployed again: pipeline.py 7, words.py 2.
+# 64,163.
+# 2026-12-29, broken-files-2026-12-29: a sweep that starts on a full workers' disk frees that disk first, and one that is cut says so: retention.py
+# 25, words.py 1. 64,189.
+lines = 64189

@@ -241,36 +241,65 @@ export const tickShown = (e) => {
 // passed when a box is checked or an answer field holds a value; a picture round by challenge's rule; and away when a
 // box shown and not checked has its centre off the screen, which is no box. With `scroll` true, such a box's frame
 // element is first scrolled to the window's middle and its rectangle read again, its centre then taken as any other.
+// Every frame is asked at once, and one with no word in a second is passed over as one that refuses is: a frame whose
+// server took the request and never answered gives none for good. It is not asked again on this load, and of a load whose
+// main frame gave none nothing is, so the page's next look takes no time. That is kept on the page object, the server's
+// own from one call to the next, until its word comes after all (a page busy for a while) or the frame has a new document
+// or the main one has (a new load) or a new address: Playwright says both, whether or not the page answers. On a load a
+// box was found on, a frame late after that is passed over for the one look: a check at work is slow. The second is the
+// page object's to count, since the code the proxy sends runs where there is no other clock.
 export async function tickLook(page, frame, shown, round, scroll = false) {
   const main = page.mainFrame();
-  const top = await main.evaluate(frame);
+  const kept = Symbol.for("yerk.look");
+  if (!page[kept]) {
+    page[kept] = { lost: new Set(), box: false };
+    page.on?.("framenavigated", (f) => void (f === page.mainFrame() ? (page[kept] = { lost: new Set(), box: false }) : page[kept].lost.delete(f)));
+  }
+  const load = page[kept];
+  const none = {};
+  const late = () => page.waitForTimeout(1000).then(() => none, () => null);
+  // frame f's answer p, or null when none came by the end of the second `by`
+  const word = async (f, p, by = late()) => {
+    const got = await Promise.race([p, by]);
+    if (got === none && !load.box) {
+      load.lost.add(f);
+      p.then(() => load.lost.delete(f), () => {}); // it was slow and not dead: the next look asks it again
+    }
+    return got === none ? null : got;
+  };
+  const nothing = () => ({ key: page.url() || "-", box: null, passed: false, round: false, away: false });
+  if (load.lost.has(main)) return nothing();
+  const second = late();
+  const others = page.frames().filter((f) => f !== main && !load.lost.has(f));
+  const [top, ...words] = await Promise.all([word(main, main.evaluate(frame), second), ...others.map((f) => word(f, f.evaluate(frame).catch(() => null), second))]);
+  if (!top) return nothing();
   let box = null;
   let away = false;
   let passed = Boolean(top.answered);
-  for (const f of page.frames()) {
-    if (f === main) continue;
-    const got = await f.evaluate(frame).catch(() => null);
+  for (const [i, f] of others.entries()) {
+    const got = words[i];
     if (got?.answered || got?.box?.checked) passed = true;
     if (box || !got?.box || got.box.checked) continue;
-    const el = await f.frameElement().catch(() => null);
-    let r = el ? await el.boundingBox().catch(() => null) : null;
-    const seen = r && r.width > 0 && r.height > 0 && (await el.evaluate(shown).catch(() => false));
+    const el = await word(f, f.frameElement().catch(() => null));
+    let r = el ? await word(f, el.boundingBox().catch(() => null)) : null;
+    const seen = r && r.width > 0 && r.height > 0 && (await word(f, el.evaluate(shown).catch(() => false)));
     const centre = () => [r.x + got.box.x + got.box.width / 2, r.y + got.box.y + got.box.height / 2];
     const on = ([x, y]) => x >= 0 && y >= 0 && x < top.width && y < top.height;
     if (seen && scroll === true && !on(centre())) {
-      await el.evaluate((e) => e.scrollIntoView({ block: "center", inline: "center" })).catch(() => {});
+      await word(f, el.evaluate((e) => e.scrollIntoView({ block: "center", inline: "center" })).catch(() => {}));
       // then two of its window's frames drawn (200 ms at most, a window that draws none): a click before them can miss a
       // box in a frame of another site, the browser not knowing yet where that frame is now on the screen
-      await el.evaluate((e) => new Promise((done) => { const w = e.ownerDocument.defaultView; const t = w.setTimeout(done, 200); w.requestAnimationFrame(() => w.requestAnimationFrame(() => (w.clearTimeout(t), done()))); })).catch(() => {});
-      r = await el.boundingBox().catch(() => null);
+      await word(f, el.evaluate((e) => new Promise((done) => { const w = e.ownerDocument.defaultView; const t = w.setTimeout(done, 200); w.requestAnimationFrame(() => w.requestAnimationFrame(() => (w.clearTimeout(t), done()))); })).catch(() => {}));
+      r = await word(f, el.boundingBox().catch(() => null));
     }
     await el?.dispose?.().catch(() => {});
     if (!seen || !(r?.width > 0 && r?.height > 0)) continue;
     const [x, y] = centre();
     if (on([x, y])) box = { x, y };
     else away = true;
+    load.box = true;
   }
-  return { key: String(top.load), box, passed, round: Boolean(await page.evaluate(round).catch(() => "")), away };
+  return { key: String(top.load), box, passed, round: Boolean(await word(main, page.evaluate(round).catch(() => ""))), away };
 }
 // p's answer, or a refusal once `until` (a time) has come.
 function within(p, until, late) {

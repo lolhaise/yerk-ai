@@ -80,13 +80,15 @@ def fast_shown(state: Path, name: str, room: Any) -> bool:
 def collect(private: Path, state: Path, accounts: list[Account], cooldowns: Cooldowns, ledger: Ledger,
             rooms: dict[str, Any] | None = None, now: float | None = None, proc: Path = PROC,
             units: Callable[[], set[str]] | None = None, timers: Any = None, live: bool = False,
-            read_one: Callable[[Account], dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The /status answer. `rooms`: the daemon's live rooms (None: collected by `yerk status` with no daemon answering, so nothing about rooms or
-    units). `live`: the card asks each account's meters now (usage.py), else only a reading still under a minute old is used; an account with
-    neither shows its last one (reading). A rate limit's rest that a reading asked here shows over ends first, so the card never says it."""
+            read_one: Callable[[Account], dict[str, Any]] | None = None, started: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The /status answer. `rooms`: the daemon's live rooms (None: `yerk status` with no daemon answering, so nothing about rooms or units). `live`: the card asks
+    each account's meters now (usage.py), else only a reading under a minute old is used, or its last one (reading); a rest that a reading shows over ends first.
+    `started`: the settings yerkd started with, read in yerkd.toml's place while that does not read, which `unread` then says with its line."""
+    from .setup import settled                         # late: setup reads this module
     now = time.time() if now is None else now
     out: dict[str, Any] = {"at": now, "running": rooms is not None, "rooms": [], "units": []}
-    conf = config.load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
+    conf, unread = settled(private, started)
+    out |= {"unread": unread} if unread else {}
     listed = config.models(conf) if rooms else {}
     if rooms is not None:
         out["units"].append(use("yerkd", [r for r in [stat(os.getpid(), proc)] if r]))   # its own, not its children
@@ -127,7 +129,7 @@ def collect(private: Path, state: Path, accounts: list[Account], cooldowns: Cool
     out["live"] = live
     out["stalls"] = ledger.stalls(midnight(now))
     out["speed"] = latency.medians(ledger, midnight(now), now)    # today's median first line and turn
-    out["backup"], out["backup_last"] = backup.newest(private, state), backup.last(state)     # backup.json: the last run, ok or not
+    out["backup"], out["backup_last"] = backup.newest(private, state, conf), backup.last(state)     # backup.json: the last run, ok or not
     if (mode := str(dict(conf.get("texting") or {}).get("mode") or "off")) != "off":    # texting/link.py writes it as it runs
         try:
             out["texting"] = json.loads((state / "texting" / "status.json").read_text())
@@ -200,8 +202,9 @@ def document(private: Path, state: Path, s: dict[str, Any], ledger: Ledger, now:
     turn, the turns that failed and the person's messages left unanswered in the last day, the index's state and its age, the
     newest backup's age, null when there is none, and its last run (backup.json), null before one."""
     from . import memory
+    from .setup import settled
     now = time.time() if now is None else now
-    conf = config.load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
+    conf = settled(private)[0]
     ok, failed = ledger.turn_summary(now - 86400.0)
     out = {**s, "version": __version__, "last_turn": ok, "failed_turns": failed,
            "dead_messages": len(ledger.dead_turns(now - 86400.0, now - BLOCKED))}
@@ -210,7 +213,7 @@ def document(private: Path, state: Path, s: dict[str, Any], ledger: Ledger, now:
         out["index"] = {**{k: v for k, v in index.items() if k != "token"}, "age": round(now - float(index.get("at") or 0), 1)} if index else None
     except (OSError, ValueError, KeyError):
         out["index"] = None
-    newest = backup.newest(private, state)
+    newest = s.get("backup") if s.get("unread") else backup.newest(private, state, conf)     # its folder is yerkd.toml's: as yerkd found it
     out["backup_age"] = None if newest is None else round(now - newest["at"], 1)
     out["backup_last"] = backup.last(state)            # the last run, ok or failed, as backup.json says it; null before its first
     return out
@@ -323,6 +326,7 @@ def card(s: dict[str, Any], now: float | None = None) -> list[str]:
     if W.width(f"{W.PLAIN} {head}") > W.PHONE:              # names that do not fit: how many
         head = W.RUNNING_ROOMS.format(rooms=W.ROOM_1 if len(s["rooms"]) == 1 else W.ROOMS_N.format(n=len(s["rooms"])))
     out = [row(W.PLAIN, head) if s["running"] else row(W.NOT_DONE, W.NOT_ANSWERING if s.get("alive") else W.NOT_RUNNING)]
+    out += [row(W.NOT_DONE, s["unread"])] if s.get("unread") else []
     out += account_lines(s["accounts"], now, bool(s.get("live")))
     for r in s["rooms"]:
         if r["since"] is not None:
@@ -379,7 +383,7 @@ def card(s: dict[str, Any], now: float | None = None) -> list[str]:
 def room_card(s: dict[str, Any], room: str, now: float | None = None) -> list[str]:
     """/status typed in `room`: every line at most words.PHONE columns opening with its own icon, never a dash (STYLE.md). The room in
     three lines, the tank (tank's numbers, the room's own account marked), what runs (this room's turn first, at most four lines),
-    today's speed and spend, then a red line only for trouble: a stall today, no backup or a stale one, a timer list not read."""
+    today's speed and spend, then a red line only for trouble: a stall today, no backup or a stale one, a timer list or a yerkd.toml not read."""
     now = float(s["at"]) if now is None else now
     W = words
     mine: dict[str, Any] = next((r for r in s["rooms"] if r["room"] == room), {})
@@ -432,7 +436,7 @@ def room_card(s: dict[str, Any], room: str, now: float | None = None) -> list[st
         out.append(b)
     if s.get("jobs", []) is None:
         out.append(W.line(f"{W.NOT_DONE} {W.NO_TIMERS}"))
-    return out
+    return out + ([W.line(f"{W.NOT_DONE} {s['unread']}")] if s.get("unread") else [])
 
 
 def said(workers: list[dict[str, Any]], now: float) -> list[tuple[bool, str]]:

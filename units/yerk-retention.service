@@ -3,7 +3,8 @@
 # and a room's scratch past 500 MB oldest first, moved to the
 # state folder's trash, the trash past 7 days deleted (a room's scratch past 1). A top folder of a room's work/ holding a
 # file named KEEP is never scratch, and a room that lost any finds what went where in its work/RETENTION.md. Prints
-# nothing when nothing moved; a failure exits non-zero and opens the next morning diff. Installed with
+# nothing when nothing moved; a failure exits non-zero and opens the next morning diff. It has an hour: a sweep cut at its
+# limit says what had gone by then, and the next one goes on. Installed with
 # yerk-retention.timer: copy both to ~/.config/systemd/user/ and `systemctl --user enable --now yerk-retention.timer`.
 [Unit]
 Description=Yerk AI retention sweep
@@ -13,4 +14,4 @@ Type=oneshot
 Environment=YERK_PRIVATE=%h/yerk-private
 Environment=YERK_STATE=%h/.local/state/yerk
 ExecStart=%h/yerk-ai/.venv/bin/yerk retention
-TimeoutStartSec=900
+TimeoutStartSec=3600

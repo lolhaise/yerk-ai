@@ -69,6 +69,7 @@ function fakeBrowser(controls, { text = "Apply for the role", title = "A job for
       frames() { return framesOf(page); },
       mouse: { click: async (x, y) => void (taps.push([x, y]), on.tap?.(x, y, view, page)) },
       url() { return this.at; },
+      waitForTimeout: (ms) => new Promise((go) => setTimeout(go, ms).unref()),
       async title() { return view.title; },
       async evaluate(fn, arg) {
         if (fn === scan) return structuredClone(controls);

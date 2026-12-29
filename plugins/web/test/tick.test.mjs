@@ -21,18 +21,27 @@ const came = (id) => `{ "result":{"content":[{"text":"### Page\\n- Page URL: htt
 const opens = (id, line) => JSON.stringify({ result: { content: [{ type: "text", text: line }, JSON.parse(came(id)).result.content[0]] }, id, jsonrpc: "2.0" });
 
 // A page 1280 by 720 with a robot check's box in a frame `y` down it, 304 by 78, the box 28 by 28 at 12, 24 in it (`box` false:
-// none); `click(at)` is what a click on the page does to it: at.checked, or at.round for the pictures.
+// none); `click(at)` is what a click on the page does to it: at.checked, or at.round for the pictures. at.others: more frames of
+// it (`frameOf`); at.asked: each frame asked, by its name; at.goes(f): frame f, or the page itself, on to a new document, as
+// Playwright says it. Its clock is at.clock: a second of the look's is over once at.second() is called, and never by itself.
+const never = () => new Promise(() => {});
+const frameOf = (at, name, answers = async () => ({ load: name, width: 9, height: 9, answered: false, box: null })) => ({ evaluate: (fn) => (at.asked.push(name), answers(fn)), frameElement: async () => null });
 function pageOf({ y = 100, box = true, click = () => {} } = {}) {
-  const at = { y, checked: false, round: false, clicks: [] };
-  const main = { evaluate: async () => ({ load: "1790000000000.5 https://jobs.example.org/apply", width: 1280, height: 720, answered: false, box: null }) };
+  const at = { y, checked: false, round: false, clicks: [], others: [], asked: [], clock: [], loads: 1, main: null, on: [] };
+  const main = { evaluate: async () => (at.asked.push("the page"), at.main ? at.main() : { load: `${at.loads === 1 ? "" : at.loads}1790000000000.5 https://jobs.example.org/apply`, width: 1280, height: 720, answered: false, box: null }) };
+  at.second = () => at.clock.splice(0).forEach((go) => go());
+  at.goes = (f = main) => (f === main && at.loads++, at.on.forEach((h) => h(f)));
   const el = {
     boundingBox: async () => ({ x: 40, y: at.y, width: 304, height: 78 }),
     evaluate: async (fn) => (String(fn).includes("scrollIntoView") ? void (at.y = 321) : String(fn).includes("getComputedStyle")),
     dispose: async () => {},
   };
-  const frame = { evaluate: async () => ({ load: "of its own", width: 304, height: 78, answered: false, box: { checked: at.checked, x: 12, y: 24, width: 28, height: 28 } }), frameElement: async () => el };
+  const frame = { evaluate: async () => (at.asked.push("the box"), { load: "of its own", width: 304, height: 78, answered: false, box: { checked: at.checked, x: 12, y: 24, width: 28, height: 28 } }), frameElement: async () => el };
   const mouse = { click: async (...p) => (at.clicks.push(p), click(at)) };
-  return { at, page: { mainFrame: () => main, frames: () => (box ? [main, frame] : [main]), evaluate: async () => (at.round ? "a robot check" : ""), mouse } };
+  const page = { mainFrame: () => main, frames: () => [main, ...at.others, ...(box ? [frame] : [])], evaluate: async () => (at.round ? "a robot check" : ""), mouse, url: () => "https://jobs.example.org/apply" };
+  page.waitForTimeout = (ms) => new Promise((go) => (assert.equal(ms, 1000), at.clock.push(go)));
+  page.on = (what, h) => (assert.equal(what, "framenavigated"), at.on.push(h));
+  return { at, page };
 }
 
 // The proxy with the tick on before that server. got.order: the room's calls by name, the proxy's own as look, scrolling look
@@ -163,8 +172,13 @@ test("K6 a look the server refuses, never answers or answers with nonsense: no t
     for (const send of w.got.held) send(); // a late answer of a look's reaches no one
     w.got.order.length = 0;
     ticks.ms = 15000; // the next answer's tick has its time whole
-    assert.equal(await asked(w, 2), opens(2, PASSED), why);
-    assert.deepEqual([w.got.order, w.got.client.length], [["browser_click", "look", "tap", "rest", "look"], 2], why);
+    if (said === null) { // but a load whose look had no answer in its whole time is not looked at again; K10 has the new one
+      assert.equal(await asked(w, 2), came(2));
+      assert.deepEqual([w.got.order.splice(0), at.clicks], [["browser_click"], []]);
+    }
+    const next = said === null ? "browser_navigate" : "browser_click";
+    assert.equal(await asked(w, 3, next), opens(3, PASSED), why);
+    assert.deepEqual([w.got.order, w.got.client.length], [[next, "look", "tap", "rest", "look"], said === null ? 3 : 2], why);
   }
   // after the tap a look that did not run is made again, and one refused to the end is the line of a check that neither passed nor showed pictures
   for (const [last, line] of [[3, PASSED], [Infinity, TICKED.neither]]) {
@@ -176,4 +190,117 @@ test("K6 a look the server refuses, never answers or answers with nonsense: no t
 test("K7 a look that did not run is never read as one that found no box: the server's own error throws, and only what the look's code threw is read", () => {
   for (const said of [...NOT_RUN, ...NONSENSE]) assert.throws(() => looked(thrown(said)), Error, JSON.stringify(said));
   assert.deepEqual(looked(thrown(refused(`### Error\nError: ${MARK}:k:-:-:0:0:0:${MARK}\n\nError: one the page left behind`))), { key: "k", box: null, passed: false, round: false, away: false });
+});
+
+// one call of the room's on a page with a frame that gives no word: nothing reaches the room while the look's second runs, and its answer once that is over
+async function askedLate(w, at, id, name) {
+  const n = w.got.client.length;
+  const got = asked(w, id, name);
+  await until(() => at.asked.length > 0);
+  for (let k = 0; k < 20; k++) await new Promise(setImmediate);
+  assert.equal(w.got.client.length, n);
+  at.second();
+  return got;
+}
+
+test("K8 a box in a frame that answers, beside frames that never do: found after one second for all of them, ticked, and none of them asked again on this load", async () => {
+  const { page, at } = pageOf({ click: (a) => (a.checked = true) });
+  at.others.push(frameOf(at, "dead 1", never), frameOf(at, "live"), frameOf(at, "dead 2", never));
+  const w = wired(page);
+  assert.equal(await askedLate(w, at, 1), opens(1, PASSED));
+  assert.deepEqual([w.got.order, at.clicks], [["browser_click", "look", "tap", "rest", "look"], [[66, 138]]]);
+  assert.deepEqual(at.asked, ["the page", "dead 1", "live", "dead 2", "the box", "the page", "live", "the box"]); // the look after the tap passes them over
+  at.asked.length = 0;
+  assert.equal(await asked(w, 2, "browser_snapshot"), came(2)); // the next call waits for nothing: no second of the page's is over here
+  assert.deepEqual(at.asked, ["the page", "live", "the box"]);
+});
+
+test("K9 a page with a dead frame and no box: one second on its first answer, none on the next; a dead frame that has its document in the end is asked again", async () => {
+  const { page, at } = pageOf({ box: false });
+  const words = { say: never };
+  const slow = frameOf(at, "slow", (fn) => words.say(fn));
+  at.others.push(slow);
+  const w = wired(page);
+  assert.equal(await askedLate(w, at, 1, "browser_navigate"), came(1));
+  assert.deepEqual(at.asked.splice(0), ["the page", "slow"]);
+  for (const [id, name] of [[2, "browser_snapshot"], [3, "browser_evaluate"]]) assert.equal(await asked(w, id, name), came(id));
+  assert.deepEqual(at.asked.splice(0), ["the page", "the page"]);
+  words.say = async () => ({ load: "slow", width: 304, height: 78, answered: true, box: null });
+  at.goes(slow);
+  assert.equal(await asked(w, 4), came(4));
+  assert.deepEqual(at.asked, ["the page", "slow"]);
+});
+
+test("K10 a page whose own frame gives no word: nothing of it is asked again, and a new load of it is looked at and its box ticked", async () => {
+  const { page, at } = pageOf({ click: (a) => (a.checked = true) });
+  at.main = never;
+  const w = wired(page);
+  assert.equal(await askedLate(w, at, 1), came(1));
+  assert.deepEqual(at.asked.splice(0), ["the page", "the box"]);
+  assert.equal(await asked(w, 2, "browser_snapshot"), came(2));
+  assert.deepEqual([at.asked, at.clicks], [[], []]);
+  at.main = null;
+  assert.equal(await asked(w, 3, "browser_snapshot"), came(3)); // it answers again, and it is the same load
+  assert.deepEqual([at.asked, at.clicks], [[], []]);
+  at.goes(); // the same address loaded again
+  assert.equal(await asked(w, 4), opens(4, PASSED));
+  assert.deepEqual(at.clicks, [[66, 138]]);
+});
+
+test("K11 a frame that takes a part of the second is read, and one the page is slow with after the tap is passed over for that look alone", async () => {
+  const { page, at } = pageOf({ box: false });
+  let word;
+  at.others.push(frameOf(at, "half", () => new Promise((go) => (word = () => go({ load: "half", width: 9, height: 9, answered: true, box: null })))));
+  const look = vm.runInContext(`(${CODE.look()})`, vm.createContext({}))(page).then(() => assert.fail("it returned"), (e) => looked(thrown(refused(`### Error\n${e}`))));
+  await until(() => word);
+  word();
+  assert.equal((await look).passed, true); // its answer field holds a value
+  // the page busy with the check as it is looked at after the tap: passed over once, asked again, and passed is seen
+  const busy = pageOf({ click: (a) => (a.main = never) });
+  const w = wired(busy.page);
+  const got = asked(w, 1);
+  await until(() => busy.at.asked.filter((x) => x === "the page").length > 1);
+  Object.assign(busy.at, { main: null, checked: true }).second();
+  assert.equal(await got, opens(1, PASSED));
+});
+
+test("K12 a box off the screen beside a dead frame is scrolled to and ticked; and a load the server gave no look of is told from a new one by its address", async () => {
+  const { page, at } = pageOf({ y: 3000, click: (a) => (a.checked = true) });
+  at.others.push(frameOf(at, "dead", never));
+  const w = wired(page);
+  assert.equal(await askedLate(w, at, 1), opens(1, PASSED));
+  assert.deepEqual([w.got.order, at.clicks], [["browser_click", "look", "scrolling look", "tap", "rest", "look"], [[66, 359]]]);
+  assert.equal(at.asked.filter((x) => x === "dead").length, 1);
+  // the server answers no look: this load's calls go on at once from the next one on, and one that says another address is looked at
+  const ticks = { ...SOON, ms: 30 };
+  let silent = true;
+  const other = pageOf({ click: (a) => (a.checked = true) });
+  const mute = wired(other.page, { say: (k) => (k === "look" && silent ? null : undefined), ticks });
+  for (const id of [1, 2, 3]) assert.equal(await asked(mute, id), came(id));
+  assert.deepEqual(mute.got.order.splice(0), ["browser_click", "look", "browser_click", "browser_click"]);
+  silent = false;
+  ticks.ms = 15000;
+  const n = mute.got.client.length;
+  await mute.p.client(JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "browser_click", arguments: {} } }));
+  mute.p.server(came(4).replace("/apply", "/thanks"));
+  await until(() => mute.got.client.length > n);
+  assert.deepEqual([mute.got.order, other.at.clicks], [["browser_click", "look", "tap", "rest", "look"], [[66, 138]]]);
+});
+
+test("K13 a page, or a frame, that is slow and not dead is asked again once its word has come: a box on a page busy for its first second is ticked at the next call, and a dead frame beside them stays passed over", async () => {
+  const { page, at } = pageOf({ click: (a) => (a.checked = true) });
+  const words = [];
+  const slow = () => new Promise((go) => words.push(go));
+  at.main = slow;
+  at.others.push(frameOf(at, "slow", slow), frameOf(at, "dead", never));
+  const w = wired(page);
+  assert.equal(await askedLate(w, at, 1, "browser_navigate"), came(1));
+  assert.deepEqual([at.asked.splice(0), at.clicks], [["the page", "slow", "dead", "the box"], []]);
+  assert.equal(await asked(w, 2, "browser_snapshot"), came(2)); // still busy: nothing is asked, nothing waited for
+  assert.deepEqual([at.asked, at.clicks], [[], []]);
+  at.main = null;
+  for (const go of words) go(null); // the page is through with its own work, and both answer what they were asked then
+  at.others[0].evaluate = async () => (at.asked.push("slow"), null);
+  assert.equal(await asked(w, 3), opens(3, PASSED));
+  assert.deepEqual([at.asked.slice(0, 3), at.asked.includes("dead"), at.clicks], [["the page", "slow", "the box"], false, [[66, 138]]]);
 });

@@ -12,6 +12,7 @@ import shutil
 import socket
 import stat
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -27,7 +28,7 @@ from test_workers_home import _env, _home, _repo, _walled
 
 from yerk_ai import cli, gates, needs, nolink, retention, walls, words, workers
 from yerk_ai.accounts import Cooldowns
-from yerk_ai.config import YERKD_WORDS
+from yerk_ai.config import REPO, YERKD_WORDS
 from yerk_ai.daemon import Yerkd
 
 GONE = "the disk workers work on is not mounted, so this worker works on the root disk"
@@ -1052,6 +1053,107 @@ def test_a_ground_whose_keep_folder_will_not_be_copied_loses_nothing_early_and_t
     d.size = 2.6
     r = retention.run(priv, state, now=NOW, proc=proc)
     assert "error" not in r and tops(a) == ["REPORT.md", "notes"] and (rec_a / "notes" / "sums.db").read_text() == "1"
+
+
+def taken(monkeypatch, log, at_first=lambda: None):
+    """Each tree the sweep deletes, by its name, and whether the log of the room at rest stood yet; `at_first` runs as the first goes."""
+    seen, real = [], retention.shutil.rmtree
+
+    def rmtree(path, *a, **k):
+        if not seen:
+            at_first()
+        seen.append((str(path), log.is_file()))
+        return real(path, *a, **k)
+    monkeypatch.setattr(retention.shutil, "rmtree", rmtree)
+    return seen
+
+
+@pytest.mark.parametrize("free, first", [(0.249, True), (0.25, False)], ids=["low as it starts", "with room"])
+def test_a_sweep_that_starts_on_a_full_workers_disk_frees_that_disk_first_and_then_does_the_rest(tmp_path, monkeypatch, proc, free, first):
+    """It is started for that disk, and that disk's part came near its end: on a slow one the sweep was cut at its limit with nothing of it done."""
+    priv, state, led, d = early(tmp_path, monkeypatch, free=free)
+    log = put(state / "logs" / "room-a.jsonl", "a line\n", days=1)
+    past, runs = (worked(state, d.scratch, led, w, "copy", days=days)[1] for w, days in (("aaaaaa", 31), ("bbbbbb", 40)))
+    led.worker_set("bbbbbb", finished=None, exit=None)                                                   # this one still runs
+    alone = left(state, led, "cccccc", days=31)                                                          # and one with no ground
+    before, seen = files(runs), taken(monkeypatch, log)
+    r = retention.run(priv, state, now=NOW, proc=proc)
+    assert "error" not in r and seen == [("aaaaaa", first)] and files(runs) == before
+    assert {k: n for k, (n, _) in r["kinds"].items()} == {"ground": 1, "workers": 2, "logs": 1} and not any(p.exists() for p in (past, alone, log))
+
+
+@pytest.mark.parametrize("how", ["a process writes in it", "its room is in a turn"])
+def test_a_room_that_starts_as_the_disk_is_freed_keeps_the_log_it_writes(tmp_path, monkeypatch, proc, how):
+    """That disk's part takes minutes, and who is at rest is looked at behind it."""
+    priv, state, led, d = early(tmp_path, monkeypatch, free=0.01)
+    log = put(state / "logs" / "room-a.jsonl", "a line\n", days=1)
+    worked(state, d.scratch, led, "aaaaaa", "copy", days=31)
+
+    def starts():
+        if how == "its room is in a turn":
+            led.inbound_add("m10", "room-a", "discord:1", "owner", 5)
+        else:
+            (fd := proc / "4242" / "fd" / "3").parent.mkdir(parents=True)
+            fd.symlink_to(log)
+    seen = taken(monkeypatch, log, starts)
+    r = retention.run(priv, state, now=NOW, proc=proc)
+    assert "error" not in r and seen == [("aaaaaa", True)] and log.read_text() == "a line\n" and "logs" not in r["kinds"]
+
+
+def test_a_record_that_will_not_move_costs_the_disk_s_part_and_the_rest_of_the_sweep_nothing(tmp_path, monkeypatch, proc):
+    """That part comes first now, so a fault in it would keep the logs from being packed."""
+    priv, state, led, d = early(tmp_path, monkeypatch, free=0.01)
+    log = put(state / "logs" / "room-a.jsonl", "a line\n", days=1)
+    grounds = [worked(state, d.scratch, led, w, "copy", days=days)[1] for w, days in (("aaaaaa", 33), ("bbbbbb", 32))]
+    real = retention.shutil.move
+
+    def move(src, dst):
+        if Path(src).name == "aaaaaa":
+            raise PermissionError(13, "Permission denied", str(src))
+        return real(src, dst)
+    monkeypatch.setattr(retention.shutil, "move", move)
+    r = retention.run(priv, state, now=NOW, proc=proc)
+    assert "Permission denied" in r["error"] and r["kinds"]["logs"][0] == 1 and r["kinds"]["ground"][0] == 2
+    assert not log.exists() and not any(g.exists() for g in grounds) and not (state / "workers" / "bbbbbb").exists()
+
+
+CUT = """
+import os, shutil, signal, sys
+from pathlib import Path
+from types import SimpleNamespace as NS
+from yerk_ai import retention, workers
+priv, state, at, proc = map(Path, sys.argv[1:5])
+workers.mount = lambda p: at if Path(p).is_relative_to(at) else None
+workers.os.statvfs = lambda p: NS(f_frsize=1, f_blocks=100, f_bavail=1, f_bfree=1)
+real, seen = shutil.rmtree, []
+
+
+def rmtree(path, *a, **k):
+    seen.append(path)
+    if len(seen) == 2:
+        os.kill(os.getpid(), signal.SIGTERM)         # as systemd ends it at its limit, or a person stops it
+    return real(path, *a, **k)
+
+
+shutil.rmtree = rmtree
+sys.exit(retention.main(priv, state, now=float(sys.argv[5]), proc=proc))
+"""
+
+
+def test_a_sweep_that_is_cut_says_what_had_gone_and_fails_and_the_next_one_goes_on(tmp_path, monkeypatch, proc):
+    """systemd ended it at its limit, and all it had taken by then was said nowhere: the counts were its last lines."""
+    priv, state, led, d = early(tmp_path, monkeypatch, free=0.01)
+    a, b, c = (worked(state, d.scratch, led, w, "copy", days=days)[1] for w, days in (("aaaaaa", 33), ("bbbbbb", 32), ("cccccc", 31)))
+    p = subprocess.run([sys.executable, "-c", CUT, *map(str, (priv, state, d.at, proc, NOW))], cwd=REPO, capture_output=True, text=True, timeout=60)
+    one = [x for x in (a, b, c) if not x.exists()]
+    assert p.returncode == 1 and p.stderr == "retention failed: stopped by SIGTERM, the rest of the sweep not done\n" and len(one) == 1
+    assert [x.split(",")[0] for x in p.stdout.splitlines()] == ["ground: 1 deleted", "workers: 1 moved to the trash"], p.stdout
+    kept = json.loads((state / retention.LAST).read_text())
+    assert (kept["why"], kept["kinds"]["ground"][0]) == ("stopped partway", 1)
+    assert retention.line(state, NOW)[1] == f"{words.NOT_DONE} retention failed: stopped partway"
+    r = retention.run(priv, state, now=NOW, proc=proc)
+    assert "error" not in r and r["kinds"]["ground"][0] == 2 and not any(x.exists() for x in (a, b, c))
+    assert "\nTimeoutStartSec=3600\n" in (REPO / "units" / "yerk-retention.service").read_text()
 
 
 @pytest.mark.parametrize("why", ["a quarter is free", "not mounted", "not set"])

@@ -1669,13 +1669,22 @@ class Jobs:
             return {"ok": True, "run": run_id, "held": True}
         if not out.get("ok"):
             why = str(out.get("error", "") or out.get("line", ""))   # a people start's refusal of an add-on is a line (picked)
-            self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start", delivery="alert", note=why)
-            await self.alert(job, words.JOB_WALLED_REFUSED_LINE.format(name=name, room=room, why=why) if walled else
-                             words.job_line(name, "did not start"), run_id, owners=walled)
-            self.ask(self.broke(run_id))
+            await self.refusal(job, run, why)
             return {**out, "error": why} if walled else out   # the runner's row reads why
         self.ledger.job_run_set(run_id, worker=out["id"])
+        if out.get("waiting") and job.when == "at" and run["folder"]:
+            keep(Path(str(run["folder"])), job)                   # the runner takes it out of the jobs file now, and its worker may not start yet
         return {"ok": True, "worker": out["id"], "run": run_id}
+
+    async def refusal(self, job: Job | None, run: dict[str, Any], why: str) -> None:
+        """An agent job's run whose worker was refused, at once (_fire) or behind its wait in line (worker_done): its row, the machine room's line, and its
+        room asked to see to it (broke)."""
+        name, room, run_id = str(run["job"]), str(run["room"]), int(run["id"])
+        walled = not (room in self.room_confs and str(self.room_confs[room].get("privacy", "owner")) == "owner")     # Yerkd.owner's rule
+        self.ledger.job_run_set(run_id, ended=time.time(), exit="not run", result="did not start", delivery="alert", note=why)
+        await self.alert(job, words.JOB_WALLED_REFUSED_LINE.format(name=name, room=room, why=why) if walled else
+                         words.job_line(name, "did not start"), run_id, owners=walled)
+        self.ask(self.broke(run_id))
 
     async def under_line(self, job: Job, run_id: int, room: str, model: str, people: bool) -> str | None:
         """The account a run of a job with a line (week_under) starts on: the job's own, else the first in the start's own order
@@ -2164,6 +2173,9 @@ class Jobs:
         run = self.ledger.job_run_for_worker(str(row["id"]))
         run_id = int(run["id"]) if run else 0
         job = self.job_of(run) if run else None
+        if run is not None and end["exit"] == "did not start" and run_id not in self.firing:     # it waited in line first: one refused at once is
+            await self.refusal(job, run, words.WORKER_NO_UNIT.format(why=end.get("detail")))          # _fire's to answer
+            return True
         text = last_message(Path(row["staging"])) or str(end.get("result") or "")
         self.ledger.job_run_set(run_id, ended=float(end["finished"]), exit=str(end["exit"]), chars=len(text))
         note = oom_note(end)                             # a process of its lost to memory, said as its card says it
@@ -2273,6 +2285,29 @@ class Jobs:
             for name in list(self.workers.waiting):
                 self.workers.pump(name)
 
+    async def unsaid(self) -> list[dict[str, Any]]:
+        """The script runs that ended and that nobody was told of: their runner died between the end it wrote and the hand-off (handed), so nothing else ever
+        would. One whose unit still goes, with no later run of its name, is its runner's own to hand over; one that ended more than a day before this
+        start is closed here with no word."""
+        if not (rows := [r for r in self.ledger.job_runs(unsaid=True, limit=10**6) if r["kind"] == "script"]):
+            return []
+        try:
+            going = await asyncio.to_thread(self.units.going)
+        except (OSError, subprocess.SubprocessError) as e:
+            log.warning("jobs: the unit list could not be read (%s); %d run(s) with an end nobody was told of wait for the next start", e, len(rows))
+            return []
+        out = []
+        for r in rows:
+            rid = int(r["id"])
+            if f"{UNIT}{r['job']}" in going and not self.ledger.job_run_passed(rid) or (self.ledger.job_run_get(rid) or {}).get("delivery") is not None:
+                continue                                  # handed over yet, or while the units were listed
+            if float(r["ended"]) >= self.started - DAY:
+                out.append(r)
+                continue
+            self.ledger.job_run_set(rid, delivery=words.JOB_END_OLD)
+            log.info("job %s: run %d closed, its end was never handed over and is more than a day old", r["job"], rid)
+        return out
+
     async def put_back(self) -> None:
         """reattach's walk: every run that waits, however many, the oldest first; before them each script run that was cut, wherever it
         stands among them (a reminder's run has no end either until it was told), and ahead of all what failed runs still ask (left_asks)."""
@@ -2285,7 +2320,7 @@ class Jobs:
             if self.ledger.job_run_cut(int(r["id"]), end, "alert" if job else "none") and job is not None:
                 await self.alert(job, words.job_line(job.name, "failed", result="signal"), int(r["id"]), str(r["room"]))
                 self.ask(self.broke(int(r["id"])))
-        for r in reversed(self.ledger.job_runs(undelivered=True, limit=10**6)):
+        for r in sorted([*self.ledger.job_runs(undelivered=True, limit=10**6), *await self.unsaid()], key=lambda r: int(r["id"])):
             if r["kind"] == "note" or r["delivery"] == WAITING:          # a note, or a watch's finding told to its room
                 if r["delivery"] == WAITING and (float(r["fired"]) >= self.started or r["kind"] == "script" and int(r["id"]) in self.told):
                     continue                                              # one told here is in hand (a script may end after the start)
@@ -2314,15 +2349,18 @@ class Jobs:
             if deliver == "tell":                               # a watch's run no daemon took: its result, as at its end
                 await self.result({**req, "output": output})
                 continue
+            had = {"result": r["result"] or ("output" if output else "nothing")}      # none on a run whose end was not handed over (unsaid)
             if not output or deliver == "silent":
-                self.ledger.job_run_set(int(r["id"]), delivery="silent (late; no output or deliver = silent)")
+                self.ledger.job_run_set(int(r["id"]), **had, delivery="silent (late; no output or deliver = silent)")
                 continue
-            text = f"(late: the daemon was not running when job {r['job']} ran at {when_text(r['fired'], str(tz or 'UTC') if tz is not None else (j.tz if (j := self.job_of(r)) else 'UTC'))})\n{output[:OUTPUT_MAX]}"
-            if (late := await self.post(r, text, f"job-{r['id']}-late", "late output")) is None:
+            at = when_text(r["fired"], str(tz or "UTC") if tz is not None else (j.tz if (j := self.job_of(r)) else "UTC"))
+            text = f"(late: the daemon was not running when job {r['job']} ran at {at})" if r["delivery"] else words.JOB_END_LATE.format(name=r["job"], at=at)
+            # one not handed over goes out under the key of its own delivery (result): words that were in the room when both went are not said again
+            if (late := await self.post(r, f"{text}\n{output[:OUTPUT_MAX]}", f"job-{r['id']}-{'late' if r['delivery'] else 'out'}", "late output")) is None:
                 ids, why = await self.output_held(r)                                                  # held from its room
             else:
-                ids, why = late, "delivered late" if late else str(r["delivery"])
-            self.ledger.job_run_set(int(r["id"]), delivery=why, message_ids=",".join(ids))
+                ids, why = late, "delivered late" if late else str(r["delivery"] or "undelivered: the room could not be posted to")
+            self.ledger.job_run_set(int(r["id"]), **had, delivery=why, message_ids=",".join(ids))
         for name in dict.fromkeys(str(r["job"]) for r in self.ledger.job_runs(delivery=HELD, limit=10**6)):
             self.release(name)                            # a watch's findings the bound held when the last process stopped
 

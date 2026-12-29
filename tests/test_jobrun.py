@@ -525,7 +525,7 @@ def test_the_minutes_look_costs_32_quiet_checks_one_short_read_of_the_ledger_and
 
 
 def test_a_watch_past_its_wakes_a_stop_by_hand_and_a_start_read_only_the_runs_they_are_about(setup, tmp_path):  # noqa: F811
-    """Each asks of the runs held back, told, undelivered or still going: a handful, whatever the number of quiet ones among them."""
+    """Each asks of the runs held back, told, undelivered, still going or ended with nobody told: a handful, whatever the number of quiet ones among them."""
     v = watching(setup, tmp_path, watch("looks", "echo a made-up finding", "wakes = 1\n"))
     v.j = v.restart()                               # the daemon's start on this ledger
     cost = []
@@ -539,7 +539,8 @@ def test_a_watch_past_its_wakes_a_stop_by_hand_and_a_start_read_only_the_runs_th
                 lambda: led.job_runs(job="looks", delivery=jobs.HELD, limit=1, generation=gen), lambda: led.job_told("looks", time.time() - 60, generation=gen),
                 lambda: led.job_takings("looks", jobs.HELD), lambda: led.job_runs(job="looks", delivery=f"{jobs.BATCHED}7", limit=10**6, generation=gen),
                 lambda: led.job_runs(job="looks", unended=True, limit=10**6), lambda: led.job_runs(unended=True, limit=10**6),
-                lambda: led.job_runs(undelivered=True, limit=10**6), lambda: led.job_runs(delivery=jobs.HELD, limit=10**6))))
+                lambda: led.job_runs(undelivered=True, limit=10**6), lambda: led.job_runs(delivery=jobs.HELD, limit=10**6),
+                lambda: led.job_runs(unsaid=True, limit=10**6))))
         await ran(v, "looks")                       # told
         await ran(v, "looks")                       # past its one wake in the hour: held
         rows = v.j.ledger.job_runs(job="looks", limit=2)
@@ -551,7 +552,7 @@ def test_a_watch_past_its_wakes_a_stop_by_hand_and_a_start_read_only_the_runs_th
     assert asyncio.run(go())["delivery"] == "delivered" and len(v.asked) == 2 and cost[1] <= cost[0] + 4, cost
 
 
-def test_the_daemons_start_gives_a_ledger_the_three_indexes_and_no_new_shape(setup, tmp_path):  # noqa: F811
+def test_the_daemons_start_gives_a_ledger_the_four_indexes_and_no_new_shape(setup, tmp_path):  # noqa: F811
     """No migration: the release before opens the ledger as it did. A run or the command line never makes them, which would hold the ledger meanwhile."""
     v = watching(setup, tmp_path, watch("looks", "true"))
     led = Ledger(v.state / "ledger.sqlite")
@@ -559,7 +560,7 @@ def test_the_daemons_start_gives_a_ledger_the_three_indexes_and_no_new_shape(set
     before = named()
     for _ in range(2):
         v.restart()
-        assert named() - before == {"job_runs_loud", "job_runs_told", "job_runs_going"} == set(RUN_INDEXES) and led.version() == MIGRATIONS[-1][0]
+        assert named() - before == {"job_runs_loud", "job_runs_told", "job_runs_going", "job_runs_unsaid"} == set(RUN_INDEXES) and led.version() == MIGRATIONS[-1][0]
 
 
 def test_a_light_run_writes_the_ledger_under_its_own_settings_and_carries_the_log_into_the_file(setup, tmp_path, way, monkeypatch):  # noqa: F811

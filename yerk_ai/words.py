@@ -683,6 +683,9 @@ JOB_ROOM_BUSY_LINE = ("job {name} did not run: room {room} has people and its wo
 JOB_WALLED_REFUSED_LINE = "job {name} did not run: the worker of room {room}, a room with people, could not start: {why}"
 # an agent job with a line on its account's week (week_under, Jobs.under_line): a run starts only while the week reads under it
 JOB_WEEK_PAST, JOB_WEEK_NONE = "held: its account's week reads past the job's line", "held: its account's week has no reading"
+WORKER_NO_UNIT = "the unit did not start: {why}"
+JOB_END_LATE = "(late: job {name} ran at {at}, and its end was not handed over then)"       # over a good run's words, at the next start (Jobs.unsaid)
+JOB_END_OLD = "not told: found more than a day after its end"
 JOB_FILE_UNREAD = "held: the jobs file does not parse, so its line is not known"     # a run with no line of its own (Jobs.launch_line)
 JOB_FILE_UNREAD_LINE = "job {name}: not started, the jobs file does not parse, so its line is not known; {next}"
 JOB_WEEK_PAST_LINE = "job {name}: not started, {account} reads {pct}% of its week, its line is {line}%; {next}"
@@ -1739,6 +1742,9 @@ NEED_PLUGIN = "\nwith its branch in the {names} plug-in too"              # need
 NEED_LANDED = "\nthe {names} plug-in has it too, from each room's next session"
 NEED_DEPLOYING = WORKING + " need {n}: deploying PR {pr} onto the daemon"
 NEED_DEPLOY_AGAIN = WORKING + " need {n}: the deploy of PR {pr} waited and gave up, so it runs again\n{why}"
+NEED_DEPLOY_KILLED = WORKING + " need {n}: the deploy of PR {pr} was killed and yerkd does not run what it brings, so it runs again"
+DEPLOY_KILLED = "its unit ended before it wrote how it went"       # the note of its row, whose outcome is then "killed" (Pipeline.ship)
+NEED_DEPLOY_WAITS = WORKING + " need {n}: PR {pr} is not deployed yet: {why}, and yerkd would not start on it; it goes once that is mended"
 NEED_LIVE = DONE + " need {n} is built and live: {ability}"
 NEED_LIVE_SETUP = "\nto set up: {what}"       # its merge's own Upgrading paragraph, in the machine room alone (Pipeline.upgrading)
 NEED_LIVE_ROOM = DONE + " need {n} is built and live: {ability}\nthis room has it from its next message, when its session starts on the new code"
@@ -1901,6 +1907,7 @@ SETUP_LINE, SETUP_LIST_END = "{mark} {name}: {state}. {What}", "yerk setup on NA
 SETUP_ON_STATE, SETUP_OFF_STATE, SETUP_NEEDS_ON, SETUP_ASKS = "on", "off", ", needs {names} on", "; on asks {what}"
 SETUP_LACKS, SETUP_PARTLY = "needs {what}", "partly on: yerk setup on {name} writes the rest"
 SETUP_SHOWN = "no switch: {why}"
+SETUP_UNKNOWN = "not known until yerkd.toml reads"
 SETUP_NO_SWITCH = {"later": "a later build turns it on", "mac": "it runs through a Mac, set up by hand",
                    "private": "set up by hand in the private folder", "programs": "on wherever its programs are"}
 SETUP_NAMES = "yerk setup on and off take an entry of yerk setup list: {names}"
@@ -1955,6 +1962,7 @@ SETUP_NO_RESTART = "{name}: nothing to restart; a key is read at its next call, 
 SETUP_NOT_STARTED = "the restart did not start ({why}): restart yerkd by hand"
 # a settings file that is there and does not read (setup.read), and the restart that is not begun on one yerkd would not start from
 FILE_UNREAD, FILE_SHUT = "{file} does not read at line {line}", "{file} cannot be read ({why})"
+FILE_STOPS = "{file} stops a start at line {line}"      # one that reads, and that yerkd's start refuses (setup.unfit)
 SETUP_NO_START = "no restart: {why}, and yerkd would not start on it; mend the file, then restart yerkd"
 SETUP_RESTARTED = "restarted {unit}: yerkd answers its status"
 SETUP_WAITED, SETUP_CUT = "; it waited {took} first", "; it waited {took} first and cut a run still going, picked up again where it was"
@@ -2077,7 +2085,7 @@ BACK_AT, NEXT, THEN = "resting until {until}", "{label} next: {first}", " · the
 FIRST_TRY = "next turn tries {tag} first"         # accounts.pick for a room on no account of its own
 ROOMS_ON = "on account {account}: {rooms}"        # two rooms or more put on one account, one line
 # the status card's parts in its order (status.card), as `yerk status --help` names them (cli.py): a part the card gains goes here
-STATUS_PARTS = ("the daemon and its rooms", "each account's 5-hour and weekly meters and the one the next turn tries",
+STATUS_PARTS = ("the daemon and its rooms", "a yerkd.toml that does not read and its line", "each account's 5-hour and weekly meters and the one the next turn tries",
                 "each room's running turn and what waits", "the channel a room watches", "the rooms put on an account",
                 "the version and commit", "the add-ons", "texting's mode, its bridge up or down since when, the last text in and out, how many held and unseen",
                 "the running workers (from the ledger, checked against the unit list)",
@@ -2160,6 +2168,7 @@ UNKNOWN, NOT_ANSWERING_WHY = "{what}: unknown, {why}", "yerkd not answering"
 DEAD, NO_YERKD, NO_DEAD = "dead turns: {n}, {name}, last {at}", "no yerkd answers", "dead turns: none in 24h"
 DEAD_CUT = ", {k} cut by a restart"     # DEAD's end: those of its messages whose reply a restart cut and no start took up
 SWEPT, SWEEP_FAILED = "swept: {kinds}", "retention failed: {why}"     # the night's sweep (retention.py)
+SWEEP_CUT, SWEEP_CUT_BY = "stopped partway", "stopped by {what}, the rest of the sweep not done"
 SWEPT_FROM, SWEPT_MORE = "; scratch: {rooms}", ", and {n} more"     # the rooms its scratch left and their top folders
 SWEPT_NOTE = ("# What the nightly sweep took\n\nThe sweep of {at} moved these out of this room's scratch, each to where it waits "
               "in the state folder:\n\n{moved}\n\nThe trash keeps them {days} after that day, then a sweep deletes them for good.\n")
@@ -2324,6 +2333,7 @@ COPY_DROPPED = "{name}'s copy dropped, {ago} in"     # a room's copy compacting 
 WAITS_FOR, WAITS_OUT = "{what} waits for {name}", "{what} waits out {span}"
 WAITS_DEPLOY, WAITS_SETTING = "deploy {commit}", "the restart"      # what waits: a deploy, or a setting's restart (setup.restart)
 WAITED_FOR, WENT_OVER = "waited {took} for {name}", "waited {took}, cut {name}"
+NO_START_ON = "yerkd would not start on it"      # after FILE_UNREAD or FILE_STOPS: no deploy restarts onto such a file
 WENT_BEFORE = "another deploy went in the wait"      # two let go by one turn's end: the first to write its row goes
 SETTING_UNREAD, SETTING_REFUSES = "[deploy] {key} does not read", "[deploy] {key}: {why}; a deploy is refused until it reads"     # card, doctor
 UNREAD_LIST, UNREAD_NAME = "not a list, like [\"{like}\"]", "{name} is no room name or pattern"
