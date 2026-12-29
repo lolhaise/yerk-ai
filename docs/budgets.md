@@ -1811,7 +1811,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, deploy-ends-2026-12-29: a deploy's row says the unit it ran in, and a need reads its own alone, once that unit is over: deploy.py 6, ledger.py 1, pipeline.py 4. 63,961.
 
-- `lines = 63961`
+2026-12-29, deploy-ends-2026-12-29: a control asked while yerk-index is away is asked again, and is late, never missed: deploy.py 6, memory.py 15, words.py 1. 63,983.
+
+- `lines = 63983`
 
 ## Uncapped
 

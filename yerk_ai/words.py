@@ -2307,6 +2307,7 @@ TESTS_SIGNAL, OF_ADDON_SIGNAL = "a signal ended the fast tests", "a signal ended
 SIGNAL_NAMED = "signal {n}, {name}"
 RECALL, RECALL_BY, MISSED = "recall: {n} of {of} hit", " ({m} by meaning)", "missed: {name}"     # the live controls
 LATE, LATE_WHY = "no answer in time: {name}", "the box was too busy to tell"      # controls no search had time to answer for: never a miss
+AWAY_WHY = "the memory index was not running"      # or was asked for them to the end and never came up: no word on what is in it either
 LATE_AGAIN = "the same deploy may be asked again"
 RECALL_NONE, RECALL_BROKE = "recall: not checked, {why}", "the recall check did not run"
 # the last days' real tool calls asked of the version that runs and of the target (replay.card, replay.said)
