@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import getpass
 import json
 import os
@@ -1047,8 +1048,8 @@ def switch(name: str, to: bool, private: Path, folder: Path, *, dry: bool = Fals
 
 
 def waits(folder: Path) -> dict[str, Any]:
-    """setup-restart.json: the unit a waiting restart restarts, the changes it takes back if yerkd gives no status after, and
-    `asked`, each room that asked for one of them and when."""
+    """setup-restart.json: the unit a waiting restart restarts, the changes it takes back if yerkd gives no status after, when the
+    newest of them was asked for (`last`), and `asked`, each room that asked for one of them and when."""
     d = kept_json(folder / WAITS)
     return d if isinstance(d.get("changes"), list) else {}
 
@@ -1106,20 +1107,41 @@ def asked_by(rec: dict[str, Any]) -> dict[str, float]:
             **{str(r): float(t) for r, t in dict(at or {}).items() if isinstance(t, (int, float))}}
 
 
+def held(hold: deploy.Waits, folder: Path, room: str, when: str = "") -> str:
+    """When a restart asked for now by `room` ("" for none) comes: `when` as it is with neither [deploy] wait_rooms nor not_between set, else what of
+    them holds it, and until when at the latest. A run is never said whose: a room with people may read the line."""
+    rooms = bool(hold.rooms and hold.most)
+    if hold.unread or not (rooms or hold.spans):
+        return when
+    now, running = time.time(), (status.ask(folder) or {}).get("rooms", []) if rooms else []
+    span = hold.span(now)
+    kind = ("both" if rooms else "hours") if span else "run" if hold.turn(running) else "none" if when else "by"
+    return words.SETUP_HELD[kind].format(when=when, span=span, at=hold.clock(max(hold.latest(now), now + ASKED if room else now), now))
+
+
+def unread(hold: deploy.Waits) -> str:
+    """Why no restart goes on [deploy] settings that do not read, as a deploy is refused on them; "" when they do."""
+    return "; ".join(f"{words.SETTING_UNREAD.format(key=k)}, {why}" for k, why in hold.unread)
+
+
 def restarting(private: Path, folder: Path, change: dict[str, Any], by_hand: str) -> str:
     """One road for the terminal and the card: the unit running this install's yerkd found from its pid (never by a name), then `yerk setup restart`
-    started as a transient unit of the user's manager, which restarts it at once; one runs at a time, a second change joining its list. A change's
-    `room`, the room whose turn asked for it, is kept with the time of its ask: the restart lets that turn end first. The one line said."""
+    started as a transient unit of the user's manager, which restarts it as soon as nothing holds it; one runs at a time, a second change joining its
+    list, its `room`, whose turn asked for it and ends first, kept with the time of the ask. The one line said, with what it waits for (held)."""
     W, room = words, str(change.get("room") or "")
     if not status.alive(folder):
         return f"{W.PLAIN} " + W.SETUP_NOT_RUNNING.format(name=change["name"])
     if not (unit := deploy.unit_of(folder)):
         return f"{W.DONE} {by_hand}"
-    rec = waits(folder)
-    if rec and deploy.Systemd(UNIT).active():
-        keep_waits(folder, {**rec, "changes": [*rec["changes"], change], "asked": {**({room: time.time()} if room else {}), **(rec.get("asked") or {})}})
-        return f"{W.DONE} " + W.SETUP_WAITING.format(name=change["name"], to=change["op"])
-    keep_waits(folder, {"unit": unit, "changes": [change], "asked": {room: time.time()} if room else {}})
+    hold = deploy.Waits(read(private / "yerkd.toml"))
+    if (rec := waits(folder)) and deploy.Systemd(UNIT).active():
+        keep_waits(folder, {**rec, "changes": [*rec["changes"], change], "last": time.time(), "asked": {**({room: time.time()} if room else {}), **(rec.get("asked") or {})}})
+        comes = held(hold, folder, room)
+        return f"{W.DONE} " + W.SETUP_WAITING.format(name=change["name"], to=change["op"]) + (W.SETUP_COMES.format(when=comes) if comes else "")
+    if why := unread(hold):                       # never a run cut by a setting nobody could read
+        return f"{W.NOT_DONE} " + W.SETUP_NOT_STARTED.format(why=why)
+    when = held(hold, folder, room, W.SETUP_WHEN[bool(room)].format(most=W.span(ASKED)))
+    keep_waits(folder, {"unit": unit, "changes": [change], "last": time.time(), "asked": {room: time.time()} if room else {}})
     argv = ["systemd-run", "--user", "--collect", "--unit", UNIT, "--", *yerk_argv(), "setup", "restart",
             "--private", str(private.resolve()), "--state", str(folder.resolve())]
     try:
@@ -1130,7 +1152,7 @@ def restarting(private: Path, folder: Path, change: dict[str, Any], by_hand: str
     if why:
         keep_waits(folder, {})
         return f"{W.NOT_DONE} " + W.SETUP_NOT_STARTED.format(why=W.no_paths(why))
-    return f"{W.DONE} " + W.SETUP_AT_ONCE.format(when=W.SETUP_WHEN[bool(room)].format(most=W.span(ASKED)), name=change["name"], to=change["op"])
+    return f"{W.DONE} " + W.SETUP_AT_ONCE.format(when=when, name=change["name"], to=change["op"])
 
 
 def put_back(private: Path, folder: Path, changes: list[dict[str, Any]], sync: Sync = sync_jobs) -> dict[str, str]:
@@ -1186,36 +1208,49 @@ def answered(folder: Path, wait: float, sleep: Callable[[float], None]) -> bool:
         sleep(2.0)
 
 
+def renewed(folder: Path, wait: float, sleep: Callable[[float], None]) -> bool:
+    """Another restart came as this one's wait ended, a deploy's that the same run or hours held: yerkd, given `wait` seconds to answer, began within
+    the last minute and after the newest change was asked for, so it has them all."""
+    if not (last := waits(folder).get("last")) or not (status.alive(folder) or answered(folder, wait, sleep)):
+        return False
+    return float((status.ask(folder) or {}).get("started") or 0) > max(float(last), time.time() - 60)
+
+
 def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[float], None] = time.sleep, sync: Sync = sync_jobs,
             proof: float = 60.0) -> int:
-    """`yerk setup restart`, the waiting run's own action: the unit restarted at once, whatever any room is in the middle of, but for a full
-    index rebuild (deploy.quiet, up to [deploy] cap_minutes) and the turn of a room that asked for a change (ASKED seconds at most). No answer
-    in `proof` seconds: every change it waited for taken back (put_back), the unit restarted once more. 0 restarted, 1 put back or gave up."""
+    """`yerk setup restart`, the waiting run's own action: the unit restarted once nothing that holds a deploy's holds it (deploy.Waits, and a full index
+    rebuild up to [deploy] cap_minutes) nor the turn of a room that asked for a change (ASKED seconds at most). No answer in `proof` seconds: every
+    change it waited for taken back (put_back), the unit restarted once more. 0 restarted, 1 put back or gave up."""
     W = words
     if not waits(folder).get("changes"):
         say(f"{W.PLAIN} {W.SETUP_NONE_WAITS}")
         return 0
-    cap, began = float(dict(read(private / "yerkd.toml").get("deploy", {})).get("cap_minutes", 60)) * 60, time.time()
-    end = time.monotonic() + cap
+    toml, began = read(private / "yerkd.toml"), time.time()
+    cap, look = float(dict(toml.get("deploy", {})).get("cap_minutes", 60)) * 60, functools.partial(deploy.quiet, folder, status.ask)
 
     def in_turn() -> bool:
         """A room that asked is still in a turn, inside its minute (a record with no time of its ask: from this run's start)."""
         near = {r for r, at in asked_by(waits(folder)).items() if abs(time.time() - (at or began)) < ASKED}
         return bool(near) and any(r.get("busy") and r["room"] in near for r in (status.ask(folder) or {}).get("rooms", []))
     while (rec := waits(folder)).get("changes"):
-        sd = deploy.Systemd(str(rec.get("unit", "")))
-        while not (q := deploy.quiet(folder, status.ask))[0] or in_turn():
-            if not q[0] and time.monotonic() >= end:
-                line = f"{W.PLAIN} " + W.SETUP_GAVE_UP.format(cap=W.span(cap), why=q[1].removeprefix(W.PLAIN).strip())
-                told(folder, waits(folder).get("changes", []), line)
-                keep_waits(folder, {})
-                say(line)
-                return 1
-            sleep(1.0 if q[0] else 5.0)
+        sd, hold = deploy.Systemd(str(rec.get("unit", ""))), deploy.Waits(toml)          # each restart on counts of its own
+        why = unread(hold)
+        while not why and not (why := hold.wait(look, cap, sleep, W.WAITS_SETTING, say)) and in_turn():
+            sleep(1.0)
+        if why:
+            line = f"{W.PLAIN} " + W.SETUP_GAVE_UP.format(cap=W.span(hold.spent["rebuild"]), why=why.removeprefix(W.PLAIN).strip())
+            told(folder, waits(folder).get("changes", []), line)
+            keep_waits(folder, {})
+            say(line)
+            return 1
         n, asks = len(done := (rec := waits(folder)).get("changes", [])), asked_by(rec)
-        sd.restart()
+        if not (waited := any(hold.waited.values())) or not renewed(folder, proof, sleep):
+            sd.restart()
         if answered(folder, proof, sleep):
-            told(folder, done, line := f"{W.DONE} " + W.SETUP_RESTARTED.format(unit=sd.unit))
+            took = W.span(hold.spent["span"] + hold.spent["rooms"])
+            line = f"{W.DONE} " + W.SETUP_RESTARTED.format(unit=sd.unit)
+            line += (W.SETUP_CUT if hold.over else W.SETUP_WAITED).format(took=took) if waited or hold.over else ""
+            told(folder, done, line)
             say(line)
             keep_waits(folder, {**(rec := waits(folder)), "changes": rec.get("changes", [])[n:],      # and whose asks this one was
                                 "asked": {r: at for r, at in asked_by(rec).items() if r not in asks}})

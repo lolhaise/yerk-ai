@@ -49,6 +49,7 @@ KEPT = "deploy-ledger"             # under the state folder: the ledger as a dep
 WAIT_MOST = 7200                   # seconds a deploy's restart waits for the turns of [deploy] wait_rooms, where wait_most says no other
 SPAN = re.compile(r"([01]?[0-9]|2[0-3]):([0-5][0-9])\s*-\s*([01]?[0-9]|2[0-3]):([0-5][0-9])")     # one of [deploy] not_between: 08:00-10:00
 WENT = ("begun", "proven", "proof failed")       # a deploys row's outcome once that deploy's restart came
+RECALL_WAIT = 180                  # seconds the recall controls' whole check has; they stop asking at memory.CONTROLS_WAIT of them
 Ask = Callable[[Path], "dict[str, Any] | None"]
 Check = Callable[..., "subprocess.CompletedProcess[str]"]   # one check's run: workers.checked, or plain
 
@@ -432,9 +433,9 @@ def shown(x: Any) -> str:
 
 
 class Waits:
-    """What a deploy's restart waits for beside an index rebuild: a turn running in one of [deploy] wait_rooms, `wait_most` seconds of them
-    at most, and the end of a span of not_between, on the install's clock ([memory] timezone). `unread` is (setting, why) for each that
-    does not read: a deploy is refused on it, never run as if it were not set."""
+    """What a restart, a deploy's or a setting's (setup.restart), waits for beside an index rebuild: a turn running in one of [deploy]
+    wait_rooms, `wait_most` seconds of them at most, and the end of a span of not_between, on the install's clock ([memory] timezone).
+    `unread` is (setting, why) for each that does not read: a restart is refused on it, never run as if it were not set."""
 
     def __init__(self, toml: dict[str, Any]):
         W, conf, self.unread = words, dict(toml.get("deploy") or {}), list[tuple[str, str]]()
@@ -463,12 +464,13 @@ class Waits:
         self.shut = [any(within(m, x) for x in self.spans) for m in range(1440)]     # each minute of the day: inside one of them
         if all(self.shut):                              # it would wait for ever
             self.unread.append(("not_between", W.UNREAD_DAY))
-        if self.spans:
+        if self.spans or self.rooms:
             zone = str(dict(toml.get("memory") or {}).get("timezone") or memory.system_zone())   # the install's, as memory.settings reads it
             try:
                 self.zone = ZoneInfo(zone)
             except (KeyError, ValueError, OSError):
-                self.unread.append(("not_between", W.UNREAD_ZONE.format(name=shown(zone))))
+                if self.spans:                          # the rooms' turns need no clock, but for a line that says one (clock)
+                    self.unread.append(("not_between", W.UNREAD_ZONE.format(name=shown(zone))))
         self.spent = {"span": 0.0, "rooms": 0.0, "rebuild": 0.0}         # the seconds each held the restart, each on a count of its own
         self.waited: dict[str, list[str]] = {"span": [], "rooms": []}    # the spans and the rooms that did, for the card
         self.held, self.over = list[str](), list[str]()                  # at the last look: the rooms holding it, those it goes over,
@@ -492,16 +494,35 @@ class Waits:
         self.served = {str(r["room"]) for r in rows}
         return words.few(self.held)
 
-    def wait(self, look: Callable[..., tuple[bool, str]], cap: float, sleep: Callable[[float], None], commit: str,
+    def latest(self, at: float, more: float = 60.0) -> float:
+        """The last moment a restart asked for at `at` comes, a rebuild aside: past the span it falls in, and once `most` seconds of the rooms'
+        turns (a year of them at most), and `more` for the looks at them, were counted outside every span; whole days of it at once."""
+        left, day = min(self.most, 366 * 86400) + more if self.rooms and self.most else 0.0, 60 * self.shut.count(False)
+        at, left = at + left // day * 86400, left % day
+
+        def shut(t: datetime) -> bool:
+            return self.shut[t.hour * 60 + t.minute]
+        while (held := shut(datetime.fromtimestamp(at, self.zone))) or left > 0:
+            step = 60 - at % 60 if held else min(60 - at % 60, left)
+            at, left = at + step, left - step * (not held)
+        return at
+
+    def clock(self, at: float, now: float) -> str:
+        """`at` on the install's clock, to the whole minute it is over by: "10:11", and any other day than `now`'s "Thu Dec 31 06:00"."""
+        t, today = (datetime.fromtimestamp(x, self.zone) for x in (-(-at // 60) * 60, now))
+        return f"{t:%H:%M}" if t.date() == today.date() else f"{t:%a %b} {t.day} {t:%H:%M}"
+
+    def wait(self, look: Callable[..., tuple[bool, str]], cap: float, sleep: Callable[[float], None], what: str,
              tell: Callable[[str], Any]) -> str:
         """Looks every 5 s until the restart may go, "" then: past every span first, then `look` (quiet) with the rooms' turns. A rebuild
-        still going after `cap` seconds of it is why it never may. `tell` gets one line as the wait for a span, or for a room, begins."""
+        still going after `cap` seconds of it is why it never may. `tell` gets one line as the wait for a span, or for a room, begins:
+        `what` waits."""
         while True:
             began, by, names, self.held, self.over = time.monotonic(), "rebuild", list[str](), [], []
             if self.spans and (span := self.span(time.time())):
                 by, names = "span", [span]
                 if span not in self.waited[by]:
-                    tell(f"{words.WORKING} {words.WAITS_OUT.format(commit=commit, span=span)}")
+                    tell(f"{words.WORKING} {words.WAITS_OUT.format(what=what, span=span)}")
             else:
                 may, why = look(holds=self.turn)
                 if may:
@@ -509,7 +530,7 @@ class Waits:
                 if self.held:
                     by, names = "rooms", self.held
                     if not self.waited[by]:             # once, whichever of them holds it after
-                        tell(f"{words.WORKING} {words.WAITS_FOR.format(commit=commit, name=why)}")
+                        tell(f"{words.WORKING} {words.WAITS_FOR.format(what=what, name=why)}")
                 elif self.spent[by] >= cap:
                     return why
             if names:
@@ -529,7 +550,7 @@ class Waits:
 def quiet(state: Path, ask: Ask, blind_ok: bool = False, over: list[str] | None = None, turns: set[str] | None = None,
           holds: Callable[[list[dict[str, Any]]], str] | None = None) -> tuple[bool, str]:
     """(a restart may go now, else why not). A full memory index rebuild holds it, which it would break off, and a yerkd that runs and does not
-    answer, which may be rebuilding, unless `blind_ok` (a rollback); a deploy's, first, the rooms `holds` names (Waits.turn). When it may go,
+    answer, which may be rebuilding, unless `blind_ok` (a rollback); any but a rollback's, first, the rooms `holds` names (Waits.turn). When it may go,
     `over` gets a line for each room's copy the restart drops, and `turns` the rooms with a turn running or a message waiting."""
     s = ask(state) if status.alive(state) else {"rooms": []}
     if s is None:
@@ -578,7 +599,7 @@ def recall_check(tree: Path, private: Path, state: Path, go: Check = plain) -> d
     {"broke": True}, and one with no wall to run behind raises workers.NoWall."""
     try:
         t = go([sys.executable, "-m", "yerk_ai.cli", "recall-bench", "--controls", "--private", str(private), "--state", str(state)],
-               cwd=tree, tree=tree, private=private, state=state, timeout=180)
+               cwd=tree, tree=tree, private=private, state=state, timeout=RECALL_WAIT)
         return dict(json.loads(t.stdout.splitlines()[-1]))
     except workers.NoWall:
         raise
@@ -732,13 +753,19 @@ def check_step(private: Path, state: Path, *, sd: Systemd | None = None, wall: C
 
 
 def recalled(r: dict[str, Any]) -> tuple[bool, list[str]]:
-    """(held, the card's lines): every control hit, how many only through the meaning half; else the ones missed."""
+    """(held, the card's lines): every control hit, how many only through the meaning half; else the ones missed and, apart from them, those no search
+    had time to answer for (`late`), which hold it too: the box was too busy to tell, so the same deploy may be asked again."""
     W = words
     if r.get("broke") or r.get("none"):
         return not r.get("broke"), [W.line(f"{W.PLAIN} {W.RECALL_BROKE if r.get('broke') else W.RECALL_NONE.format(why=r['none'])}")]
     said = W.RECALL.format(n=r["hit"], of=r["of"]) + (W.RECALL_BY.format(m=len(r["meaning"])) if r["meaning"] else "")
-    missed = [W.named(f"{W.PLAIN} {W.MISSED}", ", ".join(r["missed"]))] if r["missed"] else []
-    return not missed, [W.line(f"{W.PLAIN if missed else W.DONE} {said}"), *missed]
+    late, held = list(r.get("late") or []), not r["missed"] and not r.get("late")
+    gone = [x for x in r["missed"] if x not in late]
+    missed = [W.named(f"{W.PLAIN} {W.MISSED}", ", ".join(gone))] if gone else []
+    if late:
+        missed += [W.named(f"{W.PLAIN} {W.LATE}", ", ".join(late)), W.line(f"{W.PLAIN} {W.LATE_WHY}")]
+        missed += [] if gone else [W.line(f"{W.PLAIN} {W.LATE_AGAIN}")]        # with one gone it would be refused again
+    return held, [W.line(f"{W.DONE if held else W.PLAIN} {said}"), *missed]
 
 
 def prove(state: Path, sd: Systemd, ask: Ask, served: set[str], want: str, wait: float,
@@ -821,6 +848,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     unit = [W.line(f"{W.PLAIN} {W.THE_DAEMONS}")] if taken else []
     unit += [W.named(f"{W.PLAIN} {W.UNIT_FOUND}", found)] if found else []
     row: dict[str, int] = {}                            # kind: its row, once settle wrote it before the restart
+    replayed: dict[str, Any] = {}                       # what the replay leaves for a proven deploy's row; any other's note is why it failed
     stopped: list[BaseException] = []                   # a Ctrl-C, SIGTERM or SIGHUP caught on the way
 
     def tell(lines: list[str], code: int = 1) -> int:
@@ -863,7 +891,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         try:
             with interruptible():
                 look = functools.partial(quiet, state, ask, blind_ok=kind == "rollback", over=over, turns=turns)
-                if why := hold.wait(look, cap, sleep, want[:7], waiting):
+                if why := hold.wait(look, cap, sleep, W.WAITS_DEPLOY.format(commit=want[:7]), waiting):
                     return False, [W.line(f"{W.PLAIN} {W.WAITED.format(span=W.span(cap))}"), why], "gave up"
                 if waited := any(hold.waited.values()):     # hours may have gone: the proof wants the rooms served now, not at the deploy's start
                     served = hold.served or served
@@ -898,7 +926,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         card.extend(hold.lines(True) + lines + [f"{W.PLAIN if counted else W.NOT_DONE} {said}"] + over)   # whole: past a phone's line it wraps there
         outcome = outcome or ("proven" if ok else "proof failed")
         card.extend(lost + ledgered(kind, before=came_from, after=want, outcome=outcome, cut=n if counted else None,
-                                    proof="; ".join(lines)))
+                                    proof="; ".join(lines), **(replayed if ok and kind == "deploy" else {})))
         return ok, [], outcome
 
     if waits.unread:                                  # before a check runs, and never deployed as if the setting were not there
@@ -924,7 +952,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
             with copied(tree, target, state) as copy, copied(tree, before, state, RUNNING):
                 outcome, tested = step(copy, private, state, conf, wall, check)
                 if not outcome:                       # the last days' real calls asked of both versions: a line, never a stop
-                    tested += replay.said(private, state, conf, tree, before, target, copy, wall)
+                    tested += replay.said(private, state, conf, tree, before, target, copy, wall, kept=replayed)
         except NoCopy as e:
             return no("no copy", W.line(f"{W.PLAIN} {W.NO_COPY.format(commit=target[:7])}"), W.line(f"{W.PLAIN} {e}"), after=target)
     if outcome:                                       # the fast tests, each add-on's and the live controls, behind the wall

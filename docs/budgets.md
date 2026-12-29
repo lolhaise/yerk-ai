@@ -1791,7 +1791,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-26, package-cut-2026-12-26 (main d0987330, at 64,639): lowered from 65,000 to what the package is after that cut, 61,972, plus 1,500. Out went code nothing called, twins made one, and the docstring lines past what a function promises (tests/test_budget.py holds them to 12 lines a file, 3 a function, 6 a long one), so what went stays gone.
 
-- `lines = 63472`
+2026-12-29, small-mends-2026-12-29: raised by 41, to the package as this branch leaves it, not folded to fit: a setting's restart held as a deploy's is and its asker told until when (setup.py 35, deploy.py 28), a memory question asked again while the check's time lasts (memory.py 15), a replay that says how far it came (replay.py 19), their lines (words.py 14); 70 of the 111 fitted.
+
+- `lines = 63513`
 
 ## Uncapped
 

@@ -49,7 +49,8 @@ from typing import Any, NamedTuple, NoReturn
 
 SETTINGS = ("rooms.toml", "yerkd.toml")                    # what a version reads of the private folder for its gates, given to it whole
 FOLDER, KEPT_DAYS = "replay", 7                            # under the state folder; a list there is kept so many days
-LIMIT, CAP = 300.0, 900.0                                  # seconds: a deploy's whole replay; one version's asking, by the command
+LIMIT, CAP = 900.0, 900.0                                  # seconds: a deploy's whole replay; one version's asking, by the command
+SAYS = 250                                                 # calls between two lines of an asker's that say how far it is
 FEWEST, ON_RECORD, AGREE = 20, 0.9, 0.99                   # calls below which a share says nothing; the share of a room's calls, of the known answers
 GOES = ("go", "rewrite", "release", "standing")            # the decisions that let a call run; any other stops it
 PASS = {"gate": "", "decision": "go", "rule": "", "say": "", "line": "", "runs": ""}
@@ -65,7 +66,10 @@ Answer = dict[str, Any]
 
 
 class Late(Exception):
-    """The replay's time is up."""
+    """The replay's time is up, with `asked` of the record's `of` calls asked of both versions; `of` 0: the record was not read to its end."""
+    def __init__(self, asked: int = 0, of: int = 0):
+        super().__init__(asked, of)
+        self.asked, self.of = asked, of
 
 
 class CannotRun(Exception):
@@ -650,6 +654,8 @@ class Asker:
         self.y.rooms = {n: self.busy() for n in self.y.room_confs}
         with io.open(record, encoding="utf-8", errors="surrogatepass") as f:
             for n, self.call in enumerate(f):
+                if n and n % SAYS == 0:
+                    say(json.dumps({"at": n}))             # what a stop at the limit leaves to count by (reached)
                 c, self.n = json.loads(self.call), n
                 if c["room"] not in self.y.rooms:
                     self.unserved[c["room"]] += 1
@@ -678,7 +684,7 @@ def ask(argv: list[str]) -> int:
         ap.add_argument(k, required=True, type=Path)
     a = ap.parse_args(argv)
     try:
-        print(json.dumps(Asker(a.tree.resolve(), a.settings, json.loads(a.facts.read_text())).all(a.record, print)))
+        print(json.dumps(Asker(a.tree.resolve(), a.settings, json.loads(a.facts.read_text())).all(a.record, partial(print, flush=True))))
     except (Exception, SystemExit) as e:  # noqa: BLE001  a stop, said with no path and nothing of a call: an answer it did not give is none
         why = str(e) if isinstance(e, (CannotRun, SystemExit, Blind)) else str(e.name or "") if isinstance(e, ImportError) else ""
         print(f"{type(e).__name__}{f': {why}' if why else ''}", file=sys.stderr)
@@ -702,6 +708,12 @@ def answered(out: str) -> Asked:
     except (ValueError, KeyError, TypeError) as e:
         raise CannotRun("a version's answers ended before their last line") from e
     return Asked({r.pop("n"): r for r in rows if "n" in r}, {(r.pop("made"), r.pop("room")): r for r in rows if "made" in r}, last)
+
+
+def reached(out: Any) -> int:
+    """How many calls a version stopped at the limit had been asked, by the last of its lines that says so (Asker.all); 0 with none."""
+    text = out.decode(errors="replace") if isinstance(out, bytes) else str(out or "")
+    return max(map(int, re.findall(r'^\{"at": ([0-9]+)\}$', text, re.M)), default=0)
 
 
 def key(a: Answer) -> tuple[str, str, str]:
@@ -937,11 +949,11 @@ def run(private: Path, state: Path, old: Path, new: Path, *, commit: str = "", s
     from . import deploy, workers
     from .config import rooms, write_private
     private, state = Path(os.path.abspath(private)), Path(os.path.abspath(state))
-    began, go, top = clock(), go or workers.checked, state / FOLDER
+    began, go, top, rec = clock(), go or workers.checked, state / FOLDER, dict[str, Any]()
 
     def left() -> float:
         if (n := limit - (clock() - began)) <= 0:
-            raise Late
+            raise Late(0, rec.get("calls", 0))
         return n
     top.mkdir(mode=0o700, parents=True, exist_ok=True)
     swept(top)
@@ -982,9 +994,9 @@ def run(private: Path, state: Path, old: Path, new: Path, *, commit: str = "", s
                 try:
                     p = go(argv, cwd=at, tree=tree, private=private, state=state, timeout=left())
                 except subprocess.TimeoutExpired as e:
-                    raise Late from e
+                    raise Late(reached(e.stdout), rec["calls"]) from e
                 if getattr(p, "limit", 0):
-                    raise Late
+                    raise Late(reached(p.stdout), rec["calls"])
                 if p.returncode:
                     raise CannotRun(f"the {side} side did not answer: {(p.stderr.strip().splitlines() or [f'exit {p.returncode}'])[-1][:200]}")
                 return answered(p.stdout)
@@ -1051,7 +1063,7 @@ def side_by_side(jobs: dict[str, Callable[[], Asked]]) -> dict[str, Asked]:
             workers.systemctl("stop", f"{workers.CHECK_UNIT}{os.getpid()}-*", timeout=30)
         raise
     if bad:
-        raise next((e for e in bad if isinstance(e, Late)), bad[0])
+        raise min((e for e in bad if isinstance(e, Late)), key=lambda e: e.asked, default=bad[0])     # both late: what both were asked
     return {n: got[n] for n in jobs}
 
 
@@ -1137,27 +1149,34 @@ def card(r: dict[str, Any]) -> list[str]:
 
 
 def said(private: Path, state: Path, conf: dict[str, Any], tree: Path, before: str, target: str, copy: Path, go: Callable[..., Any] | None = None,
-         clock: Callable[[], float] = time.monotonic) -> list[str]:
-    """A deploy's replay, before anything moves: its line on the card, and it never stops one. Whatever it ends in, a fault of its own
-    or its limit (LIMIT) among them, is a line too. None with [deploy] replay = false, or a diff that touches nothing under
-    yerk_ai/. `copy`: the target's files, as its checks ran on them."""
+         clock: Callable[[], float] = time.monotonic, kept: dict[str, Any] | None = None) -> list[str]:
+    """A deploy's replay, before anything moves: its lines on the card, and it never stops one. Whatever it ends in, a fault of its own or its limit
+    (LIMIT) among them, is said too. None with [deploy] replay = false, or a diff that touches nothing under yerk_ai/. `copy`: the target's files, as
+    its checks ran on them; `kept` gets the time it took, for the deploy's row."""
     from . import deploy
     from . import words as W
     if conf.get("replay", True) is False:
         return []
+    began, asks = clock(), True
     try:
-        if not deploy.git(tree, "diff", "--name-only", before, target, "--", "yerk_ai"):
+        if not (asks := bool(deploy.git(tree, "diff", "--name-only", before, target, "--", "yerk_ai"))):
             return []
         with deploy.copied(tree, before, state, "-old") as old:
             r = run(private, state, old, copy, commit=before, go=go or (deploy.plain if conf.get("wall", True) is False else None), limit=LIMIT, clock=clock)
         if r["rows"]:
             deploy.warn(f"replay: the calls answered differently are in {r['list']}")
         return card(r)
-    except Late:
-        return [W.line(f"{W.WORKING} {W.REPLAYED_LATE.format(span=W.span(LIMIT))}")]
+    except Late as e:                                      # said as what it is: not done, how far it came, and that nothing waited for it
+        far = W.REPLAYED_ASKED.format(n=f"{e.asked:,}", of=f"{e.of:,}") if e.of else W.REPLAYED_UNREAD
+        return [W.line(f"{W.NOT_DONE} {W.REPLAYED_LATE.format(span=W.span(LIMIT))}"), W.line(f"{W.PLAIN} {far}"), W.line(f"{W.PLAIN} {W.REPLAYED_ON}")]
     except (Exception, SystemExit) as e:  # noqa: BLE001  it says and never stops: the deploy goes on as without it
         deploy.warn(f"replay: {e if isinstance(e, CannotRun) else deploy.fault(e)}")
         return [W.line(f"{W.WORKING} {W.REPLAYED_BROKE}"), W.line(f"{W.PLAIN} {W.no_paths(str(e)) if isinstance(e, CannotRun) else deploy.fault(e)}")]
+    finally:
+        if asks:                                           # so the next slow one is seen coming
+            deploy.warn(took := W.REPLAYED_TOOK.format(n=f"{clock() - began:.0f}", most=f"{LIMIT:.0f}"))
+            if kept is not None:
+                kept["note"] = took
 
 
 def main(private: Path, state: Path, ref: str = "", days: float = 7.0, settings: str = "", text: bool = False, read: str = "",

@@ -773,6 +773,7 @@ class Clock:
     def __init__(self, monkeypatch, at=()):
         self.start, self.now, self.slept, self.at = 1792303200.0, 1792303200.0, [], sorted(at, key=lambda x: x[0])
         monkeypatch.setattr(setup, "time", SimpleNamespace(time=lambda: self.now, monotonic=lambda: self.now, sleep=self.sleep))
+        monkeypatch.setattr(setup.deploy, "time", setup.time)           # what holds the restart is counted there (deploy.Waits), on the same clock
 
     def sleep(self, s):
         self.slept.append(s)
