@@ -272,6 +272,18 @@ def test_a_search_whose_halves_are_both_in_waits_for_nothing_more(tmp_path, monk
     assert got and got[0]["hits"] and "line" not in got[0]
 
 
+def test_both_halves_are_waited_for_to_one_moment_so_two_late_ones_cost_one_wait(tmp_path, monkeypatch):
+    """The meaning's time runs from the search's start, not from when the words are in."""
+    y, ends, real = install(tmp_path), {}, memory.aside
+    Held(monkeypatch, y.memory)
+
+    def seen(ask, late, name="yerk-recall-meaning"):
+        half = real(ask, late, name)
+        return lambda until: (ends.update({name: until}), half(until))[1]
+    monkeypatch.setattr(memory, "aside", seen)
+    assert asks(y)["ok"] and len(ends) == 2 and len(set(ends.values())) == 1, ends
+
+
 def test_the_journal_says_how_each_half_ended_and_in_how_long(tmp_path, monkeypatch, caplog):
     """So a week's searches are counted off it: how many ran out, and which half."""
     y = install(tmp_path)
