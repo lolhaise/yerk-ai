@@ -1841,7 +1841,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, recall-late-2026-12-29: a killed deploy's row left at begun, its way back's too, is closed once its unit is over: pipeline.py 10. 64,316.
 
-- `lines = 64316`
+2026-12-29, quiet-ends-2026-12-29 (main 7ae960ed with #267, at 64,316): what the package is with each of its seven mends and no more, not folded to fit. The look before a restart refuses a yerkd.toml with no [discord] while a yerkd serves Discord, and asks every table a start asks, by the start's own function: daemon.py 11, doctor.py 1, setup.py 1, status.py 7. 64,336.
+
+- `lines = 64336`
 
 ## Uncapped
 

@@ -400,7 +400,8 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
                                                                                    "missing; write it 0600 or fix its name in yerkd.toml or accounts.toml")])
         if (tx := dict(conf.get("texting") or {})) and (tmode := str(tx.get("mode") or "off")) != "off":   # texting/: on, so it must hold
             found.extend(f"{RED} [texting] {k}: not a number above 0; texting stays off" for k in (
-                "burst_quiet", "burst_cap", "catch_up_hours", "hold_hours", "first_shot_window", "claim_seconds", "stale_minutes")
+                "burst_quiet", "burst_cap", "catch_up_hours", "hold_hours", "first_shot_window", "claim_seconds", "stale_minutes",
+                "decide_seconds", "check_seconds", "parallel")
                          if k in tx and (isinstance(tx[k], bool) or not isinstance(tx[k], (int, float)) or tx[k] <= 0))
             for k in (k for k in ("first_shot", "send_delay", "morning", "quiet") if k in tx):    # as texting/sender.py reads them
                 try:

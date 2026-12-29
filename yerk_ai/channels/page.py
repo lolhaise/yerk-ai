@@ -1265,7 +1265,7 @@ def sockets(conf: dict[str, Any], port: int) -> list[socket.socket]:
         if not (host := listen(conf)):
             return []
         far, up = bind(host, port)
-    except (ValueError, OSError) as e:
+    except (ValueError, OSError, TypeError) as e:
         log.warning("page: on loopback alone: %s", f"{host} will not take port {port}: {e.strerror or e}" if isinstance(e, OSError) else e)
         return []
     try:

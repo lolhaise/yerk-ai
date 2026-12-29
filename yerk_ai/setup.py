@@ -563,8 +563,8 @@ def must(private: Path) -> dict[str, str]:
     return {f: (private / f).read_text() if (private / f).is_file() else "" for f in MUST}
 
 
-def refused(private: Path, folder: Path, new: dict[str, str]) -> tuple[str, str]:
-    """(the file, why) where a start would refuse these texts of MUST, else ("", ""): load_accounts, starts, Yerkd.refuses."""
+def refused(private: Path, folder: Path, new: dict[str, str], on: bool | None = None) -> tuple[str, str]:
+    """(the file, why) where a start would refuse these texts of MUST, else ("", ""): load_accounts, starts, Yerkd.refuses (its `on`)."""
     from .daemon import Yerkd                      # late: daemon reads this module
     try:
         accounts = load_accounts(private / "accounts.toml", new["accounts.toml"])
@@ -573,13 +573,14 @@ def refused(private: Path, folder: Path, new: dict[str, str]) -> tuple[str, str]
     what, why = starts(private, folder, {**new, "jobs.toml": None})
     if what:
         return "yerkd.toml" if what == "yerkd" else "rooms.toml", why
-    return Yerkd.refuses(private, folder, tomllib.loads(new["yerkd.toml"]), accounts, rooms(private, text=new["rooms.toml"]))
+    return Yerkd.refuses(private, folder, tomllib.loads(new["yerkd.toml"]), accounts, rooms(private, text=new["rooms.toml"]), on)
 
 
 def unfit(private: Path, folder: Path, line: bool = True) -> str:
     """Why yerkd would not start on the private folder's files as they stand now, "" when it would: the first of MUST that does not read, else the one a start
     refuses (refused), with the `line` that makes it (brings). No word of a file, as in Unread. jobs.toml is none of them."""
-    if why := start_files(private)[1]:
+    toml, why = start_files(private)
+    if why:
         return why
     now = must(private)
 
@@ -588,7 +589,7 @@ def unfit(private: Path, folder: Path, line: bool = True) -> str:
             tomllib.loads(text)
         except ValueError:
             return None
-        return refused(private, folder, {**now, file: text})
+        return refused(private, folder, {**now, file: text}, "discord" not in toml)     # a cut that lost the file's own [discord] says nothing of it
     file = refused(private, folder, now)[0]
     return words.FILE_STOPS.format(file=file, line=brings(now[file], cut) if line else 0) if file else ""
 
