@@ -24,3 +24,8 @@
 - **A need whose deploy was killed goes on.** What yerkd runs once that deploy's unit is over decides: the need is live when that holds its change, and
   else its deploy is asked for again, said once. The deploy's row reads `killed`. Before, the need stood deploying for good, and no other need was deployed
   for two hours.
+- **A sweep started for a full workers' disk frees that disk first**, by the same rules, and then does the rest. It has an hour, where it had 15 minutes.
+  One that is stopped says what had gone by then, and fails. Before, that disk came near the end: on a slow one the sweep was cut with nothing of it done,
+  and said nothing of what it had taken.
+- **Upgrading:** an install with a copy of its own of units/yerk-retention.service keeps the 15 minutes until the new file is copied over it
+  (`cp units/yerk-retention.service ~/.config/systemd/user/`, then `systemctl --user daemon-reload`).

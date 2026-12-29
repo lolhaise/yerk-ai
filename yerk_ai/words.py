@@ -2168,6 +2168,7 @@ UNKNOWN, NOT_ANSWERING_WHY = "{what}: unknown, {why}", "yerkd not answering"
 DEAD, NO_YERKD, NO_DEAD = "dead turns: {n}, {name}, last {at}", "no yerkd answers", "dead turns: none in 24h"
 DEAD_CUT = ", {k} cut by a restart"     # DEAD's end: those of its messages whose reply a restart cut and no start took up
 SWEPT, SWEEP_FAILED = "swept: {kinds}", "retention failed: {why}"     # the night's sweep (retention.py)
+SWEEP_CUT, SWEEP_CUT_BY = "stopped partway", "stopped by {what}, the rest of the sweep not done"
 SWEPT_FROM, SWEPT_MORE = "; scratch: {rooms}", ", and {n} more"     # the rooms its scratch left and their top folders
 SWEPT_NOTE = ("# What the nightly sweep took\n\nThe sweep of {at} moved these out of this room's scratch, each to where it waits "
               "in the state folder:\n\n{moved}\n\nThe trash keeps them {days} after that day, then a sweep deletes them for good.\n")

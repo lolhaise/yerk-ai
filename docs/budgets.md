@@ -1827,7 +1827,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, broken-files-2026-12-29: a need whose deploy was killed goes by what yerkd runs, or is deployed again: pipeline.py 7, words.py 2. 64,163.
 
-- `lines = 64163`
+2026-12-29, broken-files-2026-12-29: a sweep that starts on a full workers' disk frees that disk first, and one that is cut says so: retention.py 25, words.py 1. 64,189.
+
+- `lines = 64189`
 
 ## Uncapped
 
