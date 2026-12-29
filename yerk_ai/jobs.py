@@ -2337,7 +2337,7 @@ class Jobs:
                 continue
             code, deliver, tz = str(r["exit"] or ""), deliver_of(r), r.get("tz")
             req = {"run": r["id"], "timed_out": code == "timed out", "exit": int(code.split()[-1]) if code.startswith("exited ") else code}
-            if deliver != "tell" and code not in ("", "exited 0"):      # it failed, and no daemon was up to say so: judged as at its end
+            if code not in ("", "exited 0"):                            # it failed, and no daemon was up to say so: judged as at its end
                 with suppress(OSError):                                 # by its exit, whatever can still be read of its folder
                     req["stderr_tail"] = jobrun.said(r["folder"])["stderr_tail"]
                 await self.result(req)

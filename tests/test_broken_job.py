@@ -673,6 +673,24 @@ def test_a_run_that_failed_while_no_daemon_was_up_is_said_to_have_failed_and_ask
     assert h.row(h.run("doors")["id"]) is None and len(h.ops.edits) == 1, "the next failure is the streak's second, on the same post"
 
 
+@pytest.mark.parametrize("gone", [False, True], ids=["its folder there", "its output gone"])
+def test_a_watch_that_failed_while_no_daemon_was_up_says_why_as_a_script_does(house, gone):
+    """Its room was told that it had failed, and not with what: the last line of its errors was read for a script's run alone."""
+    command = "echo looking; echo no such door >&2; exit 1"
+    h = house(table("doors", command, extra='deliver = "tell"\n'))
+    run = h.unheard("doors")
+    if gone:
+        Path(run["folder"], "stdout").unlink()
+    h.restart()
+    row, why = h.ledger.job_run_get(run["id"]), "exit 1" if gone else "exit 1: no such door"
+    assert (row["result"], row["delivery"], row["note"], row["message_ids"]) == ("exit 1", "alert", why, "n1")
+    assert h.ops.notified == [("ops", f"{W.NOT_DONE} {FAILED.format('doors')}")] and h.rec.sent == h.rec.notified == []
+    assert len(h.here.turns) == 1 and f" and failed] {why}\n" in h.here.turns[0].text
+    h.end()
+    h.restart()
+    assert len(h.here.turns) == len(h.ops.notified) == 1 and h.ledger.job_run_get(run["id"]) == row
+
+
 def test_a_run_that_ran_out_of_time_while_no_daemon_was_up_is_said_so(house):
     h = house(table("doors", FOUND, extra="cap = 3\n"))
     run = h.unheard("doors")
