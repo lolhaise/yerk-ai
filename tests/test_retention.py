@@ -230,6 +230,18 @@ def test_a_process_that_starts_between_the_sweep_s_asking_and_its_move_loses_no_
     assert not log.exists() and wrote[-1] in "".join(unzipped(log.parent).values()), "once the process is over its log is packed as any other"
 
 
+def test_a_log_that_is_gone_altogether_is_begun_anew_with_the_line_that_went_into_it(tmp_path):
+    """Deleted by hand, or moved to another disk, a log has no name left anywhere: what its process wrote on in it was gone as that process ended."""
+    log = put(tmp_path / "logs" / "room-a.jsonl", '{"before": 1}\n')
+    rp = RoomProcess(RoomSpec(room="room-a", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path, log=log)
+    rp._log = open(log, "a")
+    log.unlink()
+    for n in (1, 2):
+        rp._note({"n": n})
+    rp._log.close()
+    assert [json.loads(x)["n"] for x in log.read_text().splitlines()] == [1, 2]
+
+
 def test_the_parts_of_a_room_at_work_are_packed_after_all_that_hangs_on_who_was_at_rest(tmp_path, monkeypatch):
     """A long part takes minutes, and a room that was at rest as the sweep began may be at work before it is done: what goes of that room, its scratch, has gone
     before the first row of the busy room's part is cut, so no turn that began meanwhile loses a file."""
