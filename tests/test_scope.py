@@ -1,7 +1,7 @@
 """A unit signals only its own (yerk_ai/scope.py): behind the wall a kill of a process it did not start is refused, by the shell's
 kill, pkill, killall or a program's own call, with the number typed or in a variable, and what it started itself it stops as
 before; an open worker's unit, a job's script and a room's Claude Code each start behind it; Yerk's own checks of what runs read the
-refusal as running. The bystander is a sleep this test starts; every name and folder is made up. The tests that need the kernel's
+refusal as running, of the user's own process alone, and `yerk stop` says stopped of what is gone. The bystander is a sleep this test starts; every name and folder is made up. The tests that need the kernel's
 wall are skipped where it has none, and one shows such a kernel starts the command all the same."""
 from __future__ import annotations
 
@@ -18,7 +18,8 @@ from types import SimpleNamespace as NS
 import pytest
 
 from helpers import Driven
-from yerk_ai import cli, deploy, doctor, jobrun, jobs, memory, retention, scope, status, words, workers
+from test_people_workers import go, people
+from yerk_ai import cli, curate, deploy, doctor, jobrun, jobs, memory, retention, scope, status, words, workers
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
@@ -208,29 +209,49 @@ def test_a_kernel_with_no_such_wall_starts_the_command_all_the_same_and_the_doct
     assert words.NO_SIGNAL_WALL.startswith("signals: ") and "Linux 6.12" in words.NO_SIGNAL_WALL and "\u2014" not in words.NO_SIGNAL_WALL
 
 
-# what asks whether a process is there gets the wall's refusal for one outside it: it is there
-def test_a_refused_signal_reads_as_running_and_no_such_process_as_gone(monkeypatch):
-    def refused(pid, sig):
-        raise PermissionError(1, "Operation not permitted")
+# what asks whether a process is there gets the wall's refusal for one of the user's outside it, and it is there; another user's refuses too, and is
+# none of Yerk's: a number an old file names, handed on since
+def refused(pid, sig):
+    raise PermissionError(1, "Operation not permitted")
 
-    def gone(pid, sig):
-        raise ProcessLookupError(3, "No such process")
+
+def gone(pid, sig):
+    raise ProcessLookupError(3, "No such process")
+
+
+def test_a_refused_signal_reads_as_running_where_the_process_is_the_users_own_and_as_gone_where_it_is_not(tmp_path, monkeypatch):
     assert scope.runs(os.getpid()) and not scope.runs(0) and not scope.runs(-1) and not scope.runs(2 ** 70)
+    (tmp_path / "proc" / "4242").mkdir(parents=True)                  # this user's, as /proc shows whose a process is
+    monkeypatch.setattr(scope, "PROC", str(tmp_path / "proc"))
     monkeypatch.setattr(os, "kill", refused)
     assert scope.runs(4242) and deploy.live(4242) and not scope.runs(0)
+    assert not scope.runs(4243)                                       # in no list this user sees
+    monkeypatch.setattr(os, "geteuid", lambda me=os.geteuid(): me + 1)
+    assert not scope.runs(4242) and not deploy.live(4242)             # another user's
+    monkeypatch.undo()
     monkeypatch.setattr(os, "kill", gone)
     assert not scope.runs(4242) and not deploy.live(4242)
 
 
+@pytest.mark.skipif(os.geteuid() == 0 or os.stat("/proc/1").st_uid == os.geteuid(), reason="the first process here is this user's own")
+def test_the_systems_first_process_is_there_and_is_not_one_of_yerks():
+    with pytest.raises(PermissionError):
+        os.kill(1, 0)
+    assert not scope.runs(1)
+
+
 def test_the_daemon_and_the_index_are_found_running_from_behind_the_wall(tmp_path, monkeypatch):
-    """Each check of Yerk's own that a room's shell, its tools or a job's run makes: the daemon's pid and the index's refuse the signal."""
-    def refused(pid, sig):
-        raise PermissionError(1, "Operation not permitted")
+    """Each check of Yerk's own that a room's shell, its tools or a job's run makes: the daemon's pid and the index's refuse the signal. The same
+    refusal of another user's process under an old file's number, and a number nobody has, read as nothing running."""
+    for pid in ("4242", "4243"):
+        (tmp_path / "proc" / pid).mkdir(parents=True)
+    monkeypatch.setattr(scope, "PROC", str(tmp_path / "proc"))
     (state := tmp_path / "state").mkdir()
     (state / "secret").write_text("made-up-secret\n")
     (state / "yerkd.json").write_text(json.dumps({"pid": 4242, "port": 9, "secret_file": str(state / "secret"), "mode": "m", "rooms": ["a-room"]}))
     (state / "memory").mkdir()
     (state / "memory" / "index.json").write_text(json.dumps({"pid": 4243, "port": 9, "commit": "abc1234", "embeddings": {"key": True, "vectors": 3}}))
+    (state / curate.RUN).write_text(json.dumps({"pid": 4242, "at": time.time(), "lines": []}))
     asked: list[str] = []
 
     class Answer:
@@ -249,14 +270,21 @@ def test_the_daemon_and_the_index_are_found_running_from_behind_the_wall(tmp_pat
     assert deploy.indexed(state) == "abc1234"
     monkeypatch.delenv(memory.INDEX_SEEN, raising=False)
     assert memory.meaning_state(NS(index_status=state / "memory" / "index.json")) == "ok"      # type: ignore[arg-type]
-
-    def gone(pid, sig):
-        raise ProcessLookupError(3, "No such process")
-    monkeypatch.setattr(os, "kill", gone)                             # and one that is gone is still gone
-    assert status.alive(state) is False and deploy.indexed(state) == ""
-    assert memory.meaning_state(NS(index_status=state / "memory" / "index.json")) == "no-index"      # type: ignore[arg-type]
-    with pytest.raises(ProcessLookupError):
-        jobs.post_control(state, {"action": "x"})
+    assert curate.line(state, time.time())[0] == ""                   # a curator's run goes on
+    with deploy.index_held(state):
+        assert os.environ.pop(memory.INDEX_SEEN) == "4243"
+    me = os.geteuid()
+    for why, said in (("another user's", refused), ("gone", gone)):
+        monkeypatch.setattr(os, "kill", said)
+        monkeypatch.setattr(os, "geteuid", lambda n=me + (said is refused): n)
+        assert status.alive(state) is False and deploy.indexed(state) == "", why
+        assert memory.meaning_state(NS(index_status=state / "memory" / "index.json")) == "no-index", why      # type: ignore[arg-type]
+        with pytest.raises(ProcessLookupError) as e:
+            jobs.post_control(state, {"action": "x"})
+        assert jobs.not_listening(e.value) and len(asked) == 1, why
+        assert curate.line(state, time.time())[0] == "curate cut off", why
+        with deploy.index_held(state):
+            assert memory.INDEX_SEEN not in os.environ, why
 
 
 # the three starts
@@ -278,6 +306,16 @@ def test_an_open_worker_is_told_the_wall_before_it_meets_it_in_one_line_of_plain
     assert workers.SIGNAL_WALL.startswith("- A signal from in here reaches only what your run started") and workers.SIGNAL_WALL.endswith(".\n")
     assert len(workers.SIGNAL_WALL) < 400 and "Operation not permitted" in workers.SIGNAL_WALL and "\u2014" not in workers.SIGNAL_WALL
     assert workers.SIGNAL_WALL.count("\n") == 1
+
+
+@pytest.mark.parametrize("wall", [True, False])
+def test_an_open_worker_is_told_of_the_wall_only_where_the_kernel_has_it_and_a_hidden_one_never(tmp_path, monkeypatch, wall):
+    p = people(tmp_path, monkeypatch)
+    monkeypatch.setattr(scope, "walled", lambda: wall)
+    more = {"open": {}, "hidden": {"more": {"need": "need-7"}}}
+    said = {k: (Path(go(p.y.workers.start("work-room", "Sort the shelf.", account="a0", **kw))[0]["staging"]) / "PROMPT.md").read_text() for k, kw in more.items()}
+    assert said["open"].count(workers.SIGNAL_WALL) == int(wall) and workers.SIGNAL_WALL not in said["hidden"]
+    assert ("A signal from in here" in said["open"]) is wall
 
 
 @needs_wall
@@ -312,41 +350,109 @@ def test_a_room_whose_claude_code_is_not_on_the_path_fails_its_start_as_before(t
         rp.start(fresh=True)
 
 
+@pytest.fixture
+def ended():
+    """The processes a test starts in a room's name, ended with it."""
+    ps: list[subprocess.Popen] = []
+    yield ps
+    for p in ps:
+        p.kill()
+        p.wait()
+
+
 # what an earlier start of a room left running: its shell's own kill no longer reaches it, and `yerk stop` does, in the room's own group alone
-def made_up_proc(tmp_path, monkeypatch, own):
-    """A process list in a folder: this process in group `own`, 4242 beside it in the same group, 4243 the system's own, and no 4244."""
-    for pid, group in (("self", own), ("4242", own), ("4243", "/user.slice/init.scope")):
-        (tmp_path / "proc" / pid).mkdir(parents=True)
-        (tmp_path / "proc" / pid / "cgroup").write_text(f"0::{group}\n")
-    monkeypatch.setattr(scope, "PROC", str(tmp_path / "proc"))
-    sent: list[tuple[int, int]] = []
-    asked: list[list[str]] = []
-    monkeypatch.setattr(scope.subprocess, "run", lambda argv, **k: asked.append(argv) or NS(returncode=0))
-    return sent, asked
+class Listed:
+    """A process list in a folder: this process in group `own`, 4242 beside it in the same group, 4243 the system's own, and no 4244. `kill` is what
+    a signal to one does here, `asked` what the user's systemd was asked."""
+
+    def __init__(self, tmp_path, monkeypatch, own):
+        self.at, self.sent, self.asked, self.ends, self.walled = tmp_path / "proc", [], [], {signal.SIGTERM, signal.SIGKILL}, False
+        for pid, group in (("self", own), ("4242", own), ("4243", "/user.slice/init.scope")):
+            (self.at / pid).mkdir(parents=True)
+            (self.at / pid / "cgroup").write_text(f"0::{group}\n")
+            (self.at / pid / "stat").write_text(f"{pid} (a ) name) S " + "0 " * 18 + "777 0 0\n")
+        monkeypatch.setattr(scope, "PROC", str(self.at))
+        monkeypatch.setattr(scope, "LOOK", 0.2)
+        monkeypatch.setattr(os, "kill", self.kill)
+        monkeypatch.setattr(scope.subprocess, "run", self.systemd)
+
+    def kill(self, pid, sig):
+        if self.walled:
+            raise PermissionError(1, "Operation not permitted")
+        self.sent.append((pid, sig))
+        if sig in self.ends:
+            shutil.rmtree(self.at / str(pid))
+
+    def systemd(self, argv, **k):
+        self.asked.append(argv)
+        self.walled = False
+        self.kill(int(argv[-1]), getattr(signal, f"SIG{argv[-2][1:]}"))
+        self.walled = True
+        return NS(returncode=0)
 
 
 def test_yerk_stop_reaches_a_process_of_the_rooms_own_group_and_no_other(tmp_path, monkeypatch, capsys):
-    sent, asked = made_up_proc(tmp_path, monkeypatch, "/user.slice/yerkd.service/room-a-room")
-    monkeypatch.setattr(os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    p = Listed(tmp_path, monkeypatch, "/user.slice/yerkd.service/room-a-room")
     assert scope.group() == scope.group(4242) == "/user.slice/yerkd.service/room-a-room" and scope.group(4244) == ""
-    assert scope.stop(4242) == "sent" and sent == [(4242, signal.SIGTERM)] and asked == []      # this start's own: sent from here
-    assert scope.stop(4243) == "other" and scope.stop(4244) == "gone" and len(sent) == 1 and asked == []
-    assert cli.main(["stop", "4242", "4243", "4244", "--kill"]) == 1 and sent[1:] == [(4242, signal.SIGKILL)]
+    assert scope.stop([4243, 4244]) == ["other", "gone"] and p.sent == []
+    assert cli.main(["stop", "4242", "4243", "4244", "--kill"]) == 1 and p.sent == [(4242, signal.SIGKILL)] and p.asked == []
     assert capsys.readouterr().out.splitlines() == [f"{words.DONE} stopped 4242", f"{words.NOT_DONE} 4243 is not a process this room started: nothing sent",
                                                     f"{words.NOT_DONE} no process 4244 runs"]
-    assert cli.main(["stop", "4242"]) == 0
 
 
-def test_what_this_starts_wall_refuses_the_users_systemd_sends_in_a_rooms_group_and_nowhere_else(tmp_path, monkeypatch):
-    def refused(pid, sig):
-        raise PermissionError(1, "Operation not permitted")
-    sent, asked = made_up_proc(tmp_path, monkeypatch, "/user.slice/yerkd.service/room-a-room")
-    monkeypatch.setattr(os, "kill", refused)
-    assert scope.stop(4242) == "sent" and asked == [["systemd-run", "--user", "--wait", "--collect", "--quiet", "kill", "-TERM", "4242"]]
-    assert scope.stop(4243) == "other" and scope.stop(4244) == "gone" and len(asked) == 1           # never asked for another group's
+def test_yerk_stop_says_stopped_only_of_a_process_that_is_gone(tmp_path, monkeypatch, capsys):
+    """4242 keeps a TERM to itself: asked, looked at for as long as LOOK says, and still there; then KILL. One that ends within the look is stopped, and
+    so is one whose number another process has by then."""
+    p = Listed(tmp_path, monkeypatch, "/user.slice/yerkd.service/room-a-room")
+    p.ends = {signal.SIGKILL}
+    t0 = time.monotonic()
+    assert cli.main(["stop", "4242"]) == 1 and time.monotonic() - t0 >= 0.2 and p.sent == [(4242, signal.SIGTERM)]
+    assert capsys.readouterr().out == f"{words.WORKING} 4242 was asked to stop and still runs: it ends in its own time, or at once with --kill\n"
+    slept: list[float] = []
+
+    def later(secs):                                                  # it goes, or its number comes round again, on the third look
+        slept.append(secs)
+        if len(slept) == 3:
+            (p.at / "4242" / "stat").write_text("4242 (another) S " + "0 " * 18 + "778 0 0\n")
+    monkeypatch.setattr(scope, "LOOK", 60.0)
+    monkeypatch.setattr(scope.time, "sleep", later)
+    assert scope.stop([4242]) == ["stopped"] and len(slept) == 3
+    monkeypatch.undo()
+    p = Listed(tmp_path / "two", monkeypatch, "/user.slice/yerkd.service/room-a-room")
+    p.ends = set()                                                    # not even KILL: it waits on a disk that does not answer
+    assert cli.main(["stop", "--kill", "4242"]) == 1
+    assert capsys.readouterr().out == f"{words.WORKING} 4242 was sent KILL and still runs: the system ends it once what it waits for lets it go\n"
+    (p.at / "4242" / "stat").write_text("4242 (name) Z " + "0 " * 18 + "777 0 0\n")      # ended, its parent has not asked yet: nothing to signal
+    assert scope.stop([4242]) == ["gone"] and len(p.sent) == 1
+    assert LOOKS == 5.0
+
+
+LOOKS = scope.LOOK
+
+
+def test_yerk_stop_of_real_processes_one_that_ends_and_one_that_keeps_the_signal_to_itself(monkeypatch, ended):
+    monkeypatch.setattr(scope, "group", lambda pid="self": "/user.slice/yerkd.service/room-a-room")
+    monkeypatch.setattr(scope, "LOOK", 0.3)
+    keeps = subprocess.Popen(["sh", "-c", "trap '' TERM; echo up; while :; do sleep 0.05; done"], stdout=subprocess.PIPE)
+    ends = subprocess.Popen(["sleep", "120"])
+    ended += [keeps, ends]
+    assert keeps.stdout is not None and keeps.stdout.readline() == b"up\n"
+    assert scope.stop([keeps.pid, ends.pid]) == ["asked", "stopped"] and keeps.poll() is None and ends.wait(timeout=30) == -signal.SIGTERM
+    assert scope.stop([keeps.pid], "KILL") == ["stopped"] and keeps.wait(timeout=30) == -signal.SIGKILL
+    keeps.stdout.close()
+
+
+def test_what_this_starts_wall_refuses_the_users_systemd_sends_in_a_rooms_group_and_nowhere_else(tmp_path, monkeypatch, capsys):
+    p = Listed(tmp_path, monkeypatch, "/user.slice/yerkd.service/room-a-room")
+    p.walled = True
+    assert scope.stop([4243, 4244]) == ["other", "gone"] and p.asked == []           # never asked for another group's
+    assert scope.stop([4242]) == ["stopped"] and p.asked == [["systemd-run", "--user", "--wait", "--collect", "--quiet", "kill", "-TERM", "4242"]]
+    p = Listed(tmp_path / "two", monkeypatch, "/user.slice/yerkd.service/room-a-room")
+    p.walled = True
     monkeypatch.setattr(scope.subprocess, "run", lambda argv, **k: NS(returncode=1))
-    assert scope.stop(4242, "KILL") == "failed"
-    (tmp_path / "proc" / "self" / "cgroup").write_text("0::/user.slice/yerkd.service/daemon\n")     # no group of its room's own: the daemon's
-    (tmp_path / "proc" / "4242" / "cgroup").write_text("0::/user.slice/yerkd.service/daemon\n")
+    assert scope.stop([4242], "KILL") == ["failed"] and scope.roomed(scope.group())
+    for pid in ("self", "4242"):                                                     # no group of its room's own: the daemon's
+        (p.at / pid / "cgroup").write_text("0::/user.slice/yerkd.service/daemon\n")
     monkeypatch.setattr(scope.subprocess, "run", lambda argv, **k: pytest.fail("asked the system's manager outside a room's group"))
-    assert scope.stop(4242) == "failed"
+    assert scope.stop([4242]) == ["failed"] and not scope.roomed(scope.group()) and cli.main(["stop", "4242"]) == 1
+    assert capsys.readouterr().out == f"{words.NOT_DONE} 4242 not stopped: the system's own manager did not send it\n"

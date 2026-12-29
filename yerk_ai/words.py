@@ -178,9 +178,12 @@ ROOMS_KILLED = ("[killed] The memory all rooms share ran out{most}, so the syste
 ROOMS_HAVE = " ({most} for all of them together)"
 ROOMS_TOGETHER = ("rooms' memory: yerkd has no group apart from its rooms', so one room's heavy commands can slow or stop them "
                   "all; run it from units/yerkd.service as that file is now (systemd 254 or newer)")
-# `yerk stop PID` in a room's shell, by scope.stop's answer: what an earlier start of the room left running, which its own kill no longer reaches
-STOP_SAID = {"sent": "stopped {pid}", "gone": "no process {pid} runs", "other": "{pid} is not a process this room started: nothing sent",
-           "failed": "{pid} not stopped: the system's own manager did not send it"}
+# `yerk stop PID` in a room's shell, by scope.stop's answer: what an earlier start of the room left running, which its own kill no longer reaches;
+# "asked" after a KILL is "held"
+STOP_SAID = {"stopped": "stopped {pid}", "gone": "no process {pid} runs", "other": "{pid} is not a process this room started: nothing sent",
+           "failed": "{pid} not stopped: the system's own manager did not send it",
+           "asked": "{pid} was asked to stop and still runs: it ends in its own time, or at once with --kill",
+           "held": "{pid} was sent KILL and still runs: the system ends it once what it waits for lets it go"}
 # yerk doctor's line on a kernel that scopes no signals (scope.walled): a worker, a job's script and a room's shell start with no wall
 NO_SIGNAL_WALL = ("signals: this kernel keeps no unit's signals to itself (Linux 6.12 or newer with Landlock does), so a kill "
                   "in a room's shell, a worker or a job still reaches any process of yours")

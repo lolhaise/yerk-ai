@@ -22,6 +22,7 @@ if __name__ == "__main__":              # a unit's run: the light way first, bef
     if len(sys.argv) > given:           # its script has run, minutes maybe, and a release may have come meanwhile: the end is a fresh interpreter's,
         os.execv(sys.executable, [*sys.orig_argv[:-2], *sys.argv[1:]])    # which loads that whole, never parts of it under this file
 import asyncio
+import errno
 import fcntl
 import hashlib
 import json
@@ -43,7 +44,7 @@ from pathlib import Path
 from typing import Any, Callable, Collection, Iterable, Iterator
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import cuts, jobrun, usage, words
+from . import cuts, jobrun, scope, usage, words
 from .accounts import Account
 from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, kept_json, set_aside, toml_value, write_private
 from .config import rooms as read_rooms
@@ -983,8 +984,8 @@ def post_control(state: Path, payload: dict[str, Any], timeout: float = 120, wor
     from .config import SECRET_HEADER, read_secret
     st = json.loads((state / "yerkd.json").read_text())
     if not worker:                   # a hidden worker's own list of processes holds no other: the connection says whether one runs
-        with suppress(PermissionError):         # refused from behind a unit's wall (scope.py): it runs
-            os.kill(int(st["pid"]), 0)
+        if not scope.runs(int(st["pid"])):         # from behind a unit's wall too
+            raise ProcessLookupError(errno.ESRCH, "no yerkd runs under its number")
     secret = read_secret(Path(token_file or str(st.get("worker_secret_file" if worker else "secret_file") or "/nonexistent")))
     req = urllib.request.Request(f"http://127.0.0.1:{st['port']}/{path}", data=json.dumps(payload).encode(),
                                  headers={"Content-Type": "application/json", SECRET_HEADER: secret})

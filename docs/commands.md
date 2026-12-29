@@ -386,7 +386,7 @@ an archive back, read whole against its manifest first: into an empty folder, or
 
 ### yerk stop PID
 
-in a room's shell: end a process an earlier start of this room left running, which the shell's own kill no longer reaches; only one in the room's own group gets the signal
+in a room's shell: end a process an earlier start of this room left running, which the shell's own kill no longer reaches; only one in the room's own group gets the signal, and it says stopped once the process is gone, which it looks for five seconds
 
 - `PID`: the process's number
 - `--kill`: KILL in place of TERM

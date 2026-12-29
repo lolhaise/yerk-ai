@@ -607,12 +607,13 @@ def cmd_location(a: argparse.Namespace) -> int:
 
 def cmd_stop(a: argparse.Namespace) -> int:
     """A room's shell on what an earlier start of its room left running (scope.stop): each process named gets the signal only where it is
-    in the caller's own group. One line each, state first; 1 when any was not stopped."""
+    in the caller's own group. One line each, state first, "stopped" only of one that is gone; 1 when any was not stopped."""
     from . import scope, words
-    done = [scope.stop(pid, "KILL" if a.kill else "TERM") for pid in a.pid]
+    done = scope.stop(a.pid, "KILL" if a.kill else "TERM")
     for pid, how in zip(a.pid, done):
-        print(f"{words.DONE if how == 'sent' else words.NOT_DONE} " + words.STOP_SAID[how].format(pid=pid))
-    return int(any(how != "sent" for how in done))
+        print({"stopped": words.DONE, "asked": words.WORKING}.get(how, words.NOT_DONE) + " "
+              + words.STOP_SAID["held" if a.kill and how == "asked" else how].format(pid=pid))
+    return int(any(how != "stopped" for how in done))
 
 
 def cmd_doctor(a: argparse.Namespace) -> int:
@@ -1382,7 +1383,8 @@ def parser() -> argparse.ArgumentParser:
             "the rule files' shape) and the crash repair of NUL lines, each file backed up first; once a day it also fetches "
             "the Claude docs from the web ([docs] fetch = false in yerkd.toml turns that off)")
     sp = sub.add_parser("stop", help="in a room's shell: end a process an earlier start of this room left running, which the shell's own "
-                        "kill no longer reaches; only one in the room's own group gets the signal")
+                        "kill no longer reaches; only one in the room's own group gets the signal, and it says stopped once the process is gone, "
+                        "which it looks for five seconds")
     sp.add_argument("pid", type=int, nargs="+", help="the process's number")
     sp.add_argument("--kill", action="store_true", help="KILL in place of TERM")
     dc = sub.add_parser("doctor", help=said, description=said)

@@ -627,7 +627,7 @@ class NoCopy(Exception):
 
 
 def live(pid: int) -> bool:
-    """A process runs under `pid` (another user's too)."""
+    """A process of this user's runs under `pid`."""
     return scope.runs(pid)
 
 

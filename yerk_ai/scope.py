@@ -7,14 +7,15 @@ wherever the number came from (typed, a variable, another command's answer): the
   network rule is in it. The kernel takes it only from a process that gains no rights by a setuid program after, so sudo is refused.
 - It also keeps them from tracing a process outside, or reading its environment and open files; a process list still names them all.
 - A room's wall is its Claude Code's, each start a new one: what its shell left running under an earlier start is outside it, and
-  `stop` (`yerk stop PID`) ends one of those, in the room's own group alone, by the user's systemd.
-- A signal that only asks whether a process is there is refused the same way: `runs` reads that answer as "it is there".
+  `stop` (`yerk stop PID`) ends one of those, in the room's own group alone, by the user's systemd (Yerkd.refused_told says so).
+- A signal that only asks whether a process is there is refused the same way: `runs` reads that answer by whose process it is.
 - A kernel without it starts the command with no wall, and `walled` says so (`yerk doctor`)."""
 from __future__ import annotations
 
 import os
 import subprocess
 import sys
+import time
 
 TYPE_CHECKING = False               # mypy reads it as true; a job's light run imports this module, and typing's own import is a fifth of one
 if TYPE_CHECKING:
@@ -61,6 +62,7 @@ os._exit(127)
 
 
 PROC, ROOM = "/proc", "room-"       # a room's own group under yerkd's unit is ROOM and its name (cgroups.ROOM)
+LOOK = 5.0                          # seconds stop looks for what it signalled to be gone
 
 
 def behind(argv: Sequence[str]) -> list[str]:
@@ -77,11 +79,15 @@ def walled() -> bool:
 
 
 def runs(pid: int) -> bool:
-    """A process runs under `pid`: asked with signal 0, where a refusal is a yes (another user's process, or one outside this one's wall)."""
+    """A process of this user's runs under `pid`: asked with signal 0. A refusal is a yes where the process is this user's (one outside this
+    one's wall), by the owner of /proc/PID; another user's is none of Yerk's, its number handed on since."""
     try:
         os.kill(pid, 0) if pid > 0 else None
     except PermissionError:
-        return True
+        try:
+            return os.stat(f"{PROC}/{pid}").st_uid == os.geteuid()
+        except OSError:
+            return False
     except (OSError, OverflowError):
         return False
     return pid > 0
@@ -96,10 +102,24 @@ def group(pid: int | str = "self") -> str:
         return ""
 
 
-def stop(pid: int, sig: str = "TERM") -> str:
-    """`yerk stop`: `sig` to process `pid` only where it is in the caller's own group, sent from here or, where this start's wall
-    refuses it in a room's group, by the user's systemd in a unit of a moment. "sent", "gone" (no such process), "other" (not in
-    this group: nothing sent) or "failed"."""
+def roomed(own: str) -> bool:
+    """Whether group `own` is a room's own: there alone `stop` has the user's systemd send what a start's wall refuses."""
+    return own.rpartition("/")[2].startswith(ROOM)
+
+
+def born(pid: int) -> str:
+    """When process `pid` started, as the kernel counts it: under one number another start is another process. "" for none and for one that has ended."""
+    try:
+        with open(f"{PROC}/{pid}/stat") as f:
+            x = f.read().rpartition(")")[2].split()
+        return "" if x[0] in "ZX" else x[19]
+    except (OSError, IndexError):
+        return ""
+
+
+def send(pid: int, sig: str) -> str:
+    """`sig` to process `pid` only where it is in the caller's own group, sent from here or, where this start's wall refuses it in a
+    room's group, by the user's systemd in a unit of a moment. "sent", "gone", "other" (not in this group: nothing sent) or "failed"."""
     import signal
     own, its = group(), group(pid)
     if not its:
@@ -112,7 +132,7 @@ def stop(pid: int, sig: str = "TERM") -> str:
     except ProcessLookupError:
         return "gone"
     except PermissionError:
-        if not own.rpartition("/")[2].startswith(ROOM):
+        if not roomed(own):
             return "failed"
     try:
         p = subprocess.run(["systemd-run", "--user", "--wait", "--collect", "--quiet", "kill", f"-{sig}", str(pid)],
@@ -120,3 +140,16 @@ def stop(pid: int, sig: str = "TERM") -> str:
     except (OSError, subprocess.SubprocessError):
         return "failed"
     return "sent" if p.returncode == 0 else "failed"
+
+
+def stop(pids: Sequence[int], sig: str = "TERM") -> list[str]:
+    """`yerk stop`: `sig` to each of `pids` (send), then a look at them for LOOK seconds at most, all at once. For each what send said, "sent"
+    told apart by what is seen: "stopped", it is gone, or "asked", it still runs."""
+    was = [born(pid) for pid in pids]
+    said, end = [send(pid, sig) if at else "gone" for pid, at in zip(pids, was)], time.monotonic() + LOOK
+
+    def left() -> list[bool]:
+        return [how == "sent" and born(pid) == at for pid, at, how in zip(pids, was, said)]
+    while any(left()) and time.monotonic() < end:
+        time.sleep(0.05)
+    return ["asked" if on else "stopped" if how == "sent" else how for on, how in zip(left(), said)]
