@@ -29,7 +29,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from yerk_ai import abilities, cgroups, doctor, engine, handoff, jobs, retention, science, scope, usage, workers
+from yerk_ai import abilities, cgroups, doctor, engine, handoff, jobs, ledger, retention, science, scope, usage, workers
 from yerk_ai.channels import page
 
 
@@ -148,6 +148,44 @@ def end_compaction(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_COMPACT_SLOW", str(f))
     yield f.touch
     f.touch()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def ledgers_ready_made(tmp_path_factory):
+    """A test's new ledger is a copy of one that Ledger made first, once for each shape a test gives it (SCHEMA, ADDED, INDEXES, MIGRATIONS), and is then
+    opened by the same code as any ledger that is there. Making one is fifty columns added one by one and two waits for the disk: 4,600 tests
+    of a whole run made theirs, an eighth of all their time. `migrated` says what the making ran, as it does of a ledger made on the spot, and
+    its log is one begun already, as such a ledger's is: the first row of a log that is new waits for the disk once more."""
+    top, real, made = tmp_path_factory.mktemp("ledgers"), ledger.Ledger.__init__, {}
+
+    def blank():
+        if (shape := repr((ledger.SCHEMA, ledger.ADDED, ledger.INDEXES, ledger.MIGRATIONS))) not in made:
+            real(first := ledger.Ledger.__new__(ledger.Ledger), at := top / f"{len(made)}.sqlite")
+            first.checkpoint()
+            first.db.execute(f"PRAGMA user_version = {first.version()}")
+            made[shape] = at.read_bytes(), Path(f"{at}-wal").read_bytes(), first.migrated
+            first.close()
+        return made[shape]
+
+    def init(self, path):
+        if os.path.lexists(path):
+            return real(self, path)
+        body, log, ran = blank()
+        new = f"{path}.{os.getpid()}-{threading.get_ident()}"
+        with contextlib.suppress(OSError):               # a folder that is not there or takes no file: Ledger's own words for it, below
+            for at, what in ((f"{path}-wal", log), (new, body)):
+                with open(os.open(at, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), "wb") as f:   # the mode SQLite makes one with
+                    f.write(what)
+            try:
+                os.link(new, path)                       # there whole or not at all, for a thread that opens the same one now
+            finally:
+                os.unlink(new)
+        real(self, path)
+        self.migrated = self.migrated or list(ran)
+    blank()                                              # the code's own shape, before a test has put anything in its place
+    ledger.Ledger.__init__ = init
+    yield real
+    ledger.Ledger.__init__ = real
 
 
 @pytest.fixture(autouse=True)
