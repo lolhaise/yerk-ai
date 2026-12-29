@@ -335,6 +335,53 @@ def test_none_starts_while_the_machine_is_held_or_a_deploy_runs_and_it_starts_on
     assert len(units.argv) == 1 and rec.lines[-1] == words.NEED_REHEARSING.format(n=1, pr=7, command="yerk retention")
 
 
+def rows_of(y) -> dict[int, tuple[str, str | None]]:
+    return {d["id"]: (d["outcome"], d["note"]) for d in y.ledger.deploys(0)}
+
+
+@pytest.mark.parametrize("kind", ["rollback", "deploy"])
+def test_a_way_back_or_a_deploy_that_was_killed_holds_no_rehearsal_back_and_its_row_says_so(sure, tmp_path, kind):
+    """A deploy killed on its way back left that row at `begun`, and no rehearsal started for two hours. Its unit is over, so nobody would write the row's end."""
+    y, rec, hub, units, rooms = sure
+    done = y.ledger.deploy(kind="deploy", unit="yerkd", ran="yerk-deploy-0b0b0b", before="0" * 7, after="1" * 7, outcome="proof failed", note="as it was")
+    left = y.ledger.deploy(kind=kind, unit="yerkd", ran="yerk-deploy-0b0b0b", before="1" * 7, after="0" * 7, outcome="begun")
+    units.busy = {"yerk-deploy-0b0b0b"}                  # on its way back yet: neither closed nor passed over
+    day, _ = read_cold(y, hub, tmp_path)
+    tick(y)
+    assert rows_of(y)[left] == ("begun", None) and rehearsals(units) == []
+    units.busy = set()
+    tick(y)
+    assert rows_of(y) == {done: ("proof failed", "as it was"), left: ("killed", words.DEPLOY_KILLED)}
+    assert len(rehearsals(units)) == 1 and rec.lines[-1] == words.NEED_REHEARSING.format(n=1, pr=7, command="yerk retention")
+
+
+@pytest.mark.parametrize("ran", [None, "session-4.scope"], ids=["no name", "a terminal's"])
+def test_a_row_of_a_deploy_by_hand_is_left_as_it_is_and_holds_a_rehearsal_back(sure, tmp_path, ran):
+    """Nobody here can tell whether that one is over: it is its own person's to close."""
+    y, rec, hub, units, rooms = sure
+    hand = y.ledger.deploy(kind="rollback", unit="yerkd", ran=ran, before="1" * 7, after="0" * 7, outcome="begun")
+    day, _ = read_cold(y, hub, tmp_path)
+    for _ in range(3):
+        tick(y)
+    assert rows_of(y) == {hand: ("begun", None)} and rehearsals(units) == [] and row(y, day)["state"] == "rehearsing"
+
+
+def test_a_begun_row_is_never_closed_while_nobody_can_say_what_runs_or_its_unit_wrote_its_end_meanwhile(sure, monkeypatch):
+    y, rec, hub, units, rooms = sure
+    left = y.ledger.deploy(kind="rollback", unit="yerkd", ran="yerk-deploy-0b0b0b", before="1" * 7, after="0" * 7, outcome="begun")
+    units.blind = True
+    tick(y)
+    assert rows_of(y)[left] == ("begun", None)
+    units.blind = False
+
+    def running(name=pipeline.UNIT):                     # its last write came between the look at the rows and the look at the units
+        y.ledger.deploy(left, outcome="proven")
+        return set()
+    monkeypatch.setattr(units, "running", running)
+    tick(y)
+    assert rows_of(y)[left] == ("proven", None)
+
+
 def test_a_failed_run_read_while_the_machine_is_held_owes_its_fix_which_starts_on_the_first_tick_after(sure, tmp_path):
     y, rec, hub, units, rooms = sure
     day, sha = read_cold(y, hub, tmp_path)

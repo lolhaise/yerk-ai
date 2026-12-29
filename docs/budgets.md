@@ -1839,7 +1839,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, recall-late-2026-12-29: a need whose own deploy went to a commit without its merge goes again, once: pipeline.py 6, words.py 2. 64,306.
 
-- `lines = 64306`
+2026-12-29, recall-late-2026-12-29: a killed deploy's row left at begun, its way back's too, is closed once its unit is over: pipeline.py 10. 64,316.
+
+- `lines = 64316`
 
 ## Uncapped
 

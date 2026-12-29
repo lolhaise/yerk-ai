@@ -4135,4 +4135,6 @@ secs = 60
 # 2026-12-29, recall-late-2026-12-29: a restart that came to nothing is told to its rooms by the yerkd that runs on, once: daemon.py 7, setup.py 15,
 # words.py 2. 64,298.
 # 2026-12-29, recall-late-2026-12-29: a need whose own deploy went to a commit without its merge goes again, once: pipeline.py 6, words.py 2. 64,306.
-lines = 64306
+# 2026-12-29, recall-late-2026-12-29: a killed deploy's row left at begun, its way back's too, is closed once its unit is over: pipeline.py 10.
+# 64,316.
+lines = 64316

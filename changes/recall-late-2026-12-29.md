@@ -19,3 +19,5 @@
 - **A watch that failed while yerkd was down says why**: its room is told the last line of its errors, as a script job's room is.
 - **A need whose own deploy went to a commit without its merge is deployed again**, said once. When that one does too, the need is held and says so, since each
   of them restarts yerkd. Before, it stood deploying for good.
+- **A deploy that was killed on its way back holds no rehearsal back.** Its row is closed as killed once its unit is over. One of a deploy by hand is left to
+  whoever ran it. Before, no rehearsal started for two hours.
