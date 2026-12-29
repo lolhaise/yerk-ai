@@ -28,7 +28,7 @@ from itertools import combinations, groupby
 from pathlib import Path
 from typing import Any, Callable
 
-from . import context, docs, doctor, due, hidden, lessons, memindex, memory, mentions, needs, retention, shape, taste, words
+from . import context, docs, doctor, due, hidden, lessons, memindex, memory, mentions, needs, retention, scope, shape, taste, words
 from .accounts import account_env, load_accounts
 from .config import budgets, flag, json_to_change, kept_json, load_toml, rooms, write_private
 from .engine import claude_bin
@@ -365,10 +365,8 @@ def undo(s: memory.Settings, state: Path, backup: Path) -> list[str]:
     if not (d := kept_json(state / RUN)):
         return []
     pid = int(d.get("pid") or 0)
-    with suppress(OSError):                              # another process's run, still alive: never touch its lines
-        if 0 < pid != os.getpid():
-            os.kill(pid, 0)
-            raise RuntimeError(f"curate is already running, since {words.clock(float(d.get('at', 0)))}")
+    if pid != os.getpid() and scope.runs(pid):           # another process's run, still alive: never touch its lines
+        raise RuntimeError(f"curate is already running, since {words.clock(float(d.get('at', 0)))}")
     rows = [(s.root / "facts" / Path(str(c)).name, str(x)) for c, x in d.get("lines", [])]
     for c in dict.fromkeys(c for c, _ in rows):
         ours = {x for k, x in rows if k == c}
@@ -507,8 +505,7 @@ def line(state: Path, now: float) -> tuple[str, str]:
     with suppress(OSError, ValueError, KeyError, TypeError):
         r = json.loads((state / RUN).read_text())
         at = words.clock(float(r["at"]), now)
-        with suppress(OSError):
-            os.kill(int(r["pid"]), 0)
+        if scope.runs(int(r["pid"])):
             return "", words.line(f"{words.WORKING} " + words.CURATE_RUNNING.format(at=at))
         return "curate cut off", words.line(f"{words.NOT_DONE} " + words.CURATE_CUT.format(at=at, n=len(r.get("lines", []))))
     d = kept_json(state / LAST)

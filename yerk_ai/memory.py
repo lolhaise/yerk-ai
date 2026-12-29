@@ -1503,7 +1503,8 @@ def meaning_state(s: Settings) -> str:
         return "no-index"
     try:
         if os.environ.get(INDEX_SEEN) != str(st.get("pid")):   # a walled check's process list is its own: the deploy saw it
-            os.kill(int(st.get("pid", 0)), 0)
+            with suppress(PermissionError):                    # refused from behind a room's wall (scope.py): it runs
+                os.kill(int(st.get("pid", 0)), 0)
     except (OSError, ValueError):
         return "no-index"
     if not emb.get("key"):

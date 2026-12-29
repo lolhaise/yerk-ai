@@ -508,7 +508,6 @@ def cmd_status(a: argparse.Namespace) -> int:
     """The card (status.py): the running yerkd's /status, else what the files say, at phone width and
     state first (STYLE.md). --full: the developer detail (pid, units, how old each meter reading is,
     today's stall rows and their dumps)."""
-    import os
     import time
     from . import status, words
     from .ledger import Ledger
@@ -532,7 +531,8 @@ def cmd_status(a: argparse.Namespace) -> int:
         return 0
     try:
         st = json.loads((state / "yerkd.json").read_text())
-        os.kill(int(st["pid"]), 0)
+        if not status.alive(state):
+            raise ProcessLookupError
         print(f"yerkd: running ({st['mode']}), pid {st['pid']}, rooms {', '.join(st['rooms'])}")
     except (OSError, ValueError, KeyError):
         print(words.NOT_RUNNING)

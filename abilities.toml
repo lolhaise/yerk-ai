@@ -3321,6 +3321,25 @@ free_path = "this is the free path"
 asked_as = ["job waits in line", "job waited in line", "job starts at once", "job past the line", "job with a deadline",
             "start the job's worker now", "timed job that never waits"]
 
+[abilities.own-signals]
+state = "built"
+what = "A worker, a job's script and a room's shell can signal only the processes they started: a kill of anything else of yours (the system's own manager, Yerk's daemon, another room, another worker) is refused, so a mistaken one ends nothing but its own work."
+how = [
+  "The wall: each open worker, each job's script and each room's Claude Code is started through a few lines that ask the kernel to keep its signals to itself (`yerk_ai/scope.py`, Landlock's signal scope); from then on it and all it starts signal each other and nothing else.",
+  "Whatever sends it: the shell's own `kill`, `pkill`, `killall`, a program's own call, with the number typed, in a variable or read off another command. The answer is \"Operation not permitted\" and nothing is sent.",
+  "What still works: stopping what it started itself, by number, by name or by group; a stop from outside (yours, the daemon's, the system's) reaches it as before; a worker the home is hidden from sees no process but its own already.",
+  "Told before it is met: an open worker's opening lines say the refusal is its unit's wall and nothing broken, and that a script is stopped by its own number, never by its parent's.",
+  "Its own checks of whether the daemon or the index runs read that refusal as running, so `yerk status`, a job's delivery and a room's tools work from behind the wall.",
+  "Behind it a program gains no rights from a setuid one (`sudo`), and reads no other process's environment or open files; the process list still shows them all. A room's wall is its Claude Code's: what its shell left running under an earlier start it cannot signal.",
+  "`yerk doctor` says where the kernel has no such wall; there each starts as before.",
+]
+tier = "free"
+needs = "Linux 6.12 or newer with Landlock on; nothing to set"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["kill another process", "killed the daemon", "kill refused", "operation not permitted on kill", "signal another unit",
+            "pkill refused", "killall refused", "a worker killed systemd"]
+
 # [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
 
 [menu.browser]
@@ -3552,6 +3571,7 @@ abilities = [
   "moved-cards",
   "new-room",
   "open-loops",
+  "own-signals",
   "owner-config",
   "person-logins",
   "person-writes",

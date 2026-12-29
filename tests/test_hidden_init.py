@@ -16,7 +16,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from test_deploy_wall import made_up, no_real_unit, own_folder
-from yerk_ai import workers
+from yerk_ai import scope, workers
 from yerk_ai.config import REPO
 
 PY = sys.executable
@@ -183,7 +183,9 @@ def test_a_hidden_workers_command_is_the_inits_child_and_an_open_workers_unit_is
             launcher.start("yerk-worker-abc123", argv, env, folder, folder / "o", folder / "e", 60, post)
             want = mains(launcher, "yerk-worker-abc123", argv, env, folder, folder / "o", folder / "e", 60, post)
             cut = want.index("--") + 1
-            assert lines[-1] == [*want[:cut], *(workers.init(argv) if behind else argv)], (setting, spec)
+            # an open worker's command starts behind the signal wall (scope.py), every property of its unit as main's
+            assert lines[-1] == [*want[:cut], *(workers.init(argv) if behind else scope.behind(argv))], (setting, spec)
+            assert lines[-1][-len(argv):] == argv and (scope.WALL in lines[-1]) is not behind
 
 
 def test_a_deploy_check_runs_behind_the_same_init_and_its_127_is_a_failed_check_never_no_wall(tmp_path, monkeypatch):

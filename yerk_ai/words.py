@@ -178,6 +178,9 @@ ROOMS_KILLED = ("[killed] The memory all rooms share ran out{most}, so the syste
 ROOMS_HAVE = " ({most} for all of them together)"
 ROOMS_TOGETHER = ("rooms' memory: yerkd has no group apart from its rooms', so one room's heavy commands can slow or stop them "
                   "all; run it from units/yerkd.service as that file is now (systemd 254 or newer)")
+# yerk doctor's line on a kernel that scopes no signals (scope.walled): a worker, a job's script and a room's shell start with no wall
+NO_SIGNAL_WALL = ("signals: this kernel keeps no unit's signals to itself (Linux 6.12 or newer with Landlock does), so a kill "
+                  "in a room's shell, a worker or a job still reaches any process of yours")
 WHY = {                                   # a failed turn, in plain words: the failure class, else the outcome
     "auth": "the account's login was refused", "quota": "out of usage on every account",
     "transient": "Claude was busy; ask again", "overflow": "the conversation is too long",

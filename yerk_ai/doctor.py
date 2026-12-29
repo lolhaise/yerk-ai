@@ -19,7 +19,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Callable
 
-from . import addons, backup, cgroups, deploy, docs, emails, files, gates, hooks, jobs, location, logins, memindex, memory, paycards, pictures, retention, status, texts, words
+from . import addons, backup, cgroups, deploy, docs, emails, files, gates, hooks, jobs, location, logins, memindex, memory, paycards, pictures, retention, scope, status, texts, words
 from . import shape as rule_shape                      # the check named "rule shape"; "layout" is the private folder's
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
@@ -559,6 +559,9 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
         if at and any(a.rpartition(b"/")[2] in deploy.YERKD for a in argv) and not cgroups.handed(at / "cgroup"):
             found.append(f"{ORANGE} {words.ROOMS_TOGETHER}")
 
+    def fenced() -> None:                                       # a kernel that scopes no signals: every unit starts with no wall (scope.py)
+        found.extend([] if scope.walled() else [f"{ORANGE} {words.NO_SIGNAL_WALL}"])
+
     def backfill() -> None:                                     # the meaning backfill failing cycle after cycle (F2)
         e = memory.index_status(m).get("embeddings") or {}
         if e.get("paused") and (n := int(e.get("streak", e.get("failed", 0)))) >= STUCK:     # an index from before streak: failed
@@ -672,7 +675,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
 
     for what, check in (("layout", layout), ("jobs", lambda: found.extend(job_review(private, state, now))),
                         ("workers' problems", lambda: found.extend(worker_problems(state, now))), ("classes", classes), ("tokens", tokens), ("index", index), ("hooks", hooked),
-                        ("modes", modes), ("secrets", leaks), ("browser files", browsers), ("rooms' own settings", overrides), ("disk", growth), ("workers' disk", plates), ("memory cap", high), ("rooms' memory", apart), ("backfill", backfill),
+                        ("modes", modes), ("secrets", leaks), ("browser files", browsers), ("rooms' own settings", overrides), ("disk", growth), ("workers' disk", plates), ("memory cap", high), ("rooms' memory", apart), ("signals", fenced), ("backfill", backfill),
                         ("cites", cites), ("code", code), ("rule shape", ruleshape), ("lesson shape", lesson_shape), ("fit", fits), ("rooms' starts", starts),
                         ("moved in", moved), ("backup", backed), ("email name", from_line), ("location", feed), ("a deploy's waits", holds),
                         ("timers", timers)):

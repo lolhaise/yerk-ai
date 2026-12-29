@@ -23,6 +23,7 @@ import os
 import queue
 import re
 import secrets
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -33,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any, Callable
 
-from . import hidden, words
+from . import hidden, scope, words
 from .accounts import Account, account_env
 from .cgroups import Groups, into
 from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, json_to_change, kept_json, write_private
@@ -602,6 +603,8 @@ class RoomProcess:
             err = open(self.stderr_path, "ab")
             self.stderr_from = self.stderr_seen = err.seek(0, os.SEEK_END)   # the file keeps every process's lines; a turn reads its own
             argv, env = self.argv(), {**account_env(self.account), **self.spec.env, "CLAUDE_CODE_MCP_ALLOWLIST_ENV": "1"}   # a stdio server: a baseline env, not ours
+            if shutil.which(argv[0], path=env.get("PATH")):     # a missing program stays this start's own error, as Popen gives it
+                argv = scope.behind(argv)      # behind its own wall: all it starts signals only what this start started (scope.py)
             if self.groups and (group := self.groups.enter(self.spec.room, self)):     # in its room's memory group before it starts
                 argv, env = into(group, argv, env)                                     # anything: what it starts is born there too
             self.proc = subprocess.Popen(argv, cwd=self.spec.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)

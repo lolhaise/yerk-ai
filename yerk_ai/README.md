@@ -62,6 +62,7 @@ The program itself: the Python package behind the `yerk`, `yerkd`, `yerk-index` 
 - `pictures.py`: Makes pictures sent to a room findable later (their words and what they show), zooms in on part of one, and lends the box's own image tool (OpenClaw) to make or edit one.
 - `programs.py`: Runs a program in a process group of its own, so at its time limit everything it started ends with it.
 - `render.py`: The render tool: turns a document in a room's folders into a PDF beside it and counts its pages.
+- `scope.py`: Starts a worker, a job's script and a room's Claude Code so that a signal from them reaches only what they started.
 - `science.py`: The rooms' data-science Python: one environment yerkd builds with uv at the versions `science.txt` pins, first on every shell room's PATH.
 - `science.txt`: Those pins: numpy, pandas, SciPy, scikit-learn, matplotlib and what they need, one version each.
 - `texts.py`: Sends one text (iMessage, else SMS) in your name from your Mac, once you have approved it.

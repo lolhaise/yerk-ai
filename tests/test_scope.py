@@ -1,0 +1,214 @@
+"""A unit signals only its own (yerk_ai/scope.py): behind the wall a kill of a process it did not start is refused, by the shell's
+kill, pkill, killall or a program's own call, with the number typed or in a variable, and what it started itself it stops as
+before; an open worker's unit, a job's script and a room's Claude Code each start behind it; Yerk's own checks of what runs read the
+refusal as running. The bystander is a sleep this test starts; every name and folder is made up. The tests that need the kernel's
+wall are skipped where it has none, and one shows such a kernel starts the command all the same."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import pytest
+
+from helpers import Driven
+from yerk_ai import deploy, doctor, jobrun, jobs, memory, scope, status, words, workers
+from yerk_ai.accounts import Account
+from yerk_ai.engine import RoomSpec
+
+PY, FAKE = sys.executable, Path(__file__).with_name("fake_claude.py")
+MARK = "bystander-of-the-wall-test"
+needs_wall = pytest.mark.skipif(not scope.walled(), reason="this kernel scopes no signals (Landlock's signal scope, Linux 6.12)")
+
+
+@pytest.fixture
+def bystander():
+    """A process the test started, so one outside every wall made after it: still running at the end unless a test's kill got through."""
+    p = subprocess.Popen([PY, "-I", "-S", "-c", "import time; time.sleep(120)", MARK])
+    yield p
+    p.kill()
+    p.wait()
+
+
+def behind(script, **k):
+    return subprocess.run(scope.behind(["sh", "-c", script]), capture_output=True, text=True, timeout=60, **k)
+
+
+@needs_wall
+def test_behind_the_wall_a_kill_of_a_process_it_did_not_start_is_refused_typed_or_from_a_variable(bystander):
+    p = behind(f'kill {bystander.pid}; echo "typed $?"; P={bystander.pid}; kill -9 $P; echo "variable $?"; '
+               f'kill -s TERM "$(echo {bystander.pid})"; echo "answer $?"; /bin/kill -KILL {bystander.pid}; echo "program $?"')
+    assert p.stdout.split("\n")[:4] == ["typed 1", "variable 1", "answer 1", "program 1"]
+    assert p.stderr.count("Operation not permitted") == 4 and bystander.poll() is None
+    q = behind(f'exec {PY} -c "import os, signal; os.kill({bystander.pid}, signal.SIGKILL)"')         # a program's own call
+    assert q.returncode == 1 and "PermissionError" in q.stderr and bystander.poll() is None
+
+
+@needs_wall
+def test_pkill_and_killall_behind_the_wall_end_nothing_outside_it(bystander):
+    # "[b]ystander": the pattern names the bystander and never the shell that carries the pattern
+    p = behind(f'pkill -KILL -f "[b]{MARK[1:]}"; echo "pkill $?"')
+    assert "Operation not permitted" in p.stderr and bystander.poll() is None
+    if shutil.which("killall"):
+        q = behind(f"killall -KILL {Path(PY).resolve().name}; echo done")
+        assert q.stdout == "done\n" and bystander.poll() is None
+    if shutil.which("bash"):                                           # bash's own kill, the number in a variable
+        b = subprocess.run(scope.behind(["bash", "-c", f'P={bystander.pid}; kill -KILL "$P"; echo "bash $?"']), capture_output=True, text=True, timeout=60)
+        assert b.stdout == "bash 1\n" and "Operation not permitted" in b.stderr and bystander.poll() is None
+
+
+@needs_wall
+def test_what_it_started_itself_it_stops_as_before_by_number_and_by_name():
+    # "sleep $N": the name pkill is given is the sleep's and never this shell's own line
+    p = behind('sleep 60 & kill $!; wait $!; echo "number $?"; N=61; sleep $N & pkill -f "[s]leep $N"; wait $!; echo "name $?"')
+    assert p.stdout == "number 143\nname 143\n" and "not permitted" not in p.stderr
+
+
+@needs_wall
+def test_a_stop_from_outside_reaches_a_process_behind_the_wall_and_it_is_the_command_under_the_same_number():
+    p = subprocess.Popen(scope.behind(["sh", "-c", "echo $$; exec sleep 60"]), stdout=subprocess.PIPE, text=True)
+    assert p.stdout is not None and int(p.stdout.readline()) == p.pid            # the wall became the command: no process between
+    p.terminate()
+    assert p.wait(timeout=30) == -signal.SIGTERM
+
+
+def test_the_command_has_the_environment_folder_streams_and_signals_it_has_without_the_wall(tmp_path):
+    env = {"A": "1", "PATH": os.environ["PATH"]}     # no LANG: the wall's interpreter sets LC_CTYPE for itself, never for the command
+    shown = "echo \"$(env | sort | tr '\\n' ' ')|$(pwd)|$(cat)|$(grep -E '^Sig(Ign|Blk)' /proc/$$/status | tr -s ' \\t\\n' ' ')\"; echo e >&2; exit 7"
+
+    def run(argv):
+        return subprocess.run(argv, input="the prompt", capture_output=True, text=True, env=env, cwd=tmp_path, timeout=30)
+    plain, walled = run(["sh", "-c", shown]), run(scope.behind(["sh", "-c", shown]))
+    assert (walled.returncode, walled.stdout, walled.stderr) == (plain.returncode, plain.stdout, plain.stderr) == (7, plain.stdout, "e\n")
+    assert f"|{tmp_path}|the prompt|" in walled.stdout and "LC_CTYPE" not in walled.stdout
+
+
+def test_a_command_the_wall_cannot_start_is_127_and_one_line(tmp_path):
+    p = subprocess.run(scope.behind([str(tmp_path / "not-there"), "x"]), capture_output=True, text=True, timeout=30)
+    assert p.returncode == 127 and len(p.stderr.splitlines()) == 1 and str(tmp_path / "not-there") in p.stderr
+    assert p.stderr.startswith("yerk wall: cannot start")
+
+
+def test_a_kernel_with_no_such_wall_starts_the_command_all_the_same_and_the_doctor_says_so(bystander, monkeypatch, tmp_path):
+    """A kernel that does not know the call (its number here one no kernel has): the command runs with no wall, nothing said to it."""
+    assert scope.WALL.count("c_long(444)") == 1
+    monkeypatch.setattr(scope, "WALL", scope.WALL.replace("c_long(444)", "c_long(100444)"))
+    assert scope.walled() is False
+    p = behind(f'kill -0 {bystander.pid}; echo "reached $?"')
+    assert (p.stdout, p.stderr, p.returncode) == ("reached 0\n", "", 0)
+    found: list[str] = []
+    monkeypatch.setattr(doctor, "scope", NS(walled=lambda: False))
+    doctor_line = f"{doctor.ORANGE} {words.NO_SIGNAL_WALL}"
+    assert words.NO_SIGNAL_WALL.startswith("signals: ") and "Linux 6.12" in words.NO_SIGNAL_WALL and "\u2014" not in doctor_line
+    found.extend([] if doctor.scope.walled() else [doctor_line])
+    assert found == [doctor_line]
+
+
+# what asks whether a process is there gets the wall's refusal for one outside it: it is there
+def test_a_refused_signal_reads_as_running_and_no_such_process_as_gone(monkeypatch):
+    def refused(pid, sig):
+        raise PermissionError(1, "Operation not permitted")
+
+    def gone(pid, sig):
+        raise ProcessLookupError(3, "No such process")
+    assert scope.runs(os.getpid()) and not scope.runs(0) and not scope.runs(-1) and not scope.runs(2 ** 70)
+    monkeypatch.setattr(os, "kill", refused)
+    assert scope.runs(4242) and deploy.live(4242) and not scope.runs(0)
+    monkeypatch.setattr(os, "kill", gone)
+    assert not scope.runs(4242) and not deploy.live(4242)
+
+
+def test_the_daemon_and_the_index_are_found_running_from_behind_the_wall(tmp_path, monkeypatch):
+    """Each check of Yerk's own that a room's shell, its tools or a job's run makes: the daemon's pid and the index's refuse the signal."""
+    def refused(pid, sig):
+        raise PermissionError(1, "Operation not permitted")
+    (state := tmp_path / "state").mkdir()
+    (state / "secret").write_text("made-up-secret\n")
+    (state / "yerkd.json").write_text(json.dumps({"pid": 4242, "port": 9, "secret_file": str(state / "secret"), "mode": "m", "rooms": ["a-room"]}))
+    (state / "memory").mkdir()
+    (state / "memory" / "index.json").write_text(json.dumps({"pid": 4243, "port": 9, "commit": "abc1234", "embeddings": {"key": True, "vectors": 3}}))
+    asked: list[str] = []
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def read(self):
+            return b'{"ok": true}'
+    monkeypatch.setattr(jobs.urllib.request, "urlopen", lambda req, timeout=0: asked.append(req.full_url) or Answer())
+    monkeypatch.setattr(os, "kill", refused)
+    assert status.alive(state) is True
+    assert jobs.post_control(state, {"action": "x"}) == {"ok": True} and asked == ["http://127.0.0.1:9/control"]
+    assert deploy.indexed(state) == "abc1234"
+    monkeypatch.delenv(memory.INDEX_SEEN, raising=False)
+    assert memory.meaning_state(NS(index_status=state / "memory" / "index.json")) == "ok"      # type: ignore[arg-type]
+
+    def gone(pid, sig):
+        raise ProcessLookupError(3, "No such process")
+    monkeypatch.setattr(os, "kill", gone)                             # and one that is gone is still gone
+    assert status.alive(state) is False and deploy.indexed(state) == ""
+    assert memory.meaning_state(NS(index_status=state / "memory" / "index.json")) == "no-index"      # type: ignore[arg-type]
+    with pytest.raises(ProcessLookupError):
+        jobs.post_control(state, {"action": "x"})
+
+
+# the three starts
+def test_an_open_workers_unit_starts_behind_the_wall_and_a_hidden_ones_behind_its_init_alone(tmp_path, monkeypatch):
+    lines: list[list[str]] = []
+    monkeypatch.setattr(workers.subprocess, "run", lambda cmd, **kw: lines.append(cmd) or NS(returncode=0, stderr=""))
+    folder = tmp_path / "state" / "workers" / "abc123"
+    unit = workers.Systemd(tmp_path / "state")
+    unit.start("yerk-worker-abc123", ["the-command", "run"], {}, folder, folder / "o", folder / "e", 60, ["true"])
+    monkeypatch.setattr(unit, "hides", lambda spec: True)              # its process list is its own: no other process to signal
+    monkeypatch.setattr(unit, "sandbox", lambda cwd, env: [])
+    unit.start("yerk-worker-abc124", ["the-command", "run"], {}, folder, folder / "o", folder / "e", 60, ["true"])
+    told = [c[c.index("--") + 1:] for c in lines]
+    assert told == [scope.behind(["the-command", "run"]), workers.init(["the-command", "run"])]
+    assert told[0][:4] == [PY, "-I", "-S", "-c"] and told[0][4] == scope.WALL and scope.WALL not in told[1]
+
+
+def test_an_open_worker_is_told_the_wall_before_it_meets_it_in_one_line_of_plain_words():
+    assert workers.SIGNAL_WALL.startswith("- A signal from in here reaches only what your run started") and workers.SIGNAL_WALL.endswith(".\n")
+    assert len(workers.SIGNAL_WALL) < 400 and "Operation not permitted" in workers.SIGNAL_WALL and "\u2014" not in workers.SIGNAL_WALL
+    assert workers.SIGNAL_WALL.count("\n") == 1
+
+
+@needs_wall
+def test_a_jobs_script_runs_behind_the_wall_its_own_child_stopped_and_its_output_and_code_as_before(tmp_path, bystander):
+    (folder := tmp_path / "run").mkdir()
+    job = NS(name="a-job", room="a-room", tz="", deliver="", cap=1.0,
+             payload=f'P={bystander.pid}; kill $P; echo "outside $?"; sleep 60 & kill $!; wait $!; echo "own $?"; exit 3')
+    r = jobrun.run_script(job, folder)
+    assert (r["exit"], r["timed_out"], r["output"]) == (3, False, "outside 1\nown 143\n")
+    assert "Operation not permitted" in (folder / "stderr").read_text() and bystander.poll() is None
+
+
+@needs_wall
+def test_a_rooms_claude_code_starts_behind_the_wall_under_the_number_yerkd_knows_and_answers_as_ever(tmp_path, monkeypatch, bystander):
+    first = tmp_path / "first"
+    (claude := tmp_path / "claude").write_text(f'#!/bin/sh\nkill {bystander.pid} 2>/dev/null; echo "$? $$" >"{first}"\nexec "{FAKE}" "$@"\n')
+    claude.chmod(0o700)
+    monkeypatch.setenv("YERK_CLAUDE", str(claude))
+    with Driven(RoomSpec(room="a-room", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path / "state") as rp:
+        rp.start(fresh=True)
+        assert rp.ask("the plan for the week", 30).text == "echo: the plan for the week"
+        end = time.monotonic() + 10
+        while not first.is_file() and time.monotonic() < end:
+            time.sleep(0.02)
+        assert first.read_text().split() == ["1", str(rp.proc.pid)] and bystander.poll() is None
+
+
+def test_a_room_whose_claude_code_is_not_on_the_path_fails_its_start_as_before(tmp_path, monkeypatch):
+    monkeypatch.setenv("YERK_CLAUDE", str(tmp_path / "no-such-claude"))
+    rp = Driven(RoomSpec(room="a-room", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path / "state")
+    with pytest.raises(FileNotFoundError):
+        rp.start(fresh=True)
