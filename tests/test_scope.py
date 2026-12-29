@@ -1,12 +1,15 @@
 """A unit signals only its own (yerk_ai/scope.py): behind the wall a kill of a process it did not start is refused, by the shell's
 kill, pkill, killall or a program's own call, with the number typed or in a variable, and what it started itself it stops as
 before; an open worker's unit, a job's script and a room's Claude Code each start behind it; Yerk's own checks of what runs read the
-refusal as running, of the user's own process alone, and `yerk stop` says stopped of what is gone. The bystander is a sleep this test starts; every name and folder is made up. The tests that need the kernel's
+refusal as running, of the user's own process alone; a room is told of a refused kill with that very call, and `yerk stop` says stopped of what
+is gone. The bystander is a sleep this test starts; every name and folder is made up. The tests that need the kernel's
 wall are skipped where it has none, and one shows such a kernel starts the command all the same."""
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -17,9 +20,11 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from fake_channel import ConsoleChannel
 from helpers import Driven
 from test_people_workers import go, people
-from yerk_ai import cli, curate, deploy, doctor, jobrun, jobs, memory, retention, scope, status, words, workers
+from test_trusted_room import layout
+from yerk_ai import cli, curate, deploy, doctor, jobrun, jobs, memory, retention, scope, setup, status, words, workers
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
@@ -40,8 +45,8 @@ def bystander():
     p.wait()
 
 
-def behind(script, **k):
-    return subprocess.run(scope.behind(["sh", "-c", script]), capture_output=True, text=True, timeout=60, **k)
+def behind(script, sh="sh", **k):
+    return subprocess.run(scope.behind([sh, "-c", script]), capture_output=True, text=True, timeout=60, **k)
 
 
 @needs_wall
@@ -350,6 +355,35 @@ def test_a_room_whose_claude_code_is_not_on_the_path_fails_its_start_as_before(t
         rp.start(fresh=True)
 
 
+# a room's kill that its start's wall refused is told with that very call, and how it ends one an earlier start left, where its shell can
+TOLD = "[signals] Refused, and nothing is broken: a kill in here reaches only what this start of the room started, and that leaves out {pids}."
+WAY = " One that an earlier start of this room left running is ended by `{command}`."
+
+
+def roomy(tmp_path, monkeypatch, shell="[rooms.work-room.sandbox]\nenabled = false\n", group="room-work-room", room="work-room", allow=True):
+    """A yerkd with an owner room, its shell outside Claude Code's sandbox and Bash allowed, and one with people. The room's Claude Code is a
+    process of this test's, younger than the bystander, in `group`; the bystander is in it too."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    with open(private / "rooms.toml", "a") as f:
+        f.write(shell)
+    y = Yerkd(private, state)
+    y.add_room(room, ConsoleChannel())
+    if allow:
+        y.room_confs[room]["allow"] = ["Bash", *(y.room_confs[room].get("allow") or [])]
+    claude = subprocess.Popen(["sleep", "120"])
+    monkeypatch.setattr(y.rooms[room], "rp", NS(proc=claude, turn=None, alive=lambda: True))
+    monkeypatch.setattr(scope, "group", lambda pid="self": f"/user.slice/yerkd.service/{group}")
+
+    def back(command, out, code=1):
+        """What yerkd's hook tells the room beside a shell command that came back with `out`; "" for nothing."""
+        event = "PostToolUseFailure" if code else "PostToolUse"
+        came = {"error": f"Exit code {code}\n{out}"} if code else {"tool_response": {"stdout": "", "stderr": out, "interrupted": False}}
+        r = asyncio.run(y.hook({"hook_event_name": event, "session_id": "s", "tool_name": "Bash", "tool_use_id": "t", "tool_input": {"command": command}, **came},
+                               {"kind": "room", "room": room}))
+        return dict(r.get("hookSpecificOutput") or {}).get("additionalContext", "")
+    return y, back, claude
+
+
 @pytest.fixture
 def ended():
     """The processes a test starts in a room's name, ended with it."""
@@ -358,6 +392,93 @@ def ended():
     for p in ps:
         p.kill()
         p.wait()
+
+
+def yerk(*args):
+    """The command that ends one, in full: it is found whatever the room's PATH is."""
+    return shlex.join([*setup.yerk_argv(), "stop", *(str(a) for a in args)])
+
+
+@needs_wall
+@pytest.mark.skipif(not shutil.which("bash"), reason="no bash here, a room's shell")
+@pytest.mark.parametrize("sends", ["kill {p}", "P={p}; kill -9 $P", "kill {p} || true", "sh -c 'kill {p}'", "sh -c 'P={p}; kill $P'", "/bin/kill -KILL {p}",
+                                   "pkill -KILL -f '[b]{mark}'", "echo {p} | xargs kill", "kill {p} 2>/dev/null",
+                                   "kill -0 {p} 2>/dev/null && echo up || echo 'no kill needed: down'"])
+def test_a_rooms_refused_kill_is_told_with_that_very_call_and_the_command_in_it_ends_the_process(tmp_path, monkeypatch, bystander, ended, sends):
+    """The kernel's own refusal, as each program says it or keeps it to itself, then the hook's answer to that very call; and the command it
+    names, run as it stands by a shell with nothing of Yerk's on its PATH, ends the process and says so."""
+    y, back, claude = roomy(tmp_path, monkeypatch)
+    ended.append(claude)
+    command = sends.format(p=bystander.pid, mark=MARK[1:])
+    p = behind(command, "bash")
+    assert bystander.poll() is None                                  # refused: it runs on
+    unsaid = sends.startswith("sh -c 'P=")                           # sh's own kill names no number, and here none was typed
+    want = yerk("PID" if unsaid else bystander.pid)
+    assert back(command, p.stdout + p.stderr, p.returncode) == TOLD.format(pids="this process" if unsaid else bystander.pid) + WAY.format(command=want)
+    if sends == "kill {p}":
+        env = {"PATH": "/usr/bin:/bin", "PYTHONPATH": str(REPO), "HOME": str(tmp_path)}
+        r = subprocess.run(["sh", "-c", want], capture_output=True, text=True, timeout=60, env=env)
+        assert (r.returncode, r.stdout) == (0, f"{words.DONE} stopped {bystander.pid}\n") and bystander.wait(timeout=30) == -signal.SIGTERM, r.stderr
+
+
+def test_what_each_kill_program_prints_of_a_refusal_is_read_with_its_number(tmp_path, monkeypatch, bystander, ended):
+    y, back, claude = roomy(tmp_path, monkeypatch)
+    ended.append(claude)
+    n, word = bystander.pid, TOLD.format(pids=bystander.pid) + WAY.format(command=yerk(bystander.pid))
+    for out in (f"bash: line 1: kill: ({n}) - Operation not permitted", f"./stop.sh: line 3: kill: ({n}) - Operation not permitted",
+                f"/bin/kill: ({n}): Operation not permitted", f"kill: sending signal to {n} failed: Operation not permitted",
+                f"pkill: killing pid {n} failed: Operation not permitted", f"tmux: server({n}): Operation not permitted\ntmux: no process found",
+                f"(eval):kill:1: kill {n} failed: operation not permitted", f"bash: line 1: kill: (-{n}) - Operation not permitted"):
+        assert back("./stop.sh", out) == word, out
+    for tool, got in (("Bash", f"kill: ({n}) - Operation not permitted"), ("TaskOutput", {"status": "done", "task": {"output": f"up\nkill: ({n}) - Operation not permitted\n"}})):
+        r = asyncio.run(y.hook({"hook_event_name": "PostToolUse", "session_id": "s", "tool_name": tool, "tool_input": {}, "tool_response": got},
+                               {"kind": "room", "room": "work-room"}))              # a text alone; one left running, its output asked for later
+        assert r["hookSpecificOutput"]["additionalContext"] == word, tool
+    many = "".join(f"pkill: killing pid {p} failed: Operation not permitted\n" for p in (n, claude.pid, 1, 2 ** 30))
+    assert back("pkill -f x", many) == TOLD.format(pids=f"{n} and {claude.pid}") + WAY.format(command=yerk(n, claude.pid))
+
+
+def test_a_command_that_failed_for_another_reason_is_told_nothing_of_a_wall(tmp_path, monkeypatch, bystander, ended):
+    y, back, claude = roomy(tmp_path, monkeypatch)
+    ended.append(claude)
+    n, late = bystander.pid, subprocess.Popen(["sleep", "120"])                      # `late`: started since this start's Claude Code
+    ended.append(late)
+    over = subprocess.Popen(["true"])
+    over.wait()
+    for command, out in ((f"kill {over.pid}", f"bash: line 1: kill: ({over.pid}) - No such process"),
+                         (f"kill {over.pid} 2>/dev/null", ""), (f"kill {late.pid} 2>/dev/null", ""),
+                         ("kill 1", "bash: line 1: kill: (1) - Operation not permitted") if not scope.runs(1) else ("true", ""),   # another user's
+                         (f"kill -FOO {n}", "bash: line 1: kill: FOO: invalid signal specification"),
+                         ("chmod 600 kill", "chmod: changing permissions of 'kill': Operation not permitted"),
+                         (f"cat /proc/{n}/environ", f"cat: /proc/{n}/environ: Permission denied"), (f"echo kill {n}", ""), ("false", ""),
+                         (f"grep x old.log; kill {over.pid}", f"old.log: kill: ({over.pid}) - Operation not permitted")):
+        assert back(command, out) == back(command, out, 0) == "", command
+    said = {"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": "notes.md"}, "session_id": "s",
+            "tool_response": f"kill: ({n}) - Operation not permitted"}                # a file that holds such a line is no kill of the room's
+    assert asyncio.run(y.hook(said, {"kind": "room", "room": "work-room"})) == {}
+    monkeypatch.setattr(scope, "walled", lambda: False)                              # a kernel with no wall: a kill that says nothing went through
+    assert back(f"kill {n} 2>/dev/null", "") == ""
+
+
+@pytest.mark.parametrize("case", ["its shell in the sandbox", "in no group of its own", "Bash not allowed whole", "a room with people"])
+def test_a_room_whose_shell_cannot_run_the_command_is_told_the_first_half_alone(tmp_path, monkeypatch, bystander, ended, case):
+    how = {"its shell in the sandbox": {"shell": ""}, "in no group of its own": {"group": "daemon"}, "Bash not allowed whole": {"allow": False},
+           "a room with people": {"room": "family-room", "group": "room-family-room"}}[case]
+    y, back, claude = roomy(tmp_path, monkeypatch, **how)
+    ended.append(claude)
+    assert back(f"kill {bystander.pid}", f"bash: line 1: kill: ({bystander.pid}) - Operation not permitted") == TOLD.format(pids=bystander.pid)
+
+
+def test_the_command_names_the_rooms_own_among_the_refused_and_a_refusal_rides_beside_the_memory_line(tmp_path, monkeypatch, bystander, ended):
+    y, back, claude = roomy(tmp_path, monkeypatch)
+    ended += [claude, (other := subprocess.Popen(["sleep", "120"]))]
+    monkeypatch.setattr(scope, "group", lambda pid="self": "/user.slice/yerkd.service/room-" + ("another-room" if pid == other.pid else "work-room"))
+    out = "\n".join(f"pkill: killing pid {p} failed: Operation not permitted" for p in (other.pid, bystander.pid))
+    line = TOLD.format(pids=f"{other.pid} and {bystander.pid}") + WAY.format(command=yerk(bystander.pid))
+    assert back("pkill sleep", out) == line
+    monkeypatch.setattr(y, "killed_told", lambda room, sid: "[killed] the memory line")
+    assert back("pkill sleep", out) == f"[killed] the memory line\n{line}" and back("true", "", 0) == "[killed] the memory line"
+    assert "\u2014" not in line and len(line) - len(yerk(bystander.pid)) < 260
 
 
 # what an earlier start of a room left running: its shell's own kill no longer reaches it, and `yerk stop` does, in the room's own group alone
