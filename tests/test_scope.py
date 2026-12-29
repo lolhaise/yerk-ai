@@ -121,6 +121,17 @@ def test_behind_the_wall_what_another_process_holds_open_is_not_read_and_held_re
         holder.wait()
 
 
+@needs_wall
+@pytest.mark.parametrize("link", ["cwd", "fd/0"])
+def test_a_refusal_on_a_working_folders_link_alone_or_an_open_files_alone_is_never_read_as_free(tmp_path, bystander, link):
+    """The bystander's one link in a process list that names nothing else of it: refused from behind the wall, `held` says so."""
+    (at := tmp_path / "proc" / str(bystander.pid) / link).parent.mkdir(parents=True)
+    at.symlink_to(f"/proc/{bystander.pid}/{link}")
+    (tmp_path / "proc" / "self").symlink_to("/proc/self")
+    p = subprocess.run(scope.behind([PY, "-c", SEES, str(tmp_path / "proc"), os.devnull]), capture_output=True, text=True, timeout=60, cwd=REPO)
+    assert p.stdout == f"refused: {retention.WALLED}\n", p.stderr
+
+
 def test_the_tests_ask_who_holds_a_file_of_a_process_list_with_this_run_alone_in_it(tmp_path):
     """What makes the sweep's and the doctor's tests as green behind a unit's wall as outside it (conftest, a_process_list_of_its_own): the
     machine's own list names the file another process holds, or refuses to say, and theirs names what this run holds and no more."""
@@ -416,6 +427,8 @@ def test_a_rooms_refused_kill_is_told_with_that_very_call_and_the_command_in_it_
     want = yerk("PID" if unsaid else bystander.pid)
     assert back(command, p.stdout + p.stderr, p.returncode) == TOLD.format(pids="this process" if unsaid else bystander.pid) + WAY.format(command=want)
     if sends == "kill {p}":
+        asks = {"hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash", "tool_use_id": "u", "tool_input": {"command": want, "description": "end it"}}
+        assert asyncio.run(y.hook(asks, {"kind": "room", "room": "work-room"})) == {}                       # no gate of Yerk's has a word on it
         env = {"PATH": "/usr/bin:/bin", "PYTHONPATH": str(REPO), "HOME": str(tmp_path)}
         r = subprocess.run(["sh", "-c", want], capture_output=True, text=True, timeout=60, env=env)
         assert (r.returncode, r.stdout) == (0, f"{words.DONE} stopped {bystander.pid}\n") and bystander.wait(timeout=30) == -signal.SIGTERM, r.stderr
@@ -430,11 +443,14 @@ def test_what_each_kill_program_prints_of_a_refusal_is_read_with_its_number(tmp_
                 f"pkill: killing pid {n} failed: Operation not permitted", f"tmux: server({n}): Operation not permitted\ntmux: no process found",
                 f"(eval):kill:1: kill {n} failed: operation not permitted", f"bash: line 1: kill: (-{n}) - Operation not permitted"):
         assert back("./stop.sh", out) == word, out
-    for tool, got in (("Bash", f"kill: ({n}) - Operation not permitted"), ("TaskOutput", {"status": "done", "task": {"output": f"up\nkill: ({n}) - Operation not permitted\n"}})):
-        r = asyncio.run(y.hook({"hook_event_name": "PostToolUse", "session_id": "s", "tool_name": tool, "tool_input": {}, "tool_response": got},
-                               {"kind": "room", "room": "work-room"}))              # a text alone; one left running, its output asked for later
+    line = f"bash: line 1: kill: ({n}) - Operation not permitted"
+    for tool, given, got in (("Bash", {}, line), ("TaskOutput", {"task_id": "b1"}, {"status": "done", "task": {"output": f"up\n{line}\n"}}),
+                             ("Read", {"file_path": "/tmp/claude/a-room/tasks/b1.output"}, {"type": "text", "file": {"content": f"up\n{line}\n", "numLines": 2}})):
+        r = asyncio.run(y.hook({"hook_event_name": "PostToolUse", "session_id": "s", "tool_name": tool, "tool_input": given, "tool_response": got},
+                               {"kind": "room", "room": "work-room"}))              # a text alone; one left in the background, its output come later
         assert r["hookSpecificOutput"]["additionalContext"] == word, tool
-    many = "".join(f"pkill: killing pid {p} failed: Operation not permitted\n" for p in (n, claude.pid, 1, 2 ** 30))
+    others = [2 ** 26, *([] if scope.runs(1) else [1])]                      # a number no process has, and the system's first where it is another user's
+    many = "".join(f"pkill: killing pid {p} failed: Operation not permitted\n" for p in (n, *others, claude.pid))
     assert back("pkill -f x", many) == TOLD.format(pids=f"{n} and {claude.pid}") + WAY.format(command=yerk(n, claude.pid))
 
 
@@ -451,11 +467,13 @@ def test_a_command_that_failed_for_another_reason_is_told_nothing_of_a_wall(tmp_
                          (f"kill -FOO {n}", "bash: line 1: kill: FOO: invalid signal specification"),
                          ("chmod 600 kill", "chmod: changing permissions of 'kill': Operation not permitted"),
                          (f"cat /proc/{n}/environ", f"cat: /proc/{n}/environ: Permission denied"), (f"echo kill {n}", ""), ("false", ""),
-                         (f"grep x old.log; kill {over.pid}", f"old.log: kill: ({over.pid}) - Operation not permitted")):
+                         (f"grep x old.log; kill {over.pid}", f"old.log: kill: ({over.pid}) - Operation not permitted"),
+                         (f"kill {'9' * 5000}", f"bash: line 1: kill: ({'9' * 5000}) - Operation not permitted"), (f"kill {'9' * 5000}", "")):
         assert back(command, out) == back(command, out, 0) == "", command
-    said = {"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": "notes.md"}, "session_id": "s",
-            "tool_response": f"kill: ({n}) - Operation not permitted"}                # a file that holds such a line is no kill of the room's
-    assert asyncio.run(y.hook(said, {"kind": "room", "room": "work-room"})) == {}
+    for path in ("notes.md", "/srv/tasks/notes.md", "/srv/a.output"):                # a file that holds such a line is no kill of the room's
+        said = {"hook_event_name": "PostToolUse", "tool_name": "Read", "tool_input": {"file_path": path}, "session_id": "s",
+                "tool_response": f"kill: ({n}) - Operation not permitted"}
+        assert asyncio.run(y.hook(said, {"kind": "room", "room": "work-room"})) == {}, path
     monkeypatch.setattr(scope, "walled", lambda: False)                              # a kernel with no wall: a kill that says nothing went through
     assert back(f"kill {n} 2>/dev/null", "") == ""
 
@@ -567,7 +585,8 @@ def test_what_this_starts_wall_refuses_the_users_systemd_sends_in_a_rooms_group_
     p = Listed(tmp_path, monkeypatch, "/user.slice/yerkd.service/room-a-room")
     p.walled = True
     assert scope.stop([4243, 4244]) == ["other", "gone"] and p.asked == []           # never asked for another group's
-    assert scope.stop([4242]) == ["stopped"] and p.asked == [["systemd-run", "--user", "--wait", "--collect", "--quiet", "kill", "-TERM", "4242"]]
+    assert cli.main(["stop", "4242"]) == 0 and p.asked == [["systemd-run", "--user", "--wait", "--collect", "--quiet", "kill", "-TERM", "4242"]]
+    assert capsys.readouterr().out == f"{words.DONE} stopped 4242\n"
     p = Listed(tmp_path / "two", monkeypatch, "/user.slice/yerkd.service/room-a-room")
     p.walled = True
     monkeypatch.setattr(scope.subprocess, "run", lambda argv, **k: NS(returncode=1))

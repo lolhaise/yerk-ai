@@ -3345,11 +3345,12 @@ how = [
   "The wall: each open worker, each job's script and each room's Claude Code is started through a few lines that ask the kernel to keep its signals to itself (`yerk_ai/scope.py`, Landlock's signal scope); from then on it and all it starts signal each other and nothing else.",
   "Whatever sends it: the shell's own `kill`, `pkill`, `killall`, a program's own call, with the number typed, in a variable or read off another command. The answer is \"Operation not permitted\" and nothing is sent.",
   "What still works: stopping what it started itself, by number, by name or by group; a stop from outside (yours, the daemon's, the system's) reaches it as before; a worker the home is hidden from sees no process but its own already.",
-  "Told before it is met: an open worker's opening lines say the refusal is its unit's wall and nothing broken, and that a script is stopped by its own number, never by its parent's.",
-  "Its own checks of whether the daemon or the index runs read that refusal as running, so `yerk status`, a job's delivery and a room's tools work from behind the wall.",
-  "Behind it a program gains no rights from a setuid one (`sudo`), and reads no other process's environment or open files; the process list still shows them all.",
+  "Told before it is met: where the kernel has the wall, an open worker's opening lines say the refusal is its unit's wall and nothing broken, and that a script is stopped by its own number, never by its parent's.",
+  "Told where it is met: a room's refused `kill`, `pkill` or `killall` comes back with one line beside that very call: the process is not one this start of the room started and nothing is broken; and, where the room's own shell can run it, the whole command that ends one an earlier start of the room left running. A `pkill`, a `killall` or a number in a variable whose errors the command itself throws away (`2>/dev/null`) says nothing to go by and brings no line.",
+  "Its own checks of whether the daemon or the index runs read that refusal as running where the process is yours (another user's under an old number is not Yerk's), so `yerk status`, a job's delivery and a room's tools work from behind the wall.",
+  "Behind it a program gains no rights from a setuid one (`sudo`), and reads no other process's environment, working folder or open files; the process list still shows them all. A script that asks who uses a file takes a refusal as \"in use\"; `fuser` and `lsof` name nobody there and do not say that they were refused.",
   "So from in there `yerk retention` fails and says why, and `yerk doctor` mends nothing, says so and runs its checks: neither can tell which files another process holds open. Their nightly runs are outside every wall.",
-  "A room's wall is its Claude Code's, a new one each start: what its shell left running under an earlier start is ended with `yerk stop PID`, which sends the signal only to a process in the room's own group, by the system's own manager. `yerk` is the command in the `bin` folder of the environment Yerk runs from (`.venv/bin/yerk` in its checkout), where a shell's PATH does not hold it.",
+  "A room's wall is its Claude Code's, a new one each start: what its shell left running under an earlier start is ended with `yerk stop PID`, which sends the signal only to a process in the room's own group, by the system's own manager, and says stopped only once it is gone: it looks for five seconds, else says that it was asked and still runs. `yerk` is the command in the `bin` folder of the environment Yerk runs from (`.venv/bin/yerk` in its checkout), where a shell's PATH does not hold it.",
   "`yerk doctor` says where the kernel has no such wall; there each starts as before.",
 ]
 tier = "free"
@@ -3357,7 +3358,7 @@ needs = "Linux 6.12 or newer with Landlock on; nothing to set"
 price = "none"
 free_path = "this is the free path"
 asked_as = ["kill another process", "killed the daemon", "kill refused", "operation not permitted on kill", "signal another unit",
-            "pkill refused", "killall refused", "a worker killed systemd"]
+            "pkill refused", "killall refused", "can a worker kill systemd"]
 
 # [menu.*]: what a person turns on and off, each built ability in one entry (core: always on); yerk setup reads it
 
