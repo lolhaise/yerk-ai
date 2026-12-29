@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // The browser_ tools' hand, the tick and the mouse (lib/pwhand.mjs): a room's Playwright MCP server run behind it, over
 // stdio, as Yerk runs a server whose rooms.toml table says hand = true or tick = true (with --no-hand when hand is not
-// true: no browser_hand, the tick and browser_mouse alone):
-//   node plugins/web/hand-proxy.mjs [--private <private folder>] [--no-hand] -- <the server's command> [its args...]
+// true: no browser_hand, the tick and browser_mouse alone; with --settle when it says settle = "log": the waits' shadow,
+// lib/settle.mjs, each wait's line of numbers put in that file):
+//   node plugins/web/hand-proxy.mjs [--private <private folder>] [--no-hand] [--settle <file>] -- <the server's command> [its args...]
 // The server is this process's child, its stderr the room's; every message goes on as it came but browser_hand's and
 // browser_mouse's, a result of the server's without the characters a screen does not show (lib/hidden.mjs). The
 // hand's settings are web.json's fetch section (browserHandListen, browserHandPort, browserHandPortCount,
@@ -14,19 +15,31 @@ import readline from "node:readline";
 import { readSettings, section, where } from "./lib/common.mjs";
 import { resolveSettings } from "./lib/fetch/util.js";
 import { proxy } from "./lib/pwhand.mjs";
+import { keepWait } from "./lib/settle.mjs";
 
 const argv = process.argv.slice(2);
 const at = argv.indexOf("--");
 if (at < 0 || !argv[at + 1]) {
-  process.stderr.write("usage: node plugins/web/hand-proxy.mjs [--private FOLDER] [--no-hand] -- COMMAND [ARGS...]\n");
+  process.stderr.write("usage: node plugins/web/hand-proxy.mjs [--private FOLDER] [--no-hand] [--settle FILE] -- COMMAND [ARGS...]\n");
   process.exit(2);
 }
-const here = where(argv.slice(0, at));
+const own = argv.slice(0, at);
+const here = where(own);
 const { browserbaseApiKey, browserbaseProjectId, ...rest } = section(readSettings(here).conf, "fetch");
 const child = spawn(argv[at + 1], argv.slice(at + 2), { stdio: ["pipe", "pipe", "inherit"] });
 const line = (out) => (text) => out.write(`${text}\n`);
-const hand = !argv.slice(0, at).includes("--no-hand");
-const p = proxy({ toClient: line(process.stdout), toServer: line(child.stdin), settings: resolveSettings(rest), worker: Boolean(here.worker), hand, tick: true, point: true });
+const hand = !own.includes("--no-hand");
+const file = own.includes("--settle") ? own[own.indexOf("--settle") + 1] : "";
+let told = false;
+const settle = file && ((l) => {
+  try {
+    keepWait(file, l);
+  } catch (err) {
+    if (!told) process.stderr.write(`hand-proxy: the waits' lines could not be written (${err?.code || "error"})\n`);
+    told = true;
+  }
+});
+const p = proxy({ toClient: line(process.stdout), toServer: line(child.stdin), settings: resolveSettings(rest), worker: Boolean(here.worker), hand, settle: settle || null, tick: true, point: true });
 child.stdin.on("error", () => {});
 readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", (l) => void p.client(l).catch(() => {})).on("close", async () => {
   await p.end("the room's session ended");

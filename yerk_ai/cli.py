@@ -775,6 +775,14 @@ def cmd_bench(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_waits(a: argparse.Namespace) -> int:
+    """`yerk waits` (waits.py): the timed waits of the rooms' browsers and what each rest would have saved; the lines only read."""
+    from . import waits
+    from .config import state_dir
+    print("\n".join(waits.lines(state_dir(a.state), a.days)))
+    return 0
+
+
 def cmd_eval(a: argparse.Namespace) -> int:
     """`yerk eval taste` (taste_eval.py): the taste judge over the owner's complaints and the replies they accepted, phase 2
     beside phase 1; the bar printed, never enforced (exit 0 whatever the numbers; 2 when the case file is missing)."""
@@ -1283,6 +1291,10 @@ def parser() -> argparse.ArgumentParser:
     bn.add_argument("what", choices=["latency"])
     bn.add_argument("--days", type=float, default=7.0, help="the window, days back from now (default 7)")
     bn.add_argument("--out", help="the file written instead of <state>/bench/latency-<day>.json")
+    wa = sub.add_parser("waits", help="the timed waits of the rooms' browsers, per room and in all: how many, the minutes asked, the minutes "
+                        "each would give back if it ended once its page had changed and come to rest (0.5, 0.7 and 1 s of it), and how many "
+                        "would have run full; from the lines a browser table with settle = \"log\" leaves, no wait ended")
+    wa.add_argument("--days", type=days, default=7.0, help="the window, days back from now (default 7)")
     ev = sub.add_parser("eval", help="taste: the taste judge replayed over the owner's complaints and the replies they accepted, "
                         "with what each turn read; precision, recall, false alarms per verdict, phase 1 beside (the bar printed, not enforced)")
     ev.add_argument("what", choices=["taste"])
@@ -1430,7 +1442,7 @@ def parser() -> argparse.ArgumentParser:
     rh.add_argument("--index", action="store_true", help="give the run a copy of the memory index to write (default: the live one, read only)")
     rh.add_argument("--read", action="append", default=[], metavar="PATH", help="a file or folder outside the install it may read too, such as "
                     "a script it runs")
-    for x in (ac, st, mo, rb, du, bn, ev, ab, su, ex, jb, sc, lc, rt, bk, rs, dc, dk, cu, dp, pc, fl, nd, ad, rm, cl, tx, rp, rh):
+    for x in (ac, st, mo, rb, du, bn, wa, ev, ab, su, ex, jb, sc, lc, rt, bk, rs, dc, dk, cu, dp, pc, fl, nd, ad, rm, cl, tx, rp, rh):
         x.add_argument("--private", help="private folder (default: $YERK_PRIVATE, else "
                        + ("the running yerkd's own, from its unit)" if x in (dp, rp, rh) else "the fake example layer)"))
         x.add_argument("--state", help="state folder (default: $YERK_STATE, else ~/.local/state/yerk)")
@@ -1448,7 +1460,7 @@ def main(argv: list[str] | None = None) -> int:
     a = parser().parse_args(argv)
     return int({"map": cmd_map, "setup-room": cmd_setup_room, "room": cmd_room, "import": cmd_room, "worker": cmd_worker, "pictures": cmd_pictures, "files": cmd_files,
                 "jobs": cmd_jobs, "schedule": cmd_schedule, "web-watch": cmd_web_watch, "mail-watch": cmd_mail_watch, "accounts": cmd_accounts, "status": cmd_status, "morning": cmd_morning,
-                "recall-bench": cmd_recall_bench, "due": cmd_due, "cards": cmd_cards, "bench": cmd_bench, "eval": cmd_eval, "abilities": cmd_abilities, "explain": cmd_explain, "config": cmd_config,
+                "recall-bench": cmd_recall_bench, "due": cmd_due, "cards": cmd_cards, "bench": cmd_bench, "waits": cmd_waits, "eval": cmd_eval, "abilities": cmd_abilities, "explain": cmd_explain, "config": cmd_config,
                 "add": cmd_add, "remove": cmd_add, "setup": cmd_setup,
                 "deploy": cmd_deploy, "replay": cmd_replay, "rehearse": cmd_rehearse, "retention": cmd_retention, "backup": cmd_backup, "restore": cmd_restore, "location": cmd_location,
                 "doctor": cmd_doctor,

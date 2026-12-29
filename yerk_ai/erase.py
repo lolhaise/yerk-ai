@@ -27,7 +27,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from . import backup, context, deploy, doctor, jobs, logins, memindex, memory, needs, pipeline, rehearse, retention, status, words, workers
+from . import backup, context, deploy, doctor, jobs, logins, memindex, memory, needs, pipeline, rehearse, retention, status, waits, words, workers
 from .accounts import load_accounts
 from .config import change_override, flag, load_toml, room_id, rooms, trusted, write_private, writes_own
 from .engine import SessionTable, project_dir
@@ -310,7 +310,7 @@ def moved(c: Case, go: bool) -> int:
 
 
 def logs(c: Case, go: bool) -> int:
-    return swept([p for p in sorted((c.state / "logs").glob(f"{c.room}.*")) if c.log.fullmatch(p.name)], go)
+    return swept([*(p for p in sorted((c.state / "logs").glob(f"{c.room}.*")) if c.log.fullmatch(p.name)), *(p for p in [waits.file(c.state, c.room)] if there(p))], go)
 
 
 def sessions(c: Case) -> set[str]:

@@ -38,9 +38,18 @@
 // another shape than the picture, or a point off it, is refused in words with nothing pressed. A held pointer goes in a
 // straight line in STEPS even moves, since a page that follows a drag listens for them; nothing in it is made to look
 // like a hand. Refused like any call while a hand holds the tab.
+// The waits' shadow (settle.mjs), with `settle` given: a browser_wait_for of the room's whose only argument is `time`
+// has one call of the proxy's own ahead of it (CODE.before) and one once the server has answered it (CODE.after), and
+// `settle` gets that wait's line, numbers alone. The room's call goes on as it came, and so does its answer; what the
+// room sends while the first look runs waits behind that call, so the server has it all in the room's order. A look that
+// fails or takes LOOK_MS is left out and counted. None is made before a tab is known to be open (the server would open
+// one for it), nor while a hand holds the tab, nor beside a wait that is watched already. Each look answers by an error
+// of its own: browser_run_code_unsafe rests half a second after code that returns, and none after code that throws, so a
+// look takes milliseconds of the room's wait.
 import { challenge, TICK_MS, tickFrame, tickLook, tickOnce, tickShown } from "./browser.mjs";
 import { handHost, handPublic, handWhere, startHand } from "./hand.mjs";
 import { hiddenOut } from "./hidden.mjs";
+import { EVERY, LAST, LOOK_MS, STILL, told, waitLine, watched, watchOff, watchOn } from "./settle.mjs";
 
 export const HAND = "browser_hand";
 export const DRIVE = "browser_run_code_unsafe";
@@ -54,6 +63,7 @@ export const HAND_TOOL = {
 };
 export const POINT = "browser_mouse";
 export const SHOT = "browser_take_screenshot";
+export const WAIT = "browser_wait_for";
 export const STEPS = 12; // the moves a held pointer makes on its way: a page that follows a drag listens for them
 export const POINT_TOOL = {
   name: POINT,
@@ -76,6 +86,11 @@ export const POINT_TOOL = {
   },
 };
 export const TAKEN = "the room took it back";
+// The seconds a call of the room's waits for and nothing else, else 0; whether a call of its can leave no tab open; and the
+// tools whose answer says nothing of one.
+const timed = (name, a) => (name === WAIT && a && typeof a === "object" && Object.keys(a).join() === "time" && Number.isFinite(a.time) && a.time > 0 ? a.time : 0);
+const shuts = (name, a) => name === "browser_close" || (name === "browser_tabs" && a?.action === "close");
+const TABLESS = /^browser_(?:get_config|install|cookie|localstorage|sessionstorage|storage|set_storage|route|unroute|network_state|\w+_tracing|\w+_video|stop_recording|resume)/;
 const MARK = "YERK" + "HAND"; // the answer's mark: the code below builds it at run time, so an echo of the code never holds it
 
 const num = (v) => {
@@ -158,6 +173,10 @@ export const CODE = {
     return shape(`const v = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); const pw = ${num(pw)}, ph = ${num(ph)}; const size = ":" + v.width + ":" + v.height + ":"; if (pw && Math.abs(v.width * ph - v.height * pw) > 0.02 * v.height * pw) return m + ":moved" + size + m; const at = (x, y) => (pw ? [Math.round((x * v.width) / pw), Math.round((y * v.height) / ph)] : [Math.round(x), Math.round(y)]); const a = at(${num(x)}, ${num(y)}), b = at(${num(tx)}, ${num(ty)}); if ([a, b].some((q) => q[0] < 0 || q[1] < 0 || q[0] > v.width || q[1] > v.height)) return m + ":off" + size + m; ${acts[action]} return m + ":ok" + size + a.join(":") + ":" + b.join(":") + ":" + m;`);
   },
   look: (scroll) => shape(`const r = await (${tickLook})(page, ${tickFrame}, ${tickShown}, ${challenge}, ${scroll === true ? "true" : "false"}); return m + ":" + [encodeURIComponent(r.key), r.box ? r.box.x : "-", r.box ? r.box.y : "-", r.passed ? 1 : 0, r.round ? 1 : 0, r.away ? 1 : 0].join(":") + ":" + m;`),
+  // the waits' shadow (settle.mjs): the look before a wait, which ends by itself `ms` after it began when no look after
+  // comes, and the look after, its answer the times watchOff gives; each answer thrown, never returned
+  before: (ms) => shape(`await (${watchOn})(page, ${JSON.stringify(`(${told})(${STILL * 1000}, ${EVERY})`)}, ${num(ms)}); throw new Error(m + ":ok:" + m);`),
+  after: () => shape(`throw new Error(m + ":" + await (${watchOff})(page, ${STILL * 1000}) + ":" + m);`),
 };
 // The look's answer as CODE.look gives it, as tickOnce reads it; any other answer throws.
 export function looked(text) {
@@ -209,12 +228,23 @@ const firstLine = (t) => {
   return (lines.find((l) => !HEADER.test(l)) ?? lines[0]?.replace(HEADER, "") ?? "").trim().slice(0, 200);
 };
 
+const wordsOf = (result) => (Array.isArray(result?.content) ? result.content : []).filter((c) => c?.type === "text").map((c) => String(c.text)).join("\n");
+const between = (text) => new RegExp(`${MARK}:(.*?):${MARK}`, "s").exec(text)?.[1];
+
 // What one answer of the server's carries between the marks; a refusal, an error or an answer with no mark throws.
 export function marked(result) {
-  const text = (result?.content ?? []).filter((c) => c?.type === "text").map((c) => String(c.text)).join("\n");
-  const m = new RegExp(`${MARK}:(.*?):${MARK}`, "s").exec(text);
-  if (result?.isError || !m) throw new Error(firstLine(text) || "the browser's server gave no answer");
-  return m[1];
+  const text = wordsOf(result);
+  const m = between(text);
+  if (result?.isError || m === undefined) throw new Error(firstLine(text) || "the browser's server gave no answer");
+  return m;
+}
+
+// The same for a look of the waits' shadow, whose answer is an error its code threw; one with no mark throws, garbled when
+// it was no error.
+function thrown(result) {
+  const m = between(wordsOf(result));
+  if (m === undefined) throw Object.assign(new Error("the look gave no word"), { garbled: !result?.isError });
+  return m;
 }
 
 // A page as hand.mjs's view asks one (screenshot, evaluate for its size, mouse and keyboard), over `run`, one call of
@@ -241,14 +271,18 @@ const said = (text, refused = false) => ({ content: [{ type: "text", text }], ..
 // The proxy: `toClient(line)` and `toServer(line)` write one message each; `client(line)` and `server(line)` take one
 // line from each side. Returns { client, server, end(why, { serverGone }), live() }, serverGone true when the server's
 // own process ended. A line that is no JSON goes on as it came. `hand` false: no browser_hand; `tick` true: the tick;
-// `point` true: browser_mouse.
-export function proxy({ toClient, toServer, settings = {}, worker = false, hand: hands = true, tick = false, point: points = false, deps = {} }) {
+// `point` true: browser_mouse; `settle`, a function, the waits' shadow: it is given each wait's line.
+export function proxy({ toClient, toServer, settings = {}, worker = false, hand: hands = true, tick = false, point: points = false, settle = null, deps = {} }) {
   const lists = new Set(); // the client's tools/list calls, whose answers get browser_hand and browser_mouse
   let shot = null; // the newest picture of the window the server answered with: { w, h }, null when its answer had none to read; for one that came as a file, its measure: a promise of { w, h }, or of { why } when it could not be measured
   let sizing = 0; // the measures still on their way
   let pointing = 0; // the mouse's calls still on their way
   const tapped = new Set(); // the page loads the tick tapped on, by key
   let ticking = 0; // replies held for the tick
+  let tab = false; // the server is known to have a tab open: its newest answer to a call of the room's says so
+  let ahead = null; // the look before a wait of the room's while it runs, over once that wait went on
+  const waited = new Map(); // the waits a look went ahead of, by id: { asked, at, out }, `out` counting that look when it was left out
+  let looking = 0; // the waits' answers held for the look after
   const mine = new Map(); // this proxy's own calls, by id: { resolve, reject, timer }
   const notes = new Map(); // a client call's id: the note put before its answer
   const asked = new Map(); // the room's calls on their way to the server, by id: the tool's name and when it was sent
@@ -259,11 +293,12 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
   let slot = null; // { hand, cut, why, off, starting, flying, ending, how, shut, tried }
 
   // One call of the proxy's own; its answer never reaches the client, a late one neither (server below).
-  function run(code) {
+  function run(code, ms) {
     if (gone) return Promise.reject(new Error("the browser's server ended"));
     const id = `${OWN}${++n}`;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => (mine.delete(id), reject(new Error(`the browser did not answer in ${CALL_MS / 1000} s`))), deps.callMs ?? CALL_MS);
+      const late = Object.assign(new Error(`the browser did not answer in ${(ms ?? CALL_MS) / 1000} s`), { late: true });
+      const timer = setTimeout(() => (mine.delete(id), reject(late)), ms ?? deps.callMs ?? CALL_MS);
       timer.unref?.();
       mine.set(id, { resolve, reject, timer });
       toServer(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: DRIVE, arguments: { code } } }));
@@ -396,7 +431,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
     if (slot?.ending) await slot.ending;
     if (slot?.shut) return said(`browser_hand: ${SHUT}`, true);
     // a call of the room's still running would end, and the server write its page, while the tab is the person's
-    if (!slot && (running() || ticking || pointing || sizing)) return said("browser_hand: another call of this browser's has not answered yet, and it would end while the tab is on the person's screen: ask again once it has answered", true);
+    if (!slot && (running() || ticking || pointing || sizing || looking)) return said("browser_hand: another call of this browser's has not answered yet, and it would end while the tab is on the person's screen: ask again once it has answered", true);
     const s = slot ?? claim();
     const no = await s.starting;
     return no ? said(no, true) : handed(s);
@@ -446,6 +481,9 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
   }
 
   const answer = (id, result) => toClient(JSON.stringify({ jsonrpc: "2.0", id, result }));
+  // Why a look was left out, as its count in the wait's line: its time ran out, the server refused it or the page's code
+  // threw, or it answered nothing that can be read.
+  const why = (err) => ({ [err?.late ? "late" : err?.garbled ? "garbled" : "refused"]: 1 });
   // While a hand holds the tab, starting, live or ending, every call of the room's but browser_hand is refused, its reads
   // too, and so is the answer to one already on its way: no word of the page is in it.
   // Whether a call of the room's is still on its way: one sent less than ASKED_MS ago with no answer yet.
@@ -457,6 +495,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
   const waits = (name) => said(slot?.shut ? `${name} waits: ${SHUT}` : `${name} waits: the tab is on the person's screen. browser_hand with action take ends that now; until then this browser's every other tool waits, its reads too`, true);
 
   async function client(line) {
+    while (ahead) await ahead;
     let msg;
     try {
       msg = JSON.parse(line);
@@ -483,11 +522,55 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
         if (note) out.content.unshift({ type: "text", text: note });
         return answer(msg.id, out);
       }
-      asked.set(msg.id, { name: String(name), at: now(), view: points && name === SHOT && whole(msg.params?.arguments), scale: msg.params?.arguments?.scale });
+      asked.set(msg.id, { name: String(name), at: now(), view: points && name === SHOT && whole(msg.params?.arguments), scale: msg.params?.arguments?.scale, shuts: shuts(name, msg.params?.arguments) });
       if (pending) notes.set(msg.id, pending);
       pending = "";
+      const secs = settle && tab && !watching() ? timed(name, msg.params?.arguments) : 0;
+      if (secs) {
+        ahead = before(msg.id, secs).then(() => {
+          ahead = null;
+          toServer(line);
+        });
+        return ahead;
+      }
     }
     return toServer(line);
+  }
+
+  // Whether a wait of the room's is watched now: one at a time is, since a second look would end the first's. One whose
+  // answer never came no longer counts once its look has ended by itself.
+  const watching = () => [...waited.values()].some((w) => now() - w.at < (w.asked + LAST) * 1000);
+
+  // The look before the room's wait `id`, `secs` long, then the wait's own clock. It never throws: why it was left out is
+  // counted in the wait's line.
+  async function before(id, secs) {
+    const w = { asked: secs, at: 0, out: null };
+    waited.set(id, w);
+    try {
+      if (thrown(await run(CODE.before((secs + LAST) * 1000), deps.lookMs ?? LOOK_MS)) !== "ok") throw Object.assign(new Error("the look gave no word"), { garbled: true });
+    } catch (err) {
+      w.out = why(err);
+    }
+    w.at = now();
+  }
+
+  // The look after, once the server has answered the wait `w`; then the wait's line, none for a wait the server refused
+  // (`fine` false), and the answer goes on (`go`). A first look that was left out has its after too, so whatever it did put
+  // there is taken out; the times are read only with both.
+  async function after(w, fine, go) {
+    const taken = (now() - w.at) / 1000;
+    let seen = null;
+    looking++;
+    try {
+      seen = watched(thrown(await run(CODE.after(), deps.lookMs ?? LOOK_MS)));
+    } catch (err) {
+      w.out ??= why(err);
+    }
+    looking--;
+    try {
+      if (fine) settle(waitLine({ at: now() / 1000, asked: w.asked, taken, seen: w.out ? null : seen, out: w.out ?? {} }));
+    } catch {} // a line that could not be written is no fault of the room's
+    return go();
   }
 
   function server(line) {
@@ -508,12 +591,22 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
     const was = reply ? asked.get(msg.id) : undefined;
     const name = was?.name;
     if (name !== undefined) asked.delete(msg.id);
+    const fine = !msg.error && !msg.result?.isError;
+    if (was?.shuts) tab = false;
+    else if (was && fine && !TABLESS.test(name)) tab = true;
+    const w = reply ? waited.get(msg.id) : undefined;
+    if (w) waited.delete(msg.id);
     // the window's newest picture, its measure when it came as a file, or none to read; one that comes while a hand holds the tab never reaches the room, so it is none of the room's
-    if (was?.view && !slot && !msg.error && !msg.result?.isError) shot = pictureOf(msg.result) ?? (filed(msg.result) ? sized(was.scale) : null);
+    if (was?.view && !slot && fine) shot = pictureOf(msg.result) ?? (filed(msg.result) ? sized(was.scale) : null);
     if (name !== undefined && slot) {
       notes.delete(msg.id); // the note of an end before this hand, over now
       return answer(msg.id, waits(name));
     }
+    return w ? after(w, fine, () => on(msg, line, name, reply)) : on(msg, line, name, reply);
+  }
+
+  // One message of the server's on its way to the client.
+  function on(msg, line, name, reply) {
     // every message of the server's goes on without the characters a screen does not show (hidden.mjs), deep, a result, an
     // error and a notification alike; one with none of them goes on as the very line that came
     const clean = hiddenOut(msg);
