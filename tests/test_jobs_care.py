@@ -639,7 +639,7 @@ def test_a_job_workers_relay_a_restart_cut_is_asked_again_with_its_line_and_deli
     """Its hook runs once more (the job's line, its run's delivery when the turn ends), never its post's edit: the first
     telling made it. A telling that had begun is marked, the message giving way inside the cap, never the ask."""
     s, ops = setup, Edits()
-    j, w, _, priv, state, rec, ops = care(setup, tmp_path, AGENT, ops=ops)
+    j, w, _, priv, state, rec, ops = care(setup, tmp_path, AGENT.replace('room = "r"\n', 'room = "r"\nrepair = false\n'), ops=ops)
     agent_end(j, "think", "died", 1800, "w0")             # an alerted failure: the good run's first telling edits its post
     rid, wid, d = started(j.ledger, "think", 65, kind="agent"), "jobw01", tmp_path / "workers" / "jobw01"
     d.mkdir(parents=True)

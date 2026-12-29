@@ -3,6 +3,7 @@ sync` turns the file into one systemd user timer and service per job and reads e
 
 - A script job runs its `command` inside the unit under an account-free environment, then hands the result to the daemon: exit 0 with output is
   posted, exit 0 with nothing posts nothing, a failure is one alert line in the machine room, else [jobs] ops_room, else the job's room.
+- The first failure of a streak also asks the job's room, where that answers the owner alone, to see to it: one turn that says why (Jobs.broke).
 - An agent job is a worker (workers.py), its `message` the brief. A note runs nothing: its room's own session is told its text when it is due.
 - Every run is a row in the ledger's job_runs table; what it printed is in <state>/jobs/NAME/<when>/. `deliver = "silent"` keeps its output out of
   the room; a failure still alerts.
@@ -50,7 +51,7 @@ from .engine import answers
 from .jobrun import cleared, run_script
 from .ledger import Ledger
 from .meters import Meters
-from .room import HARNESS, Fits, Inbound, OtherAudience
+from .room import HARNESS, REPAIR, Fits, Inbound, OtherAudience
 from .words import DONE, NOT_DONE, NOTHING, PHONE
 from .workers import YOUNG, Workers, for_memory, last_message, oom_note, retold, room_addons, systemctl, took, unit_line
 
@@ -66,6 +67,9 @@ OUTPUT_MAX = 4000                 # characters of a script's output posted; the 
 WAKES, WAKES_MOST, HOUR = 6, 60, 3600.0   # a watch's turns in any hour: its default and most (`wakes`)
 HELD, BATCHED = "held: past its wakes in the hour", "held: told with run "   # a watch's finding the bound kept (Jobs.release)
 HELD_BACK = "told for the findings held back before it"                     # the note of the run that told them
+REPAIRS, DAY = 3, 86400.0            # the turns failed runs of one job's name ask its room for in any 24 hours, at most (Jobs.unasked)
+GONE = ("cut", "lost")               # the results of a run whose runner, or its worker, went with no end written
+BOOKED = ".booked.json"              # a one-shot as it was booked, in its run's folder, for what its room is asked if that fails (Jobs.booked)
 ALERT_MAX, STOP_WAIT = 300, 150      # STOP_WAIT: seconds `systemctl stop` may take (systemd's 90 s stop wait, then SIGKILL)
 DEFAULT_CAP = {"script": 10.0, "agent": 15.0, "note": 0.0}     # a note runs nothing: no cap
 FEW, PAGE = 4, 500                 # a job's runs read back at a time (paged), at first and at most: a streak and a failing job read past it
@@ -133,6 +137,10 @@ KEYS: dict[str, str] = {        # every key of a [jobs.NAME] table, in plain wor
             'nothing to say (exactly NO_REPLY), reading "read it, nothing to add"; false (default), that turn leaves nothing in the room, '
             "since nobody typed for it. A turn that says something, fails, or took in a message somebody typed as it ran ends as any "
             "turn does, and so does one told only that its job's words are held from the room; the run reads delivered either way",
+    "repair": "true (default): the first of a streak of runs that fail, time out or are cut gives the job's room one turn that says why, so the room "
+              f"mends the job, does its work or says what it needs from the owner, or stays silent; at most {REPAIRS} such turns in 24 hours for one job's "
+              "name. A room that does not answer the owner alone is never asked, nor the machine room about its own job, nor any for a run a person "
+              "stopped or a cut run of a job that comes round again. false: the machine room's line alone",
     "command": "script jobs: the shell line to run (/bin/sh -c), with an account-free environment, TZ set to the "
                "job's zone, YERK_JOB and YERK_JOB_DIR set (a watch's YERK_WATCH_STATE too: a folder of the job's own, "
                "0700, the same every run, where its script keeps what it has seen; Yerk never reads it), YERK_PRIVATE and "
@@ -229,6 +237,7 @@ class Job:
     week_under: int = 0           # agent jobs: a run starts only while its account's week reads under this percent; 0: unset
     card: bool = False            # a note or a watch: True, its told turn keeps its card when it ends with nothing to say
     now: bool = False             # agent jobs: True, each run's worker starts as one given `now` does, past the hold and the line
+    repair: bool = True           # False: its room is not asked when it fails (Jobs.broke); no content of a taking, so its streak goes on
 
     @property
     def unit(self) -> str:
@@ -312,6 +321,8 @@ def make_job(name: str, raw: dict[str, Any], now: float | None = None) -> Job:
         raise JobError("`week_under` must be a whole number from 1 to 99: the percent of its account's week a run starts under")
     if not isinstance(at_once := raw.get("now", False), bool):
         raise JobError("`now` must be true or false: true, and each run's worker starts at once, past the PC's hold and its account's line")
+    if not isinstance(repair := raw.get("repair", True), bool):
+        raise JobError("`repair` must be true or false: false, and its room is not asked when it fails")
     if kind == "script":
         if "message" in raw:
             raise JobError("a script job has `command`, not `message`")
@@ -348,7 +359,7 @@ def make_job(name: str, raw: dict[str, Any], now: float | None = None) -> Job:
             tz_name = "UTC"
         if at_epoch <= now:
             raise JobError(f"`at` {when_text(at_epoch, tz_name)} is in the past")
-    return Job(name, kind, room, when, spec, tz_name, cap, deliver, payload, account, at_epoch, model, effort, tuple(addons), wakes, under, card, at_once)
+    return Job(name, kind, room, when, spec, tz_name, cap, deliver, payload, account, at_epoch, model, effort, tuple(addons), wakes, under, card, at_once, repair)
 
 
 def load(path: Path, now: float | None = None) -> tuple[dict[str, Job], dict[str, str]]:
@@ -807,9 +818,9 @@ def read_lines(back: dict[str, dict[str, Any]], jobs: dict[str, Job], now: float
 
 def kind_text(job: Job) -> str:
     """The job's kind as its list line says it: a watch is a script that tells, with its bound; a job that asks for its card says so,
-    and so does one whose runs start at once (`now`)."""
+    and so do one whose runs start at once (`now`) and one whose room is not asked when it fails (`repair`)."""
     return ((words.WATCH_KIND.format(wakes=job.wakes) if job.deliver == "tell" else job.kind) + (f", {words.JOB_CARD}" if job.card else "")
-            + (f", {words.JOB_NOW}" if job.now else ""))
+            + (f", {words.JOB_NOW}" if job.now else "") + (f", {words.JOB_UNASKED}" if not job.repair else ""))
 
 
 def phone(text: str) -> str:
@@ -851,11 +862,12 @@ def quiet(r: dict[str, Any]) -> bool:
     return (r["kind"], r["exit"], r["result"]) == ("script", "exited 0", "nothing") and bool(r["ended"]) and str(r["delivery"]).startswith("silent")
 
 
-def capped(text: str, where: str = "the run's folder") -> str:
-    """A script's output as its room gets it: OUTPUT_MAX characters at most, a cut said with where the whole of it is."""
+def capped(text: str, where: str = "the run's folder", cut: str = words.OUTPUT_CUT) -> str:
+    """A script's output as its room gets it, or (`cut`: BOOKED_CUT) what a job was booked to run: OUTPUT_MAX characters at most, a cut said with
+    where the whole of it is."""
     if len(text := text.strip()) <= OUTPUT_MAX:
         return text
-    return text[:OUTPUT_MAX].rstrip() + "\n" + words.OUTPUT_CUT.format(most=OUTPUT_MAX, where=where)
+    return text[:OUTPUT_MAX].rstrip() + "\n" + cut.format(most=OUTPUT_MAX, where=where)
 
 
 def told_id(run: dict[str, Any]) -> str:
@@ -1613,6 +1625,7 @@ class Jobs:
             if (fit := await self.under_line(job, run_id, room, model, walled)) is None:
                 return {"ok": True, "run": run_id, "held": True}     # past its line, or no reading: told once a streak
             account = fit
+        self.keep_booked(run, job)                               # a one-shot has left the jobs file by the time its worker ends (booked)
         out = await self.workers.start(room, brief_for(job, self.ledger.job_run_nth(run_id), float(run["fired"])), account=account,
                                        cap_minutes=job.cap, job=name, effort=job.effort, addons=list(job.addons), model=model,
                                        people=walled,            # its room's own walls, model, cap and worker_addons
@@ -1838,6 +1851,8 @@ class Jobs:
             result, delivery = "nothing", jobrun.QUIET
         self.ledger.job_run_set(run_id, result=result, delivery=delivery, message_ids=",".join(ids))
         log.info("job %s: run %d %s, %s", name, run_id, result, delivery)
+        if delivery == "alert":
+            self.ask(self.broke(run_id))
         return {"ok": True, "run": run_id, "result": result, "delivery": delivery, "message_ids": ids}
 
     async def post(self, run: dict[str, Any], text: str, key: str, what: str = "output") -> list[str] | None:
@@ -1944,6 +1959,125 @@ class Jobs:
                 return str(rows[0]["message_ids"]).split(",")
         return await self.alert(job, line, run_id, room)
 
+    # a failed run asks the room that booked its job (one turn a streak, at its first)
+    def booked(self, run: dict[str, Any]) -> Job | None:
+        """A run's job as it was booked: the jobs file's while that is still the run's (job_of), a one-shot then kept in the run's folder (keep_booked)
+        since it leaves the file by itself, else as it was kept there. None: it was changed or taken out since, and what the run ran is not known."""
+        if (job := self.job_of(run)) is not None or not run["folder"]:
+            self.keep_booked(run, job)
+            return job
+        try:
+            d = json.loads((Path(str(run["folder"])) / BOOKED).read_text())
+            return Job(**{**d, "addons": tuple(d.get("addons") or ())})
+        except (OSError, ValueError, TypeError, AttributeError):
+            return None
+
+    def keep_booked(self, run: dict[str, Any], job: Job | None) -> None:
+        """A one-shot kept in its run's folder for `booked`, only where its room answers the owner alone: no other is asked, and a person's words are
+        kept nowhere more than they were. One that cannot be written is an ask that says less."""
+        if job is not None and job.when == "at" and run["folder"] and self.workers.answering(str(run["room"])) == OWNER_AUDIENCE:
+            with suppress(OSError):
+                write_private(Path(str(run["folder"])) / BOOKED, json.dumps(asdict(job)))
+
+    def unasked(self, run: dict[str, Any], job: Job | None) -> str:
+        """Why failed run `run` asks its room for nothing, "" where it asks. `job`: its job as it was booked (booked). Whether the room answers the
+        owner alone is not read here but as its turn would start (Workers.owners_alone)."""
+        name, room, result, gone = str(run["job"]), str(run["room"]), run["result"], run["result"] in GONE
+        once, known = job is not None and job.when == "at", job or self.jobs().get(name)
+        if not gone and not failure(run) or name in self.stopping:
+            return "it is no failure, or a person is stopping it"
+        if known is not None and not known.repair:
+            return "repair = false"
+        if room not in self.rooms or room == self.alert_room(""):
+            return "its room is the machine room, which has its line, or is not here"
+        if gone and (not once or self.ledger.job_run_passed(int(run["id"]))):
+            return "it was cut, and its job comes round again or has run since"
+        if not once:                                     # the runs its post in the machine room is edited for, that post there or not (streak)
+            gen = generation_of(run)
+            if (last := next(ended(paged(self.ledger.job_runs, job=name, before=int(run["id"]), **by_taking(gen))), None)) and last["result"] == result:
+                return "a later failure of its streak"
+        return f"{REPAIRS} asks for its name in a day" if self.ledger.job_asked(name, REPAIR, time.time() - DAY) >= REPAIRS else ""
+
+    def broke(self, run_id: int) -> list[tuple[str, Inbound]]:
+        """Run `run_id` failed, timed out or was cut, its row and the machine room's line written: the turn its room gets, for `ask` ([]: none, unasked),
+        with its own row, so a stop from here on has it asked again (left_asks). That row is all it writes of itself: the run's row is the alert's
+        streak's (streak), and never touched. No fault of an ask reaches the end it comes after."""
+        try:
+            if (run := self.ledger.job_run_get(run_id)) is None or self.ledger.inbound_get(mid := f"{REPAIR}-{run_id}") is not None:
+                return []
+            if (why := self.unasked(run, job := self.booked(run))):
+                log.info("job %s: run %d failed, its room not asked: %s", run["job"], run_id, why)
+                return []
+            msg = self.ask_of(run, job, mid)
+            self.ledger.inbound_add(mid, str(run["room"]), REPAIR, HARNESS, len(msg.text))
+            self.told.add(run_id)
+            log.info("job %s: run %d failed, %s asked to see to it", run["job"], run_id, run["room"])
+            return [(str(run["room"]), msg)]
+        except Exception:
+            log.exception("jobs: the room of run %d could not be asked to see to it", run_id)
+            return []
+
+    def ask(self, asks: list[tuple[str, Inbound]]) -> None:
+        """What failed runs ask (broke), each room its own all at once: one turn for the several (Workers.together). A fault of the line is the log's: the
+        runner would write its own words over the alert's row (handed), and what is in line is looked at again (Workers._pumper)."""
+        for room in dict.fromkeys(room for room, _ in asks):
+            try:
+                self.workers.ask(room, *(msg for r, msg in asks if r == room))
+            except Exception:
+                log.exception("jobs: %s could not be asked to see to a failed run", room)
+
+    def ask_of(self, run: dict[str, Any], job: Job | None, mid: str, attempt: int = 0) -> Inbound:
+        """The turn failed run `run` of `job` (booked) asks its room for, its text built from what is kept of the run alone. Made for the owner alone: a
+        session made for others is given JOB_BROKE_HELD in its place, and one in line where the room answers others is dropped (Workers.owners_alone)."""
+        worker, folder = self.ledger.worker_get(str(run["worker"])) if run["worker"] else None, str(run["folder"] or "")
+        booked, kept = words.JOB_UNBOOKED, Path(folder) / BOOKED
+        if job is not None:
+            once = "" if job.when != "at" else words.JOB_ONCE + (words.JOB_KEPT.format(where=kept) if folder and kept.is_file() else "")
+            booked = words.JOB_BOOKED.format(kind=job.kind, when=job.describe(), once=once, what=capped(
+                job.payload, str(kept if job.when == "at" else self.path), words.BOOKED_CUT))
+        text = words.JOB_BROKE.format(name=run["job"], at=words.clock(float(run["fired"])), why=run["note"] or words.JOB_CUT_NOTE, booked=booked,
+                                      folder=worker["staging"] if worker else folder or words.JOB_NO_FOLDER, printed=self.printed(run, worker),
+                                      under=words.under(self.workers.conf.relay_reply))
+        turn = str((self.ledger.inbound_get(mid) or {}).get("cut_turn") or "")
+        if cut := cuts.of(self.ledger, str(run["room"]), turn, "", self.ledger.files_sent_for([mid])) if turn else ():
+            text += cut[0][1]                            # as a reminder's told again (tell): any other session gets the text alone
+        elif attempt:
+            text += f"\n{words.RELAY_AGAIN}"
+        return Inbound(mid, HARNESS, text, attempt=attempt, cap=self.workers.conf.relay_reply, alone=True, made=OWNER_AUDIENCE, held=words.JOB_BROKE_HELD,
+                       cut=cut, due=float(run["fired"]))
+
+    def printed(self, run: dict[str, Any], worker: dict[str, Any] | None) -> str:
+        """What failed run `run` had for its room by then, under the line that says it failed after (JOB_PRINTED), capped as a finding is: what its
+        script printed, or its worker's last words. "" for none, and for a silent job's, which is in the folder the turn names."""
+        said, folder = "", str(worker["staging"] if worker else run["folder"] or "")
+        at = Path(folder) / ("stdout.jsonl" if worker else "stdout")
+        if folder and deliver_of(run) != "silent":
+            with suppress(OSError):
+                if worker:
+                    said = last_message(at.parent) or str(worker["result"] or "")
+                else:
+                    with open(at, errors="replace") as f:       # a slice, as told_text reads a finding's
+                        said = f.read(4 * OUTPUT_MAX)
+        return words.JOB_PRINTED.format(output=capped(said, str(at))) if said.strip() else ""
+
+    def left_asks(self) -> None:
+        """At a start: each ask the last process left open is asked again, unless its reply was in the room before the stop. One whose second turn was
+        cut too is not told a third time, as a report is not (Workers.reattach); a planned stop counts no try."""
+        for r in [r for r in self.ledger.inbound_open() if r["channel"] == REPAIR]:
+            mid, room, n = str(r["message_id"]), str(r["room"]), int(r["attempts"] or 0)
+            try:
+                if (rid := int(mid.removeprefix(f"{REPAIR}-"))) in self.told:         # asked by this process: in hand
+                    continue
+                if posted := self.ledger.delivered_for(mid):
+                    self.ledger.inbound_set(mid, state="answered", reply_ids=",".join(posted), note="found delivered after a restart")
+                elif (run := self.ledger.job_run_get(rid)) is None or room not in self.rooms or n >= 2:
+                    self.ledger.inbound_set(mid, state="abandoned", note="redelivered once already" if n >= 2 else "no such run or room in this daemon")
+                else:
+                    self.told.add(rid)
+                    self.workers.ask(room, self.ask_of(run, self.booked(run), mid, n))
+            except Exception:                            # its row stays open for the next start, and the walk goes on
+                log.exception("jobs: %s could not be asked again after a restart", mid)
+
     async def recovered(self, job: Job | None, run_id: int) -> bool:
         """A recurring job's good run after alerted failures (J2): their post edited once to say it is ok again and when;
         the next failure posts anew. False always: the run's own delivery goes on."""
@@ -2004,6 +2138,7 @@ class Jobs:
                                   "oom-kill" if for_memory(end) else str(end.get("result_code") or "")) + f"\n{note}" * bool(note)
             await (self.alert(job, line, run_id, str(row["room"])) if end["exit"] == "stopped" else
                    self.failed(job, line, run_id, str(row["room"]), str(end["exit"])))
+            self.ask(self.broke(run_id))
             return True
         if "again" not in end:                          # told again after a restart: the first telling edited its post
             await self.recovered(job, run_id)
@@ -2076,14 +2211,19 @@ class Jobs:
             except (OSError, subprocess.SubprocessError) as e:
                 return log.warning("jobs: the unit list could not be read (%s); the next look tries again", e)
             rows = [r for r in rows if f"{UNIT}{r['job']}" not in going or self.ledger.job_run_passed(int(r["id"]))]
-        for r in reversed(rows):                         # the oldest first, so a job's next one is told on its post; an end of its own stands
-            if not self.lone(self.ledger.job_run_get(int(r["id"])) or r):
-                continue                                 # ended or taken up while the lists were read
-            if r["kind"] == "note" and (Path(str(r["folder"])) / "message").is_file():    # none: it died before it wrote what to say
-                self.tell(r)
-            elif self.ledger.job_run_cut(int(r["id"]), time.time(), "alert", words.JOB_CUT_NOTE if r["kind"] == "script" else words.JOB_UNHEARD_NOTE):
-                log.info("job %s: run %d closed as cut, its unit gone and no end written", r["job"], r["id"])
-                await self.failed(self.job_of(r), words.job_line(str(r["job"]), "failed", result="signal"), int(r["id"]), str(r["room"]), "cut")
+        asks: list[tuple[str, Inbound]] = []
+        try:
+            for r in reversed(rows):                     # the oldest first, so a job's next one is told on its post; an end of its own stands
+                if not self.lone(self.ledger.job_run_get(int(r["id"])) or r):
+                    continue                             # ended or taken up while the lists were read
+                if r["kind"] == "note" and (Path(str(r["folder"])) / "message").is_file():    # none: it died before it wrote what to say
+                    self.tell(r)
+                elif self.ledger.job_run_cut(int(r["id"]), time.time(), "alert", words.JOB_CUT_NOTE if r["kind"] == "script" else words.JOB_UNHEARD_NOTE):
+                    log.info("job %s: run %d closed as cut, its unit gone and no end written", r["job"], r["id"])
+                    await self.failed(self.job_of(r), words.job_line(str(r["job"]), "failed", result="signal"), int(r["id"]), str(r["room"]), "cut")
+                    asks += self.broke(int(r["id"]))
+        finally:
+            self.ask(asks)                               # all this look closed at once, so those of one room are one turn
 
     async def reattach(self) -> None:
         """After a daemon start: a script run that ended while no daemon was up is delivered late; a note or a finding that fired
@@ -2099,7 +2239,8 @@ class Jobs:
 
     async def put_back(self) -> None:
         """reattach's walk: every run that waits, however many, the oldest first; before them each script run that was cut, wherever it
-        stands among them (a reminder's run has no end either until it was told)."""
+        stands among them (a reminder's run has no end either until it was told), and ahead of all what failed runs still ask (left_asks)."""
+        self.left_asks()
         for r in self.ledger.job_runs(unended=True, limit=10**6):       # a script whose job has left the file: the default cap, nobody to tell
             job = self.job_of(r) if r["kind"] == "script" else None
             limit = start_limit(job) if job else int(DEFAULT_CAP["script"] * 60) + 120
@@ -2107,6 +2248,7 @@ class Jobs:
                 continue
             if self.ledger.job_run_cut(int(r["id"]), end, "alert" if job else "none") and job is not None:
                 await self.alert(job, words.job_line(job.name, "failed", result="signal"), int(r["id"]), str(r["room"]))
+                self.ask(self.broke(int(r["id"])))
         for r in reversed(self.ledger.job_runs(undelivered=True, limit=10**6)):
             if r["kind"] == "note" or r["delivery"] == WAITING:          # a note, or a watch's finding told to its room
                 if r["delivery"] == WAITING and (float(r["fired"]) >= self.started or r["kind"] == "script" and int(r["id"]) in self.told):
