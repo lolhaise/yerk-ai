@@ -577,11 +577,11 @@ def test_of_two_tables_that_are_not_right_a_start_ends_on_the_one_the_look_names
     assert setup.refused(priv, state, setup.must(priv)) == ("yerkd.toml", str(e.value)) and "home" not in str(e.value)
 
 
-@pytest.mark.parametrize("key", ["decide_seconds", "parallel", "hold_hours", "check_seconds", "claim_seconds"])
-def test_a_number_of_texting_that_is_a_word_keeps_texting_off_and_never_the_rooms(tmp_path, monkeypatch, caplog, key):
+@pytest.mark.parametrize(("key", "value"), [*((k, '"long"') for k in ("decide_seconds", "parallel", "hold_hours", "check_seconds", "claim_seconds")), ("parallel", "[1]")])
+def test_a_number_of_texting_that_is_a_word_keeps_texting_off_and_never_the_rooms(tmp_path, monkeypatch, caplog, key, value):
     """With a report room and a way to the Mac's bridge four of them ended the start, past the look. Each is what the fifth was: texting off, said in the log and by
     `yerk doctor`, so the look has nothing to refuse and a start of the box brings the rooms up."""
-    text = f'{DISCORD}\n[texting]\nmode = "dry"\nreport = "one"\n{key} = "long"\n\n[imessage]\nhost = "mac"\nsocket = "/Users/someone/bridge.sock"\n'
+    text = f'{DISCORD}\n[texting]\nmode = "dry"\nreport = "one"\n{key} = {value}\n\n[imessage]\nhost = "mac"\nsocket = "/Users/someone/bridge.sock"\n'
     priv, state = on_discord(tmp_path / "private", tmp_path / "state", text)
     (priv / "texting").mkdir()
     listed(priv / "texting")
