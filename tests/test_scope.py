@@ -20,6 +20,8 @@ import pytest
 from helpers import Driven
 from yerk_ai import deploy, doctor, jobrun, jobs, memory, scope, status, words, workers
 from yerk_ai.accounts import Account
+from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import RoomSpec
 
 PY, FAKE = sys.executable, Path(__file__).with_name("fake_claude.py")
@@ -97,17 +99,23 @@ def test_a_command_the_wall_cannot_start_is_127_and_one_line(tmp_path):
 
 def test_a_kernel_with_no_such_wall_starts_the_command_all_the_same_and_the_doctor_says_so(bystander, monkeypatch, tmp_path):
     """A kernel that does not know the call (its number here one no kernel has): the command runs with no wall, nothing said to it."""
+    shutil.copytree(EXAMPLE_PRIVATE, private := tmp_path / "private")
+    (state := tmp_path / "state").mkdir()
+    y = Yerkd(private, state, only_account=Account("one", tmp_path / "cfg"))
+
+    def said():
+        found: list[str] = []
+        doctor.checks(y.private, y.state, {}, y.memory, time.time(), {}, found, True)
+        return [x for x in found if "signals" in x]
+    monkeypatch.setattr(doctor, "scope", scope)                       # the doctor asks this kernel, as it does outside a test
+    assert said() == ([] if scope.walled() else [f"{words.WORKING} {words.NO_SIGNAL_WALL}"])
     assert scope.WALL.count("c_long(444)") == 1
     monkeypatch.setattr(scope, "WALL", scope.WALL.replace("c_long(444)", "c_long(100444)"))
     assert scope.walled() is False
     p = behind(f'kill -0 {bystander.pid}; echo "reached $?"')
     assert (p.stdout, p.stderr, p.returncode) == ("reached 0\n", "", 0)
-    found: list[str] = []
-    monkeypatch.setattr(doctor, "scope", NS(walled=lambda: False))
-    doctor_line = f"{doctor.ORANGE} {words.NO_SIGNAL_WALL}"
-    assert words.NO_SIGNAL_WALL.startswith("signals: ") and "Linux 6.12" in words.NO_SIGNAL_WALL and "\u2014" not in doctor_line
-    found.extend([] if doctor.scope.walled() else [doctor_line])
-    assert found == [doctor_line]
+    assert said() == [f"{words.WORKING} {words.NO_SIGNAL_WALL}"]
+    assert words.NO_SIGNAL_WALL.startswith("signals: ") and "Linux 6.12" in words.NO_SIGNAL_WALL and "\u2014" not in words.NO_SIGNAL_WALL
 
 
 # what asks whether a process is there gets the wall's refusal for one outside it: it is there

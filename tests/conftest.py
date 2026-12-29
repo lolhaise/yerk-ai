@@ -176,6 +176,13 @@ def no_timers(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def a_kernel_with_the_wall(monkeypatch):
+    """The doctor's look at this kernel's signal wall (scope.walled) answers yes in every test, so its report reads the same on a
+    machine whose kernel has none; test_scope.py asks the kernel itself."""
+    monkeypatch.setattr(doctor, "scope", SimpleNamespace(walled=lambda: True))
+
+
+@pytest.fixture(autouse=True)
 def no_groups(monkeypatch):
     monkeypatch.setattr(cgroups, "OWN", Path("/nonexistent/cgroup"))
 
