@@ -7,9 +7,9 @@
   same, and its card names the file. Before, the new yerkd met the file alone and did not come up, the rollback started the old one on the same file, and
   every room was down until somebody mended it.
 - **A web page with a frame that never answers no longer holds up every browser call.** After each call in a room's browser, Yerk looks for a robot
-  check's box in every frame of the page. The frames have one second now, all of them at once, and one that gave no word is not asked again until it has a
-  new document or the page is loaded anew. A box in any other frame is found and ticked as before. Before, one such frame held each call 15 seconds. The
-  browser's own server waits on such a page too, up to 30 seconds for its picture of the page, and that is as it was.
+  check's box in every frame of the page. The frames have one second now, all of them at once, and one that gave no word is not asked again until that
+  word comes after all, it has a new document or the page is loaded anew. A box in any other frame is found and ticked as before. Before, one such frame
+  held each call 15 seconds. The browser's own server waits on such a page too, up to 30 seconds for its picture of the page, and that is as it was.
 - **A yerkd.toml that does not parse leaves /status answering.** /status and `yerk status` say at which line it is, and all else as ever, read from the
   settings yerkd started with. The line is gone at the first ask after the file is mended. A deploy or a setting's restart that waits meanwhile ends at its
   next look and says that line, and `yerk setup list` says it and lists what does not hang on that file. Before, there was no status and no list, and what

@@ -286,3 +286,21 @@ test("K12 a box off the screen beside a dead frame is scrolled to and ticked; an
   await until(() => mute.got.client.length > n);
   assert.deepEqual([mute.got.order, other.at.clicks], [["browser_click", "look", "tap", "rest", "look"], [[66, 138]]]);
 });
+
+test("K13 a page, or a frame, that is slow and not dead is asked again once its word has come: a box on a page busy for its first second is ticked at the next call", async () => {
+  const { page, at } = pageOf({ click: (a) => (a.checked = true) });
+  const words = [];
+  const slow = () => new Promise((go) => words.push(go));
+  at.main = slow;
+  at.others.push(frameOf(at, "slow", slow));
+  const w = wired(page);
+  assert.equal(await askedLate(w, at, 1, "browser_navigate"), came(1));
+  assert.deepEqual([at.asked.splice(0), at.clicks], [["the page", "slow", "the box"], []]);
+  assert.equal(await asked(w, 2, "browser_snapshot"), came(2)); // still busy: nothing is asked, nothing waited for
+  assert.deepEqual([at.asked, at.clicks], [[], []]);
+  at.main = null;
+  for (const go of words) go(null); // the page is through with its own work, and both answer what they were asked then
+  at.others[0].evaluate = async () => (at.asked.push("slow"), null);
+  assert.equal(await asked(w, 3), opens(3, PASSED));
+  assert.deepEqual([at.asked.slice(0, 3), at.clicks], [["the page", "slow", "the box"], [[66, 138]]]);
+});

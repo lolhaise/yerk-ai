@@ -244,10 +244,10 @@ export const tickShown = (e) => {
 // Every frame is asked at once, and one with no word in a second is passed over as one that refuses is: a frame whose
 // server took the request and never answered gives none for good. It is not asked again on this load, and of a load whose
 // main frame gave none nothing is, so the page's next look takes no time. That is kept on the page object, the server's
-// own from one call to the next, until the frame has a new document or the main one has (a new load) or a new address:
-// Playwright says both, whether or not the page answers. On a load a box was found on, a frame late after that is passed
-// over for the one look: a check at work is slow. The second is the page object's to count, since the code the proxy
-// sends runs where there is no other clock.
+// own from one call to the next, until its word comes after all (a page busy for a while) or the frame has a new document
+// or the main one has (a new load) or a new address: Playwright says both, whether or not the page answers. On a load a
+// box was found on, a frame late after that is passed over for the one look: a check at work is slow. The second is the
+// page object's to count, since the code the proxy sends runs where there is no other clock.
 export async function tickLook(page, frame, shown, round, scroll = false) {
   const main = page.mainFrame();
   const kept = Symbol.for("yerk.look");
@@ -261,7 +261,10 @@ export async function tickLook(page, frame, shown, round, scroll = false) {
   // frame f's answer p, or null when none came by the end of the second `by`
   const word = async (f, p, by = late()) => {
     const got = await Promise.race([p, by]);
-    if (got === none && !load.box) load.lost.add(f);
+    if (got === none && !load.box) {
+      load.lost.add(f);
+      p.then(() => load.lost.delete(f), () => {}); // it was slow and not dead: the next look asks it again
+    }
     return got === none ? null : got;
   };
   const nothing = () => ({ key: page.url() || "-", box: null, passed: false, round: false, away: false });
