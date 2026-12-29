@@ -29,7 +29,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from yerk_ai import abilities, cgroups, doctor, engine, handoff, jobs, ledger, retention, science, scope, usage, workers
+from yerk_ai import abilities, cgroups, doctor, engine, handoff, jobs, ledger, memory, retention, science, scope, usage, workers
 from yerk_ai.channels import page
 
 
@@ -186,6 +186,16 @@ def ledgers_ready_made(tmp_path_factory):
     ledger.Ledger.__init__ = init
     yield real
     ledger.Ledger.__init__ = real
+
+
+@pytest.fixture(autouse=True)
+def inboxes_let_go():
+    """The upload inboxes a test's installs put on record (memory.INBOXES) go with it. Whose a memory file is, is asked of each one there, and
+    by the end of a run thousands stood there: one page's class took 50 ms."""
+    table, before = memory.INBOXES, dict(memory.INBOXES)
+    yield
+    table.clear()
+    table.update(before)
 
 
 @pytest.fixture(autouse=True)
