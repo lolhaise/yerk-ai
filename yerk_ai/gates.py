@@ -838,11 +838,25 @@ def refused(what: str, why: str) -> tuple[str, str]:
             f"{words.NOT_DONE} {words.REFUSED.format(what=what, why=why)}")
 
 
+# need 224: what a slipped key leaves at a word's end, no space before it: every mark a keyboard types (the keys round Enter: a
+# backslash, a bracket, a quote) and the three a phone writes its own way. Never a question mark: it asks, so its word waits
+SLIPPED = "!\"#$%&'()*+,-./:;<=>@[\\]^_`{|}~…’”"
+
+
+def opens(text: str, *wanted: str) -> str:
+    """Which of `wanted` a message opens with, else "": its first word, case aside, a sentence's marks before it dropped as they were, and
+    after it nothing or only the marks a slipped key leaves (SLIPPED: "approve\\", "approve]'"). One whose end asks ("approve?", "approve?\\")
+    is none, no other mark before it is dropped (a quoted "approve" is talk about the word), and an empty word is said by no message."""
+    head = text.strip().casefold().split(None, 1)
+    first = head[0].lstrip(".,!:;") if head else ""
+    return next((w for w in wanted if w and first.startswith(k := w.casefold()) and not first[len(k):].strip(SLIPPED)), "")
+
+
 def is_word(prompt: str, sender: str, s: Settings) -> bool:
     """The owner's word alone or as the first word ("approve", "Approve.", "approve the post, go"), never inside
-    a sentence ("I approve", "don't approve"): a reply that leads with the word and carries a remark counts."""
-    head = prompt.strip().lower().split(None, 1)
-    return sender in s.approvers and bool(head) and head[0].strip(".,!:;") == s.word
+    a sentence ("I approve", "don't approve"): a reply that leads with the word and carries a remark counts, and so does
+    the word with a slipped key at its end (opens)."""
+    return sender in s.approvers and bool(opens(prompt, s.word))
 
 
 def is_go(prompt: str, sender: str, s: Settings) -> bool:

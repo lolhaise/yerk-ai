@@ -332,10 +332,10 @@ def test_a_text_past_what_the_masker_reads_is_cut_between_two_words_so_no_half_o
     assert workers.problem_of(["file"], "  two   words \n\n") == ("other", "two words")
 
 
-def test_ten_lines_made_to_slow_the_masker_hold_the_loop_for_no_tenth_of_a_second_and_past_ten_none_is_masked(tmp_path, monkeypatch):
+def test_ten_lines_made_to_slow_the_masker_hold_the_loop_for_their_own_masking_alone_and_past_ten_none_is_masked(tmp_path, monkeypatch):
     """A worker's shell can write anything, and touch another file between two lines so that no two events are one: the daemon's
-    loop is held for a tenth of a second at most in one go (this thread's own time, so a busy box makes no difference), and one look
-    waits at a time, however many events there are."""
+    loop is held in one go for the masking of ten lines and little more, about a tenth of a second, and one look waits at a time,
+    however many events there are. The same ten masked alone are the measure: a full machine stretches a thread's own time too."""
     d = daemon(tmp_path, monkeypatch)
     long_words = [unit * (1980 // len(unit)) + "\n" + "x" * n for unit in ("pw:", "Pw:") for n in range(5)]       # its time grows by the square here
     many = [unit * (1960 // len(unit)) + "x" * n for unit in ("--pin ", "-p -p1 ", "aB1cD2 ", 'pin:"a" ', "-----BEGIN\n") for n in range(2)]
@@ -362,8 +362,14 @@ def test_ten_lines_made_to_slow_the_masker_hold_the_loop_for_no_tenth_of_a_secon
 
     async def go():
         return [await held(long_words), await held(many)]
-    took = asyncio.run(go())
-    assert max(took) < 0.1 and len(looks) == 8 and len(masked) == len(d.ledger.problems()) == 20, took
+    took, alone = asyncio.run(go()), []
+    for ten in (long_words, many):
+        t0 = time.thread_time()
+        for what in ten:
+            real("file", what)
+        alone.append(time.thread_time() - t0)
+    assert all(t < 2 * a + 0.02 for t, a in zip(took, alone)) and max(took) < 0.3, (took, alone)
+    assert len(looks) == 8 and len(masked) == len(d.ledger.problems()) == 20
 
 
 def test_the_daemon_skips_a_line_that_is_no_problem_cuts_a_long_one_and_its_post_keeps_the_workers_id_whole(tmp_path, monkeypatch):
