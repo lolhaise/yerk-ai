@@ -1851,7 +1851,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, quiet-ends-2026-12-29: a process whose log the sweep moved writes on where the log stands: engine.py 19. 64,421.
 
-- `lines = 64421`
+2026-12-29, quiet-ends-2026-12-29: a worker's unit refused at once is told by one road: jobs.py 1. 64,422.
+
+- `lines = 64422`
 
 ## Uncapped
 

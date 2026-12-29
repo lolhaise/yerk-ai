@@ -2173,8 +2173,9 @@ class Jobs:
         run = self.ledger.job_run_for_worker(str(row["id"]))
         run_id = int(run["id"]) if run else 0
         job = self.job_of(run) if run else None
-        if run is not None and end["exit"] == "did not start" and run_id not in self.firing:     # it waited in line first: one refused at once is
-            await self.refusal(job, run, words.WORKER_NO_UNIT.format(why=end.get("detail")))          # _fire's to answer
+        if run is not None and end["exit"] == "did not start":
+            if run_id not in self.firing:                # it waited in line first; one refused at once is _fire's to answer, and all of it is
+                await self.refusal(job, run, words.WORKER_NO_UNIT.format(why=end.get("detail")))
             return True
         text = last_message(Path(row["staging"])) or str(end.get("result") or "")
         self.ledger.job_run_set(run_id, ended=float(end["finished"]), exit=str(end["exit"]), chars=len(text))

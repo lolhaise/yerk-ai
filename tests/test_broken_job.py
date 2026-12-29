@@ -939,14 +939,25 @@ def test_an_agent_job_whose_worker_is_refused_asks_its_room_with_the_reason_at_t
     folder = h.ledger.worker_get(run["worker"])["staging"] if run["worker"] else None
     assert [t.text for t in h.here.turns] == [told(run, said, f"As booked {booked}: {BRIEF}", folder=folder)] and h.row(run["id"])["state"] == "running"
     assert (run["exit"], run["result"], run["delivery"], run["note"]) == ("not run", "did not start", f"undelivered: {said}", said)
-    assert set(h.ops.notified) == {("ops", TOLD_LINE)} and ("think" in h.j.jobs()) == (when == HOURLY)
+    assert h.ops.notified == [("ops", TOLD_LINE)] and ("think" in h.j.jobs()) == (when == HOURLY), "one line, by whichever road it was refused"
     if when == HOURLY:
-        lines = len(h.ops.notified)
         h.end()
         again = [h.row(h.run("think")["id"]) for _ in range(2)]
-        assert again == [None, None] and len(h.here.turns) == 1 and len(h.ops.notified) == 3 * lines, "told once a streak; the machine room's line each time"
+        assert again == [None, None] and len(h.here.turns) == 1 and h.ops.notified == [("ops", TOLD_LINE)] * 3, "told once a streak; the machine room's line each time"
         h.restart()
-        assert len(h.here.turns) == 1 and len(h.ops.notified) == 3 * lines, "and a start says nothing of any of them"
+        assert len(h.here.turns) == 1 and len(h.ops.notified) == 3, "and a start says nothing of any of them"
+
+
+def test_a_worker_s_unit_refused_at_once_is_one_line_in_the_machine_room_and_one_ask(house, monkeypatch):
+    """Its worker's end came to worker_done while _fire had the run in hand, and each of them said it: the machine room had two equal lines of one run. The run's row
+    is as _fire leaves it, and the job's next run, refused too, is one line more and no second ask."""
+    h, said = think(house), "the unit did not start: systemd said no"
+    no_unit(h, monkeypatch)
+    for n in (1, 2):
+        run = h.run("think")
+        assert h.ops.notified == [("ops", TOLD_LINE)] * n and h.ledger.worker_get(run["worker"])["exit"] == "did not start"
+        assert (run["exit"], run["result"], run["note"]) == ("not run", "did not start", said) and run["ended"] and h.j.firing == set()
+    assert len(h.asked()) == 1 and h.rec.notified == h.rec.sent == []
 
 
 HOLDS = {"its name taken again": lambda h: jobs.take(h.state, "think", h.j.jobs()["think"]),
