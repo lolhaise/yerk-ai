@@ -703,6 +703,9 @@ JOB_NOW = "each run starts at once, past the line"               # ... and of an
 JOB_UNASKED = "its room is not asked when it fails"              # ... and of a job with repair = false
 # a sync leaves another install's timers of the same user alone (jobs.anothers), and its names with them
 JOB_ANOTHERS = "a job of another install of yours ({private}) has this name, and systemd keeps one timer a name; give this one another"
+# at a start: open rows of a channel nothing in this release takes up, closed (Yerkd.untaken): the machine room's line, and each row's note
+UNTAKEN = NOT_DONE + " closed unanswered: {n} message{s} left open in {rooms}, since nothing in this release takes {them} up"
+UNTAKEN_NOTE = "closed at a start: nothing in this release takes up channel {channel}"
 TELL_NO_ROOM = "room {room!r} is not in rooms.toml, so the watch (deliver = \"tell\") has no room to tell"
 # where the owner is (location.py): an owner room's per-message line, and the day's places as one day-log line. The line
 # comes with every message once the table names a place: a room handed none cannot tell a phone outside every named place

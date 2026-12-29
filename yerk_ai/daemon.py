@@ -3358,6 +3358,20 @@ class Yerkd:
             line = words.CONFIG_KEY_LEFT
         return True, line.format(name=name, n=len(got)), f"key {name}, {len(got)} bytes"
 
+    async def untaken(self) -> None:
+        """At a start: the open rows nothing in this release takes up (Ledger.inbound_untaken) closed, so that none holds its room busy for good
+        (retention.in_flight, `yerk room erase`), and said once, in the log and the machine room: how many and where, never a word of them. The line
+        goes first, under a key of those rows, so one that cannot go out leaves them open for the next start, which says it as the same post."""
+        if not (rows := self.ledger.inbound_untaken(self.since)):
+            return
+        ids, rooms = [str(r["message_id"]) for r in rows], list(dict.fromkeys(str(r["room"]) for r in rows))
+        line = words.UNTAKEN.format(n=len(rows), s="s" * (len(rows) > 1), rooms=words.few(rooms, 8), them="them" if len(rows) > 1 else "it")
+        self.ledger.delivery_again(key := f"untaken-{hashlib.sha256(','.join(ids).encode()).hexdigest()[:12]}", self.jobs.alert_room(""))
+        await self.jobs.alert(None, line, 0, owners=True, key=key)
+        for r in rows:
+            self.ledger.inbound_set(str(r["message_id"]), state="abandoned", note=words.UNTAKEN_NOTE.format(channel=r["channel"]))
+        log.warning("%s", line)
+
     async def told_soon(self) -> None:
         """say_told on a task of its own, a start-up step after recovery: the steps after it never wait on a restart."""
         self.later_on(self.say_told())
@@ -5063,6 +5077,7 @@ class Yerkd:
             if folded:
                 await self.jobs.alert(None, folded, 0)
         dc.after_recover.append(say_folded)
+        dc.after_recover.append(self.untaken)            # what no step here takes up, closed and said
         dc.after_recover.append(self.workers.reattach)   # their cards are edited, so after the connect
         dc.after_recover.append(self.jobs.reattach)      # a script run that ended with no daemon up: delivered late
         dc.after_recover.append(self.workers.go_on_left)   # behind all of those: what a turn that itself went on left

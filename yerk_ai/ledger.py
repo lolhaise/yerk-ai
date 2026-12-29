@@ -191,6 +191,12 @@ LATE = 10.0   # a message read more than these seconds after it was written was 
 OPEN = ("received", "running")
 ASIDE, SIDE_CHANNEL = "aside", "btw"   # a side question's state, from its first write, and its channel: never a Discord channel's
 # id, since the newest row of one is where the channel is read on from after a gap (last_inbound), and its id is the command's
+# what takes up, at a start, the row a stop or a crash left open, by its channel: a Discord channel's is its id, a texting row's `imessage:` and the person.
+# An open row holds its room busy, so one of a channel that is not here (a newer release's, after a rollback) or that nothing takes up ("") is closed
+# then, and said (inbound_untaken, Yerkd.untaken). Every channel the code writes stands here: tests/test_open_rows.py
+TAKERS = {"discord": "DiscordChannel.recover", "page": "DiscordChannel.recover", "imessage": "Intake.recover", "worker": "Workers.reattach",
+          "go-on": "Workers.go_on_left", "note": "Jobs.reattach", "watch": "Jobs.reattach", "repair": "Jobs.left_asks", "ask": "Yerkd.rehand",
+          SIDE_CHANNEL: "Ledger.asides_lost", "transcripts": ""}
 TAKEN_BACK = "taken back"      # a delivery's note: posted, then deleted by `unsend` (Ledger.taken_back)
 
 
@@ -793,6 +799,11 @@ class Ledger:
         sql = f"SELECT * FROM inbound WHERE state IN ({', '.join('?' * len(OPEN))}) AND room " + ("= ?" if room else "!= 'texting'")
         args: tuple[Any, ...] = (*OPEN, room) if room else OPEN
         return self._select(sql + " ORDER BY received", args)
+
+    def inbound_untaken(self, start: float) -> list[dict[str, Any]]:
+        """The open rows from before `start`, a start of yerkd, that nothing in this release takes up then (TAKERS), oldest first."""
+        return [r for r in self.inbound_open() if float(r["received"] or 0) < start and
+                not TAKERS.get("discord" if str(r["channel"]).isdigit() else str(r["channel"]).partition(":")[0])]
 
     def asides_lost(self) -> list[dict[str, Any]]:
         """The side questions a stop or a crash of yerkd left out: neither answered nor told why not. Read once at its start."""
