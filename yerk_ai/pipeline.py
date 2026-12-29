@@ -1224,20 +1224,24 @@ class Pipeline:
         return found(r["pr"], needs.filed_at(r, self.y.memory.tz), after) is not None
 
     async def ship(self, r: dict[str, Any], tok: str) -> None:
+        """A merged need's step to live: its deploy's unit started, then its end read. Any proven deploy that holds its merge makes it live, one by hand
+        too; what fails it is its own unit's row alone (`ran`), and none is read while that unit still waits for its hour or runs."""
+        running = await asyncio.to_thread(self.units.running)      # asked before the rows are read: a unit that is over has written its last
         rows = [d for d in self.y.ledger.deploys(float(r["merged_at"]) - 1) if d.get("kind") == "deploy"]
         for d in reversed([d for d in rows if d.get("outcome") == "proven"]):
             if await asyncio.to_thread(self.holds, str(d.get("after") or ""), r):
                 return await self.live(r)
-        running = await asyncio.to_thread(self.units.running)
         if r["state"] == "deploying":
-            mine = [d for d in rows if float(d["at"]) >= float(r.get("deploy_at") or 0)]
+            if running is None or r.get("unit") in running:          # or nobody can say: its end is not known yet
+                return
+            mine = [d for d in rows if float(d["at"]) >= float(r.get("deploy_at") or 0) and d.get("ran") in (None, r.get("unit"))]     # None: an older release's
             if (bad := [d for d in mine if d.get("outcome") not in ("begun", "proven")]) and bad[-1].get("outcome") == "gave up":
                 await self.set(r, {"state": "merged", "unit": ""}, "deploying")      # nothing failed, nothing deployed: again
                 await self.say(words.NEED_DEPLOY_AGAIN.format(n=needs.called(self.y.state, r), pr=r["pr"],
                                                                 why=words.line(str(bad[-1].get("note") or ""), 160)))
             elif bad:
                 await self.failed(r, f"deploy failed: {words.line(str(bad[-1].get('note') or bad[-1]['outcome']), 160)}")
-            elif not mine and running is not None and r.get("unit") not in running and self.now() - float(r.get("deploy_at") or 0) > 60:
+            elif not mine and self.now() - float(r.get("deploy_at") or 0) > 60:
                 await self.failed(r, "deploy failed: its unit ended with no deploy row (the fetch, or the unit itself)")
             return
         if not tok or running is None or running or any(d.get("outcome") == "begun" and self.now() - float(d["at"]) < 7200 for d in rows):

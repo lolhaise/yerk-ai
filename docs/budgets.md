@@ -1809,7 +1809,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, deploy-ends-2026-12-29: a stop is a room's own only as the waiting restart makes it, and a record nothing waits for is closed at a start: daemon.py 4, deploy.py 4, setup.py 27, words.py 1. 63,950.
 
-- `lines = 63950`
+2026-12-29, deploy-ends-2026-12-29: a deploy's row says the unit it ran in, and a need reads its own alone, once that unit is over: deploy.py 6, ledger.py 1, pipeline.py 4. 63,961.
+
+- `lines = 63961`
 
 ## Uncapped
 

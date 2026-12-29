@@ -590,10 +590,131 @@ def test_a_deploy_that_gave_up_waiting_for_quiet_is_merged_again_and_the_next_ti
     assert row(y, day)["state"] == "deploying" and len(units.argv) == 1 and rec.lines[-1] == words.NEED_DEPLOYING.format(n=1, pr=7)
 
 
-def test_a_need_whose_deploy_waited_for_a_room_and_then_past_the_cap_for_a_rebuild_deploys_again_as_today(pipe, tmp_path):
+HAND, OWN_UNIT = "session-4.scope", "yerk-deploy-0b0b0b"
+
+
+def shipping(y, sha: str, ago: float = 90.0) -> str:
+    """Need 1, merged as `sha`, its own deploy's unit started `ago` seconds since."""
+    day = need(y, "example-room", *ASK)["day"]
+    asyncio.run(y.pipeline.set(row(y, day), {"state": "deploying", "pr": 7, "merged_at": time.time() - 100, "merge": sha, "deploy_at": time.time() - ago, "unit": OWN_UNIT}))
+    return day
+
+
+def deployed(y, ran: str | None, outcome: str, note: str = "", after: str = "") -> int:
+    return y.ledger.deploy(kind="deploy", unit="yerkd", ran=ran, before="0" * 7, after=after, outcome=outcome, note=note)
+
+
+@pytest.mark.parametrize("outcome", ["refused", "tests failed", "proof failed", "gave up"])
+def test_a_deploy_by_hand_that_fails_while_a_need_s_own_unit_waits_for_its_hour_holds_nothing(pipe, outcome):
+    """A need's deploy can wait hours for a customer's run. Every row since it began was taken for its own, so a deploy somebody ran by hand meanwhile, and that
+    failed, held the need and paused the line, with the need's unit still on its way to live."""
+    y, rec, hub, units, rooms = pipe
+    y.conf["needs"]["at_once"] = 2                       # above 1 a failed deploy pauses the land line too
+    sha = head(REPO)
+    day, units.busy = shipping(y, sha), {OWN_UNIT}
+    lines = len(rec.lines)
+    deployed(y, HAND, outcome, "somebody's own mistake", after=sha)
+    for _ in range(3):
+        asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "deploying" and rec.lines[lines:] == [] and not y.pipeline.paused()
+    deployed(y, OWN_UNIT, "proven", after=sha)           # its hour came
+    units.busy = set()
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "live" and rec.lines[lines:] == [words.NEED_LIVE.format(n=1, ability=ASK[2])] and not y.pipeline.paused()
+
+
+def test_a_need_s_own_failed_deploy_holds_it_once_its_unit_is_over_and_never_for_a_row_that_is_not_its_own(pipe):
+    """Its own row, whoever else's came after it: held with its own why."""
+    y, rec, hub, units, rooms = pipe
+    day, units.busy = shipping(y, "e" * 40), {OWN_UNIT}
+    deployed(y, OWN_UNIT, "tests failed", "the fast tests failed")
+    deployed(y, HAND, "refused", "somebody's own mistake")
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "deploying"           # its unit posts its card yet: at the next tick it is over
+    units.busy = set()
+    asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], row(y, day)["why"]) == ("held", "deploy failed: the fast tests failed")
+
+
+def test_a_need_s_own_deploy_that_gave_up_goes_again_whatever_one_by_hand_came_to(pipe):
+    y, rec, hub, units, rooms = pipe
+    day = shipping(y, "e" * 40)
+    deployed(y, OWN_UNIT, "gave up", "the memory index is rebuilding")
+    deployed(y, HAND, "tests failed", "somebody's own mistake")
+    asyncio.run(y.pipeline.tick())
+    assert (row(y, day)["state"], row(y, day)["unit"]) == ("merged", "")
+    assert rec.lines[-1] == words.NEED_DEPLOY_AGAIN.format(n=1, pr=7, why="the memory index is rebuilding")
+
+
+@pytest.mark.parametrize(("ago", "state"), [(90.0, "held"), (30.0, "deploying")], ids=["past-a-minute", "in-its-first-minute"])
+def test_a_need_s_unit_that_ended_with_no_row_is_held_as_that_with_a_row_by_hand_beside_it(pipe, ago, state):
+    y, rec, hub, units, rooms = pipe
+    day = shipping(y, "e" * 40, ago)
+    deployed(y, HAND, "tests failed", "somebody's own mistake")
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == state
+    assert row(y, day).get("why", "") == ("deploy failed: its unit ended with no deploy row (the fetch, or the unit itself)" if state == "held" else "")
+
+
+def test_a_deploy_by_hand_that_holds_the_need_s_merge_makes_it_live_while_its_own_unit_waits(pipe):
+    y, rec, hub, units, rooms = pipe
+    sha = head(REPO)
+    day, units.busy = shipping(y, sha), {OWN_UNIT}
+    deployed(y, HAND, "proven", after=sha)
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "live"
+
+
+def test_no_failed_row_is_read_while_nobody_can_say_whether_the_need_s_unit_runs(pipe):
+    y, rec, hub, units, rooms = pipe
+    day, units.running = shipping(y, "e" * 40), lambda *a: None
+    deployed(y, OWN_UNIT, "tests failed", "the fast tests failed")
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "deploying"
+
+
+def test_a_unit_that_writes_its_last_row_and_ends_as_the_tick_looks_is_read_whole(pipe):
+    """The units are asked first and the rows read after: the other way round a unit that ended between the two had written no row."""
+    y, rec, hub, units, rooms = pipe
+    day = shipping(y, "e" * 40)
+
+    def running(*a):
+        if not units.busy:
+            units.busy.add("written")
+            deployed(y, OWN_UNIT, "gave up", "the memory index is rebuilding")
+        return set()
+    units.running = running
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "merged" and rec.lines[-1] == words.NEED_DEPLOY_AGAIN.format(n=1, pr=7, why="the memory index is rebuilding")
+
+
+@pytest.mark.parametrize("ran", [OWN_UNIT, HAND])
+def test_a_deploy_says_in_every_row_the_unit_it_ran_in_and_the_need_knows_its_own_by_it(pipe, tmp_path, monkeypatch, ran):
+    """The deploy itself, on a scratch tree with a stand-in unit, once in the need's own unit and once in a terminal: refused before anything is looked at, and
+    once its restart failed the proof and was rolled back."""
+    y, rec, hub, units, rooms = pipe
+    monkeypatch.setattr(deploy.scope, "group", lambda pid="self": f"/user.slice/app.slice/{ran}" + ".service" * (ran == OWN_UNIT))
+    (y.state / "yerkd.json").write_text(json.dumps({"pid": os.getpid(), "port": 1}))
+    (sub := tmp_path / "deploys").mkdir()
+    tree, ids = repo(sub)
+    priv, _ = layer(sub, tree, wait_rooms="no-list", proof_seconds=0)
+    day, f = shipping(y, "e" * 40), Fake(tree, connected=lambda commit: commit != ids[1])
+
+    def deploys():
+        return deploy.run(priv, y.state, ids[1], tests=False, sd=f, ask=f.ask, post=lambda p: {"ok": True}, sleep=lambda s: None)
+    assert deploys() == 1 and [(d["outcome"], d["ran"]) for d in y.ledger.deploys(0)] == [("refused", ran)]
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "held" and ("no deploy row" in row(y, day)["why"]) == (ran == HAND)
+    (priv / "yerkd.toml").write_text((priv / "yerkd.toml").read_text().replace('"no-list"', "[]"))
+    assert deploys() == 1
+    assert [(d["kind"], d["outcome"], d["ran"]) for d in y.ledger.deploys(0)][1:] == [("deploy", "proof failed", ran), ("rollback", "proven", ran)]
+
+
+def test_a_need_whose_deploy_waited_for_a_room_and_then_past_the_cap_for_a_rebuild_deploys_again_as_today(pipe, tmp_path, monkeypatch):
     """The deploy itself, on a scratch tree with a stand-in unit, writes the row the pipeline reads: with [deploy] wait_rooms set, a turn
     waited out and then a rebuild past cap_minutes, it is the row a rebuild alone leaves, to the letter, so the need is merged again."""
     y, rec, hub, units, rooms = pipe
+    monkeypatch.setattr(deploy.scope, "group", lambda pid="self": f"/app.slice/{OWN_UNIT}.service")      # run in the need's own unit
     day, left = need(y, "example-room", *ASK)["day"], []
     (y.state / "yerkd.json").write_text(json.dumps({"pid": os.getpid(), "port": 1}))
     for names in ({}, {"wait_rooms": ["example-*"]}):

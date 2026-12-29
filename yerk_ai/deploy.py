@@ -241,6 +241,12 @@ def logged(state: Path, row_id: int = 0, **cols: Any) -> list[str]:
         return [words.line(f"{words.NOT_DONE} {words.NO_ROW.format(kind=kind)}")]
 
 
+def ran_in() -> str | None:
+    """The unit this deploy itself runs in, by its control group, as its rows say it (`ran`): a need's own (Pipeline.argv), or the scope of a terminal's.
+    None where that cannot be read."""
+    return scope.group().rpartition("/")[2].removesuffix(".service") or None
+
+
 def unit_text(template: str, argv: list[str], cwd: str, env: list[str]) -> str:
     """units/yerkd.service with a unit's own command, folder and environment, every value exactly as
     systemd's bus holds it: % doubled (a specifier otherwise), \\ and " escaped inside the quotes, and $
@@ -832,7 +838,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     was = ask(state) if status.alive(state) else None
     if (example := private.resolve() == EXAMPLE_PRIVATE.resolve()) or not (sd or named or found):   # refused before anything is touched
         reason = W.line(f"{W.PLAIN} {W.NO_LAYER if example else W.NO_UNIT}")
-        ledger.deploy(kind="deploy", unit="", before=str((was or {}).get("commit") or ""), after="", outcome="refused", cut=0, note=reason)
+        ledger.deploy(kind="deploy", unit="", ran=ran_in(), before=str((was or {}).get("commit") or ""), after="", outcome="refused", cut=0, note=reason)
         return say(private, state, [W.line(f"{W.NOT_DONE} {W.NOT_DEPLOYED}"), reason], post)
     sd = sd or systemd(named or found)
     swept(state)                                        # a copy a deploy killed outright left
@@ -855,7 +861,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         """The row written, or set again once settle wrote it; a failed write is a stderr line and a card
         line, never a traceback that skips the rollback or the card."""
         try:
-            row[kind] = ledger.deploy(row.get(kind, 0), kind=kind, unit=sd.unit, **cols)
+            row[kind] = ledger.deploy(row.get(kind, 0), kind=kind, unit=sd.unit, ran=ran_in(), **cols)
             return []
         except Exception as e:
             warn(f"deploy: the {kind} row was not written: {fault(e)}")
@@ -894,7 +900,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
                     served = hold.served or served
                 opened = {str(r["message_id"]) for r in ledger.inbound_open() if r["room"] not in turns}   # not this restart's
                 if kind == "deploy":                    # no row, no restart
-                    row[kind] = ledger.deploy(kind=kind, unit=sd.unit, before=came_from, after=want, outcome="begun")
+                    row[kind] = ledger.deploy(kind=kind, unit=sd.unit, ran=ran_in(), before=came_from, after=want, outcome="begun")
                     if waited and any(d["kind"] == kind and d["id"] < row[kind] and d["outcome"] in WENT for d in ledger.deploys(since_then)):
                         return False, [W.line(f"{W.PLAIN} {W.WENT_BEFORE}")], "gave up"     # what let this one go let that one go too
                 else:                                   # a rollback runs with or without its row

@@ -1,4 +1,4 @@
-### deploy-ends-2026-12-29 (three quiet faults of a restart, a deploy and the nightly sweep, mended)
+### deploy-ends-2026-12-29 (four quiet faults of a restart, a deploy and the nightly sweep, mended)
 
 - **No restart onto a settings file that yerkd cannot start from.** While yerkd.toml, rooms.toml or accounts.toml does not parse, a `yerk setup` change,
   a new room and a room's own `config` restart begin no restart, and whoever asked reads which file it is and at which line, never a word of it. A file
@@ -12,6 +12,9 @@
   waited, a deploy's counted as one of the four; now only the restart itself does. And one that still waited as the machine went down is closed at the
   next start, which has read what it was for, and the room that asked is told so. Before, its record stood for good, and every new room was told that it
   needed a restart.
+- **A deploy by hand that fails holds no need.** A need whose own deploy waits for its hour was held, and the line of needs paused, by any deploy
+  somebody ran meanwhile that failed. Each deploy now writes down the unit it ran in, and what fails a need is its own unit's end alone, read once that
+  unit is over. A deploy by hand that is proven and holds the need's change still makes it live.
 - **Upgrading:** nothing to set. As each room first starts after this, a log last written on an earlier day, or past 64 MB, is renamed: that takes no
   time and copies nothing. The first sweep then packs it. A log of 2 GB took 2 minutes 20 seconds, to a third of its size, and the sweep has 15 minutes.
   The original waits a week in the state folder's trash, like every log's, so that much of the disk is free only then.

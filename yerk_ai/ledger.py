@@ -185,6 +185,7 @@ ADDED["gates"] = {"tool_use_id": "TEXT"}     # the call the gate decided on (Yer
 # the call an approval let through, by its tool_use id, and when that call came back (Yerkd._hook): with a `use` and no `ended`
 # it may have run, whatever stopped it
 ADDED["approvals"] = {**ADDED["approvals"], "use": "TEXT", "ended": "REAL"}
+ADDED["deploys"] = {"ran": "TEXT"}     # the unit the deploy itself ran in (deploy.ran_in), so a need knows its own; NULL: not known, or older
 INBOUND = ("room", "channel", "sender", "received", "chars", "state", "attempts", "folded", "accepted",
            "answered", "turn_id", "reply_ids", "note", "created", "digest", "audience", "cut_turn", "cuts")
 LATE = 10.0   # a message read more than these seconds after it was written was read late (approve): its own time counts, not the read's
@@ -643,7 +644,7 @@ class Ledger:
         restart, outcome "begun", and sets it once the proof is in)."""
         if not row_id:
             return self._insert("deploys", {"at": time.time(), **row})
-        known(row, {"kind", "unit", "before", "after", "outcome", "cut", "proof", "note"}, "deploys")
+        known(row, {"kind", "unit", "before", "after", "outcome", "cut", "proof", "note", "ran"}, "deploys")
         self._update("deploys", "id", row_id, row)
         return row_id
 
