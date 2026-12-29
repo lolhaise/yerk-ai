@@ -4126,4 +4126,15 @@ secs = 60
 # 64,163.
 # 2026-12-29, broken-files-2026-12-29: a sweep that starts on a full workers' disk frees that disk first, and one that is cut says so: retention.py
 # 25, words.py 1. 64,189.
-lines = 64189
+# 2026-12-29, recall-late-2026-12-29 (main c9b18da3, at 64,189): what the package is with each of its seven mends and no more, not folded to fit. A
+# room's own search gives each half twelve seconds, keeps the half it has and says which was out: daemon.py 4, memory.py 30, words.py 4. 64,227.
+# 2026-12-29, recall-late-2026-12-29: a start's asks between its Yerkd and its first task are one function, and the look before a restart asks it:
+# daemon.py 36. 64,263.
+# 2026-12-29, recall-late-2026-12-29: a setting's restart asks the whole look, and what a setting wrote that a start refuses is taken back: setup.py
+# 10, words.py 1. 64,274.
+# 2026-12-29, recall-late-2026-12-29: a restart that came to nothing is told to its rooms by the yerkd that runs on, once: daemon.py 7, setup.py 15,
+# words.py 2. 64,298.
+# 2026-12-29, recall-late-2026-12-29: a need whose own deploy went to a commit without its merge goes again, once: pipeline.py 6, words.py 2. 64,306.
+# 2026-12-29, recall-late-2026-12-29: a killed deploy's row left at begun, its way back's too, is closed once its unit is over: pipeline.py 10.
+# 64,316.
+lines = 64316

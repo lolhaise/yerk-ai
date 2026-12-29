@@ -1443,7 +1443,10 @@ COPY_WORDS = 8       # and each of the two is of this many words or more: two sh
 # the words two chunks are compared by, since with it nearly half the copies among such lines were two different things said
 FRAME = re.compile(r"^- \d\d:\d\d:\d\d(?:[+-]\d\d:\d\d)? \S+ [\w-]+(?:@\S+)?: | \[[acm]:[^\]\s]*\]", re.M)
 MEANING_WAIT = 5.0   # seconds a recall waits for yerk-index's meaning search (its own provider wait is shorter)
+ROOM_WAIT = 12.0     # and what a room's own search gives each half (Yerkd.tool_recall): near a stall of the disk one in five ran past 5 s
 ASIDE_MORE = 1.0     # and past it, by when the call has given up by itself: only an answer that comes in pieces, each in time, is still out
+OUT = frozenset({"index-timeout", "provider-timeout", "provider-error", "failure"})     # how a meaning half ends that was asked and gave no hits
+Halves = list[dict[str, tuple[str, float]]]    # a search each: its half (words, meaning) -> how it ended ("ok", else why) and the seconds it took
 INDEX_SEEN = "YERK_INDEX_SEEN"   # the pid a deploy saw yerk-index alive under, for its walled checks (deploy.index_held)
 READ_ON = 2000       # a room that may not read everything reads on at most this many keyword rows past the pool (memindex.search), past the
                      # first own chunk of each name a sealed room was measured on, live, Nov 12 (rank 494 at most). Its filter costs 50 to 400
@@ -1623,7 +1626,7 @@ def recalled(s: Settings, reader: Reader | None, path: Path, text: str) -> bool:
     return (not s.scoped or s.scope.contains(path)) and allowed_text(reader, path, text, daily=s.daily) == text
 
 
-def aside(ask: Callable[[], Any], late: Any) -> Callable[[float], Any]:
+def aside(ask: Callable[[], Any], late: Any, name: str = "yerk-recall-meaning") -> Callable[[float], Any]:
     """`ask` begun now, on a thread of its own. What comes back waits for it, to a moment of the monotonic clock at most, and hands on its
     answer or raises its fault, as the call would where it is asked; `late` when it is still out. Whoever no longer wants the answer goes on
     at once: the thread is a daemon's, so not even the end of the process waits for it, and it ends when `ask` does."""
@@ -1634,7 +1637,7 @@ def aside(ask: Callable[[], Any], late: Any) -> Callable[[float], Any]:
             out.set_result(ask())
         except BaseException as e:
             out.set_exception(e)
-    (side := threading.Thread(target=run, name="yerk-recall-meaning", daemon=True)).start()
+    (side := threading.Thread(target=run, name=name, daemon=True)).start()
 
     def answer(until: float) -> Any:
         side.join(max(0.0, until - time.monotonic()))
@@ -1644,10 +1647,12 @@ def aside(ask: Callable[[], Any], late: Any) -> Callable[[float], Any]:
 
 def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader: Reader | None = None,
            weights: dict[str, float] | None = None, wide: bool = True, wait: float = MEANING_WAIT, docs: bool = True, weigh: bool = True,
-           since: str = "", until: str = "") -> dict[str, Any]:
+           since: str = "", until: str = "", halves: Halves | None = None) -> dict[str, Any]:
     """Ranked chunks, whole, with path and line: the keyword rank fused with the meaning rank when yerk-index serves one and `wide`,
     waiting `wait` for it at most. A timeout, a failure of the index and a provider's error each read differently (`meaning`). The docs
-    root's hits come last, none with `docs` False. With `since` or `until` only a file named for a day in the range is a candidate."""
+    root's hits come last, none with `docs` False. With `since` or `until` only a file named for a day in the range is a candidate.
+    `halves`, of a caller that can use half an answer: how each half of this search ended is added to it, and with the keyword read out of
+    time or the meaning half broken the other one's hits are the answer. With none, the first is the whole search's timeout, the second raises."""
     if no := no_range(since, until):
         return {"ok": False, "status": "refused", "error": no}
     docs = docs and not (since or until)          # no doc is a day's: a change's page (docs/yerk/changes/) has its branch's day in its name
@@ -1657,24 +1662,47 @@ def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
         return recalled(s, reader, Path(path), text)
     keep = mine if s.scoped or reader and (not reader.owner or reader.sealed) else None     # an unscoped owner room: no filter, as before
     begun, ask = time.monotonic(), functools.partial(meaning, s, query, pool=MEANING_MOST if keep or only else POOL, deadline_s=wait)
-    half = aside(ask, ("index-timeout", [])) if wide else None      # out while the keywords are read: a search takes the slower half, not both
-    try:
+    # out while the keywords are read: a search takes the slower half, not both
+    half = aside(lambda: (*ask(), time.monotonic() - begun), ("index-timeout", [], wait + ASIDE_MORE)) if wide else None
+    how, keywords, bad, heavy = dict[str, tuple[str, float]](), list[dict[str, Any]](), dict[str, Any](), dict[str, float]()
+
+    def read() -> list[dict[str, Any]]:
         conn = memindex.connect(s.index_db, readonly=True, deadline=time.monotonic() + deadline_s)
         try:
             # twice the pool by bm25, re-ranked by cover down to the pool: the cover re-rank needs
             # the candidates bm25 alone ranks low (measured on the fixed question set: 2 more top-six hits)
-            keywords = memindex.search(conn, query, POOL, POOL * 2, weights, None if docs else s.docs, keep=keep, most=READ_ON, only=only)
+            return memindex.search(conn, query, POOL, POOL * 2, heavy, None if docs else s.docs, keep=keep, most=READ_ON, only=only)
         finally:
             conn.close()
+    try:
+        if halves is None:
+            keywords = read()
+        else:                       # aside too: a read the disk holds looks at no deadline. In this call's context, which the room's filter may read
+            halves.append(how)
+            if (got := aside(functools.partial(contextvars.copy_context().run, read), None, "yerk-recall-words")(begun + deadline_s + ASIDE_MORE)) is None:
+                raise sqlite3.OperationalError("interrupted: still out at the end of its time")
+            keywords = got
+        if weights is not None:
+            weights.update(heavy)
     except FileNotFoundError as e:
-        return {"ok": False, "status": "failure", "error": str(e)}
+        bad = {"ok": False, "status": "failure", "error": str(e)}
     except sqlite3.Error as e:
-        if memindex.is_timeout(e):
-            return {"ok": False, "status": "timeout", "error": f"the index was busy for {deadline_s:.0f} s; "
-                    "memory is not down, try once more"}
-        return {"ok": False, "status": "failure", "error": f"the index could not be read: {e}"}
-    state, vectors = half(begun + wait + ASIDE_MORE) if half else ("off", [])
-    if state in ("provider-timeout", "provider-error", "index-timeout", "failure"):
+        bad = {"ok": False, **({"status": "timeout", "error": f"the index was busy for {deadline_s:.0f} s; memory is not down, try once more"}
+                               if memindex.is_timeout(e) else {"status": "failure", "error": f"the index could not be read: {e}"})}
+    how["words"] = str(bad.get("status", "ok")), time.monotonic() - begun
+    if bad and (halves is None or bad["status"] == "failure"):      # an index that is gone or broken is no slow one: said at once
+        return bad
+    try:
+        state, vectors, secs = half(begun + wait + ASIDE_MORE) if half else ("off", [], 0.0)
+    except Exception:
+        if halves is None:
+            raise
+        log.exception("recall: the meaning search broke")
+        state, vectors, secs = "failure", [], time.monotonic() - begun
+    how["meaning"] = state, secs
+    if bad and state != "ok":
+        return bad
+    if state in OUT:
         log.warning("recall: meaning search skipped (%s); keywords only for this query", state)
     elif state == "no-index" and s.index_status not in _GONE and s.index_status.is_file():
         _GONE.add(s.index_status)       # gone, where no status file is none ever here: one line for the many queries a restart meets
@@ -1700,18 +1728,20 @@ def ranked(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader:
 
 
 def recall(s: Settings, query: str, k: int = 6, deadline_s: float = 5.0, reader: Reader | None = None, chars: int = 0,
-           wait: float = MEANING_WAIT, docs: bool = True, since: str = "", until: str = "") -> dict[str, Any]:
-    """The recall tool: the hits `ranked` gives, in its order, each cut to the lines that carry the match with a cite that read_memory reads
-    on from; the first six hold at most `recall_chars` characters together, each past them its best line. A range (`since`, `until`) with no
-    hit is searched once more without it, and the answer says so (`widened`). A line past its until comes back in its place."""
+           wait: float = MEANING_WAIT, docs: bool = True, since: str = "", until: str = "", halves: Halves | None = None) -> dict[str, Any]:
+    """The recall tool: `ranked`'s hits in its order, each cut to the lines that carry the match with a cite that read_memory reads on from; the first six hold
+    at most `recall_chars` characters together, each past them its best line. A line past its until comes back in its place. A range with no hit is searched
+    once more without it, and the answer says so (`widened`); with `halves` (ranked) one that lacks a half of a search says which, in the line before the hits."""
     weights: dict[str, float] = {}
-    r = ranked(s, query, k, deadline_s, reader, weights, wait=wait, docs=docs, since=since, until=until)
+    r = ranked(s, query, k, deadline_s, reader, weights, wait=wait, docs=docs, since=since, until=until, halves=halves)
     if r["ok"] and not r["hits"] and (since or until):
-        r = ranked(s, query, k, deadline_s, reader, weights, wait=wait, docs=docs)
+        r = ranked(s, query, k, deadline_s, reader, weights, wait=wait, docs=docs, halves=halves)
         if r["ok"]:                 # the line before the hits it is about
             days = since if since == until else " ".join(x for x in (since and f"from {since}", until and f"until {until}") if x)
             r = {"ok": True, "status": r["status"], "widened": True, "line": words.RECALL_WIDENED.format(days=days), "hits": r["hits"]}
     r.pop("meaning", None)          # the half's state is for who measures the search (bench), never a room's to read
+    if r["ok"] and (thin := [words.RECALL_HALF[x] for x in words.RECALL_HALF if any(how[x][0] in OUT | {"timeout"} for how in halves or [])]):
+        r = {**{x: r[x] for x in r if x != "hits"}, "line": "\n".join([*thin, words.RECALL_AGAIN, *([r["line"]] if "line" in r else [])]), "hits": r["hits"]}
     return {**r, "hits": [{**h, "text": unheard(h["text"])} for h in snippets(r["hits"], weights, chars or s.recall_chars)]} if r["ok"] else r
 
 
@@ -2134,7 +2164,7 @@ def rank_of(hits: list[dict[str, Any]], q: dict[str, Any], stale: re.Pattern[str
 
 
 KINDS = ("recall", "episodic", "self")     # the bench's question sets: [memory] bench, then <kind>-questions.json beside it
-AWAY = frozenset({"no-index", "index-timeout", "provider-timeout", "provider-error", "failure"})     # a meaning half that should have answered
+AWAY = OUT | {"no-index"}                                  # a meaning half that should have answered
 SLOW = frozenset({"index-timeout", "provider-timeout"})    # and those of them that ran out of time: no word on whether the fact is there
 BENCH_WAIT, BENCH_LOOK = 90.0, 2.0         # the seconds a bench run waits for one in all (a deploy's restart of yerk-index: 22), and between asks (controls)
 CONTROLS_WAIT = 150.0                      # the seconds the controls ask in, in all: a deploy ends their check, its start in it, at deploy.RECALL_WAIT

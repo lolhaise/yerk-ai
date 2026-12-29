@@ -14,7 +14,7 @@ import time
 import pytest
 from test_go_on_together import ON, several
 from test_long_turns import (  # noqa: F401
-    HANDS_OVER, ROOM, SMALL, Talk, compactions, cut, gate, held, lines, long, look, own, paced, pumping, rest, restarted, room_in, say, size_of, state, turns, until, wait_idle, written, y)
+    HANDS_OVER, ROOM, SMALL, Talk, compactions, copied, cut, gate, held, lines, long, look, own, paced, pumping, rest, restarted, room_in, say, size_of, state, turns, until, wait_idle, written, y)
 from test_restart_at_once import cut_line, part_sent
 from test_restart_leftovers import cut_said
 
@@ -358,6 +358,7 @@ def test_what_a_restart_cut_waits_for_the_copy_after_a_long_turn_of_theirs_and_g
         gate.set()
         pumping(again, lambda: state(again, "note-2") == "answered")
         wait_idle(room)
+    copied(again)
     assert turns(again)[-6:] == [(f"2,handover-{mine[6:]}", "ok", 650000), (None, "compacted", SMALL), (f"{LEFT},{mine}", "ok", SMALL + 357500),
                                  ("relay-aaaa01", "ok", SMALL + 358000), ("watch-1", "ok", SMALL + 358030), ("note-2", "ok", SMALL + 358050)]
     ends = [again.ledger.inbound_get(m)["received"] for m in (LEFT, mine)]

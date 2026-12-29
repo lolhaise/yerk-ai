@@ -126,6 +126,11 @@ def turns(y, *kinds):
             if not kinds or r["outcome"] in kinds]
 
 
+def copied(y):
+    """The one copy's row is there. Its own thread writes it a moment behind the turn it let go, which on a starved machine is over first."""
+    until(lambda: turns(y, "compacted"))
+
+
 def held(caplog):
     """The lines of a compaction that held the room, and of a message that waited for one."""
     return [m for m in caplog.messages if re.search(r"Claude Code's line \d+, compacting$|waited up to \d+ s for the compaction", m)]
@@ -160,6 +165,7 @@ def test_the_ten_turns_in_line_behind_a_long_one_wait_for_its_copy_and_a_persons
         pumping(y, lambda: all(state(y, m) == "answered" for m in TEN))
         wait_idle(room)
     small = SMALL
+    copied(y)
     assert turns(y, "ok") == [("1", "ok", 878889), ("2", "ok", 880089), *((m, "ok", small := small + n) for m, n in TEN.items())]
     assert turns(y, "compacted") == [(None, "compacted", SMALL)]       # its row is stamped as the /compact came back: ahead of "2" or after it
     assert room.context == small == 194740 and bound(tmp_path) == room.rp.session_id != live
@@ -186,6 +192,7 @@ def test_a_long_turn_nobody_waits_for_has_the_copy_made_first_and_ends_small(y, 
         look(y)
         pumping(y, lambda: state(y, mid) == "answered")
         wait_idle(room)
+    copied(y)
     assert turns(y) == [("1", "ok", before), (None, "compacted", SMALL), (mid, "ok", SMALL + sum(steps))]
     assert room.rp.session_id == bound(tmp_path) != live and compactions(tmp_path) == 1 and not held(caplog)
     assert lines(caplog, f"room {ROOM}: a turn of Yerk AI's own is next at {before} of its 1000000 tokens, {967000 - before} under Claude "
@@ -249,6 +256,7 @@ def test_one_copy_a_growth_a_session_that_stays_big_after_its_compaction_makes_n
     own(y, "note-1", "TELL:300 the job")
     pumping(y, lambda: state(y, "note-1") == "answered")
     wait_idle(room)
+    copied(y)
     assert turns(y) == [("1", "ok", 700000), (None, "compacted", 600000), ("note-1", "ok", 600300)]
     assert lines(caplog, "starts on the live session: the copy was taken")
     assert room.idle_compact(asked=True)
@@ -538,6 +546,7 @@ def test_a_long_turn_a_restart_cut_is_taken_up_at_once_asked_to_end_once_and_goe
         wait_idle(room)
     asked = next(r for r in again.ledger.rows(20) if (r["inbound"] or "").startswith("watch-1,"))
     assert (asked["inbound"], asked["session_id"]) == (f"watch-1,handover-{(key := asked['turn_key'])}", live)
+    copied(again)
     assert turns(again)[-4:] == [(asked["inbound"], "ok", 655000), (None, "compacted", SMALL), (f"go-on-{key}", "ok", SMALL + 286282),
                                  ("relay-aaaa01", "ok", SMALL + 286782)]
     assert chan.replies == ["did 1 2, left 3 4 5 6", "did 3 4 5 6", "did"]                # no step done twice, none dropped

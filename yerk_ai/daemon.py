@@ -202,6 +202,13 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
+class Stops(SystemExit):
+    """A start's end on one of its settings files: its one line, and which file it is about (Yerkd.refuses)."""
+    def __init__(self, file: str, why: str):
+        super().__init__(why)
+        self.file = file
+
+
 @dataclasses.dataclass
 class Held:
     """A room `yerk room erase` holds (Yerkd.room_erase): the block it is served by again, the word that says which hold this is,
@@ -272,6 +279,7 @@ class Yerkd:
         self.pastes: dict[str, tuple[tuple[str, memory.Heard | None], dict[str, tuple[str, str]]]] = {}   # room -> ((today, who it answers), its blocks)
         self.paste_lock = threading.Lock()
         self.rooms_lock = asyncio.Lock()     # rooms.toml's writers here, new_room and setup: each reads what the last one wrote
+        self.telling = asyncio.Lock()        # say_told, one at a time: this start's, and one a restart that gave up asks for (setup.tell_now)
         self.erasing: dict[str, Held] = {}   # a room `yerk room erase` holds, out of every table until it is served again (room_erase)
         # a worker's unit never sees the install's secret, any room's folder (each room's token, settings and override)
         # or the private layer's secrets/ (every provider key: money is the daemon's to spend, through its tools, their
@@ -431,11 +439,53 @@ class Yerkd:
     def room_serve(self, name: str, conf: dict[str, Any], dc: DiscordChannel) -> None:      # its type: that it has all of room.Channel is checked
         """Room `name` on the Discord adapter `dc`: its own channel, the one it watches, the people and the sites it answers there.
         One with no discord:<channel id> runs nowhere."""
+        if at := self.channel_of(conf):
+            dc.add_room(at[0], self.add_room(name, dc), at[1], people(name, conf), self.sites_on(name))
+
+    @staticmethod
+    def channel_of(conf: dict[str, Any]) -> tuple[int, int | None] | None:
+        """A room's own Discord channel and the one it watches (read as its own, written to by an owner room's `ask` alone); None with none of its own."""
         kind, _, cid = str(conf.get("channel", "")).partition(":")
-        wk, _, wid = str(conf.get("watch", "")).partition(":")     # read as the room's own, written to by an owner room's `ask` alone
-        if kind == "discord" and cid.isdigit():
-            dc.add_room(int(cid), self.add_room(name, dc), int(wid) if wk == "discord" and wid.isdigit() else None, people(name, conf),
-                        self.sites_on(name))
+        wk, _, wid = str(conf.get("watch", "")).partition(":")
+        return (int(cid), int(wid) if wk == "discord" and wid.isdigit() else None) if kind == "discord" and cid.isdigit() else None
+
+    def dial(self, confs: dict[str, dict[str, Any]]) -> tuple[str, LoopGuard, list[int], frozenset[int], float, float]:
+        """What a start asks of yerkd.toml and of the rooms `confs` once its Yerkd is made and before its first task, in one place for the start (run_discord)
+        and for a look at the files (refuses). The bot's token, the adapter's guard, its test senders, the other assistants, the seconds a secret is shown and
+        those between two looks at the texts; of each room with a channel what it is served with; and that there is one. The first that is not right ends it."""
+        d = self.conf.get("discord", {})
+        if not isinstance(d, dict) or not d.get("token_file"):   # the first yerkd.toml is the README's three-line [discord] table
+            raise SystemExit("yerkd.toml: no [discord] token_file; write the [discord] table from README.md, Install, with the "
+                             "bot's token in a 0600 file under the private folder's secrets/")
+        token_path = self.private / str(d["token_file"])
+        if not token_path.is_file():
+            raise SystemExit(f"yerkd.toml: [discord] token_file {d['token_file']} is not a file under the private folder")
+        token = token_path.read_text().strip()
+        if not token:
+            raise SystemExit(f"yerkd.toml: [discord] token_file {d['token_file']} is empty; put the bot's token in it")
+        dict(self.conf.get("texting") or {})                     # no table there ends a start as well (discord_start, texting)
+        got = (token, LoopGuard(max_events=int(d.get("webhook_burst", 100))), [int(x) for x in d.get("test_senders", [])],     # per 5 minutes, then 10 off
+               self.bots(confs), max(float(d.get("reveal_seconds", 300)), 0.0),
+               float(dict(self.conf.get("imessage") or {}).get("poll_seconds", inbox.POLL)))
+        served = 0
+        for name, conf in confs.items():
+            try:
+                if self.channel_of(conf):
+                    self.numbers(conf), list(conf.get("accounts") or [])
+                    served += 1
+            except (ValueError, TypeError) as e:
+                raise Stops("rooms.toml", f"rooms.toml: {name}: {e}") from e
+        if not served:
+            raise Stops("rooms.toml", "no room has a discord:<channel id> in rooms.toml")
+        return got
+
+    def numbers(self, conf: dict[str, Any]) -> dict[str, Any]:
+        """The numbers a Room is made with, a room's block over budgets.toml's [session], by its own names for them. One that is no number raises."""
+        s = {**self.budgets.get("session", {}), **conf}          # the room's idle compaction keys over the budget's
+        return {"compact": (clamped_window(s.get("compact_window", 0)), float(s.get("idle_compact_at", 0)), 60 * float(s.get("idle_compact_after", 0)),
+                            float(s.get("idle_compact_within", 0))),
+                "precompact": float(s.get("precompact_within", 0)), "copy": (int(s.get("copy_tail", 12000)), int(s.get("copy_room", 30000))),
+                "copy_first": float(s.get("copy_first_at", 0)), "handover": float(s.get("handover_at", 0))}
 
     def judged(self, name: str) -> tuple[dict[str, Any], str]:
         """Room `name`'s block as rooms.toml has it now, and why a start would refuse it there, "" for nothing: every check a
@@ -465,16 +515,20 @@ class Yerkd:
     @classmethod
     def refuses(cls, private: Path, state: Path, conf: dict[str, Any], accounts: list[Account], confs: dict[str, dict[str, Any]]) -> tuple[str, str]:
         """(the file, why) where a start would refuse yerkd.toml's table `conf` or one of the rooms `confs`, else ("", ""): its own readers and its own checks of
-        each room (CHECKS), asked with no start and no yerkd made. Nothing is written."""
+        each room (CHECKS), and what it asks once its Yerkd is made (dial), asked with no start and no yerkd made. Nothing is written."""
         y, file = cls.__new__(cls), "yerkd.toml"
         y.private, y.state, y.conf, y.accounts, y.room_confs = private, state, conf, accounts, RoomTable()
         try:
             cls.dialect(conf), gates.settings(conf.get("gates")), deletes.kept(dict(conf.get("deletes") or {})), int(conf.get("http", {}).get("port", 0))
-            workers.settings(state, dict(conf.get("workers", {})), budgets(conf), dict(conf.get("needs", {})))
+            y.budgets = budgets(conf)
+            workers.settings(state, dict(conf.get("workers", {})), y.budgets, dict(conf.get("needs", {})))
             file = "rooms.toml"
             y.checked(confs, y.memory_of(confs, keep=False), *CHECKS)
+            if "discord" in conf:                        # with no such table there is no Discord to ask for
+                file = "yerkd.toml"
+                y.dial(confs)
         except (Exception, SystemExit) as e:             # a start ends on either
-            return file, str(e) or type(e).__name__
+            return getattr(e, "file", file), str(e) or type(e).__name__
         return "", ""
 
     async def rewall(self) -> str:
@@ -1330,7 +1384,7 @@ class Yerkd:
         # accounts.toml order, so adding or removing an account is one line in accounts.toml
         named = [a for n in conf.get("accounts") or [] for a in self.accounts if a.name == n]
         accts = named + [a for a in self.accounts if a not in named]
-        s = {**self.budgets.get("session", {}), **conf}          # the room's idle compaction keys over the budget's
+        s, n = {**self.budgets.get("session", {}), **conf}, self.numbers(conf)
         paged = flag(override(self.state, name).get("page", conf.get("page")))   # the page tool's switch over rooms.toml
         if paged and not self.owner(name):                       # it runs code the room draws, as the owner's user
             log.warning("page: room %s is not an owner room; its page = true is refused", name)
@@ -1339,18 +1393,13 @@ class Yerkd:
             channel = self.page.mirror(channel)
         if (midturn := str(s.get("precompact_midturn", "off"))) not in MIDTURN:   # off, as unset, and said once
             log.warning("room %s: precompact_midturn = %r is none of off, log and on, so it is off", name, s["precompact_midturn"])
-        first, over = float(s.get("copy_first_at", 0)), float(s.get("handover_at", 0))
-        if over and not 0 < first <= over:
+        if n["handover"] and not 0 < n["copy_first"] <= n["handover"]:
             log.warning("room %s: handover_at = %g and no copy_first_at at or under it, so what a long turn leaves goes on in the same "
-                        "big session", name, over)
+                        "big session", name, n["handover"])
         room = Room(name, conf, lambda: self.spec_for(name), accts, channel, self.state, self.ledger,
-                    self.failures, self.cooldowns, idle_seconds=self.idle_seconds, log_dir=self.log_dir, meters=self.meters,
-                    compact=(self.window(name), float(s.get("idle_compact_at", 0)), 60 * float(s.get("idle_compact_after", 0)),
-                             float(s.get("idle_compact_within", 0))), precompact=float(s.get("precompact_within", 0)),
-                    copy=(int(s.get("copy_tail", 12000)), int(s.get("copy_room", 30000))), midturn=midturn,
+                    self.failures, self.cooldowns, idle_seconds=self.idle_seconds, log_dir=self.log_dir, meters=self.meters, **n, midturn=midturn,
                     focus=self.focus(name), pack=lambda: self.first_pack(name),   # built at its write
-                    copy_first=first, handover=over, owes=lambda sid: self.owes(name, sid), carries=context.carries(self.budgets),
-                    handover_owner=flag(s.get("handover_owner")))
+                    owes=lambda sid: self.owes(name, sid), carries=context.carries(self.budgets), handover_owner=flag(s.get("handover_owner")))
         room.cite = self.day_cite                                # a long tail names its oldest exchanges by their lines
         room.told = self.alerted                                 # a restore Claude Code said on a turn's stderr, to the machine room
         room.stopping = self.stopping                            # a turn its own stop ends is a cut, never a failure
@@ -3396,25 +3445,28 @@ class Yerkd:
         """say_told on a task of its own, a start-up step after recovery: the steps after it never wait on a restart."""
         self.later_on(self.say_told())
 
-    async def say_told(self, wait: float = 120.0, every: float = 2.0) -> None:
+    async def say_told(self, wait: float = 120.0, every: float = 2.0, stay: bool = False) -> None:
         """setup.restart's lines for a change the config tool asked (setup.told), each said in the room that asked when that room is the owner's
         at this start, else in the owner's machine room, else in the log alone, and then out of the file; until none is left there. Begun once
-        no change waits for the restart that started this yerkd, `wait` s at most."""
+        no change waits for the restart that started this yerkd, `wait` s at most. `stay`: one whose post failed is left there for the next start."""
         end = time.monotonic() + wait
         while setup.waits(self.state).get("changes") and time.monotonic() < end:
             await asyncio.sleep(every)
         machine = next((n for n, c in self.room_confs.items() if c.get("role") == "machine" and n in self.channels), "")
         home = machine if self.owner(machine) else ""          # the machine room only when it is the owner's
-        while (self.state / setup.TOLD).exists():               # read again after each: one kept there meanwhile is said too
-            t = next(iter(setup.told_lines(self.state)), {})    # {}: a file with no line in it, gone all the same
-            if t and not (to := t["room"] if t["room"] in self.channels and self.owner(t["room"]) else home):
-                log.warning("config: no room of the owner's to say it in: %s", t["line"])
-            elif t:
-                try:
-                    await self.channels[to].notify(to, t["line"])
-                except Exception:
-                    log.exception("config: not said in %s: %s", to, t["line"])
-            setup.untold(self.state, t)
+        async with self.telling:
+            while (self.state / setup.TOLD).exists():               # read again after each: one kept there meanwhile is said too
+                t = next(iter(setup.told_lines(self.state)), {})    # {}: a file with no line in it, gone all the same
+                if t and not (to := t["room"] if t["room"] in self.channels and self.owner(t["room"]) else home):
+                    log.warning("config: no room of the owner's to say it in: %s", t["line"])
+                elif t:
+                    try:
+                        await self.channels[to].notify(to, t["line"])
+                    except Exception:
+                        log.exception("config: not said in %s: %s", to, t["line"])
+                        if stay:
+                            return
+                setup.untold(self.state, t)
 
     def texting_read(self, file: Path, op: str, key: str, day: str) -> dict[str, Any]:
         """`sheet`: a person's sheet and standing release; `log`: their texts and decisions on `day` (YYYY-MM-DD, default
@@ -3851,29 +3903,33 @@ class Yerkd:
         return book
 
     async def tool_recall(self, room: str, query: str, k: int, since: str = "", until: str = "") -> dict[str, Any]:
-        """The `recall` tool, off the loop: the index is yerk-index's file, read here, never built here. The first recall in a room
-        while yerk-index runs without a provider key tells the room so, once. `since` and `until`: a range of days (memory.recall); one
-        that reaches past today (due.ahead) also returns what is due in it, `due_line` and `due`, before the hits."""
+        """The `recall` tool, off the loop: the index is yerk-index's file, read here, never built here; each half of the search has memory.ROOM_WAIT, and the
+        log says how each ended. A room is told once when yerk-index runs without a provider key. `since` and `until`: a range of days (memory.recall);
+        one that reaches past today (due.ahead) also returns what is due in it, `due_line` and `due`, before the hits."""
+        halves: memory.Halves = []
+
         def find() -> tuple[dict[str, Any], list[dict[str, Any]] | None]:
-            r, s, now = self.search(room, query, k, since=since, until=until), self.scoped.get(room, self.memory), datetime.now(self.memory.tz)
+            r = self.search(room, query, k, wait=memory.ROOM_WAIT, deadline=memory.ROOM_WAIT, since=since, until=until, halves=halves)
+            s, now = self.scoped.get(room, self.memory), datetime.now(self.memory.tz)
             if not (r["ok"] and due.ahead(since, until, memory.local_day(s, now))):
                 return r, None
             every = due.ranged(s, self.owed.load(), self.reader(room), since, until, now)
             return {**{x: r[x] for x in r if x != "hits"}, **due.asked(every, since, until, self.gates.retired), "hits": r["hits"]}, every
         r, every = await asyncio.to_thread(find)
-        log.info("recall: %s, %d hit(s)%s%s%s", room or "?", len(r.get("hits", [])), "" if r["ok"] else f", {r['status']}",
+        log.info("recall: %s, %d hit(s)%s%s%s%s", room or "?", len(r.get("hits", [])),
+                 "".join(f", {x} {end} {secs:.1f} s" for how in halves for x, (end, secs) in how.items()), "" if r["ok"] else f", {r['status']}",
                  ", widened" if r.get("widened") else "", "" if every is None else f", {len(every)} due")
         if r["ok"] and room in self.rooms and memory.meaning_state(self.memory) == "no-key":
             await self.tell_once(room, "embeddings", NO_KEY_LINE)
         return r
 
     def search(self, room: str, query: str, k: int, chars: int = 0, wait: float = memory.MEANING_WAIT, deadline: float = 5.0,
-               docs: bool = True, since: str = "", until: str = "") -> dict[str, Any]:
-        """The recall tool's search, for the tool and the prompt hook alike (which waits less, inside its 10 s): the room's reader in its own
-        scope; the hook's without the docs root (`docs`), which a room reaches by its own recall and read_memory, and never with a range.
-        `k` has no default: every caller says its own, so the tool's (memory.RECALL_K) never reaches what a message or the text pack is handed."""
+               docs: bool = True, since: str = "", until: str = "", halves: memory.Halves | None = None) -> dict[str, Any]:
+        """The recall tool's search, for the tool and the prompt hook alike (which waits less, inside its 10 s): the room's reader in its own scope; the
+        hook's without the docs root (`docs`) and never with a range. `k` has no default, so the tool's (memory.RECALL_K) never reaches what a message or
+        the text pack is handed. `halves` is the tool's alone: what is handed unasked has no line that would say which half it lacks."""
         rd, s = self.reader(room), self.scoped.get(room, self.memory)
-        return memory.live_first(s, memory.recall(s, query, k, deadline, rd, chars, wait, docs, since, until), rd)
+        return memory.live_first(s, memory.recall(s, query, k, deadline, rd, chars, wait, docs, since, until, halves=halves), rd)
 
     async def tell_once(self, room: str, what: str, text: str) -> bool:
         """One plain line to the room about `what`, the first time only (a marker file remembers it)."""
@@ -4922,6 +4978,9 @@ class Yerkd:
             return {"ok": bool(ids), "message_ids": ids}
         if isinstance(payload.get("erase"), dict):      # `yerk room erase ROOM --go ROOM`: the room held, then served again (room_erase)
             return await self.room_erase(*(str(payload["erase"].get(k) or "") for k in ("room", "step", "token")))
+        if "told" in payload:                           # a waiting restart that came to nothing: its rooms told now (setup.tell_now)
+            self.later_on(self.say_told(0.0, stay=True))
+            return {"ok": True}
         if "new" in payload:                            # `yerk room new ROOM`: /new's own (room_new)
             return await self.room_new(str(payload["new"]))
         if "stop" in payload:                           # `yerk room stop ROOM`: /stop's own (room_stop), from the box
@@ -5064,30 +5123,19 @@ class Yerkd:
 
     async def run_discord(self) -> None:
         from .channels.discord import DiscordChannel
-        d = self.conf.get("discord", {})
-        if not isinstance(d, dict) or not d.get("token_file"):   # the first yerkd.toml is the README's three-line [discord] table
-            raise SystemExit("yerkd.toml: no [discord] token_file; write the [discord] table from README.md, Install, with the "
-                             "bot's token in a 0600 file under the private folder's secrets/")
-        token_path = self.private / str(d["token_file"])
-        if not token_path.is_file():
-            raise SystemExit(f"yerkd.toml: [discord] token_file {d['token_file']} is not a file under the private folder")
-        token = token_path.read_text().strip()
-        if not token:
-            raise SystemExit(f"yerkd.toml: [discord] token_file {d['token_file']} is empty; put the bot's token in it")
-        guard = LoopGuard(max_events=int(d.get("webhook_burst", 100)))   # per 5 minutes, then 10 off
+        token, guard, senders, others, reveal, poll = self.dial(self.room_confs)
+        d = self.conf["discord"]
         owner = discord_id(d.get("owner"))
         if owner is None:                        # the rooms still start; every command names the setting
             log.warning("discord: [discord] owner in yerkd.toml is %s, so no person's message is answered and every "
                         "slash command says to set it", "missing" if "owner" not in d
                         else f"a {type(d['owner']).__name__}, not a Discord user id")
-        dc = DiscordChannel(token, owner, [int(x) for x in d.get("test_senders", [])], self.ledger,
+        dc = DiscordChannel(token, owner, senders, self.ledger,
                             guard=guard, state=self.state, capture=self.daily.capture,
                             daemon=self if flag(d.get("commands"), True) else None, taste=self.taste_heard, word=self.texting_word,
-                            assistants=self.bots(self.room_confs), reveal=max(float(d.get("reveal_seconds", 300)), 0.0))
+                            assistants=others, reveal=reveal)
         for name, conf in self.room_confs.items():
             self.room_serve(name, conf, dc)
-        if not dc.rooms:
-            raise SystemExit("no room has a discord:<channel id> in rooms.toml")
         self.workers.begin(asyncio.get_running_loop())
         self.page.begin(asyncio.get_running_loop())
         self.pipeline.begin()                            # before any task: a need's claim whose builder never started, queued
@@ -5110,7 +5158,6 @@ class Yerkd:
         dc.after_recover.append(self.told_soon)          # a config restart's lines, said in the rooms that asked it
         self.write_status("discord")
         self.link = dc
-        poll = float(dict(self.conf.get("imessage") or {}).get("poll_seconds", inbox.POLL))
         checks = [self.refresh_inbox(poll)] if poll > 0 else []      # [imessage] poll_seconds = 0: the texts copy is off
         self.discord_start()                             # [texting.discord]: a reader run on the owner's word, never a task
         tasks = [asyncio.create_task(c) for c in (self.serve_http(), self.reap(min(60.0, self.idle_seconds / 2)),
