@@ -848,6 +848,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
     unit = [W.line(f"{W.PLAIN} {W.THE_DAEMONS}")] if taken else []
     unit += [W.named(f"{W.PLAIN} {W.UNIT_FOUND}", found)] if found else []
     row: dict[str, int] = {}                            # kind: its row, once settle wrote it before the restart
+    replayed: dict[str, Any] = {}                       # what the replay leaves for a proven deploy's row; any other's note is why it failed
     stopped: list[BaseException] = []                   # a Ctrl-C, SIGTERM or SIGHUP caught on the way
 
     def tell(lines: list[str], code: int = 1) -> int:
@@ -925,7 +926,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
         card.extend(hold.lines(True) + lines + [f"{W.PLAIN if counted else W.NOT_DONE} {said}"] + over)   # whole: past a phone's line it wraps there
         outcome = outcome or ("proven" if ok else "proof failed")
         card.extend(lost + ledgered(kind, before=came_from, after=want, outcome=outcome, cut=n if counted else None,
-                                    proof="; ".join(lines)))
+                                    proof="; ".join(lines), **(replayed if ok and kind == "deploy" else {})))
         return ok, [], outcome
 
     if waits.unread:                                  # before a check runs, and never deployed as if the setting were not there
@@ -951,7 +952,7 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
             with copied(tree, target, state) as copy, copied(tree, before, state, RUNNING):
                 outcome, tested = step(copy, private, state, conf, wall, check)
                 if not outcome:                       # the last days' real calls asked of both versions: a line, never a stop
-                    tested += replay.said(private, state, conf, tree, before, target, copy, wall)
+                    tested += replay.said(private, state, conf, tree, before, target, copy, wall, kept=replayed)
         except NoCopy as e:
             return no("no copy", W.line(f"{W.PLAIN} {W.NO_COPY.format(commit=target[:7])}"), W.line(f"{W.PLAIN} {e}"), after=target)
     if outcome:                                       # the fast tests, each add-on's and the live controls, behind the wall

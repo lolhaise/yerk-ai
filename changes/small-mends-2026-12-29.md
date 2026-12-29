@@ -1,4 +1,4 @@
-### small-mends-2026-12-29 (a room's browser answers half a second sooner, a setting's restart waits as a deploy's does, and a slow memory search is said as what it is)
+### small-mends-2026-12-29 (a room's browser answers half a second sooner, and a setting's restart, a slow memory search and a replay that ran out are said as what they are)
 
 - **A browser call ends about half a second sooner.** After nearly every answer of a room's browser Yerk AI looks once for a robot check's box. The
   look takes a few milliseconds, but the browser's server then rested half a second, and the room waited with it. The look now answers in a way that
@@ -15,5 +15,8 @@
   search by meaning ran out of time is now asked again, twice as long each time, inside the check's three minutes. If it never gets an
   answer the deploy still stops, but the card says `no answer in time`, that the box was too busy to tell, and that the same deploy may be asked
   again. A memory that is really gone reads as before.
+- **A deploy says when nothing was replayed.** Before it goes live a deploy asks last week's real calls of the old version and the new one. That now has
+  15 minutes in place of 5. When they run out the card says `not replayed`, how many calls were asked of how many, and that the deploy went
+  on; it never stops one, as before. How long it took is kept on the deploy's row in the ledger.
 - **Upgrading:** nothing to do. With neither `wait_rooms` nor `not_between` set, a restart is as it was; with one of them set, a setting changed
   inside those hours or in such a run is live once they are over.

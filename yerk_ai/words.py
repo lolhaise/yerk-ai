@@ -2291,7 +2291,9 @@ REPLAYED_SAME, REPLAYED_DIFFERS = "replay: {n} calls, all the same", "replay: {s
 REPLAYED_GO, REPLAYED_STOP = "{n} go now", "{n} stop now"      # asked or refused before; went before
 REPLAYED_OTHER, REPLAYED_MADE = "{n} another way", "{n} samples differ"     # stopped (or let go) both times; the rules' own sample calls
 REPLAYED_NONE, REPLAYED_DOUBT = "replay: no call on record to compare", "replay: not to be believed"
-REPLAYED_LATE, REPLAYED_BROKE = "replay: did not finish in {span}", "replay: could not run"
+REPLAYED_LATE, REPLAYED_BROKE = "not replayed: {span} ran out", "replay: could not run"
+REPLAYED_ASKED, REPLAYED_UNREAD = "{n} of {of} calls asked", "no call asked, the record not read yet"      # how far one that ran out came
+REPLAYED_ON, REPLAYED_TOOK = "the deploy went on without it", "replay took {n} s of {most}"     # the second: a proven deploy's row, and its log
 WAITED = "waited {span} and gave up"      # for a memory index rebuild, or a yerkd that gives no status: the next line says which
 COPY_DROPPED = "{name}'s copy dropped, {ago} in"     # a room's copy compacting off to the side when the restart came
 # [deploy] wait_rooms, wait_most and not_between (deploy.Waits): the line as a wait begins, the card's own once the restart went, and why one is refused

@@ -553,8 +553,8 @@ YERKD_WORDS = {
                        "says so; false runs them as plain children of the deploy (or of `yerk add`), with its rights and environment, "
                        "and the card says so",
                "replay": "a deploy that changes Yerk AI's own code asks the version that runs and the new one what each would answer on "
-                         "the last week's real tool calls, and its card says how many are answered differently; it never stops a "
-                         "deploy (default true; `yerk replay` runs it by hand and lists them)",
+                         "the last week's real tool calls, and its card says how many are answered differently, or that 15 minutes ran out "
+                         "and how far it came; it never stops a deploy (default true; `yerk replay` runs it by hand and lists them)",
                "cap_minutes": "the longest a deploy, or setup's restart, waits for a full memory index rebuild to end, the one thing it waits "
                               "for with neither wait_rooms nor not_between set (default 60)",
                "proof_seconds": "how long the proof may take (default 60)",
