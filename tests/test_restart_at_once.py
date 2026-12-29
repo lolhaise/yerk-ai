@@ -25,7 +25,7 @@ from test_restart_invariants import restart as restart_watching
 from test_room import Chan, env, wait_idle  # noqa: F401  (env: the room fixture)
 from test_watch import ROOM as WATCH_ROOM, WATCHED
 
-from yerk_ai import cuts, emails, gates, ledger as ledgermod, setup, texts, words, workers
+from yerk_ai import cuts, emails, engine, gates, ledger as ledgermod, room as roommod, setup, texts, words, workers
 from yerk_ai.accounts import Account, Cooldowns
 from yerk_ai.channels.discord import CUT_MOST, DiscordChannel
 from yerk_ai.config import EXAMPLE_PRIVATE, audience
@@ -343,6 +343,49 @@ def test_only_a_restart_the_room_itself_asked_for_is_counted_and_the_fourth_ends
     asyncio.run(go())
     assert CUT_MOST == 3 and [m.content for m in box.chans[ROOM_CH].sent][-1] == f"{words.NOT_DONE} {words.NOT_RUN_AGAIN}"
     assert not any(words.NOT_RUN_AGAIN in m.content for m in box.chans[OTHER_CH].sent)
+
+
+@pytest.mark.parametrize("held", ["before-it-is-made", "before-it-launches", "as-it-launches", "once-it-is-up"])
+def test_a_stop_that_lands_as_a_room_s_process_starts_leaves_none_running_and_its_message_to_the_next_start(tmp_path, monkeypatch, caplog, held):
+    """The process is the room's only once its start is done, so a stop in between ended nothing: the start went on, the message was written into it, and it ran on
+    behind yerkd. The start stands still at `held` until the stop asks for its end, or has gone by without."""
+    box, made, there, go = Box(tmp_path, monkeypatch), [], threading.Event(), threading.Event()
+
+    def still():
+        if not there.is_set():
+            there.set()
+            assert go.wait(20)
+
+    def wrap(m, owner, name, before=lambda: None, after=lambda got: None):
+        def fn(*a, real=getattr(owner, name), **k):
+            before()
+            got = real(*a, **k)
+            after(got)
+            return got
+        m.setattr(owner, name, fn)
+
+    async def play():
+        with monkeypatch.context() as m:
+            async with box.up() as (y, dc):
+                r = y.rooms[ROOM]
+                wrap(m, roommod.Room, "_made", after=made.append)
+                if held == "once-it-is-up":
+                    wrap(m, roommod, "started", after=lambda got: still())
+                else:
+                    wrap(m, *{"before-it-is-made": (r, "spec"), "before-it-launches": (engine.RoomProcess, "launch_settings"),
+                              "as-it-launches": (engine.scope, "behind")}[held], before=still)
+                wrap(m, engine.RoomProcess, "never_launch", before=go.set)             # the stop asks for its end
+                wrap(m, roommod.Room, "shutdown", after=lambda got: go.set())          # or is over
+                await box.hear(dc, ROOM_CH, 101, "go on")
+                assert await asyncio.to_thread(there.wait, 20) and r.busy and not r.reading
+                await box.stop(y)                                                      # to the end of the room's thread
+                assert [rp.proc is not None and rp.proc.poll() is None for rp in made] == [False] * (held != "before-it-is-made")
+                assert (r.busy, box.said()) == (False, []) and state_of(y.ledger, "101")[0][:2] == ("received", 0)
+        assert not [x for x in caplog.records if x.exc_info] and not [c.content for c in box.chans[ROOM_CH].sent if words.NOT_DONE in c.content]
+        async with box.up() as (y, dc):
+            await seen(lambda: y.ledger.inbound_get("101")["state"] == "answered")
+        assert len(box.said()) == 1
+    asyncio.run(play())
 
 
 def test_a_deploy_s_stop_in_the_wait_is_no_room_s_own_and_the_waiting_restart_s_is_the_asking_room_s(tmp_path, monkeypatch):

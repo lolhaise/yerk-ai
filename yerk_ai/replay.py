@@ -1185,7 +1185,7 @@ def main(private: Path, state: Path, ref: str = "", days: float = 7.0, settings:
     or it is not to be believed, and nobody read it; 1, it could not run; 2, a settings folder that holds neither file."""
     from . import deploy, workers
     from . import words as W
-    from .config import EXAMPLE_PRIVATE, REPO, load_toml
+    from .config import EXAMPLE_PRIVATE, REPO, Unread, load_toml
     given = Path(settings).expanduser().resolve() if settings else None
     if given and not any((given / f).is_file() for f in SETTINGS):
         print(f"{given} holds neither {' nor '.join(SETTINGS)}", file=sys.stderr)
@@ -1208,6 +1208,8 @@ def main(private: Path, state: Path, ref: str = "", days: float = 7.0, settings:
     except Late:
         print(f"could not run: a version had not answered in {W.span(CAP)}")
         return 1
+    except Unread:                                         # cli.main says it
+        raise
     except (CannotRun, deploy.NoCopy, OSError, ValueError, SystemExit, sqlite3.Error, subprocess.SubprocessError) as e:
         print(f"could not run: {e if isinstance(e, (CannotRun, deploy.NoCopy, workers.NoWall, SystemExit)) else deploy.fault(e)}")
         return 1

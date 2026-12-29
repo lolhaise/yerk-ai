@@ -23,7 +23,7 @@ from . import addons, backup, cgroups, deploy, docs, emails, files, gates, hooks
 from . import shape as rule_shape                      # the check named "rule shape"; "layout" is the private folder's
 from . import lessons as lesson_files                  # the store's layout; doctor.lessons is the daily run
 from .accounts import load_accounts, token_info
-from .config import REPO, ROOM_KEYS, OverrideUnread, budgets, filled, flag, json_to_change, kept_json, load_toml, override_kept, room_defaults, room_id, rooms, uncapped, write_private
+from .config import REPO, ROOM_KEYS, OverrideUnread, Unread, budgets, filled, flag, json_to_change, kept_json, load_toml, override_kept, room_defaults, room_id, rooms, uncapped, write_private
 from .context import NONE, TOPICAL, attachments_dir, carries, chars, layer_dir, moved as way_back, owed_each, session_start
 from .engine import SessionTable
 from .ledger import Ledger
@@ -374,7 +374,7 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
         for name in ("accounts.toml", "rooms.toml"):
             try:
                 load_toml(private / name)
-            except (OSError, ValueError) as e:
+            except OSError as e:
                 raise ValueError(f"{name} does not read: {e}") from e
         rs, known = rooms(private), ROOM_KEYS | addons.room_keys(state)     # an installed add-on's keys are known keys
         for n, c in rs.items():
@@ -400,7 +400,8 @@ def checks(private: Path, state: Path, conf: dict[str, Any], m: memory.Settings,
                                                                                    "missing; write it 0600 or fix its name in yerkd.toml or accounts.toml")])
         if (tx := dict(conf.get("texting") or {})) and (tmode := str(tx.get("mode") or "off")) != "off":   # texting/: on, so it must hold
             found.extend(f"{RED} [texting] {k}: not a number above 0; texting stays off" for k in (
-                "burst_quiet", "burst_cap", "catch_up_hours", "hold_hours", "first_shot_window", "claim_seconds", "stale_minutes")
+                "burst_quiet", "burst_cap", "catch_up_hours", "hold_hours", "first_shot_window", "claim_seconds", "stale_minutes",
+                "decide_seconds", "check_seconds", "parallel")
                          if k in tx and (isinstance(tx[k], bool) or not isinstance(tx[k], (int, float)) or tx[k] <= 0))
             for k in (k for k in ("first_shot", "send_delay", "morning", "quiet") if k in tx):    # as texting/sender.py reads them
                 try:
@@ -812,8 +813,8 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
 
 def main(private: Path, state: Path, dry: bool = False, refresh: bool = False, scrubbing: bool = False) -> int:
     """A line per repair and finding, each its severity first (red, orange), and the weekly rule-shape line on a Sunday or
-    a day a count rose; one green line when there is none. Exits 1 when there was any, 2 when it could not run. With
-    `scrubbing`, the scrub alone (scrub), exit 0, 1 when a file could not be scrubbed."""
+    a day a count rose; one green line when there is none. Exits 1 when there was any, 2 when it could not run; a settings file that does not read is kept for
+    the morning and raised. With `scrubbing`, the scrub alone (scrub), exit 0, 1 when a file could not be scrubbed."""
     try:
         out = scrub(private, state, dry) if scrubbing else run(private, state, dry, refresh=refresh)
         code = int(any(x.startswith(RED) for x in out)) if scrubbing else 1
@@ -821,6 +822,8 @@ def main(private: Path, state: Path, dry: bool = False, refresh: bool = False, s
         out, code = [f"{RED} doctor failed: {type(e).__name__}: {words.no_paths(str(e))[:120]}"], 2
         if not dry and not scrubbing:
             save(state, time.time(), [], {"at": time.time(), "findings": out})
+        if isinstance(e, Unread):                               # kept for the morning; what `yerk doctor` says of it is cli.main's
+            raise
     for x in out or [f"{words.DONE} {words.DOCTOR_OK}"]:
         print(x)
     return code if out else 0

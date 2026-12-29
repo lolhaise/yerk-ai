@@ -348,6 +348,7 @@ class Room:
         self.stops = 0                            # ... how many so far: a call still at work after its turn sees one (Yerkd.tool_text)
         self.halt = threading.Event()             # ... and a rerun's wait ends at once
         self.closing = False                      # the daemon is stopping (shutdown): nothing more starts or is written
+        self.coming: RoomProcess | None = None    # the process _start is bringing up, not `rp` before it is: a stop ends it too
         self.window, self.compact_at, self.compact_after, self.compact_within = compact   # idle_compact's and _ended's; a 0 is off
         self.context = ledger.last_context(str((SessionTable(state / "sessions.json").get(name) or {}).get("session_id") or ""))
         self.grown = True                         # the session grew since an idle compaction was last tried
@@ -511,7 +512,9 @@ class Room:
             log.warning("room %s: the %s compaction failed (%s); not tried again before the next turn", self.name, why, e)
 
     def _made(self, spec: RoomSpec, account: Account, evidence: Evidence | None = None) -> RoomProcess:
-        """Under the lock, a process of the room's, on its list from here until it is over (_up). Not started yet."""
+        """Under the lock, a process of the room's, on its list from here until it is over (_up). Not started yet. With the daemon stopping none is made: it raises."""
+        if self.closing:
+            raise RuntimeError("the daemon is stopping, so no process is started")
         rp = RoomProcess(spec, account, self.state, ledger=self.ledger, failures=self.failures, evidence=evidence,
                          log=self.log_dir / f"{self.name}.jsonl" if self.log_dir else None, meters=self.meters.seen if self.meters else None,
                          told=self.told, stopping=self.stopping, groups=self.groups)
@@ -1547,11 +1550,11 @@ class Room:
             self.halt.set()
 
     def shutdown(self, asked: bool = False) -> bool:
-        """A daemon stop (SIGTERM): the room's process ends now, a turn mid-run cut with it. Its messages stay `running` in the ledger, never
-        a `failed` row and never a notice, marked with the turn's key (Ledger.cut), so the next start takes the turn up again and tells its
-        session what was cut, however many stops come; one this room asked for itself (`asked`) is counted. True when a turn was cut."""
+        """A daemon stop (SIGTERM): the room's process ends now, one that is only coming up too (_start), a turn mid-run cut with it. Its messages stay
+        `running` in the ledger, never a `failed` row and never a notice, marked with the turn's key (Ledger.cut), so the next start takes the turn up again
+        and tells its session what was cut, however many stops come; one this room asked for itself (`asked`) is counted. True when a turn was cut."""
         with self.lock:
-            self.closing, rp, busy = True, self.rp, self.busy
+            self.closing, rp, busy = True, self.rp or self.coming, self.busy
             self.halt.set()
             self._drop_fork("the daemon is stopping")
             if busy and (cut := [*self.inflight, *self.pending]):
@@ -1619,7 +1622,7 @@ class Room:
         spec.model = str(self.conf["model"]) if self.out_of else spec.model   # every account out of the pinned model: the room's own
         self.ran = spec
         with self.lock:
-            rp = self._made(spec, account, self.evidence)
+            rp = self.coming = self._made(spec, account, self.evidence)
         try:
             started(rp, fresh)
         finally:                                 # owed from the step that keeps the start: a start that fails after it (its
@@ -1630,10 +1633,11 @@ class Room:
             rp.close()                           # so the room runs on a process launched as on main, without fast mode
             spec.fast = False
             with self.lock:
-                rp = self._made(spec, account, self.evidence)
+                rp = self.coming = self._made(spec, account, self.evidence)
             started(rp, fresh)
             took = rp.took_files or (took and not fresh)
-        self.rp = rp
+        with self.lock:
+            self.rp, self.coming = rp, None
         if not rp.resume_arg:                     # a new session: no side question of an earlier one is told to it
             with self.lock:
                 self.sides = []
@@ -1712,7 +1716,10 @@ class Room:
                         rp.close()
                         log.info("room %s: settings changed, process closed, session %s kept", self.name, rp.session_id)
         except Exception as e:
-            log.exception("room %s: turn crashed", self.name)
+            if self.closing:                      # its process was ended as it came up, or none was made: no crash
+                log.info("room %s: the daemon's stop ended a turn that was starting: %s", self.name, e)
+            else:
+                log.exception("room %s: turn crashed", self.name)
             with self.lock:
                 self.reading = False              # held (`busy`) to its end: what comes in as it is said waits, and never meets its process
             if batch and not self.closing:        # said in the room, its rows closed (disk-full drill c: a card left at
@@ -1966,6 +1973,8 @@ class Room:
                     m.along = ()                  # ... and a line of its own again, for each that went along
             drained: list[Inbound] = []           # what waited meanwhile and is written into the turn as it starts (_drain)
             with self.lock:                       # Room.stop sets `stopped` under this lock: it sees `reading`
+                if self.closing:                  # the daemon's stop came while the process started, and ended it (shutdown): nothing
+                    return                        # is written into it, and the messages stay open for the next start
                 halted = self.stopped             # and TERMs the process, or nothing is written here
                 if not halted:
                     self.pending.clear()

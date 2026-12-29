@@ -19,6 +19,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -95,10 +96,27 @@ class Units:
         return {r[0].removesuffix(".service") for r in rows if len(r) > 2 and r[2] not in ("inactive", "failed")}
 
 
+def strayed(repo: str | Path, at: str) -> bool:
+    """Is the folder `at`, on git's record as a worktree of `repo`, none of it any more? Git run in one that lost its .git walks up and works on whatever checkout is
+    around it. One whose .git is there and git gives no answer for is not said to be: its record may be all that is left of what its index held."""
+    ask = ("rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel")
+    here, own = needs.git(at, *ask).stdout.splitlines(), needs.git(repo, *ask).stdout.splitlines()[:1]
+    return not os.path.lexists(os.path.join(at, ".git")) or bool(here) and [*map(os.path.realpath, here)] != [*map(os.path.realpath, [*own, at])]
+
+
+def forget(repo: str | Path, at: str) -> None:
+    """git's record of the worktree at `at` out of `repo`, as `git worktree remove` takes it where the folder is gone: it refuses while a folder without its .git
+    stands there. That one's alone, never a locked one's, and nothing of the folder."""
+    common = needs.git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+    for f in Path(common).glob("worktrees/*/gitdir"):
+        if os.path.realpath(f.parent / f.read_text().strip()) == os.path.realpath(os.path.join(at, ".git")) and not (f.parent / "locked").exists():
+            shutil.rmtree(f.parent)
+
+
 def drop_local(repo: str | Path, branch: str) -> str:
     """`branch` deleted in `repo`: "" when it is gone or never was, else why it stays. Only once HEAD holds it (-d alone would go
     by an upstream the branch has). -d also refuses a branch a worktree is on, and a worker's worktree stays on its branch when
-    the worker ends, so each linked one on it is detached first, its files untouched, or its record goes where its folder is gone."""
+    the worker ends, so each linked one on it is detached first, its files untouched, or its record goes where its folder is gone or none of it (strayed)."""
     ref = f"refs/heads/{branch}"
     if needs.git(repo, "show-ref", "--verify", "--quiet", ref).returncode == 1:
         return ""
@@ -107,6 +125,10 @@ def drop_local(repo: str | Path, branch: str) -> str:
     for block in needs.git(repo, "worktree", "list", "--porcelain").stdout.split("\n\n")[1:]:  # the main checkout, first in git's list, never
         if f"branch {ref}" in (lines := block.splitlines()):
             at = lines[0].removeprefix("worktree ")       # the record of this one alone: a prune takes each whose disk is only not mounted; git keeps a locked one
+            if os.path.lexists(at) and strayed(repo, at):
+                log.info("needs: the folder %s has no .git of %s any more: left where it lies, its record as a worktree taken out", at, repo)
+                forget(repo, at)
+                continue
             needs.git(*((at, "checkout", "--quiet", "--detach") if os.path.lexists(at) else (repo, "worktree", "remove", at)))
     p = needs.git(repo, "branch", "-d", branch)
     return words.line(p.stderr or "git refused", 200) if p.returncode else ""

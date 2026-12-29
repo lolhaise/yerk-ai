@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
+import tomllib
 from types import SimpleNamespace
 
 import pytest
@@ -17,13 +19,15 @@ from fake_channel import ConsoleChannel
 from test_deploy import Fake, layer, repo, rows, where
 from test_observe import FAKE
 from test_deploy_hold import GUEST, box, no_unit, seed  # noqa: F401  (no_unit: no test here reaches a real unit)
+from test_jobs import FakeSystemd
 from test_needs_pipeline import OWN_UNIT, host_tmp, pipe, row, shipping  # noqa: F401
 from test_restart_waits import BROKEN, FILES, OWN, WORD, install  # noqa: F401
+from test_texting_link import listed
 
-from yerk_ai import cli, deploy, memory, setup, status, words
+from yerk_ai import cli, config, deploy, doctor, jobs, memory, scope, setup, status, words
 from yerk_ai.channels import discord as dmod
 from yerk_ai.accounts import load_accounts
-from yerk_ai.config import EXAMPLE_PRIVATE, rooms as rooms_of
+from yerk_ai.config import EXAMPLE_PRIVATE, REPO, rooms as rooms_of
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
 
@@ -499,6 +503,115 @@ def test_an_install_with_no_discord_is_asked_nothing_of_it(tmp_path, monkeypatch
     assert started(monkeypatch, priv, state).startswith("yerkd.toml: no [discord] token_file; write the [discord] table from README.md, Install, ")
 
 
+def serves(state, **over):
+    """<state>/yerkd.json as a yerkd that serves Discord there writes it; this process stands in for that yerkd."""
+    state.mkdir(exist_ok=True)
+    (state / "yerkd.json").write_text(json.dumps({"pid": os.getpid(), "born": scope.born(os.getpid()), "port": 1, "mode": "discord", **over}))
+
+
+NO_TABLE = "yerkd.toml: no [discord] token_file; write the [discord] table from README.md, Install, with the bot's token in a 0600 file under the private folder's secrets/"
+
+
+@pytest.mark.parametrize(("yerkd", "line"), [("", 1), ('[memory]\ntimezone = "UTC"\n', 1), ("# none yet\n", 1), ('[style]\ndialect = []\n\n[discord]\nowner = 7\n', 4)],
+                         ids=["emptied", "another-table", "a-comment", "no-token-named"])
+def test_a_yerkd_toml_that_lost_its_discord_is_refused_while_a_yerkd_serves_discord(tmp_path, monkeypatch, yerkd, line):
+    """No yerkd serves without that table: where one runs on Discord a restart onto such a file would leave every room down. In the start's own words; and the
+    line is that of the file's own fault, never one that a cut of it without the table would make."""
+    priv, state = on_discord(tmp_path / "private", tmp_path / "state", yerkd)
+    serves(state)
+    assert looked(priv, state) == ("yerkd.toml", NO_TABLE) and started(monkeypatch, priv, state) == NO_TABLE
+    assert setup.unfit(priv, state) == f"yerkd.toml stops a start at line {line}"
+    (priv / "yerkd.toml").write_text('[style]\ndialect = "bruv"\n\n' + DISCORD)
+    assert setup.unfit(priv, state) == "yerkd.toml stops a start at line 2"
+
+
+@pytest.mark.parametrize("left", [None, {"pid": 2 ** 30}, {"born": "1"}, {"mode": "test"}], ids=["no-yerkd", "its-process-gone", "its-number-another-s", "not-on-discord"])
+def test_a_yerkd_toml_with_no_discord_is_fit_where_no_yerkd_serves_discord(tmp_path, monkeypatch, left):
+    """Nothing is brought down there. A yerkd.json outlives its yerkd, and after a start of the box its number may be any other program's."""
+    priv, state = on_discord(tmp_path / "private", tmp_path / "state", '[memory]\ntimezone = "UTC"\n')
+    if left:
+        serves(state, **left)
+    assert setup.unfit(priv, state) == "" and started(monkeypatch, priv, state) == NO_TABLE
+    (state / "yerkd.json").write_text("[]")              # nor by one that holds no table
+    assert setup.unfit(priv, state) == ""
+
+
+def test_a_yerkd_writes_when_its_process_began_so_that_its_number_alone_is_never_believed(tmp_path):
+    priv, state = on_discord(tmp_path / "private", tmp_path / "state")
+    (y := Yerkd(priv, state)).write_status("discord")
+    st = json.loads((state / "yerkd.json").read_text())
+    assert (st["pid"], st["born"], st["mode"]) == (os.getpid(), scope.born(os.getpid()), "discord") and st["born"] and status.on_discord(state)
+    y.write_status("test")
+    assert not status.on_discord(state)
+    serves(state, born=None)                             # one from before it was written: by the number alone, as `yerk status` goes
+    assert status.on_discord(state)
+
+
+# every table docs/settings.md has of yerkd.toml, so that one a later start asks is held to the look here with no line added
+TABLES = re.findall(r"^### \[(\w+)\]$", (REPO / "docs" / "settings.md").read_text().partition("\n## yerkd.toml\n")[2].partition("\n## ")[0], re.M)
+ENDS = {"http", "imessage", "import", "style", "watch", "workers", "gates", "deletes", "limits", "location", "memory", "models", "needs", "texting", "discord",
+        "jobs", "rooms", "presentation"}                 # those a start reads as it starts: each ends it
+
+
+@pytest.mark.parametrize(("table", "value"), [*((t, '"on"') for t in TABLES), ("page", "5"), ("jobs", "5")])
+def test_a_value_where_a_table_belongs_is_refused_by_the_look_where_it_ends_a_start(tmp_path, monkeypatch, table, value):
+    """[jobs], [import], [rooms] and [presentation] as a word passed the look and ended the start it let go, and [page] as a number did. Every table is held to the
+    start itself, in the same words."""
+    monkeypatch.setattr(words, "dialect", lambda own: None)
+    priv, state = on_discord(tmp_path / "private", tmp_path / "state", f"{table} = {value}\n" + DISCORD * (table != "discord"))
+    file, why = setup.refused(priv, state, setup.must(priv))
+    try:
+        ends = started(monkeypatch, priv, state)
+    except (Exception, SystemExit) as e:                 # its Yerkd is never made
+        ends = str(e)
+    assert ends == why and bool(why) == (table in ENDS) and file == ("yerkd.toml" if why else "")
+    behind = table in ("imessage", "texting", "watch")   # asked once the [discord] under it is whole (Yerkd.dial)
+    assert setup.unfit(priv, state) == (f"yerkd.toml stops a start at line {3 if behind else 1}" if why else "")
+
+
+def test_of_two_tables_that_are_not_right_a_start_ends_on_the_one_the_look_names(tmp_path):
+    """One place asks them all, in one order (Yerkd.tables): so what the look says is what the start says, whichever of them __init__ would come to first."""
+    priv, state = on_discord(tmp_path / "private", tmp_path / "state", 'jobs = "on"\nrooms = "on"\n' + DISCORD + '[workers]\nhome = "shut"\n[deletes]\nkeep = "all"\n')
+    with pytest.raises(ValueError) as e:
+        Yerkd(priv, state)
+    assert setup.refused(priv, state, setup.must(priv)) == ("yerkd.toml", str(e.value)) and "home" not in str(e.value)
+
+
+@pytest.mark.parametrize(("key", "value"), [*((k, '"long"') for k in ("decide_seconds", "parallel", "hold_hours", "check_seconds", "claim_seconds")), ("parallel", "[1]")])
+def test_a_number_of_texting_that_is_a_word_keeps_texting_off_and_never_the_rooms(tmp_path, monkeypatch, caplog, key, value):
+    """With a report room and a way to the Mac's bridge four of them ended the start, past the look. Each is what the fifth was: texting off, said in the log and by
+    `yerk doctor`, so the look has nothing to refuse and a start of the box brings the rooms up."""
+    text = f'{DISCORD}\n[texting]\nmode = "dry"\nreport = "one"\n{key} = {value}\n\n[imessage]\nhost = "mac"\nsocket = "/Users/someone/bridge.sock"\n'
+    priv, state = on_discord(tmp_path / "private", tmp_path / "state", text)
+    (priv / "texting").mkdir()
+    listed(priv / "texting")
+    assert setup.unfit(priv, state) == ""
+    with caplog.at_level("ERROR"):
+        assert started(monkeypatch, priv, state) == ""
+        y = Yerkd(priv, state)
+        assert y.texting() == [] and y.holds is y.texting_link is None
+    assert len([r for r in caplog.records if r.getMessage().startswith("texting is off: ")]) == 2
+    assert f"{words.NOT_DONE} [texting] {key}: not a number above 0; texting stays off" in doctor.run(priv, state, dry=True)
+
+
+@pytest.mark.parametrize("when", ["in-the-wait", "as-it-is-asked"])
+def test_a_deploy_never_restarts_a_yerkd_on_discord_onto_an_emptied_yerkd_toml(box, when):  # noqa: F811
+    """The same disk, the other file: no [discord] table is left in it, and no yerkd serves without one."""
+    b, line = box({GUEST: when == "in-the-wait"}, wait_rooms=[GUEST]), f"{words.PLAIN} yerkd.toml stops a start at line 1"
+    rooms = (b.priv / "rooms.toml").read_text().replace('"discord:CHANNEL_ID"', '"discord:11"', 1)
+    on_discord(b.priv, b.state, whole := DISCORD + "\n" + (b.priv / "yerkd.toml").read_text(), rooms)
+    serves(b.state)
+    b.clock.then = [(600.0, lambda: (b.priv / "yerkd.toml").write_text("")), (900.0, b.turn(GUEST, False))]
+    if when == "as-it-is-asked":
+        b.clock.then.pop(0)[1]()
+    assert b.deploy() == 1 and (b.went, b.restarts, where(b.tree)) == ([], [], ("main", b.ids[0]))
+    assert b.posts[-1][:3] == [f"{words.NOT_DONE} not deployed", line, SHUT] and len(b.clock.then) == (when == "as-it-is-asked")
+    got = Ledger(b.state / "ledger.sqlite").rows(10, "deploys")
+    assert [r["outcome"] for r in got] == ["gave up"] and got[0]["note"].startswith(f"{line}; {SHUT}")
+    (b.priv / "yerkd.toml").write_text(whole)
+    assert b.deploy() == 0 and b.restarts == [b.ids[1]]
+
+
 @pytest.mark.parametrize("when", ["in-the-wait", "as-it-is-asked"])
 def test_a_deploy_never_restarts_yerkd_onto_an_emptied_rooms_toml(box, when):  # noqa: F811
     """As a full disk can leave one. yerkd stopped on it, and the way back started the old one on the same file: every room was down."""
@@ -562,6 +675,23 @@ def test_a_setting_s_restart_that_meets_a_file_a_start_refuses_gives_up_and_yerk
     assert (code, i.went, said[-1], told) == (1, [], line, [{"room": OWN, "line": line}]) and setup.waits(i.state) == {}
 
 
+def test_a_setting_s_restart_never_goes_onto_an_emptied_yerkd_toml(install):  # noqa: F811
+    """At the ask, and while it waits for a run to end: yerkd runs on, and whoever asked is told which file."""
+    i = install({OWN: False, GUEST: True}, wait_rooms=[GUEST])
+    on_discord(i.priv, i.state, DISCORD + "\n" + (i.priv / "yerkd.toml").read_text())
+    serves(i.state)
+    whole = (i.priv / "yerkd.toml").read_text()
+    (i.priv / "yerkd.toml").write_text("")
+    line = f"{words.NOT_DONE} no restart: yerkd.toml stops a start at line 1, and yerkd would not start on it; mend the file, then restart yerkd"
+    assert i.ask(OWN) == line and (i.begun, setup.waits(i.state)) == ([], {})
+    (i.priv / "yerkd.toml").write_text(whole)
+    assert i.ask(OWN).startswith(f"{words.DONE} yerkd restarts once a run it waits for has ended")
+    i.clock.then = [(600.0, lambda: (i.priv / "yerkd.toml").write_text("")), (900.0, lambda: i.turns.update({GUEST: False}))]
+    code, said, told = i.run()
+    line = f"{words.PLAIN} waited 15 min and gave up, yerkd.toml stops a start at line 1: not restarted; the files stay as written and yerkd's next start reads them"
+    assert (code, i.went, said[-1], told) == (1, [], line, [{"room": OWN, "line": line}]) and setup.waits(i.state) == {}
+
+
 @pytest.mark.parametrize("whose", ["its-own", "another-s"])
 def test_what_a_setting_wrote_that_a_start_refuses_is_taken_back_as_it_was_and_nobody_else_s(install, whose):  # noqa: F811
     """A bad setting was put back once yerkd did not come up on it. It is refused before that now, and must not stand there for the next start all the same."""
@@ -573,3 +703,94 @@ def test_what_a_setting_wrote_that_a_start_refuses_is_taken_back_as_it_was_and_n
     why = f"{words.NOT_DONE} no restart: rooms.toml stops a start at line 6, and yerkd would not start on it; "
     assert said == why + ("put back what on c wrote" if whose == "its-own" else "mend the file, then restart yerkd")
     assert (i.priv / "rooms.toml").read_text() == (before if whose == "its-own" else wrote) and (i.begun, i.went, setup.waits(i.state)) == ([], [], {})
+
+
+# a `yerk` command that ends on a settings file that does not read (cli.main): one line on stderr, the file and the line of it, and exit 2
+COMMANDS = {"yerkd.toml": ("abilities", "backup", "deploy --check", "due", "explain jobs", "morning", "schedule list", "doctor --dry-run", "curate --dry-run", "retention --dry-run",
+                           "config get", "docs list", "map example-room", "location day", "recall-bench", "replay", "curate --rules", "curate --lessons", "curate --apply 2026-01-01 1"),
+            "rooms.toml": ("morning", "schedule list", "map example-room"), "accounts.toml": ("morning", "status", "status --json", "accounts"),
+            "jobs.toml": ("schedule list", "jobs list", "jobs sync", "schedule remove no-such")}
+
+
+@pytest.fixture
+def yerk(tmp_path, monkeypatch, capsys):
+    """An install of the example layer and `yerk` on it: yerk("due") -> (its exit, its stdout, its stderr). `yerk.priv`, its private folder."""
+    shutil.copytree(EXAMPLE_PRIVATE, priv := tmp_path / "private")
+    monkeypatch.setenv("YERK_CLAUDE", str(FAKE))
+
+    def run(line):
+        code = cli.main([*line.split(), "--private", str(priv), "--state", str(tmp_path / "state")])
+        return (code, *capsys.readouterr())
+    run.priv, run.state = priv, tmp_path / "state"
+    return run
+
+
+@pytest.mark.parametrize(("file", "command"), [(f, c) for f, all_ in COMMANDS.items() for c in all_])
+def test_a_command_on_a_settings_file_that_does_not_read_says_the_file_and_the_line_and_no_more(yerk, file, command):
+    """It was a traceback, or a `failed:` with tomllib's words: neither said which file, and tomllib's words here hold a word of it."""
+    (yerk.priv / file).write_text(BROKEN["twice"][0])
+    with pytest.raises(tomllib.TOMLDecodeError, match=WORD):
+        tomllib.loads(BROKEN["twice"][0])
+    assert yerk(command) == (2, "", f"{file} does not read at line 4\n")
+
+
+@pytest.mark.parametrize("command", ["jobs sync", "schedule remove one"])
+def test_no_command_takes_the_timers_out_over_a_jobs_file_that_does_not_read(yerk, tmp_path, monkeypatch, command):
+    """A sync read no job off such a file, so each timer was one whose job was gone: one bad bracket and all of them were taken out, that of every job."""
+    whole = "".join(f'[jobs.{n}]\nkind = "script"\nroom = "example-room"\nschedule = "*:00"\ntz = "UTC"\ncommand = "true"\n\n' for n in ("one", "two"))
+    (yerk.priv / "jobs.toml").write_text(whole)
+    yerk.state.mkdir()
+    jobs.sync(yerk.priv / "jobs.toml", sd := FakeSystemd(tmp_path / "units"), jobs.env_for(yerk.priv, yerk.state))
+    monkeypatch.setattr(jobs, "Systemd", lambda *a: sd)
+    (yerk.priv / "jobs.toml").write_text(whole + BROKEN["twice"][0])
+    had, asked = sorted(sd.enabled), len(sd.calls)
+    assert yerk(command) == (2, "", "jobs.toml does not read at line 18\n") and len(had) == 2
+    assert (sorted(sd.enabled), sd.calls[asked:], (yerk.priv / "jobs.toml").read_text()) == (had, [], whole + BROKEN["twice"][0])
+
+
+@pytest.mark.parametrize("how", BROKEN)
+def test_however_a_settings_file_breaks_a_command_says_its_line(yerk, how):
+    (yerk.priv / "yerkd.toml").write_bytes(BROKEN[how][0].encode("utf-8", "surrogateescape"))
+    assert yerk("due") == (2, "", f"yerkd.toml does not read at line {BROKEN[how][1]}\n")
+
+
+def test_a_command_that_answers_on_a_broken_yerkd_toml_answers_as_it_does(yerk):
+    whole = yerk("accounts")
+    (yerk.priv / "yerkd.toml").write_text(BROKEN["twice"][0])
+    assert yerk("accounts") == whole and whole[0] == 0 and whole[1].startswith("one (order 1): ")
+    assert yerk("status")[0] == 0 and yerk("setup list")[0] == 1 and yerk("needs list") == (0, "no needs filed\n", "")
+    (yerk.priv / "yerkd.toml").unlink()
+    (yerk.priv / "jobs.toml").write_text(BROKEN["twice"][0])
+    assert yerk("accounts") == whole and yerk("explain jobs")[0] == 0
+
+
+def test_a_command_s_other_faults_end_it_as_they_did(yerk, monkeypatch):
+    """Another file that does not read, the package's own or an add-on's, a settings file that is not there, and any other error: a traceback, never that line."""
+    (yerk.priv / "rooms.toml").rename(yerk.priv / "gone")
+    with pytest.raises(FileNotFoundError):
+        yerk("map example-room")
+    (yerk.priv / "gone").rename(yerk.priv / "rooms.toml")
+    (yerk.priv / "yerkd.toml").write_text("limits = 5\n")                                # it reads, and holds what no command can use
+    with pytest.raises(TypeError):
+        yerk("map example-room")
+    (yerk.priv / "yerkd.toml").unlink()
+    (own := yerk.priv / "budgets.toml").write_text(BROKEN["twice"][0])
+    monkeypatch.setattr(config, "table", lambda name: own if name == own.name else REPO / name)
+    with pytest.raises(tomllib.TOMLDecodeError, match="^budgets.toml does not read at line 4$") as e:
+        yerk("map example-room")
+    assert WORD in str(e.value.__cause__)                                                # tomllib's own words are in that traceback, as before
+
+
+def test_a_rehearsal_that_met_a_broken_file_still_says_that_nothing_ran(yerk):
+    """Its exit is the rehearsed command's own, so 125 alone says that none ran: the pipeline reads it."""
+    (yerk.priv / "yerkd.toml").write_text(BROKEN["twice"][0])
+    code = cli.main(["rehearse", "--private", str(yerk.priv), "--state", str(yerk.state), "HEAD", "--", "yerk", "status"])
+    assert (code, yerk("due")[2]) == (125, "not rehearsed: yerkd.toml does not read at line 4\nyerkd.toml does not read at line 4\n")
+
+
+@pytest.mark.parametrize("file", ["rooms.toml", "accounts.toml", "jobs.toml"])
+def test_the_doctor_names_the_line_of_a_file_it_checks_and_goes_on(yerk, file):
+    (yerk.priv / file).write_text(BROKEN["twice"][0])
+    code, out, err = yerk("doctor --dry-run")
+    assert code == 1 and err == "" and WORD not in out and f"layout: not checked, Unread: {file} does not read at line 4\n" in out
+    assert len([x for x in out.splitlines() if ".toml" not in x]) and (file != "jobs.toml" or "(jobs.toml does not read at line 4); no job was reviewed" in out)

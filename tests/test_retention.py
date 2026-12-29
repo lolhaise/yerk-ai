@@ -17,9 +17,9 @@ from pathlib import Path
 import pytest
 
 from yerk_ai import cli, context, curate, hooks, latency, morning, rehearse, retention, scope, words
-from yerk_ai.accounts import Cooldowns, load_accounts
-from yerk_ai.config import EXAMPLE_PRIVATE, roll
-from yerk_ai.engine import project_dir
+from yerk_ai.accounts import Account, Cooldowns, load_accounts
+from yerk_ai.config import EXAMPLE_PRIVATE, Unread, roll
+from yerk_ai.engine import RoomProcess, RoomSpec, project_dir
 from yerk_ai.ledger import Ledger
 
 DAY = 86400.0
@@ -172,6 +172,74 @@ def test_a_part_a_process_still_writes_in_and_what_came_after_it_wait_for_the_ne
     assert sorted(p.name for p in (state / "logs").glob("*.jsonl*") if p.suffix != ".gz") == ["room-b.jsonl", "room-b.jsonl.2", "room-b.jsonl.3"]
     assert retention.run(priv, state, now=NOW + 60)["kinds"]["logs"][0] == 2 and unzipped(state / "logs") == {f"room-b.{one}.jsonl.gz": "a\nb\nc\n"}
     assert log.read_text() == "d\n"
+
+
+class Under:
+    """The open log of a process, a whole sweep coming between the making of its next line and the write."""
+    def __init__(self, f, sweep):
+        self.f, self.sweep = f, sweep
+
+    def write(self, line):
+        self.sweep()
+        return self.f.write(line)
+
+    def __getattr__(self, name):
+        return getattr(self.f, name)
+
+
+@pytest.mark.parametrize("taken", ["its-log", "the-part-its-log-was-rolled-to", "as-it-writes-a-line"])
+def test_a_process_that_starts_between_the_sweep_s_asking_and_its_move_loses_no_line_to_the_trash(tmp_path, monkeypatch, taken):
+    """The sweep asks once who is at rest and which files are open. A room's process that opened its log after that wrote on in the file the sweep had moved, and a week
+    later those lines were gone. Each is in the log now, or in the archives; and a sweep that takes the file under the very line being written loses not that one either."""
+    priv, state, projects, led = layer(tmp_path)
+    log, wrote, real, note, at = put(state / "logs" / "room-a.jsonl", '{"before": 1}\n'), [], retention.in_flight, RoomProcess._note, time.localtime
+    monkeypatch.setenv("YERK_CLAUDE", str(Path(__file__).with_name("fake_claude.py")))
+    rp = RoomProcess(RoomSpec(room="room-a", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), state, log=log)
+
+    def asked(*a):
+        assert "room-a" not in (busy := real(*a))
+        if taken != "as-it-writes-a-line":
+            rp.start()
+            rp.read_turn(rp.send("one"), 20)
+        if taken == "the-part-its-log-was-rolled-to":           # by a copy that starts beside it, which writes the log from here
+            roll(log)
+            log.write_text('{"after": 1}\n')
+        return busy
+
+    def sweep(now=NOW):
+        assert "error" not in retention.run(priv, state, now=now)
+    try:
+        with monkeypatch.context() as m:
+            m.setattr(time, "localtime", lambda t=None: at(NOW if t is None else t))      # the sweep's own day, so that the start rolls nothing
+            m.setattr(RoomProcess, "_note", lambda self, obj: (wrote.append(json.dumps(obj)[1:]), note(self, obj))[1])
+            m.setattr(retention, "in_flight", asked)
+            if taken == "as-it-writes-a-line":
+                rp.start()
+                m.setattr(retention, "held", lambda proc=None: set())                    # as the sweep looked before this process began
+                rp._log = Under(rp._log, sweep)
+            else:
+                sweep()
+            rp.read_turn(rp.send("two"), 20)
+            assert [p for p in log.parent.iterdir() if p.suffix != ".gz"] == [log] and os.path.samestat(os.fstat(rp._log.fileno()), os.stat(log))
+            rp.close()
+    finally:
+        rp.close()
+    kept = log.read_text() + "".join(unzipped(log.parent).values())
+    assert [x for x in ('"before": 1}', *['"after": 1}'] * (taken == "the-part-its-log-was-rolled-to"), *wrote) if x not in kept] == [] and len(wrote) > 6
+    sweep(NOW + DAY)
+    assert not log.exists() and wrote[-1] in "".join(unzipped(log.parent).values()), "once the process is over its log is packed as any other"
+
+
+def test_a_log_that_is_gone_altogether_is_begun_anew_with_the_line_that_went_into_it(tmp_path):
+    """Deleted by hand, or moved to another disk, a log has no name left anywhere: what its process wrote on in it was gone as that process ended."""
+    log = put(tmp_path / "logs" / "room-a.jsonl", '{"before": 1}\n')
+    rp = RoomProcess(RoomSpec(room="room-a", model="m", cwd=tmp_path, tools=["Read"]), Account("one", tmp_path / "cfg"), tmp_path, log=log)
+    rp._log = open(log, "a")
+    log.unlink()
+    for n in (1, 2):
+        rp._note({"n": n})
+    rp._log.close()
+    assert [json.loads(x)["n"] for x in log.read_text().splitlines()] == [1, 2]
 
 
 def test_the_parts_of_a_room_at_work_are_packed_after_all_that_hangs_on_who_was_at_rest(tmp_path, monkeypatch):
@@ -1297,8 +1365,10 @@ def test_a_failure_exits_1_and_the_morning_diff_opens_with_it(tmp_path, capsys):
     assert said and words.width(said[0]) <= words.PHONE and "retention failed" in stamp["findings"]
     assert lines[0].startswith(f"{words.NOT_DONE} morning:")
     (priv / "yerkd.toml").write_text("[retention\n")                            # a yerkd.toml that does not parse
-    assert retention.main(priv, state, now=NOW + 120) == 1
-    assert retention.line(state, NOW + 180) == ("retention failed", f"{words.NOT_DONE} retention failed: TOMLDecodeError")
+    with pytest.raises(Unread, match="^yerkd.toml does not read at line 1$"):       # `yerk retention` ends on it as every command does (cli.main)
+        retention.main(priv, state, now=NOW + 120)
+    assert capsys.readouterr() == ("", "") and "unread" not in json.loads((state / "retention.json").read_text())
+    assert retention.line(state, NOW + 180) == ("retention failed", f"{words.NOT_DONE} retention failed: yerkd.toml does...")      # a phone's width of it
 
 
 def test_the_days_come_from_yerkd_toml_and_explain_says_them(tmp_path, capsys):

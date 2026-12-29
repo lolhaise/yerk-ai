@@ -1143,6 +1143,48 @@ def test_a_locked_worktree_s_record_is_never_taken_out(pipe, tmp_path, there):
     assert why == "" if there else str(wt) in why
 
 
+@pytest.mark.parametrize("now", ["no-git-file", "an-empty-git-folder", "another-repository", "in-no-repository"])
+def test_a_worktree_s_folder_that_lost_its_git_never_detaches_the_checkout_around_it(pipe, tmp_path, caplog, now):
+    """Git walks up from such a folder: the checkout around it was detached, the main one here, and the need's branch stayed. The folder is left where it lies, said
+    in the log, and its record goes as one's whose folder is gone; a whole worktree beside it is detached as ever."""
+    y, rec, hub, units, rooms = pipe
+    branch, at = "need-2026-01-02-1", (tmp_path if now == "in-no-repository" else tmp_path / "checkout") / "inner-wt"
+    tree = shipped(y, tmp_path, branch)
+    git(tree, "worktree", "add", "-q", "--force", str(at), branch)
+    (at / "new.txt").write_text("in no commit\n")
+    shutil.move(at / ".git", tmp_path / "its.git")
+    if now == "an-empty-git-folder":
+        (at / ".git").mkdir()
+    elif now == "another-repository":
+        git(at, "init", "-q", "-b", "theirs")
+        git(at, *ID, "commit", "-q", "--allow-empty", "-m", "a")
+    with caplog.at_level("INFO", logger="yerk.needs"):
+        why = pipeline.drop_local(tree, branch)
+    assert [(git(d, "status", "--branch", "--porcelain").splitlines()[0]) for d in (tree, *[at] * (now == "another-repository"))] == [
+        "## main", *["## theirs"] * (now == "another-repository")]
+    assert why == git(tree, "branch", "--list", branch) == ""
+    assert sorted(p.name for p in at.iterdir() if p.name != ".git") == ["new.txt", "server.mjs"] and (at / "new.txt").read_text() == "in no commit\n"
+    assert set(linked(tree)) == {str(tmp_path / "worker-wt")} and "detached" in linked(tree)[str(tmp_path / "worker-wt")]
+    assert [r.getMessage() for r in caplog.records] == [
+        f"needs: the folder {at} has no .git of {tree} any more: left where it lies, its record as a worktree taken out"]
+
+
+@pytest.mark.parametrize("why", ["locked", "git-gives-no-answer"])
+def test_the_record_of_a_folder_that_may_be_a_worktree_still_is_kept_and_the_branch_with_it(pipe, tmp_path, why):
+    """A lock is somebody's word that it comes back; and a .git git cannot follow may be mended: neither record is taken out, and why the branch stays is said."""
+    y, rec, hub, units, rooms = pipe
+    branch, at = "need-2026-01-02-1", tmp_path / "checkout" / "inner-wt"
+    tree = shipped(y, tmp_path, branch)
+    git(tree, "worktree", "add", "-q", "--force", str(at), branch)
+    if why == "locked":
+        git(tree, "worktree", "lock", str(at))
+        (at / ".git").unlink()
+    else:
+        (at / ".git").write_text(f"gitdir: {tmp_path}/nowhere\n")
+    assert str(at) in pipeline.drop_local(tree, branch) and git(tree, "branch", "--list", branch)
+    assert str(at) in linked(tree) and git(tree, "symbolic-ref", "--short", "HEAD") == "main"
+
+
 SETUP = "add `mcp__SERVER__example_tool` to the allow of each room that is to use it; the room's next process start lists the tool."
 
 
