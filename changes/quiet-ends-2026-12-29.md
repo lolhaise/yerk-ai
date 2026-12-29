@@ -15,3 +15,5 @@
   up from it and detached whatever checkout was around, the main one too, and the need's branch stayed.
 - **A message left open in a channel its room has left holds that room no more.** It is closed at the next start with the others that nothing takes up, in the same
   one line in the machine room. Before, the room read as in the middle of a turn for good, so the nightly sweep and `yerk room erase` passed it by.
+- **No line of a room's log is lost to the trash.** A room's process that starts while the nightly sweep is on its way had its log moved under it and wrote on in
+  the trash. It sees that now at its next line, and writes on where the log stands.

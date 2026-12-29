@@ -1849,7 +1849,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, quiet-ends-2026-12-29: an open row of a channel its room has left is closed at a start and said with the others: daemon.py 1, ledger.py 1. 64,402.
 
-- `lines = 64402`
+2026-12-29, quiet-ends-2026-12-29: a process whose log the sweep moved writes on where the log stands: engine.py 19. 64,421.
+
+- `lines = 64421`
 
 ## Uncapped
 

@@ -658,17 +658,36 @@ class RoomProcess:
                     st.st_size > LOG_MAX or time.localtime(st.st_mtime)[:3] < time.localtime()[:3]):
                 roll(self.log_path)
 
+    def _taken(self) -> bool:
+        """Whether the log this process has open has left the logs' folder: the nightly sweep moves one it saw nobody hold, and this process may have opened it since
+        it looked (retention.py). One rolled to a part stands there still. False where no /proc says it."""
+        if not self._log or not self.log_path:
+            return False
+        mine = os.fstat(fd := self._log.fileno())
+        with contextlib.suppress(OSError):
+            if os.path.samestat(mine, os.stat(self.log_path)):
+                return False
+        with contextlib.suppress(OSError):
+            return not mine.st_nlink or not os.path.samefile(os.path.dirname(os.readlink(f"/proc/self/fd/{fd}")), self.log_path.parent)
+        return False
+
     def _note(self, obj: dict[str, Any]) -> None:
-        """One line in the stream log. A write that fails (the disk full, the file past a size limit) ends the log
-        for this process and is said once; the turn goes on, since a reader thread that died here would leave the
-        turn waiting out its whole silence timeout (disk-full drill c)."""
+        """One line in the stream log, where it stands now and never in the trash alone (_taken). A write that fails (the disk full, the file past a size limit)
+        ends the log for this process and is said once; the turn goes on, since a reader thread that died here would leave the turn waiting out its whole silence
+        timeout (disk-full drill c)."""
         if self._log:
             with self._log_lock:
                 if self._log is None:             # closed under a shutdown while this line waited for the lock
                     return
                 try:
-                    self._log.write(json.dumps({"t": round(time.time(), 3), **obj}) + "\n")
+                    line = json.dumps({"t": round(time.time(), 3), **obj}) + "\n"
+                    self._log.write(line)
                     self._log.flush()
+                    while self._taken():          # asked behind the line: a sweep that moves the file after this copies the line with it
+                        self._log.close()
+                        self._log = open(str(self.log_path), "a")
+                        self._log.write(line)
+                        self._log.flush()
                 except (OSError, ValueError) as e:
                     log.warning("room %s: the stream log cannot be written, the rest of this process goes unlogged: %s", self.spec.room, e)
                     with contextlib.suppress(OSError):
