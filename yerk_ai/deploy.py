@@ -523,11 +523,11 @@ class Waits:
         t, today = (datetime.fromtimestamp(x, self.zone) for x in (-(-at // 60) * 60, now))
         return f"{t:%H:%M}" if t.date() == today.date() else f"{t:%a %b} {t.day} {t:%H:%M}"
 
-    def wait(self, look: Callable[..., tuple[bool, str]], cap: float, sleep: Callable[[float], None], what: str,
+    def wait(self, look: Callable[..., tuple[bool | None, str]], cap: float, sleep: Callable[[float], None], what: str,
              tell: Callable[[str], Any]) -> str:
         """Looks every 5 s until the restart may go, "" then: past every span first, then `look` (quiet) with the rooms' turns. A rebuild
-        still going after `cap` seconds of it is why it never may. `tell` gets one line as the wait for a span, or for a room, begins:
-        `what` waits."""
+        still going after `cap` seconds of it is why it never may, and so is a yerkd.toml that does not read, at once (quiet's None). `tell` gets one
+        line as the wait for a span, or for a room, begins: `what` waits."""
         while True:
             began, by, names, self.held, self.over = time.monotonic(), "rebuild", list[str](), [], []
             if self.spans and (span := self.span(time.time())):
@@ -536,8 +536,8 @@ class Waits:
                     tell(f"{words.WORKING} {words.WAITS_OUT.format(what=what, span=span)}")
             else:
                 may, why = look(holds=self.turn)
-                if may:
-                    return ""
+                if may or may is None:                 # a rollback goes with a why: yerkd does not answer
+                    return "" if may else why
                 if self.held:
                     by, names = "rooms", self.held
                     if not self.waited[by]:             # once, whichever of them holds it after
@@ -559,13 +559,15 @@ class Waits:
 
 
 def quiet(state: Path, ask: Ask, blind_ok: bool = False, over: list[str] | None = None, turns: set[str] | None = None,
-          holds: Callable[[list[dict[str, Any]]], str] | None = None) -> tuple[bool, str]:
-    """(a restart may go now, else why not). A full memory index rebuild holds it, which it would break off, and a yerkd that runs and does not
-    answer, which may be rebuilding, unless `blind_ok` (a rollback); any but a rollback's, first, the rooms `holds` names (Waits.turn). When it may go,
-    `over` gets a line for each room's copy the restart drops, and `turns` the rooms with a turn running or a message waiting."""
+          holds: Callable[[list[dict[str, Any]]], str] | None = None) -> tuple[bool | None, str]:
+    """(a restart may go now, else why not). A full memory index rebuild holds it, which it would break off; any but a rollback's (`blind_ok`) also a yerkd that
+    runs and does not answer, which may be rebuilding, a yerkd.toml that yerkd says does not read (None: no wait ends that), and the rooms `holds` names (Waits.turn).
+    When it may go, `over` gets a line for each room's copy the restart drops, and `turns` the rooms with a turn running or a message waiting."""
     s = ask(state) if status.alive(state) else {"rooms": []}
     if s is None:
         return blind_ok, words.line(f"{words.PLAIN} {words.NOT_ANSWERING_WHY}")
+    if s.get("unread") and not blind_ok:        # before a turn is waited out: whoever asked looks at the files next, and gives up on this one
+        return None, words.line(f"{words.PLAIN} {s['unread']}")
     if holds and (named := holds(s["rooms"])):  # before the rebuild, whose cap would else run out while a turn holds the restart anyway
         return False, named
     if s.get("rebuilding"):                     # the daemon's own restart gate keeps this rule too
@@ -909,7 +911,8 @@ def run(private: Path, state: Path, ref: str = "", tests: bool = True, unit_file
             with interruptible():
                 look = functools.partial(quiet, state, ask, blind_ok=kind == "rollback", over=over, turns=turns)
                 if why := hold.wait(look, cap, sleep, W.WAITS_DEPLOY.format(commit=want[:7]), waiting):
-                    return False, [W.line(f"{W.PLAIN} {W.WAITED.format(span=W.span(cap))}"), why], "gave up"
+                    gave = W.WAITED.format(span=W.span(min(cap, sum(hold.spent.values()))))
+                    return False, kind == "deploy" and shut() or [W.line(f"{W.PLAIN} {gave}"), why], "gave up"
                 if waited := any(hold.waited.values()):     # hours may have gone: the proof wants the rooms served now, not at the deploy's start
                     served = hold.served or served
                 opened = {str(r["message_id"]) for r in ledger.inbound_open() if r["room"] not in turns}   # not this restart's

@@ -1,20 +1,24 @@
 """Checks a deploy that meets a settings file yerkd would not start from (setup.unfit): no restart, the old yerkd goes on, the card and the row say which file
 and which line, and the need whose deploy it was goes again once the file is mended. The file breaks while the deploy waits, while its checks run, or before it
-begins; it does not read, or it reads and a start refuses it. The rooms, their turns, the unit and the clock are stand-ins; git is a real repository."""
+begins; it does not read, or it reads and a start refuses it. And a yerkd.toml that does not read leaves /status answering, so whatever waits on that answer
+ends at once and says the line. The rooms, their turns, the unit and the clock are stand-ins; git is a real repository."""
 from __future__ import annotations
 
 import asyncio
 import json
 import os
 import shutil
+from types import SimpleNamespace
 
 import pytest
+from fake_channel import ConsoleChannel
 from test_deploy import Fake, layer, repo, rows, where
+from test_observe import FAKE
 from test_deploy_hold import GUEST, box, no_unit, seed  # noqa: F401  (no_unit: no test here reaches a real unit)
 from test_needs_pipeline import OWN_UNIT, host_tmp, pipe, row, shipping  # noqa: F401
-from test_restart_waits import BROKEN, FILES, WORD
+from test_restart_waits import BROKEN, FILES, WORD, install  # noqa: F401
 
-from yerk_ai import deploy, memory, setup, words
+from yerk_ai import cli, deploy, memory, setup, status, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
@@ -260,3 +264,151 @@ def test_a_long_file_a_start_refuses_is_read_a_room_at_a_time_and_not_a_line(tmp
     many = "".join(f'[rooms.r{n}]\nchannel = "discord:{n}"\n' + "# a line of words\n" * 6 + 'privacy = "owner"\n\n' for n in range(1, 61))
     (tmp_path / "rooms.toml").write_text(many.replace('privacy = "owner"', 'people = "me"', 1))
     assert setup.unfit(tmp_path, tmp_path / "state") == "rooms.toml stops a start at line 9" and len(looks) < 60 + 12
+
+
+# yerkd.toml, which /status reads at every ask: while it does not read yerkd answers all the same, with what it started with
+STARTED = """[backup]
+path = "../kept"
+
+[limits]
+uncapped = true
+
+[models]
+quick = "claude-haiku-5-5"
+"""
+
+
+@pytest.fixture
+def running(tmp_path):
+    """A yerkd of the example layer with a yerkd.toml of its own, one of its rooms in a turn, a backup in the folder that file names."""
+    shutil.copytree(EXAMPLE_PRIVATE, priv := tmp_path / "private")
+    (priv / "yerkd.toml").write_text(STARTED)
+    (tmp_path / "kept").mkdir()
+    (tmp_path / "kept" / "yerk-20260101-030000.tar").write_bytes(b"a")
+    (tmp_path / "state").mkdir()
+    y = Yerkd(priv, tmp_path / "state")
+    for name in ("example-room", "example-quiet"):
+        y.add_room(name, ConsoleChannel())
+    y.rooms["example-room"].busy = True
+    return y
+
+
+def test_status_answers_while_yerkd_toml_does_not_read_with_the_line_and_all_it_had(running):  # noqa: F811
+    """It was a traceback and no answer, for as long as the file was broken. What the answer needs of the file is as yerkd started with it, and the line goes with
+    the first ask after the file is mended."""
+    y, file = running, running.private / "yerkd.toml"
+
+    def asked():
+        s = asyncio.run(y.status_now({}))
+        return s, {k: v for k, v in s.items() if k in ("rooms", "running", "workers", "accounts", "stalls", "backup", "spend", "commit", "connected")}
+    whole, had = asked()
+    assert "unread" not in whole and had["backup"]["name"] == "yerk-20260101-030000.tar" and had["spend"] and [r["busy"] for r in had["rooms"]] == [True, False]
+    for how, (text, line) in BROKEN.items():
+        file.write_bytes(text.encode("utf-8", "surrogateescape"))
+        s, has = asked()
+        assert s["unread"] == f"yerkd.toml does not read at line {line}" and has == had, how
+        red = f"{words.NOT_DONE} yerkd.toml does not read at line {line}"
+        cards = [status.card(s), status.room_card(s, "example-room")]
+        assert cards[0][1] == red and cards[1][-1] == red and WORD not in json.dumps(s) + str(cards), how
+        assert [[x for x in c if x != red] for c in cards] == [status.card({**whole, "at": s["at"], "units": s["units"]}), status.room_card({**whole, "at": s["at"]}, "example-room")]
+    file.write_text(STARTED)
+    assert "unread" not in asked()[0] and asked()[1] == had
+    file.unlink()                                        # none there is no broken one: as ever, nothing of it is read
+    s, has = asked()
+    assert "unread" not in s and "spend" not in s and has["rooms"] == had["rooms"]
+
+
+def test_yerk_status_with_no_yerkd_running_says_the_line_too(running, monkeypatch, capsys):  # noqa: F811
+    monkeypatch.setenv("YERK_CLAUDE", str(FAKE))         # the card's /usage call, never the real one
+    y = running
+    (y.private / "yerkd.toml").write_text(BROKEN["not-toml"][0])
+    folders = ["--private", str(y.private), "--state", str(y.state)]
+    assert cli.main(["status", *folders]) == 0
+    assert capsys.readouterr().out.splitlines()[1] == f"{words.NOT_DONE} yerkd.toml does not read at line 3"
+    assert cli.main(["status", "--json", *folders]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["unread"] == "yerkd.toml does not read at line 3" and doc["version"] and WORD not in str(doc)
+
+
+def asks(b, y):
+    """yerkd's own answer to a deploy that asks, with the rooms and the rebuild of the Box `b`: none where yerkd has none, as status.ask reads it."""
+    def ask(state):
+        try:
+            s = asyncio.run(y.status_now({}))
+        except Exception:
+            return None
+        return {**b.ask(state), **{k: v for k, v in s.items() if k == "unread"}}
+    return ask
+
+
+@pytest.mark.parametrize("held", ["a-turn", "a-rebuild"])
+def test_a_deploy_that_waits_ends_at_the_first_look_after_yerkd_toml_broke(box, tmp_path, held):  # noqa: F811
+    """yerkd gave no status then, so the wait ran to its cap, an hour, whatever it waited for, and said only that yerkd did not answer."""
+    b = box({GUEST: held == "a-turn"}, wait_rooms=[GUEST], wait_most=60, cap_minutes=5)
+    b.rebuilding = held == "a-rebuild"
+    (tmp_path / "s").mkdir()
+    y, said = Yerkd(b.priv, tmp_path / "s"), []
+    b.clock.then = [(12.0, lambda: said.append(breaks(b, "yerkd.toml")))]
+    assert b.deploy(ask=asks(b, y)) == 1 and b.went == [] and b.clock.now - b.clock.start == 15.0
+    assert b.posts[-1] == [f"{words.NOT_DONE} not deployed", said[0], SHUT, f"{words.PLAIN} fast tests skipped",
+                           *([f"{words.PLAIN} waited 15 s for guest-a"] if held == "a-turn" else [])]
+    assert [r[3] for r in rows(b.state)] == ["gave up"]
+
+
+def test_a_rollback_goes_while_yerkd_says_nothing_and_while_it_says_that_yerkd_toml_does_not_read(box):  # noqa: F811
+    """The end of a wait on such a file is a deploy's and a setting's restart's alone: for a rollback either would leave every room down."""
+    for says in (None, "yerkd.toml does not read at line 3"):
+        b = box({GUEST: False}, proof_seconds=0)
+        real = b.ask
+        b.ask = lambda state, real=real, b=b, says=says: real(state) if b.commit == b.ids[0] else says and {**real(state), "connected": False, "unread": says}
+        assert b.deploy() == 1 and b.restarts == [b.ids[1], b.ids[0]] and where(b.tree) == ("main", b.ids[0])
+        assert [(r[0], r[3]) for r in rows(b.state)] == [("deploy", "proof failed"), ("rollback", "proven")]
+
+
+def test_a_file_mended_as_a_waiting_deploy_met_it_never_lets_the_deploy_over_a_turn(box, tmp_path):  # noqa: F811
+    """The look at yerkd's answer ends the wait, and the file is whole again by the look at the files: the deploy gives up, since the turn still runs."""
+    b = box({GUEST: True}, wait_rooms=[GUEST], wait_most=60, cap_minutes=5)
+    (tmp_path / "s").mkdir()
+    y, whole = Yerkd(b.priv, tmp_path / "s"), (b.priv / "yerkd.toml").read_text()
+    b.clock.then = [(12.0, lambda: breaks(b, "yerkd.toml"))]
+    real = asks(b, y)
+
+    def ask(state):
+        s = real(state)
+        (b.priv / "yerkd.toml").write_text(whole)
+        return s
+    assert b.deploy(ask=ask) == 1 and b.went == [] and [r[3] for r in rows(b.state)] == ["gave up"]
+    assert b.posts[-1][1:3] == [f"{words.PLAIN} waited 15 s and gave up", f"{words.PLAIN} yerkd.toml does not read at line 3"]
+
+
+def test_a_setting_s_restart_that_waits_ends_at_the_first_look_too(install, tmp_path, monkeypatch):  # noqa: F811
+    i = install({GUEST: True}, start="12:00", wait_rooms=[GUEST], wait_most=60, cap_minutes=5)
+    (tmp_path / "s").mkdir()
+    shutil.copy(EXAMPLE_PRIVATE / "rooms.toml", i.priv)
+    shutil.copy(EXAMPLE_PRIVATE / "accounts.toml", i.priv)
+    y = Yerkd(i.priv, tmp_path / "s")
+    monkeypatch.setattr(setup.status, "ask", asks(SimpleNamespace(ask=i.status), y))
+    i.ask()
+    i.clock.then = [(12.0, lambda: breaks(i, "yerkd.toml"))]
+    code, said, _ = i.run()
+    assert (code, i.went, i.clock.now - i.clock.start) == (1, [], 15.0)
+    assert said[-1] == (f"{words.PLAIN} waited 15 s and gave up, yerkd.toml does not read at line 3: not restarted; the files stay as written and yerkd's next "
+                        "start reads them")
+
+
+def test_yerk_setup_list_says_the_line_and_lists_what_it_can(tmp_path, capsys):
+    """It ended in a traceback. An entry that writes nothing in yerkd.toml is listed as ever; one that does, or that needs such a one on, is not known."""
+    shutil.copytree(EXAMPLE_PRIVATE, priv := tmp_path / "private")
+    folders = ["--private", str(priv), "--state", str(tmp_path / "state")]
+    assert cli.main(["setup", "list", *folders]) == 0
+    whole = capsys.readouterr().out.splitlines()
+    (priv / "yerkd.toml").write_text(BROKEN["not-toml"][0])
+    assert cli.main(["setup", "list", *folders]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == f"{words.NOT_DONE} yerkd.toml does not read at line 3" and out[-1] == whole[-1] and WORD not in str(out)
+    tab, names = setup.menu(), lambda lines: [x.split(":")[0].split(" ")[1] for x in lines]
+    assert names(out[1:-1]) == names(whole[:-1])
+    unknown = [n for n, x in zip(names(out[1:-1]), out[1:-1]) if ": not known until yerkd.toml reads. " in x]
+    own = {n for n in setup.entries(tab) if tab[n].get("yerkd")}
+    assert set(unknown) == own | {n for n in setup.entries(tab) if own & set(tab[n].get("requires", []))} and own
+    assert [x for x in out[1:-1] if ": not known" not in x] == [x for n, x in zip(names(whole[:-1]), whole[:-1]) if n not in unknown]

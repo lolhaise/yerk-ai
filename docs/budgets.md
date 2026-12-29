@@ -1819,7 +1819,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, broken-files-2026-12-29 (main aa3c984d, at 63,986): what the package is with each of its seven mends and no more, not folded to fit. No deploy restarts onto a file yerkd cannot start from: accounts.py 1, deploy.py 22, pipeline.py 11, setup.py 43, words.py 3. 64,086.
 
-- `lines = 64086`
+2026-12-29, broken-files-2026-12-29: a yerkd.toml that does not read leaves /status answering, and ends a wait at once: backup.py 0, deploy.py 3, setup.py 17, status.py 4, words.py 1. 64,111.
+
+- `lines = 64111`
 
 ## Uncapped
 

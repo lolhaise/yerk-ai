@@ -63,19 +63,19 @@ class Tee:
         return b
 
 
-def settings(private: Path, state: Path) -> tuple[Path, int, Path]:
-    """yerkd.toml's [backup]: the folder (relative to the private folder; the repo's example layer's beside its state,
+def settings(private: Path, state: Path, toml: dict[str, Any] | None = None) -> tuple[Path, int, Path]:
+    """yerkd.toml's [backup] (`toml`: that file as already read): the folder (relative to the private folder; the repo's example layer's beside its state,
     never in the repo), how many archives stay, and the units folder."""
-    conf = dict((load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}).get("backup") or {})
+    conf = dict((load_toml(private / "yerkd.toml") if toml is None and (private / "yerkd.toml").is_file() else toml or {}).get("backup") or {})
     base = state if private.resolve().is_relative_to(REPO) else private.resolve().parent
     folder = private / Path(str(conf["path"])).expanduser() if conf.get("path") else base / "yerk-backups"
     return folder, max(1, int(conf.get("keep", KEEP))), Path(str(conf.get("units") or UNITS)).expanduser()
 
 
-def newest(private: Path, state: Path) -> dict[str, Any] | None:
+def newest(private: Path, state: Path, toml: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """The newest archive in the backup folder (its file's time, bytes, name); None when there is none or yerkd.toml does not read."""
     with suppress(OSError, ValueError, TypeError):              # the daemon's /status card is never lost to it
-        folder = settings(private, state)[0]
+        folder = settings(private, state, toml)[0]
         got = sorted((st.st_mtime, st.st_size, p.name) for p in (folder.iterdir() if folder.is_dir() else [])
                      if NAME.fullmatch(p.name) and (st := p.stat()))
         return dict(zip(("at", "bytes", "name"), got[-1])) if got else None

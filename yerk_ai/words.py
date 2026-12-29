@@ -1902,6 +1902,7 @@ SETUP_LINE, SETUP_LIST_END = "{mark} {name}: {state}. {What}", "yerk setup on NA
 SETUP_ON_STATE, SETUP_OFF_STATE, SETUP_NEEDS_ON, SETUP_ASKS = "on", "off", ", needs {names} on", "; on asks {what}"
 SETUP_LACKS, SETUP_PARTLY = "needs {what}", "partly on: yerk setup on {name} writes the rest"
 SETUP_SHOWN = "no switch: {why}"
+SETUP_UNKNOWN = "not known until yerkd.toml reads"
 SETUP_NO_SWITCH = {"later": "a later build turns it on", "mac": "it runs through a Mac, set up by hand",
                    "private": "set up by hand in the private folder", "programs": "on wherever its programs are"}
 SETUP_NAMES = "yerk setup on and off take an entry of yerk setup list: {names}"
@@ -2079,7 +2080,7 @@ BACK_AT, NEXT, THEN = "resting until {until}", "{label} next: {first}", " · the
 FIRST_TRY = "next turn tries {tag} first"         # accounts.pick for a room on no account of its own
 ROOMS_ON = "on account {account}: {rooms}"        # two rooms or more put on one account, one line
 # the status card's parts in its order (status.card), as `yerk status --help` names them (cli.py): a part the card gains goes here
-STATUS_PARTS = ("the daemon and its rooms", "each account's 5-hour and weekly meters and the one the next turn tries",
+STATUS_PARTS = ("the daemon and its rooms", "a yerkd.toml that does not read and its line", "each account's 5-hour and weekly meters and the one the next turn tries",
                 "each room's running turn and what waits", "the channel a room watches", "the rooms put on an account",
                 "the version and commit", "the add-ons", "texting's mode, its bridge up or down since when, the last text in and out, how many held and unseen",
                 "the running workers (from the ledger, checked against the unit list)",

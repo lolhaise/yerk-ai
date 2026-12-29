@@ -4951,7 +4951,7 @@ class Yerkd:
         """/status: what runs now, for `yerk status` and any program that asks (status.py); {"live": true} asks
         each account's meters now (the card's), else only a reading under a minute old is used."""
         out = await asyncio.to_thread(status.collect, self.private, self.state, self.accounts, self.cooldowns, self.ledger,
-                                      self.rooms, live=bool((payload or {}).get("live")))
+                                      self.rooms, live=bool((payload or {}).get("live")), started=self.conf)
         named = getattr(self.link, "channel_name", None)      # a watched channel by its name where the adapter knows it
         for r in out["rooms"]:
             if named and r.get("watch") and (name := named(r["watch"])):

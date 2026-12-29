@@ -535,6 +535,14 @@ def start_files(private: Path) -> tuple[dict[str, Any], str]:
         return {}, str(e)
 
 
+def settled(private: Path, started: dict[str, Any] | None = None) -> tuple[dict[str, Any], str]:
+    """(yerkd.toml's table, "") as it stands now; for one that is there and does not read, (`started`, what yerkd started with, {} for none; why)."""
+    try:
+        return read(private / "yerkd.toml"), ""
+    except Unread as e:
+        return started or {}, str(e)
+
+
 def brings(text: str, no: Callable[[str], Any]) -> int:
     """The line of `text` that makes `no` say of it what it says: the last without which it says something else, looked for from the end back, a table at a
     time and then in that table. A cut `no` gives None for, one inside a value, is passed over."""
@@ -650,12 +658,21 @@ def entry_line(name: str, entry: dict[str, Any], st: State) -> str:
 
 
 def listing(private: Path, folder: Path, say: Say = print) -> int:
-    """`yerk setup list`: a line an entry, group by group, state first, as `yerk abilities` lines are; 0."""
-    tab, s = menu(), settings(private, folder)
+    """`yerk setup list`: a line an entry, group by group, state first, as `yerk abilities` lines are; 0. While yerkd.toml does not read, that first and 1:
+    an entry whose state hangs on that file is listed as not known."""
+    from . import memory
+    toml, why = settled(private)
+    tab, s = menu(), memory.settings(private, folder, dict(toml.get("memory", {})))
+    if why:
+        say(f"{words.NOT_DONE} {why}")
     for name in entries(tab):
-        say(entry_line(name, tab[name], state(name, tab[name], private, folder, tab, s)))
+        try:
+            st = state(name, tab[name], private, folder, tab, s)
+        except Unread:
+            st = State("unread", words.WORKING, words.SETUP_UNKNOWN)
+        say(entry_line(name, tab[name], st))
     say(words.SETUP_LIST_END)
-    return 0
+    return int(bool(why))
 
 
 OWN, OWN_HOSTS = "own-browser", "ownBrowserHosts"     # the op that says the list, and its key in web.json's fetch section
@@ -1331,8 +1348,8 @@ def restart(private: Path, folder: Path, say: Say = print, sleep: Callable[[floa
         while not why and not (why := hold.wait(look, cap, sleep, W.WAITS_SETTING, say)) and in_turn():
             sleep(1.0)
         secs = hold.spent["rebuild"]
-        if not why and (why := start_files(private)[1]):      # broken while it waited: yerkd runs on, never ended for a start that cannot come
-            secs = sum(hold.spent.values())
+        if off := start_files(private)[1]:      # broken while it waited: yerkd runs on, never ended for a start that cannot come
+            why, secs = off, sum(hold.spent.values())
         if why:
             line = f"{W.PLAIN} " + W.SETUP_GAVE_UP.format(cap=W.span(secs), why=why.removeprefix(W.PLAIN).strip())
             told(folder, waits(folder).get("changes", []), line)
