@@ -49,6 +49,7 @@ KEPT = "deploy-ledger"             # under the state folder: the ledger as a dep
 WAIT_MOST = 7200                   # seconds a deploy's restart waits for the turns of [deploy] wait_rooms, where wait_most says no other
 SPAN = re.compile(r"([01]?[0-9]|2[0-3]):([0-5][0-9])\s*-\s*([01]?[0-9]|2[0-3]):([0-5][0-9])")     # one of [deploy] not_between: 08:00-10:00
 WENT = ("begun", "proven", "proof failed")       # a deploys row's outcome once that deploy's restart came
+RECALL_WAIT = 180                  # seconds the recall controls' whole check has; they stop asking at memory.CONTROLS_WAIT of them
 Ask = Callable[[Path], "dict[str, Any] | None"]
 Check = Callable[..., "subprocess.CompletedProcess[str]"]   # one check's run: workers.checked, or plain
 
@@ -598,7 +599,7 @@ def recall_check(tree: Path, private: Path, state: Path, go: Check = plain) -> d
     {"broke": True}, and one with no wall to run behind raises workers.NoWall."""
     try:
         t = go([sys.executable, "-m", "yerk_ai.cli", "recall-bench", "--controls", "--private", str(private), "--state", str(state)],
-               cwd=tree, tree=tree, private=private, state=state, timeout=180)
+               cwd=tree, tree=tree, private=private, state=state, timeout=RECALL_WAIT)
         return dict(json.loads(t.stdout.splitlines()[-1]))
     except workers.NoWall:
         raise
@@ -752,13 +753,19 @@ def check_step(private: Path, state: Path, *, sd: Systemd | None = None, wall: C
 
 
 def recalled(r: dict[str, Any]) -> tuple[bool, list[str]]:
-    """(held, the card's lines): every control hit, how many only through the meaning half; else the ones missed."""
+    """(held, the card's lines): every control hit, how many only through the meaning half; else the ones missed and, apart from them, those no search
+    had time to answer for (`late`), which hold it too: the box was too busy to tell, so the same deploy may be asked again."""
     W = words
     if r.get("broke") or r.get("none"):
         return not r.get("broke"), [W.line(f"{W.PLAIN} {W.RECALL_BROKE if r.get('broke') else W.RECALL_NONE.format(why=r['none'])}")]
     said = W.RECALL.format(n=r["hit"], of=r["of"]) + (W.RECALL_BY.format(m=len(r["meaning"])) if r["meaning"] else "")
-    missed = [W.named(f"{W.PLAIN} {W.MISSED}", ", ".join(r["missed"]))] if r["missed"] else []
-    return not missed, [W.line(f"{W.PLAIN if missed else W.DONE} {said}"), *missed]
+    late, held = list(r.get("late") or []), not r["missed"] and not r.get("late")
+    gone = [x for x in r["missed"] if x not in late]
+    missed = [W.named(f"{W.PLAIN} {W.MISSED}", ", ".join(gone))] if gone else []
+    if late:
+        missed += [W.named(f"{W.PLAIN} {W.LATE}", ", ".join(late)), W.line(f"{W.PLAIN} {W.LATE_WHY}")]
+        missed += [] if gone else [W.line(f"{W.PLAIN} {W.LATE_AGAIN}")]        # with one gone it would be refused again
+    return held, [W.line(f"{W.DONE if held else W.PLAIN} {said}"), *missed]
 
 
 def prove(state: Path, sd: Systemd, ask: Ask, served: set[str], want: str, wait: float,

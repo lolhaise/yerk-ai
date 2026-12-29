@@ -1270,7 +1270,7 @@ def parser() -> argparse.ArgumentParser:
     rb.add_argument("-k", type=int, default=6, help="results per question (default 6, the recall tool's default)")
     rb.add_argument("--json", action="store_true", help="the run as JSON, per-question ranks included")
     rb.add_argument("--controls", action="store_true", help="the controls alone, as `yerk deploy` holds them: one JSON line, "
-                    "nothing written (exit 2 when one misses)")
+                    "nothing written (exit 2 when one misses, or had no answer in time)")
     du = sub.add_parser("due", help="what is due: the open items filed with a date that a room may recall (no room: an owner room's "
                         "view), overdue first, then lines at an hour or marked an event on a day now past under a head of their own, then within --days, "
                         "each with its cite; read-only (exit 2 with no such room or no list)")

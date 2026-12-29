@@ -219,7 +219,7 @@ the fixed question set against the memory index: top six and top one hit rates (
 - `--questions QUESTIONS`: the recall kind's question file (default: [memory] bench, else <private>/evals/recall-questions.json); the episodic and self kinds are episodic-questions.json and self-questions.json beside it
 - `-k K`: results per question (default 6, the recall tool's default)
 - `--json`: the run as JSON, per-question ranks included
-- `--controls`: the controls alone, as `yerk deploy` holds them: one JSON line, nothing written (exit 2 when one misses)
+- `--controls`: the controls alone, as `yerk deploy` holds them: one JSON line, nothing written (exit 2 when one misses, or had no answer in time)
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)
 
