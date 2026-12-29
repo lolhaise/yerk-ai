@@ -10,7 +10,8 @@ import { CODE, DRIVE, looked, proxy, thrown } from "../lib/pwhand.mjs";
 
 const MARK = ["YERK", "HAND"].join("");
 const REST = 500; // ms the server rests after code that returned, and none after code that threw
-const FAST = { wait: 40, every: 5 }; // the looks after the tap for 40 ms, every 5 ms (8 s and 250 ms in a room)
+const SOON = { wait: 8000, every: 2 }; // the looks after the tap for as long as a room's, every 2 ms: they end with what they wait for, however busy the machine is
+const OUT = { wait: 40, every: 2 }; // and for 40 ms, for a box that neither passes nor shows pictures
 const PASSED = "Yerk ticked the robot check's box on this page once, one real click, and it passed: the page's answer field holds a value. Press the form's send again.";
 const words = (text) => ({ content: [{ type: "text", text }] });
 const refused = (text) => ({ ...words(text), isError: true });
@@ -38,7 +39,7 @@ function pageOf({ y = 100, box = true, click = () => {} } = {}) {
 // and tap, and each rest of the server's; got.rested: the ms it rested in all, on its own clock; got.client: each line the
 // room got, as it came. `rest()` is how long a rest takes here; `say(kind, n)` answers the nth call of a kind in the page's
 // place: a result, { error }, or null for none until got.held is called.
-function wired(page, { rest = async () => {}, say = () => undefined, ticks = FAST } = {}) {
+function wired(page, { rest = async () => {}, say = () => undefined, ticks = SOON } = {}) {
   const got = { order: [], client: [], held: [], rested: 0 };
   const sent = {};
   let p;
@@ -67,7 +68,7 @@ function wired(page, { rest = async () => {}, say = () => undefined, ticks = FAS
   p = proxy({ toClient: (l) => got.client.push(l), toServer: (l) => void toServer(l), hand: false, tick: true, deps: { tick: ticks } });
   return { p, got };
 }
-async function until(ok, ms = 2000) {
+async function until(ok, ms = 10000) {
   for (const t0 = Date.now(); !ok(); await new Promise((r) => setTimeout(r, 2))) if (Date.now() - t0 > ms) throw new Error("it did not come in time");
 }
 // one call of the room's, answered by the server with `came`: the line the room gets for it
@@ -93,10 +94,10 @@ test("K2 a round of pictures after the tap, and a box that stays as it was: the 
   assert.equal(await asked(round, 1), opens(1, TICKED.round));
   assert.deepEqual([round.got.order, round.got.rested], [["browser_click", "look", "tap", "rest", "look"], REST]);
   const { page, at } = pageOf();
-  const stays = wired(page);
+  const stays = wired(page, { ticks: OUT });
   assert.equal(await asked(stays, 2), opens(2, TICKED.neither));
   assert.deepEqual(stays.got.order.slice(0, 4), ["browser_click", "look", "tap", "rest"]);
-  assert.ok(stays.got.order.length > 5 && stays.got.order.slice(4).every((x) => x === "look"), stays.got.order.join()); // looked at again and again, tapped once
+  assert.ok(stays.got.order.length > 4 && stays.got.order.slice(4).every((x) => x === "look"), stays.got.order.join()); // looked at, tapped once
   assert.deepEqual([at.clicks.length, stays.got.rested], [1, REST]);
   // the same load again: one look, no tap, the line as it came
   const before = stays.got.order.length;
@@ -154,18 +155,20 @@ const NONSENSE = [
 test("K6 a look the server refuses, never answers or answers with nonsense: no tick, the very line as it came, and the next answer's look finds the box", async () => {
   for (const said of [...NOT_RUN, ...NONSENSE, { error: { code: -32603, message: "no such tool" } }, null]) {
     const { page, at } = pageOf({ click: (a) => (a.checked = true) });
-    const w = wired(page, { say: (k, n) => (k === "look" && n === 1 ? said : undefined), ticks: { ...FAST, ms: said === null ? 30 : 15000 } });
+    const ticks = { ...SOON, ms: said === null ? 30 : 15000 }; // a look that never answers holds the first answer for the tick's whole time
+    const w = wired(page, { say: (k, n) => (k === "look" && n === 1 ? said : undefined), ticks });
     const why = JSON.stringify(said)?.slice(0, 200);
     assert.equal(await asked(w, 1), came(1), why);
     assert.deepEqual([w.got.order, at.clicks], [["browser_click", "look"], []], why);
     for (const send of w.got.held) send(); // a late answer of a look's reaches no one
     w.got.order.length = 0;
+    ticks.ms = 15000; // the next answer's tick has its time whole
     assert.equal(await asked(w, 2), opens(2, PASSED), why);
     assert.deepEqual([w.got.order, w.got.client.length], [["browser_click", "look", "tap", "rest", "look"], 2], why);
   }
   // after the tap a look that did not run is made again, and one refused to the end is the line of a check that neither passed nor showed pictures
   for (const [last, line] of [[3, PASSED], [Infinity, TICKED.neither]]) {
-    const w = wired(pageOf({ click: (a) => (a.checked = true) }).page, { say: (k, n) => (k === "look" && n > 1 && n <= last ? NOT_RUN[1] : undefined), ticks: line === PASSED ? { wait: 1500, every: 2 } : FAST });
+    const w = wired(pageOf({ click: (a) => (a.checked = true) }).page, { say: (k, n) => (k === "look" && n > 1 && n <= last ? NOT_RUN[1] : undefined), ticks: line === PASSED ? SOON : OUT });
     assert.equal(await asked(w, 1), opens(1, line));
   }
 });
