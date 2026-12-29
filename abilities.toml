@@ -88,7 +88,7 @@ how = [
   "The fix loop: a red check starts a fix worker that adds a new commit to the branch, never an amend; past [needs] fix_cap fixes (default 2) the need is held for a person, and checks that never all come within [needs] checks_minutes make it stuck.",
   "The cold read: green checks start a fresh worker, never the builder, that reads the diff and says merge, fix first or unsure.",
   "The merge: the daemon merges the pull request only at the head the read saw (the sha guard); a moved head is checked and read again.",
-  "The deploy: a merged need with no deploy running starts `yerk deploy origin/main` in a transient unit of its own after a fetch through the package's askpass, so the token never reaches a command line; the need is held only when that unit's own deploy failed, never for one run by hand meanwhile nor for one that was given up or killed, which is asked for again, once every file yerkd starts on is whole.",
+  "The deploy: a merged need with no deploy running starts `yerk deploy origin/main` in a transient unit of its own after a fetch through the package's askpass, so the token never reaches a command line; the need is held only when that unit's own deploy failed, never for one run by hand meanwhile nor for one that was given up or killed, or a first one that went to a commit without its merge, which is asked for again, once every file yerkd starts on is whole.",
   "Live: a proven deploy that holds the merge makes the need live, one line in the machine room and one in each room that filed it.",
 ]
 tier = "free"

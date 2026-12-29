@@ -629,6 +629,7 @@ class Pipeline:
             return
         self.unread = False
         held = await self.turn()
+        await self.over()
         tok = await asyncio.to_thread(github.token, self.y.private)
         repo = await asyncio.to_thread(github.slug, REPO, str(self.conf().get("repo") or "")) if tok else ""
         for r in rows:
@@ -649,6 +650,15 @@ class Pipeline:
         await self.pickup()
         await self.next()
         await self.line()
+
+    async def over(self) -> None:
+        """A deploys row of the last two hours that reads `begun`, a deploy's or a way back's, whose own unit (`ran`, a need's) is over: killed before it wrote how
+        it went, and closed so, since a rehearsal waits for every such row. One that names no such unit is somebody's by hand, and left to them."""
+        def begun() -> dict[int, str]:
+            return {int(d["id"]): str(d["ran"]) for d in self.y.ledger.deploys(self.now() - 7200) if d.get("outcome") == "begun" and str(d.get("ran") or "").startswith(UNIT)}
+        if (was := begun()) and (running := await asyncio.to_thread(self.units.running)) is not None:
+            for i in (i for i, ran in begun().items() if i in was and ran not in running):       # read again: a unit that is over has written its last
+                self.y.ledger.deploy(i, outcome="killed", note=words.DEPLOY_KILLED)
 
     async def release(self, tok: str = "", repo: str = "") -> None:
         """A need waiting on its checks (`waiting`) keeps the queue shut for at most [needs] reach_minutes of the clocks' time after it was stuck:
@@ -1250,6 +1260,12 @@ class Pipeline:
                 await self.set(r, {"state": "merged", "unit": ""}, "deploying")
                 if await self.fit(r):
                     await self.say(words.NEED_DEPLOY_KILLED.format(n=needs.called(self.y.state, r), pr=r["pr"]))
+            elif mine and r.get("missed"):               # and so was the one before: never yerkd restarted for it over and over
+                await self.failed(r, words.NEED_DEPLOY_MISSED)
+            elif mine:                                   # proven, on a commit without its merge (holds, above): what it fetched was older
+                await self.set(r, {"state": "merged", "unit": "", "missed": True}, "deploying")
+                if await self.fit(r):
+                    await self.say(words.NEED_DEPLOY_WITHOUT.format(n=needs.called(self.y.state, r), pr=r["pr"], commit=str(mine[-1].get("after") or "?")[:7]))
             elif not mine and self.now() - float(r.get("deploy_at") or 0) > 60:
                 await self.failed(r, "deploy failed: its unit ended with no deploy row (the fetch, or the unit itself)")
             return

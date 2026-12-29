@@ -308,6 +308,10 @@ DUE_SHAPE = "due is YYYY-MM-DD or YYYY-MM-DDTHH:MM, a day or a day and time in t
 RECALL_DAY = "{name} is YYYY-MM-DD, one real day, not \"{given}\""          # recall's range (memory.no_range)
 RECALL_ORDER = "since {since} is after until {until}: each is YYYY-MM-DD, since on or before until"
 RECALL_WIDENED = "Nothing was found in that range ({days}), so these hits are from any time: the search ran again without it."
+# a room's own search that lacks one of its halves (memory.recall), and what may be missing for it: before the hits, whoever the room answers
+RECALL_HALF = {"words": "The words were not searched this time.",
+               "meaning": "The meaning was not searched this time.\nA fact in other words may be missing."}
+RECALL_AGAIN = "Once more is worth it."
 # recall's list of what is due in a range past today (due.asked), its line before it
 RECALL_DUE = "Due {days}, every open dated line this room may read, the soonest first ({n}). A thing filed with no `due` is not among them."
 RECALL_DUE_MORE = ("Due {days}, the first {shown} of {n} open dated lines this room may read, the soonest first; a narrower range shows the "
@@ -1743,7 +1747,9 @@ NEED_LANDED = "\nthe {names} plug-in has it too, from each room's next session"
 NEED_DEPLOYING = WORKING + " need {n}: deploying PR {pr} onto the daemon"
 NEED_DEPLOY_AGAIN = WORKING + " need {n}: the deploy of PR {pr} waited and gave up, so it runs again\n{why}"
 NEED_DEPLOY_KILLED = WORKING + " need {n}: the deploy of PR {pr} was killed and yerkd does not run what it brings, so it runs again"
-DEPLOY_KILLED = "its unit ended before it wrote how it went"       # the note of its row, whose outcome is then "killed" (Pipeline.ship)
+NEED_DEPLOY_WITHOUT = WORKING + " need {n}: the deploy of PR {pr} went to {commit}, which does not hold its merge, so it runs again"
+NEED_DEPLOY_MISSED = "deploy failed: two deploys in a row went to a commit without its merge"
+DEPLOY_KILLED = "its unit ended before it wrote how it went"       # the note of its row, whose outcome is then "killed" (Pipeline.ship, over)
 NEED_DEPLOY_WAITS = WORKING + " need {n}: PR {pr} is not deployed yet: {why}, and yerkd would not start on it; it goes once that is mended"
 NEED_LIVE = DONE + " need {n} is built and live: {ability}"
 NEED_LIVE_SETUP = "\nto set up: {what}"       # its merge's own Upgrading paragraph, in the machine room alone (Pipeline.upgrading)
@@ -1960,10 +1966,12 @@ SETUP_NOT_RUNNING = "no yerkd running: nothing to restart; its next start reads 
 SETUP_BY_HAND = "restart yerkd: the owner rooms have {name} {to} from their next session"
 SETUP_NO_RESTART = "{name}: nothing to restart; a key is read at its next call, a job runs as synced"
 SETUP_NOT_STARTED = "the restart did not start ({why}): restart yerkd by hand"
+SETUP_NO_WORD = "systemd gives no word on the one that waits already"      # whether its run goes on
 # a settings file that is there and does not read (setup.read), and the restart that is not begun on one yerkd would not start from
 FILE_UNREAD, FILE_SHUT = "{file} does not read at line {line}", "{file} cannot be read ({why})"
 FILE_STOPS = "{file} stops a start at line {line}"      # one that reads, and that yerkd's start refuses (setup.unfit)
 SETUP_NO_START = "no restart: {why}, and yerkd would not start on it; mend the file, then restart yerkd"
+SETUP_NO_START_BACK = "no restart: {why}, and yerkd would not start on it; put back what {op} {name} wrote"      # that change's own doing
 SETUP_RESTARTED = "restarted {unit}: yerkd answers its status"
 SETUP_WAITED, SETUP_CUT = "; it waited {took} first", "; it waited {took} first and cut a run still going, picked up again where it was"
 # what became of the channel the new_room tool made, when what it wrote is put back (setup.put_back, setup.channel_line)
@@ -1973,6 +1981,7 @@ PUT_BACK_CHANNEL = {"deleted": "its channel #{room} is deleted",
 SETUP_PUT_BACK = ("restarted {unit} and yerkd gave no status in {s} s: put back what {names} wrote, and restarted {unit} "
                   "again")
 SETUP_GAVE_UP = "waited {cap} and gave up, {why}: not restarted; the files stay as written and yerkd's next start reads them"
+SETUP_DIED = "the restart asked for here ended before it came: not restarted; the files stay as written and yerkd's next start reads them"     # its run died
 SETUP_NONE_WAITS = "nothing waits for a restart"
 SETUP_LEFT = "yerkd has started again since: what this room asked for is in, and nothing waits for a restart any more"      # setup.left
 # the `config` tool (daemon.tool_config): an owner room changes Yerk's own settings on the owner's word; no line holds an

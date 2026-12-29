@@ -2,15 +2,18 @@
 (deploy.Waits): a run in one of [deploy] wait_rooms, `wait_most` seconds of it at most, and the end of the hours not_between names. The cases: a run
 and its end, the hours, the hours and then a run, past the cap, neither setting, one that does not read, and a deploy that restarts yerkd in the same
 moment; and in each what whoever asked is told, at once and after: a run or the hours, until when at the latest, and never whose run it is. And a settings
-file yerkd would not start from, broken when asked or while it waits: no restart. The rooms, their turns, the unit and the clock are stand-ins."""
+file yerkd would not start from, broken when asked or while it waits: no restart. A restart that comes to nothing is told to the rooms that asked by the yerkd
+that runs on, once, and so is one whose run died, before the next ask writes its own. The rooms, their turns, the unit and the clock are stand-ins."""
 from __future__ import annotations
 
+import asyncio
 import json
 import shutil
 import threading
 from types import SimpleNamespace
 
 import pytest
+from fake_channel import ConsoleChannel
 from test_config_tool import box as config_box, config  # noqa: F401  (config_box: the daemon with a person's room)
 from test_deploy_hold import Clock, at
 from test_setup import Quiet
@@ -384,3 +387,157 @@ def test_a_menu_entry_whose_jobs_file_does_not_read_is_shown_as_before(tmp_path)
     assert setup.job_there(tmp_path, {"job": {"command": "yerk morning"}}) is False
     with pytest.raises(setup.Unread, match="^jobs.toml does not read at line 3$"):
         setup.read(tmp_path / "jobs.toml")
+
+
+# a restart that comes to nothing: yerkd runs on, and says so to the rooms that asked
+SECOND = "example-quiet"
+DIED = f"{words.PLAIN} the restart asked for here ended before it came: not restarted; the files stay as written and yerkd's next start reads them"
+
+
+class Running:
+    """The yerkd of an Install, in this process on its state folder: what it `posted`, in which room. `calls`: what the waiting run asked of it; one that is not
+    `up` takes none, and one whose `line` is down cannot post."""
+    def __init__(self, i, monkeypatch, up=True):
+        layer = i.priv.parent / "layer"
+        if not layer.exists():
+            shutil.copytree(EXAMPLE_PRIVATE, layer)
+        self.y, self.posted, self.calls, self.up, self.line = Yerkd(layer, i.state), [], [], up, True
+        chan = ConsoleChannel()
+
+        async def notify(room, text, *a, **k):
+            await asyncio.sleep(0)                                      # as a post is waited for: whoever else says lines goes on meanwhile
+            if not self.line:
+                raise ConnectionError("no line to the channel")
+            self.posted.append((room, text))
+            return ["1"]
+        chan.notify = notify
+        for name in (OWN, SECOND):
+            self.y.add_room(name, chan)
+        monkeypatch.setattr(jobs, "post_control", self.post)
+
+    def post(self, state, payload, *a, **k):
+        self.calls.append(payload)
+        if not self.up:
+            raise ConnectionRefusedError("nothing listens")
+
+        async def call():
+            out = await self.y.control(payload)
+            await asyncio.gather(*self.y.later)
+            return out
+        return asyncio.run(call())
+
+    def starts(self):
+        """The lines its start says, by its own step."""
+        asyncio.run(self.y.say_told(wait=0.0))
+        return self.posted
+
+
+@pytest.mark.parametrize("why", ["past-its-cap-behind-the-hours", "a-broken-file"])
+def test_a_restart_that_gave_up_is_told_to_each_room_that_asked_now_and_once(install, monkeypatch, why):
+    """yerkd ran on, so the line lay there for its next start, days away: the room had said that yerkd restarts, and heard nothing more."""
+    i = install({OWN: False}, not_between=["08:00-10:00"], cap_minutes=1)
+    now = Running(i, monkeypatch)
+    i.ask(OWN)
+    i.ask(SECOND, name="d")
+    i.ask(SECOND, name="e")
+    if why == "a-broken-file":
+        i.clock.then = [(600.0, lambda: breaks(i, "rooms.toml"))]
+    else:
+        i.rebuilding = True
+    code, said, left = i.run()
+    assert (code, i.went, left) == (1, [], []) and said[-1].startswith(f"{words.PLAIN} waited ") and " and gave up, " in said[-1]
+    assert now.posted == [(OWN, said[-1]), (SECOND, said[-1])] and setup.waits(i.state) == {}
+    assert Running(i, monkeypatch).starts() == [], "and its next start says nothing of it again"
+
+
+def test_a_yerkd_that_does_not_answer_has_the_line_for_its_next_start(install, monkeypatch):
+    i = install({OWN: False}, not_between=["08:00-10:00"])
+    now = Running(i, monkeypatch, up=False)
+    i.ask(OWN)
+    i.clock.then = [(600.0, lambda: breaks(i, "rooms.toml"))]
+    code, said, left = i.run()
+    assert code == 1 and len(now.calls) == 1 and now.posted == [] and left == [{"room": OWN, "line": said[-1]}]
+    assert Running(i, monkeypatch).starts() == [(OWN, said[-1])] and setup.told_lines(i.state) == []
+
+
+def test_a_line_whose_post_fails_now_is_said_at_the_next_start(install, monkeypatch):
+    """The channel is down for a moment: a line taken out all the same would be said by nobody."""
+    i = install({OWN: False})
+    now = Running(i, monkeypatch)
+    now.line = False
+    i.ask(OWN)
+    breaks(i, "rooms.toml")
+    code, said, left = i.run()
+    assert code == 1 and now.posted == [] and left == [{"room": OWN, "line": said[-1]}]
+    assert Running(i, monkeypatch).starts() == [(OWN, said[-1])] and setup.told_lines(i.state) == []
+
+
+def test_a_line_said_by_the_start_and_by_a_restart_that_gave_up_at_one_moment_is_said_once(install, monkeypatch):
+    i = install({OWN: False})
+    now, lines = Running(i, monkeypatch), [f"{words.DONE} line {n}" for n in range(4)]
+    for x in lines:
+        setup.told(i.state, [{"room": OWN}], x)
+
+    async def both():
+        await asyncio.gather(now.y.say_told(0.0), now.y.say_told(0.0))
+    asyncio.run(both())
+    assert now.posted == [(OWN, x) for x in lines] and setup.told_lines(i.state) == []
+
+
+def dead(monkeypatch, i, gone=True):
+    """The waiting run's unit is over, its record left: killed, or the box's memory ran out. `gone` False: systemd gives no word on it."""
+    monkeypatch.setattr(deploy, "Systemd", lambda unit: SimpleNamespace(unit=unit, active=lambda: False, gone=lambda: gone, restart=i.restart))
+
+
+def test_a_record_whose_run_is_dead_is_closed_and_told_before_the_next_ask_writes_its_own(install, monkeypatch):
+    """yerkd ran on, so no start closed it: the next ask wrote its own over it, and the room that had asked first was told nothing at all."""
+    i = install({OWN: False, SECOND: False, GUEST: True}, wait_rooms=[GUEST])
+    now = Running(i, monkeypatch)
+    i.ask(OWN)
+    dead(monkeypatch, i)
+    assert i.ask(SECOND, name="d") == comes("once a run it waits for has ended, by 10:11 at the latest").replace("have c on", "have d on")
+    assert now.posted == [(OWN, DIED)] and setup.told_lines(i.state) == [] and len(i.begun) == 2
+    rec = setup.waits(i.state)
+    assert [(c["name"], c["room"]) for c in rec["changes"]] == [("d", SECOND)] and list(rec["asked"]) == [SECOND]
+    i.turns[GUEST] = False
+    assert i.run()[0] == 0 and Running(i, monkeypatch).starts() == [(SECOND, DONE)]
+
+
+def test_a_dead_record_is_told_too_where_the_new_ask_comes_to_nothing_itself(install, monkeypatch):
+    i = install({OWN: False})
+    now = Running(i, monkeypatch, up=False)
+    i.ask(OWN)
+    dead(monkeypatch, i)
+    monkeypatch.setattr(setup, "begin", lambda argv: SimpleNamespace(returncode=1, stdout="", stderr="no bus"))
+    assert i.ask(SECOND).startswith(f"{words.NOT_DONE} the restart did not start (") and setup.waits(i.state) == {}
+    assert now.posted == [] and setup.told_lines(i.state) == [{"room": OWN, "line": DIED}]
+
+
+def test_a_record_systemd_gives_no_word_on_is_never_written_over(install, monkeypatch):
+    """Its run may be going yet: nobody is told that it died, the new ask is told no, and the record is as it was for that run and for the next start."""
+    i = install({OWN: False, SECOND: False})
+    now = Running(i, monkeypatch)
+    i.ask(OWN)
+    was = setup.waits(i.state)
+    dead(monkeypatch, i, gone=False)
+    assert i.ask(SECOND) == f"{words.NOT_DONE} the restart did not start (systemd gives no word on the one that waits already): restart yerkd by hand"
+    assert setup.waits(i.state) == was and len(i.begun) == 1 and now.posted == [] and setup.told_lines(i.state) == []
+    assert i.run()[0] == 0 and Running(i, monkeypatch).starts() == [(OWN, DONE)]
+
+
+def test_a_dead_record_is_closed_with_its_line_where_the_new_ask_is_refused_before_it_writes_one(install, monkeypatch):
+    """[deploy] stopped reading meanwhile. Left as it was the record would be told once more at each ask to come."""
+    i = install({OWN: False})
+    now = Running(i, monkeypatch)
+    i.ask(OWN)
+    dead(monkeypatch, i)
+    (i.priv / "yerkd.toml").write_text('[deploy]\nwait_rooms = "guest-*"\n')
+    for _ in range(2):
+        assert i.ask(SECOND).startswith(f"{words.NOT_DONE} the restart did not start ([deploy] wait_rooms does not read") and setup.waits(i.state) == {}
+    assert now.posted == [(OWN, DIED)] and len(i.begun) == 1
+
+
+def test_a_worker_s_key_has_no_line_said(install, monkeypatch):
+    now = Running(install({}), monkeypatch)
+    setup.told(now.y.state, [{"room": OWN}], DONE)
+    assert asyncio.run(now.y.control({"told": True}, {"kind": "worker"}))["ok"] is False and now.posted == [] and setup.told_lines(now.y.state)
