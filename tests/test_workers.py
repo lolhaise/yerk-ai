@@ -21,6 +21,7 @@ import pytest
 from test_room import until
 
 from fake_channel import Guarded
+from forks import Forks
 import yerk_ai.channels.discord as dmod
 from yerk_ai import cli, gates, mcp_server, workers
 from yerk_ai import words as W
@@ -32,6 +33,7 @@ from yerk_ai.lifted.classify import FailureTable
 from yerk_ai.room import Inbound, Room, fit
 
 FAKE = Path(__file__).with_name("fake_worker_claude.py")
+STEP, STEPS = [sys.executable, "-P", "-m", "yerk_ai.workers"], Forks("yerk_ai.workers")     # a unit's own last step, its command as the launcher is given it
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN_ONE, TOKEN_TWO = "sk-" + "ant-oat01-" + "One" * 30, "sk-" + "ant-oat01-" + "Two" * 30
 MANAGER_ENV = {"HOME": "/nonexistent-home", "USER": "someone", "LANG": "C.UTF-8",   # what a user manager adds,
@@ -44,6 +46,8 @@ class Units(workers.Systemd):
     timeout); a stop kills its process group (result success, killed TERM, as systemd reports a
     stopped service); ExecStopPost runs `post` with SERVICE_RESULT, EXIT_CODE and EXIT_STATUS. The
     rest is the launcher's own: given a state folder and hidden paths, its fence's question (unseen)."""
+
+    last_step = staticmethod(STEPS.run)       # verify_daemon.py, which leaves no process of its own behind, starts it as systemd does
 
     def __init__(self, state=None, hidden=()):
         super().__init__(state, hidden)
@@ -72,8 +76,8 @@ class Units(workers.Systemd):
             os.killpg(p.pid, signal.SIGTERM)
             rc, result = p.wait(), "timeout"
         code, status = ("exited", str(rc)) if rc >= 0 else ("killed", signal.Signals(-rc).name.removeprefix("SIG"))
-        subprocess.run(post, env={**env, "SERVICE_RESULT": result, "EXIT_CODE": code, "EXIT_STATUS": status}, cwd=cwd,
-                       check=True)
+        assert post[:4] == STEP
+        self.last_step(post, cwd, {**env, "SERVICE_RESULT": result, "EXIT_CODE": code, "EXIT_STATUS": status}).check_returncode()
         self.procs.pop(unit, None)
 
     def stop(self, unit):

@@ -60,6 +60,8 @@ from test_discord import Chan, Msg, Partial      # noqa: E402
 from test_slash import Bot, It                   # noqa: E402
 from test_workers import Units                   # noqa: E402
 
+Units.last_step = staticmethod(lambda argv, cwd, env: subprocess.run(argv, cwd=cwd, env=env))     # a process started for it, no fork of one kept up
+
 FAKE = HERE / "fake_worker_claude.py"            # a worker's claude; a room's and the meters' it hands to fake_claude.py
 LIVE = (Path.home() / ".local" / "state" / "yerk", Path.home() / "yerk-private")   # the live install, as units/ names it
 OWNER, BOT, GUILD = 7, 99, 1
