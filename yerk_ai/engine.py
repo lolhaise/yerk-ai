@@ -25,6 +25,7 @@ import re
 import secrets
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -37,7 +38,7 @@ from typing import IO, Any, Callable
 from . import hidden, scope, words
 from .accounts import Account, account_env
 from .cgroups import Groups, into
-from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, json_to_change, kept_json, write_private
+from .config import BUILT, OWNER_AUDIENCE, SIZES, STARTS, json_to_change, kept_json, roll, write_private
 from .ledger import Ledger
 from .lifted.classify import Failure, FailureTable
 from .transcribe import is_audio
@@ -64,6 +65,8 @@ SIDE = "side-"        # a side question's request id starts so: _read hands its 
 # line with no payload that "receivers must ignore" (the Agent SDK's types). Read as an event it would restart a hung turn's
 # silence window for good, so it is this exact type alone that is never one (RoomProcess._read)
 KEEP_ALIVE = "keep_alive"
+LOG_MAX = 64 << 20               # bytes past which a room's stream log is made its next part as a process of the room's starts, a day on whatever its size (_roll)
+ROLLING = threading.Lock()       # one looks and opens at a time: a room's copy starts beside its live process, and no part is written over
 # seconds read_turn waits, once a turn's stream ended, for its process's own word on how it ended (its exit code or signal)
 EXIT_WAIT = 2.0
 CUT_BY_STOP = "cut by yerkd's stop"     # the note of a turn whose process ended while yerkd itself was stopping
@@ -611,7 +614,9 @@ class RoomProcess:
                 write_private(self.settings_path, json.dumps(settings, indent=1))
             if self.log_path:
                 try:
-                    self._log = open(self.log_path, "a")
+                    with ROLLING:
+                        self._roll()
+                        self._log = open(self.log_path, "a")
                 except OSError as e:              # the stream log is a record of the turn, never the turn (disk-full drill c)
                     log.warning("room %s: no stream log this process: %s", self.spec.room, e)
                 self._note({"argv": self.argv(), "account": self.account.name, "session_id": self.session_id})
@@ -644,6 +649,14 @@ class RoomProcess:
         leaves the session at standard speed; `fast_said` keeps Claude Code's words for the room's line."""
         t = self.read_turn(self.send(FAST_ON), FAST_WAIT)
         self.fast_said, self.fast_lost = t.text, t.result is None
+
+    def _roll(self) -> None:
+        """The room's stream log made its next part before this process opens it, when it was last written on an earlier day or is past LOG_MAX: a process
+        holds the one it opened for its whole life, and the nightly sweep packs only what none holds. One that will not move is written on."""
+        with contextlib.suppress(OSError):        # none there yet, too
+            if self.log_path and stat.S_ISREG((st := self.log_path.stat()).st_mode) and st.st_size and (
+                    st.st_size > LOG_MAX or time.localtime(st.st_mtime)[:3] < time.localtime()[:3]):
+                roll(self.log_path)
 
     def _note(self, obj: dict[str, Any]) -> None:
         """One line in the stream log. A write that fails (the disk full, the file past a size limit) ends the log

@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from yerk_ai import cli, context, curate, hooks, morning, rehearse, retention, scope, words
+from yerk_ai import cli, context, curate, hooks, latency, morning, rehearse, retention, scope, words
 from yerk_ai.accounts import Cooldowns, load_accounts
-from yerk_ai.config import EXAMPLE_PRIVATE
+from yerk_ai.config import EXAMPLE_PRIVATE, roll
 from yerk_ai.engine import project_dir
 from yerk_ai.ledger import Ledger
 
@@ -127,6 +127,91 @@ def test_a_rolled_assembled_log_loses_nothing_and_curate_reads_the_weeks_parts_i
     assert curate.rides(state, ["room-a"], NOW - DAY + 60 * 6) == (7, {"job0": 4, "job1": 3})     # a row before `since` is not counted
 
 
+def rolls(log, *parts, live="", days=0.0):
+    """The log at `log` as a room's process starts leave it (config.roll): each of `parts` (its row, its last write `days` ago) a part of its own, then `live`."""
+    for text, ago_ in parts:
+        roll(put(log, text, ago_))
+    return put(log, live, days)
+
+
+def unzipped(folder):
+    return {p.name: gzip.decompress(p.read_bytes()).decode() for p in folder.glob("*.gz")}
+
+
+@pytest.mark.parametrize("room, live", [("room-b", True), ("room-a", False)], ids=["at-work", "at-rest"])
+def test_the_parts_of_a_log_are_packed_whatever_its_room_is_doing_and_the_log_of_one_at_work_is_left(tmp_path, room, live):
+    """The busiest room was at work at every sweep, and its process held the one log for its life: 2 GB in six days, none of it packed. What a process start
+    rolled the log to goes into the archive of its day, two parts of one day in their order; the log a room at work writes stays, and one at rest goes as ever."""
+    priv, state, projects, led = layer(tmp_path)
+    log = rolls(state / "logs" / f"{room}.jsonl", ("a\n", 2), ("b\n", 1.01), ("c\n", 1), live="d\n", days=1)
+    asm = rolls(state / "rooms" / room / "assembled.jsonl", ("e\n", 1.01), ("f\n", 1), live="g\n", days=1)
+    two, one = retention.day(NOW - 2 * DAY), retention.day(NOW - DAY)
+    r = retention.run(priv, state, now=NOW)
+    assert "error" not in r and r["kinds"]["logs"][0] == 4 - live and r["kinds"]["assembled"][0] == 3 - live
+    assert [p.name for p in (state / "logs").glob("*.jsonl*") if p.suffix != ".gz"] == [log.name] * live and asm.exists() == live
+    assert unzipped(state / "logs") == {f"{room}.{two}.jsonl.gz": "a\n", f"{room}.{one}.jsonl.gz": "b\nc\n" + "d\n" * (not live)}
+    assert unzipped(state / "rooms" / room) == {f"assembled.{one}.jsonl.gz": "e\nf\n" + "g\n" * (not live)}
+    trash = state / "trash" / retention.day(NOW)                                   # the originals wait the trash's week, as every log's did
+    assert "".join(sorted(p.read_text()[0] for p in trash.rglob("*.jsonl*"))) == ("abcef" if live else "abcdefg")
+    if live:
+        roll(log)                                                                 # the room's next process: its number begins anew, the archive goes on
+        ago(put(log, "h\n"), 0), ago(state / "logs" / f"{room}.jsonl.1", 1)
+        retention.run(priv, state, now=NOW + 60)
+        assert unzipped(state / "logs")[f"{room}.{one}.jsonl.gz"] == "b\nc\nd\n" and log.read_text() == "h\n"
+
+
+def test_a_part_a_process_still_writes_in_and_what_came_after_it_wait_for_the_next_sweep(tmp_path):
+    """A room's copy that compacts starts beside its live process and rolls the log under it: that one writes on in the part. It is left, and the part after it
+    too, or an archive's rows would be out of order."""
+    priv, state, projects, led = layer(tmp_path)
+    log = rolls(state / "logs" / "room-b.jsonl", ("a\n", 1.02), ("b\n", 1.01), ("c\n", 1), live="d\n")
+    one = retention.day(NOW - DAY)
+    with open(state / "logs" / "room-b.jsonl.2", "a"):
+        r = retention.run(priv, state, now=NOW)
+    assert "error" not in r and unzipped(state / "logs") == {f"room-b.{one}.jsonl.gz": "a\n"}
+    assert sorted(p.name for p in (state / "logs").glob("*.jsonl*") if p.suffix != ".gz") == ["room-b.jsonl", "room-b.jsonl.2", "room-b.jsonl.3"]
+    assert retention.run(priv, state, now=NOW + 60)["kinds"]["logs"][0] == 2 and unzipped(state / "logs") == {f"room-b.{one}.jsonl.gz": "a\nb\nc\n"}
+    assert log.read_text() == "d\n"
+
+
+def test_a_row_is_counted_once_by_the_latency_bench_in_a_part_and_once_it_is_packed(tmp_path):
+    """The bench knew a log's first part alone, so a row in any other was in no count; a row that is in a part and in its archive would be in it twice."""
+    priv, state, projects, led = layer(tmp_path)
+
+    def row(read):
+        return json.dumps({"t": NOW - DAY, "e": {"type": "result", "usage": {"input_tokens": 1, "cache_read_input_tokens": read}}}) + "\n"
+
+    def recall(ms):
+        return json.dumps({"t": NOW - DAY, "event": "message", "recall_ms": ms}) + "\n"
+    rolls(state / "logs" / "room-b.jsonl", *((row(10 ** n), 1) for n in range(11)), live=row(10 ** 11), days=1)
+    rolls(state / "rooms" / "room-b" / "assembled.jsonl", (recall(1), 1), (recall(2), 1), (recall(3), 1), live=recall(4), days=1)
+
+    def counted():
+        rows = {(r["what"], r["room"]): r for r in latency.bench(state, 7, NOW)["rows"]}
+        return rows["cache", "room-b"]["n"], rows["recall", "room-b"]["n"], rows["recall", "room-b"]["median"]
+    assert counted() == (12, 4, 2.5)
+    retention.run(priv, state, now=NOW)
+    assert not list((state / "logs").glob("room-b.jsonl.*")) and counted() == (12, 4, 2.5)
+    assert sum(r["e"]["usage"]["cache_read_input_tokens"] for _, r in latency.records(state / "logs", "*.jsonl*", NOW - 7 * DAY, NOW, "result")) == 111111111111
+
+
+def test_a_busy_rooms_old_sessions_go_and_the_ones_somebody_may_go_back_to_stay(tmp_path):
+    """A room at work at every sweep kept each session it ever had. One past its days that no record names goes; the one the room is on stays, the one a
+    standing move names, one a process holds open and one written in the last 24 hours; and its work files stay whole, since a turn may be about to use one."""
+    priv, state, projects, led = layer(tmp_path, "[retention]\ntranscripts = 1\n")
+    moved, held_ = ("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", "ffffffff-ffff-ffff-ffff-ffffffffffff")
+    b, table = project(projects, state, "room-b"), json.loads((state / "sessions.json").read_text())
+    (state / "sessions.json").write_text(json.dumps({**table, "room-b": {"session_id": BUSY, "account": "one"}}))
+    (state / "rooms" / "room-b" / "moved.json").write_text(json.dumps({"from": moved, "at": NOW - DAY}))
+    stay = [put(b / f"{BUSY}.jsonl", days=40), put(b / BUSY / "tool-results" / "r.txt", days=40), put(b / f"{moved}.jsonl", days=3), put(b / f"{held_}.jsonl", days=3),
+            put(b / f"{FRESH}.jsonl", days=23 / 24), put(state / "rooms" / "room-b" / "work" / "draft.txt", days=40)]
+    gone = [put(b / f"{OLD}.jsonl", days=2), put(b / "rotated" / f"{OLD}.1792437160.jsonl", days=40)]
+    with open(b / f"{held_}.jsonl"):
+        r = retention.run(priv, state, now=NOW)
+    assert "error" not in r and all(p.exists() for p in stay) and not [p for p in gone if p.exists()] and r["kinds"]["transcripts"][0] == 2
+    assert (state / "trash" / retention.day(NOW) / "projects" / b.name / f"{OLD}.jsonl").exists() and "scratch" not in r["kinds"]
+
+
 def test_a_bound_session_survives_and_an_unbound_one_past_its_window_moves_with_its_folder(tmp_path):
     priv, state, projects, led = layer(tmp_path, "[retention]\ntranscripts = 1\n")
     a = project(projects, state, "room-a")
@@ -136,9 +221,8 @@ def test_a_bound_session_survives_and_an_unbound_one_past_its_window_moves_with_
     ago(a / OLD / "tool-results", 25 / 24), ago(a / OLD, 25 / 24)
     rotated = put(a / "rotated" / f"{OLD}.1792437160.jsonl", days=40)              # a copy the box once moved aside
     other = put(a / "memory" / "notes.md", days=400)                               # not a session's: never touched
-    busy = put(project(projects, state, "room-b") / f"{BUSY}.jsonl", days=40)      # a room with a turn in flight
     r = retention.run(priv, state, now=NOW)
-    assert bound.exists() and other.exists() and busy.exists()
+    assert bound.exists() and other.exists()
     assert not old.exists() and not (a / OLD).exists() and not rotated.exists()
     trash = state / "trash" / retention.day(NOW) / "projects" / a.name
     assert (trash / old.name).exists() and (trash / OLD / "tool-results" / "r.txt").exists() and (trash / "rotated" / rotated.name).exists()

@@ -3,8 +3,9 @@
 
 - What leaves moves to <state>/trash/YYYY-MM-DD/ first, and only the trash past its days is deleted, so a wrong rule costs a week, not data.
 - What can be built again is deleted where it stands (DELETED), never through the trash and never by its path: a worker's built trees (run.delete).
-- Never touched: a session sessions.json binds or a standing move names, anything of a room with a turn in flight but its own trash past its days, a file written in the last hour, the
-  memory tree, the private layer, work/inbox, a folder holding a file named KEEP, anything a process holds open or outside the state folder.
+- Never touched: a session sessions.json binds or a standing move names, anything of a room with a turn in flight but the parts its logs were rolled to, its old
+  sessions and its own trash past their days, a file written in the last hour, the memory tree, the private layer, work/inbox, a folder holding a file named
+  KEEP, anything a process holds open or outside the state folder.
 - The workers' disk ([workers] scratch): a ground goes with its record's days, sooner with under EARLY of that disk free (run.early).
 A room finds what went where in its work/RETENTION.md, and the morning diff names the room and its top folders."""
 from __future__ import annotations
@@ -27,10 +28,9 @@ from typing import Any
 
 from . import nolink, rehearse, scope, status, words, workers
 from .accounts import load_accounts
-from .config import kept_json, load_toml, write_private
+from .config import kept_json, load_toml, rolled, write_private
 from .engine import project_dir
 from .gates import BIN
-from .hooks import rolled
 from .jobs import HELD, cleared, quiet
 from .ledger import Ledger
 from .workers import settings as worker_settings
@@ -283,6 +283,20 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
             os.rename(path.name, dest, src_dir_fd=at.fd)      # the trash is the state's own: no shell of a room writes there
             return dest
 
+    def pack(kind: str, paths: list[Path]) -> None:
+        """A log's files, oldest first, each moved and a copy cut into the archive of the day it was last written. One a process holds ends it: what was
+        written after it waits with it, so that the rows of an archive stay in order."""
+        for path in paths:
+            if not path.is_file() or not (st := path.stat()).st_size:
+                continue
+            if not (moved := move(kind, path, str(path.relative_to(state)))):
+                return
+            dest = path.with_name(f"{path.name.partition('.jsonl')[0]}.{day(st.st_mtime)}.jsonl.gz")   # a part's too: assembled.<day>
+            if not dry:                                                       # the original went first: the copy is cut from it
+                os.close(os.open(dest, os.O_WRONLY | os.O_CREAT, st.st_mode & 0o777))   # its source's mode, never wider
+                with open(moved, "rb") as f, gzip.open(dest, "ab") as g:      # a second cut the same day adds a member
+                    shutil.copyfileobj(f, g)
+
     def delete(kind: str, path: Path, home: Path) -> bool:
         """A DELETED kind's tree gone where it stands, as a room's trash day goes. A link on the way, the worker's folder too, is
         passed over; one a process holds stays; one that will not go stays and is said after the rest (stuck). True when it went,
@@ -362,17 +376,11 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
         if not dry:                                       # the trash holds transcripts and ledger rows: the owner's alone
             (state / "trash").mkdir(mode=0o700, exist_ok=True)
             (state / "trash").chmod(0o700)
-        logs = [("logs", p, p.name.removesuffix(".jsonl")) for p in sorted((state / "logs").glob("*.jsonl"))]
-        for kind, path, room in logs + [("assembled", p, r.name) for r in rooms for p in [*rolled(r / "assembled.jsonl"), r / "assembled.jsonl"]]:
-            if room in flight or not path.is_file() or not (st := path.stat()).st_size:
-                continue
-            if not (moved := move(kind, path, str(path.relative_to(state)))):
-                continue
-            dest = path.with_name(f"{path.name.partition('.jsonl')[0]}.{day(st.st_mtime)}.jsonl.gz")   # a part's too: assembled.<day>
-            if not dry:                                                       # the original went first: the copy is cut from it
-                os.close(os.open(dest, os.O_WRONLY | os.O_CREAT, st.st_mode & 0o777))   # its source's mode, never wider
-                with open(moved, "rb") as f, gzip.open(dest, "ab") as g:      # a second cut the same day adds a member
-                    shutil.copyfileobj(f, g)
+        logs = {p.with_name(p.name.partition(".jsonl")[0] + ".jsonl") for p in (state / "logs").glob("*.jsonl*") if p.suffix != ".gz"}
+        logged = [("logs", p, p.stem) for p in sorted(logs)] + [("assembled", r / "assembled.jsonl", r.name) for r in rooms]
+        for kind, path, room in logged:
+            if room not in flight:
+                pack(kind, [*rolled(path), path])
         for kind, pattern in (("logs", "logs/*.jsonl.gz"), ("assembled", "rooms/*/assembled.*.jsonl.gz")):
             for p in sorted(state.glob(pattern)):
                 if (m := DATED.search(p.name)) and m[1] < day(now - days[kind] * DAY):
@@ -382,7 +390,7 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
         bound |= moving(state, rooms, now)
         accounts = load_accounts(private / "accounts.toml") if (private / "accounts.toml").is_file() else []
         projects = sorted({(a.config_dir / "projects").resolve() for a in accounts})    # accounts that share one, once
-        for folder in (r for r in rooms if r.name not in flight):
+        for folder in rooms:                              # mid-turn too: none of these is the one its turn is in
             for d in (p / project_dir((folder / "work").resolve()) for p in projects):
                 sessions: dict[str, list[Path]] = {}
                 for p in [*d.glob("*"), *(d / "rotated").glob("*")]:
@@ -476,6 +484,9 @@ def run(private: Path, state: Path, dry: bool = False, now: float | None = None,
                         os.rmdir(d.name, dir_fd=parent.fd)               # empty, or it stays; through its parent held
             if took and not dry:                                         # the room's own note of what went, rewritten whole
                 note(work, took, now, days["scratch_trash"])
+        for kind, path, room in logged:                  # what the logs of a room at work were rolled to, never the one it writes; behind all that
+            if room in flight:                           # hangs on who was at rest as the sweep began, since a long one takes minutes
+                pack(kind, rolled(path))
         for name, col in TIMED.items():
             if (rows := ledger.older(name, col, cut := now - days["ledger"] * DAY)):
                 lines = [json.dumps(r) + "\n" for r in rows]
