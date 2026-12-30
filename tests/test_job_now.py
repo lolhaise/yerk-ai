@@ -117,7 +117,7 @@ def test_n4_a_job_marked_now_with_a_line_on_its_week_starts_on_that_account_past
     assert ops.notified == [("work-room", "job tally: not started, a0 reads 72% of its week, its line is 70%; next try Mar 4 05:06")]
 
 
-def test_n5_the_mark_is_true_or_false_an_agent_jobs_alone_and_a_job_without_it_holds_what_it_held(tmp_path):
+def test_n5_the_mark_is_true_or_false_never_a_script_jobs_and_a_job_without_it_holds_what_it_held(tmp_path):
     assert make_job("tally", {**AGENT, "now": True}).now is True and make_job("tally", AGENT).now is False
     assert make_job("tally", {**AGENT, "now": False}).now is False and "now" in jobs.KEYS and "deadline" in jobs.KEYS["now"]
     when = {"schedule": "*:00", "tz": "UTC", "room": "r"}
@@ -127,8 +127,8 @@ def test_n5_the_mark_is_true_or_false_an_agent_jobs_alone_and_a_job_without_it_h
                        "hold and its account's line"),
                       ({"kind": "script", "command": "true", "now": True, **when}, "a script job runs no worker, so it waits in no line; "
                        "`now` is for agent jobs"),
-                      ({"kind": "note", "message": "x", "now": True, **when}, "a note runs nothing, so it takes no `now`: its `message` is "
-                       "what its room is told")):
+                      ({"kind": "note", "message": "x", "now": 1, **when}, "`now` must be true or false: true, and a note joins the turn "
+                       "running in its room as it is due")):       # a note's own mark (tests/test_note_joins.py)
         with pytest.raises(JobError) as e:
             make_job("tally", raw)
         assert str(e.value) == said, raw
@@ -179,10 +179,11 @@ def test_n7_the_schedule_tool_takes_the_mark_in_an_owner_room_and_a_room_with_pe
     found, rows = p.y.jobs.jobs(), {r["name"]: r for r in call(action="list")["jobs"]}
     assert found["tally"].now is True and found["plain"].now is False and rows["tally"]["now"] is True and "now" not in rows["plain"]
     kept_text, caller[0] = p.y.jobs.path.read_text(), "family-room"
-    for args in (dict(name="tea", kind="note", what="Tea at five.", now=True), dict(name="sort", what="Sort the recipes.", now=True)):
-        got = call(**args)                                     # a room with people: its own notes alone, and a note takes no mark
-        assert not got["ok"] and p.y.jobs.path.read_text() == kept_text, got
-    assert call(name="tea", kind="note", what="Tea at five.")["ok"]
+    got = call(name="sort", kind="agent", what="Sort the recipes.", now=True)   # a room with people: its own notes alone, no worker's mark
+    assert not got["ok"] and p.y.jobs.path.read_text() == kept_text, got
+    tea = call(name="tea", kind="note", what="Tea at five.", now=True)    # ... and its own note's mark is the note's: it joins the turn running there
+    assert tea["ok"] and tea["now"] is True and p.y.jobs.jobs()["tea"].now is True and "`now` true for one that must reach a turn" in said, tea
+    assert call(name="scones", kind="note", what="Scones at six.")["ok"] and p.y.jobs.jobs()["scones"].now is False
 
 
 def test_n8_a_silent_job_marked_now_posts_nothing_more_than_a_silent_job_does(tmp_path, monkeypatch):

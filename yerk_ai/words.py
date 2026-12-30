@@ -474,6 +474,13 @@ FOLDED = ("[{who} sent this {n} s after the message above, while you were workin
           "now, before your next step: if it changes the task, change course; if it asks something, answer it in the reply you "
           "are writing, or, when the work left is long, answer it now with `send` in a line or two and go on. A correction "
           "replaces what it corrects. Name it in what you post (the number, the name, the thing).]")
+# the line ahead of a note written into a running turn (Room.join, a `schedule` note's `now`): nobody typed it and it has no
+# post to mark, so it says so, and that the length a note's own turn is held to is not this reply's
+FOLDED_NOTE = ("[Yerk AI wrote the reminder below into the turn you are working on, {n} s after the message above: it was set to "
+               "reach you now, not once this turn has ended. Nobody in this room typed it and nobody here was shown it. Turn to it "
+               "now, before your next step: if it changes the work, change course, then go on with what is left. What it asks "
+               "you to tell the room goes in the reply you are writing or, when the work left is long, now with `send`; the "
+               "length its last line names is for a turn of its own, not for this reply.]")
 TAKEN_MARK, WAIT_MARK = "\N{INBOX TRAY}", "\N{HOURGLASS WITH FLOWING SAND}"   # on a message: taken into the reply; queued behind it
 # inside that line's brackets when the owner's message folds into a turn answering a person (Room._write): the owner's words
 # are not the person's, and what needs the owner's own turn (Room.owner_turn) is refused while that turn runs
@@ -707,6 +714,7 @@ WATCH_HELD ="{n} more {findings} held back {since}; the newest is below. "
 WATCH_KIND = "script that tells the room, at most {wakes} turns an hour"     # yerk jobs list, yerk schedule list
 JOB_CARD = "its card stays when the room has nothing to add"     # ... after the kind of a job with card = true
 JOB_NOW = "each run starts at once, past the line"               # ... and of an agent job with now = true
+NOTE_NOW = "it joins the turn running in its room"               # ... and of a note with now = true
 JOB_UNASKED = "its room is not asked when it fails"              # ... and of a job with repair = false
 # a sync leaves another install's timers of the same user alone (jobs.anothers), and its names with them
 # a jobs file no timer is touched from (jobs.unfit, beside FILE_UNREAD), and what whoever asked for a sync is told; then a one-shot that ended on one

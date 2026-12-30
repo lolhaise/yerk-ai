@@ -1265,7 +1265,8 @@ def parser() -> argparse.ArgumentParser:
     sc.add_argument("--week-under", type=int, metavar="PERCENT", help="add: agent jobs, a run starts only while the week of "
                     "the account it would run on reads under this percent, 1 to 99; else it is held and the machine room told")
     sc.add_argument("--now", action="store_true", help="add: agent jobs, each run's worker starts the moment the job fires, as "
-                    "`yerk worker start --now` starts one: past the PC's hold and its account's line (a run with a deadline)")
+                    "`yerk worker start --now` starts one: past the PC's hold and its account's line (a run with a deadline); "
+                    "notes, one due while a turn runs in its room is written into that turn, where another waits for its end")
     sc.add_argument("--model", help="add: agent jobs, the worker's model, an alias or a full id on the install's list (default [workers], else the room's)")
     sc.add_argument("--effort", help="add: agent jobs, the worker's thinking level, one of low, medium, high, xhigh, max (default [workers], else the room's)")
     sc.add_argument("--addon", action="append", default=[], help="add: agent jobs, one of the room's own add-on tools the worker gets "

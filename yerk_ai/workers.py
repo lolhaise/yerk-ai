@@ -2834,9 +2834,13 @@ class Workers:
 
     def pump(self, name: str) -> None:
         """The room, idle, starts one harness turn of its line: the first a restart cut, wherever it stands (cut_first), else the front
-        (in_place), with those of its kind that go in the same turn (together), unless it waits for a copy of the session (copying)."""
+        (in_place), with those of its kind that go in the same turn (together), unless it waits for a copy of the session (copying). Busy or
+        idle, each note of the line set to reach the turn that runs (Inbound.now) is offered to it first (Room.join)."""
         q, room = self.waiting.get(name), self.rooms.get(name)
-        if self.filling or not q or room is None or self.asked.get(name) or room.idle_reason(self.conf.idle_seconds):
+        if self.filling or not q or room is None:
+            return
+        q[:] = [m for m in q if not (m.now and room.join(m))]   # a note set to reach the turn that runs: written into it, out of the line
+        if not q or self.asked.get(name) or room.idle_reason(self.conf.idle_seconds):
             return
         self.owners_alone(name, q)
         if not q:

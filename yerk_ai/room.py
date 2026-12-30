@@ -71,6 +71,8 @@ class Inbound:
                                           # never begun does (Workers.passed_by)
     due: float = 0.0                      # when a reminder or a watch's finding was due, or a job that failed ran; 0 for anything else and for
                                           # `held`'s line told in its place: what may go in one turn with others that wait (Workers.together)
+    now: bool = False                     # a note set to reach the turn that runs (a `schedule` note's `now`): its line offers it to the turn
+                                          # being read (Workers.pump, Room.join), and with none read it waits for its own, as `alone` says
     along: tuple[Inbound, ...] = ()       # ... those that go in this one's: a batch written as one line (_write), so Claude Code runs one
                                           # turn with one reply, each with its own row, its own end and its own `then`; one with no
                                           # text is said in this one's (what several long turns left: workers.goes_on)
@@ -970,6 +972,21 @@ class Room:
         threading.Thread(target=self._run, name=f"room-{self.name}", daemon=True).start()
         return "started"
 
+    def join(self, msg: Inbound) -> bool:
+        """A note set to reach the turn that runs (Inbound.now), offered by its line each time that is looked at (Workers.pump): written into the turn
+        being read as a fold, as a person's own message is (submit), under words.FOLDED_NOTE. Never past one of Yerk AI's own that waits here, after
+        a /stop, or into a session made for others than the room answers or the note was set for. False: nothing written, it stays in its line."""
+        with self.lock:
+            if self.closing or self.stopped or not (self.reading and self.rp and self.rp.alive()) or any(key(m) == key(msg) for m in self.queue):
+                return False
+            if not answers(made := self.rp.spec.audience, audience(self.name, self.conf)) or msg.made and not answers(made, msg.made):
+                return False
+            msg.prev_human = self.last_human      # as submit keeps it: the hook's line on the message (meta_for)
+            self._write(msg, folded=True)
+            self.ledger.inbound_set(msg.id, state="running", folded=1, attempts=msg.attempt + 1, cut_turn=None)
+        log.info("room %s: note %s joined the turn that runs, %s", self.name, msg.id, self.turn_key)
+        return True
+
     def _wait_mark(self, msg: Inbound) -> None:
         """A message queued behind a running turn is marked waiting (outside the lock), then kept in `waited` for the write
         that takes the mark off (_unwait). Written already in that gap, it is unmarked here, so the mark is never asked off
@@ -1575,14 +1592,14 @@ class Room:
 
     # the room's thread
     def _write(self, msg: Inbound, recap: str | None = None, folded: bool = False, part: bool = False) -> str:
-        """`folded`: submit's path, a turn being read. The fold's line goes ahead of the text, decided here and never kept on the message, so
+        """`folded`: submit's path, a turn being read (and join's, a note's). The fold's line goes ahead of the text, decided here and never kept on the message, so
         the same message written again goes bare; it names who sent it by class (the owner, a person), never by name. A message with others
         `along` is one line with them, each still pending and in flight as itself (`part`: such a one, its text handed back for that line)."""
         assert self.rp
         if folded and not msg.text.startswith(words.THERE):
             above = self.inflight[-1].received if self.inflight else (msg.prev_human or msg.received)
             who = words.OWNER if msg.sender == "owner" else words.A_PERSON
-            recap = words.FOLDED.format(who=who, n=max(round(msg.received - above), 0))      # placed as a recap is
+            recap = (words.FOLDED_NOTE if msg.sender == HARNESS else words.FOLDED).format(who=who, n=max(round(msg.received - above), 0))   # placed as a recap is
             if msg.sender == "owner" and next((m.sender for m in self.inflight if m.sender != HARNESS), "owner") != "owner":
                 recap = f"{recap[:-1]}{words.FOLDED_OWNER_IN}]"     # into a person's turn: what that turn cannot do
             self.folds.append(msg)
