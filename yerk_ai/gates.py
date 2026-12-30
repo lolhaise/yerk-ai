@@ -25,7 +25,7 @@ import stat
 import sys
 import time
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
@@ -184,6 +184,12 @@ def looks(s: Settings) -> bool:
     """Whether a note's hold under `s` gives way to a look at who views its channel: only where the rule is the built-in one. A room that
     dropped it holds none, and an install's own (yerkd.toml [gates.external.ask-elsewhere]) is the owner's own word on which notes wait."""
     return s.external.get(NOTE) == EXTERNAL[NOTE]
+
+
+def without(s: Settings, rule: str) -> Settings:
+    """`s` less the one rule a standing word (STANDING) or a look (NOTE) lifted: what external_hit finds under it still holds the call, since the
+    word and the look each lift that rule's hold and no other's (an install's own `ask-out`, which holds every ask, is such a one)."""
+    return replace(s, external={k: r for k, r in s.external.items() if k != rule})
 
 
 def find_trash() -> tuple[str, ...]:

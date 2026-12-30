@@ -1812,19 +1812,20 @@ class DiscordChannel:
             raise watch.Failed(words.ASK_NOT_POSTED.format(channel=name, why=asked_why(e))) from None
         raise watch.Failed(words.ASK_THERE_NOT_THEIRS.format(channel=name, who=self._who(room), n=ASK_LOOK))
 
-    async def alone(self, ch: Any) -> bool:
-        """Whether the owner alone, of the server's people, views `ch`, by Discord's rules as they stand now: each member that is neither the
-        owner nor a bot, by the roles they hold and the channel's permission overwrites. False for all it cannot tell, so a note there
-        waits for the word (Yerkd.ask_refusal)."""
+    async def alone(self, ch: Any) -> bool | None:
+        """Whether the owner alone, of the server's people, views `ch`, by Discord's rules: each member that is neither the owner nor a bot, read
+        now, by the roles they hold and the channel's permission overwrites as the bot last heard them. None for what it cannot tell: a note
+        there waits for the word as one others view does, and its hold says which (Yerkd.ask_refusal)."""
         ch = getattr(ch, "parent", None) if getattr(ch, "parent_id", None) is not None else ch     # a thread: whoever opens it views its channel
         g = getattr(ch, "guild", None)
         if self.owner is None or g is None:                # no owner named, or a thread whose channel is not known
-            return False
+            return None
         try:                                               # one call, which Discord answers only with the bot's Server Members intent on in its portal
             members = await self.client.http.get_members(g.id, ASK_MEMBERS, None)
         except (discord.HTTPException, *LOST) as e:
-            log.info("who views #%s is not told, its server's members not read: %s", getattr(ch, "name", None) or ch.id, fault(e))
-            return False
+            log.warning("who views #%s is not told, so a note there waits for the word: its server's members not read (the bot's Server Members intent, "
+                        "off in Discord's Developer Portal?): %s", getattr(ch, "name", None) or ch.id, fault(e))
+            return None
         view, admin = discord.Permissions.view_channel.flag, discord.Permissions.administrator.flag
         roles = {int(r.id): int(r.permissions.value) for r in g.roles}
 
@@ -1842,8 +1843,9 @@ class DiscordChannel:
             return bool(can & view)
         people = [(int(m["user"]["id"]), {int(g.id), *map(int, m.get("roles") or ())}) for m in members if not m["user"].get("bot")]
         people += [(0, {int(g.id)})] * bool({"DISCOVERABLE", "PREVIEW_ENABLED"} & set(getattr(g, "features", ())))     # a server whoever is no member looks into: one such, with what everyone has
-        return (len(members) < ASK_MEMBERS and all(r in roles for _, has in people for r in has)       # a full call (more may follow), a role not known: not told
-                and not any(views(uid, has) for uid, has in people if uid != self.owner))
+        if self._me() not in {int(m["user"]["id"]) for m in members} or len(members) >= ASK_MEMBERS or not all(r in roles for _, has in people for r in has):
+            return None                                    # a list without the bot itself, a full call (more may follow), a role not known: not told
+        return not any(views(uid, has) for uid, has in people if uid != self.owner)
 
     async def note(self, room: str, text: str, given: str) -> dict[str, str]:
         """`ask` with a `channel`: `text` as a note in another of the other assistant's own channels (elsewhere), under a mention of

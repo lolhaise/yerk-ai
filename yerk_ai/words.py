@@ -532,6 +532,9 @@ STANDING_ADMIN = "not changed: only an owner room that is not sealed books jobs 
 STANDING_ON_OFF = "not changed: `what` is on or off"
 STANDING_HINT = (" The owner's standing word for that room, `schedule` action \"standing\", lets every job this room books there "
                  "run with no hold; offer it if they want no {word} each time.")
+# need 227: a held note whose look at who views its channel could not tell (Yerkd.ask_refusal), so the owner learns what to switch on
+ASK_UNSEEN = (" Who views that channel the look at Discord could not tell, most often because the bot's Server Members intent is off in "
+              "Discord's Developer Portal; with it told, a note in a channel the owner alone views goes with no {word}. Say so in your line.")
 WORKER_THERE_ADDON = "{room} gives its workers only these add-ons: {addons}; {name} is not one of them"     # its worker's or agent job's
 WORKER_THERE_ONE = "{room} has worker {id} running or waiting already: one at a time, so wait for it or stop it first"
 WORKER_THERE_BROWSER = "no worker for {room}: its form browser folder is not a plain folder, so the owner has to put that right first"

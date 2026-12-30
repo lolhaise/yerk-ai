@@ -135,30 +135,36 @@ def test_a_thread_is_viewed_by_whoever_views_the_channel_it_hangs_under(tmp_path
     s.pantry.overwrites_for = marks(e=False, o=True)
     assert alone(dc, s.garden) is True
     s.garden.parent = None
-    assert alone(dc, s.garden) is False and len(s.asked) == 2
+    assert alone(dc, s.garden) is None and len(s.asked) == 2
 
 
 def test_what_it_cannot_tell_is_never_the_owners_alone(tmp_path, monkeypatch):
     """Each way the look comes back without knowing: the members refused (the bot's Server Members intent off), the call lost
-    on the way, as many members as one call brings (more may follow), a member holding a role the bot was not told of, and an
-    install that names no owner. Each is False, so the note waits for the word."""
+    on the way, as many members as one call brings (more may follow), a member holding a role the bot was not told of, a list
+    the bot itself is not in (an empty one too) and an install that names no owner. Each is None, so the note waits for the word."""
     dc, s = served(tmp_path, member(GUEST))
     s.pantry.overwrites_for = marks(e=False, o=True)
     assert alone(dc, s.pantry) is True
     s.members.append(member(GUEST + 1, 4242))
-    assert alone(dc, s.pantry) is False                              # a role not known: what it lets them view is not known
+    assert alone(dc, s.pantry) is None                              # a role not known: what it lets them view is not known
     s.members.pop()
     monkeypatch.setattr(dmod, "ASK_MEMBERS", len(s.members))
-    assert alone(dc, s.pantry) is False                              # a full call: the server may hold more
+    assert alone(dc, s.pantry) is None                              # a full call: the server may hold more
     monkeypatch.setattr(dmod, "ASK_MEMBERS", 1000)
+    kept, s.members = s.members, []
+    assert alone(dc, s.pantry) is None                              # no member at all: no answer, since the bot itself is one
+    s.members = [m for m in kept if m["user"]["id"] != str(BOT)]
+    assert alone(dc, s.pantry) is None and len(s.asked) == 5        # the same for a list the bot is not in
+    s.members = kept
+    assert alone(dc, s.pantry) is True
     dc.owner = None
-    assert alone(dc, s.pantry) is False and len(s.asked) == 3        # no owner named: nobody is, and Discord is not asked
+    assert alone(dc, s.pantry) is None and len(s.asked) == 6        # no owner named: nobody is, and Discord is not asked
     dc.owner = OWNER
     for fault in (dmod.discord.Forbidden(Refused(), {"message": "Missing Access", "code": 50001}), ConnectionResetError("a made-up drop")):
         async def refused(server, limit, after, fault=fault):
             raise fault
         dc.client.http.get_members = refused
-        assert alone(dc, s.pantry) is False
+        assert alone(dc, s.pantry) is None
 
 
 class Views(Looks):
@@ -215,7 +221,8 @@ def test_a_note_in_a_channel_the_owner_alone_views_goes_with_no_hold_and_its_row
 @pytest.mark.parametrize("says", [False, RuntimeError("a made-up fault"), None, 1], ids=["others-view", "broke", "hangs", "no-plain-yes"])
 def test_a_note_in_a_channel_others_view_or_one_it_could_not_tell_waits_for_the_word_as_before(tmp_path, monkeypatch, says):
     """A person views the channel, the look broke, it ran past what is left of the gate's wait, or it answered anything but a
-    plain yes: the note is held for the owner's word, its exact text shown, never refused and never let go."""
+    plain yes: the note is held for the owner's word, its exact text shown, never refused and never let go. Where the look
+    could not tell, the room is told so with the hold, and what the owner switches on; where others view it, it is not."""
     monkeypatch.setattr("yerk_ai.daemon.ASK_LOOK_WAIT", 0.4)
     y, room, ch = viewed(tmp_path, says)
     began = time.monotonic()
@@ -223,6 +230,9 @@ def test_a_note_in_a_channel_others_view_or_one_it_could_not_tell_waits_for_the_
     assert time.monotonic() - began < 4
     assert out["permissionDecision"] == "deny" and out["permissionDecisionReason"].startswith(HELD)
     assert NOTE in ch.notes[0] and ch.asked == [GARDEN] and rows(y) == [("approval", "hold", "ask-elsewhere")]
+    unseen = words.ASK_UNSEEN.format(word="approve")
+    assert "Server Members intent" in unseen and out["permissionDecisionReason"].endswith(unseen) is (says is not False)
+    assert (unseen in out["permissionDecisionReason"]) is (says is not False) and "Server Members" not in ch.notes[0]
 
 
 def test_only_the_built_in_rule_gives_way_to_the_look(tmp_path):
@@ -243,6 +253,42 @@ def test_only_the_built_in_rule_gives_way_to_the_look(tmp_path):
     send = {**pre("mcp__yerk__send", {"room": "example-quiet", "text": NOTE}), "cwd": str(y.state)}
     told = y.pre_tool("example-room", NS(turn_key="tk-1"), "sid-1", send, "", "", "Garden Club")[0]
     assert told["hookSpecificOutput"]["permissionDecisionReason"].startswith("Held: a send to another room")
+
+
+ASK_OUT = {"external": {"ask-out": {"tool": "^mcp__yerk__ask$", "what": "an ask to the other assistant"}}}     # docs/GUIDE.md's rule that holds every ask
+
+
+def test_the_look_lifts_its_own_rules_hold_and_no_other_rules(tmp_path):
+    """An install whose own rule holds every ask (`[gates.external.ask-out]`, the one the guide gives) held each note before
+    the look, under the built-in rule, the first that names it. The look lifts that one hold alone: the note the owner alone
+    views waits under the install's rule, its exact text shown and an approval opened, and never goes on a row that says alone.
+    One others view waits under the built-in rule as before, and a room that dropped the built-in rule under the install's."""
+    y, room, ch = viewed(tmp_path, conf=ASK_OUT)
+    assert gates.looks(y.room_gates["example-room"])                 # the built-in rule stands, so the look is made
+    out = call(y, note())["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny" and out["permissionDecisionReason"].startswith("Held: an ask to the other assistant (`")
+    assert NOTE in ch.notes[0] and ch.asked == [GARDEN] and rows(y) == [("approval", "hold", "ask-out")]
+    assert [r["rule"] for r in y.ledger.rows(9, "approvals")] == ["ask-out"]
+    y, room, ch = viewed(tmp_path / "others", False, conf=ASK_OUT)
+    assert call(y, note())["hookSpecificOutput"]["permissionDecisionReason"].startswith(HELD) and rows(y) == [("approval", "hold", "ask-elsewhere")]
+    y, room, ch = viewed(tmp_path / "dropped", conf={**ASK_OUT, "gates_off": ["ask-elsewhere"]})
+    assert call(y, note())["hookSpecificOutput"]["permissionDecision"] == "deny" and ch.asked == [] and rows(y) == [("approval", "hold", "ask-out")]
+    kept = gates.without(y.gates, gates.NOTE).external
+    assert gates.NOTE not in kept and list(kept) == [k for k in y.gates.external if k != gates.NOTE] and gates.NOTE in y.gates.external
+
+
+def test_the_standing_word_lifts_its_own_rules_hold_and_no_other_rules(tmp_path, monkeypatch):
+    """The same for the one rule the owner's standing word lifts, a job booked in another room: on the word it goes with no
+    hold, and an install's own rule on the schedule tool, which the word skipped before, holds the same job under its own name."""
+    job = pre("mcp__yerk__schedule", {"action": "add", "name": "fern", "kind": "note", "when": "2099-01-03 10:00", "what": NOTE, "room": "example-quiet"})
+    for own, row in (({}, ("approval", "standing", "schedule-elsewhere")), ({"external": {"jobs-out": {"tool": "^mcp__yerk__schedule$", "what": "a job booked"}}},
+                                                                           ("approval", "hold", "jobs-out"))):
+        y, room, ch = viewed(tmp_path / (row[2]), conf=own)
+        assert call(y, job)["hookSpecificOutput"]["permissionDecisionReason"].startswith("Held: a job booked in another room (example-quiet)")
+        monkeypatch.setattr(y, "standing", lambda room: {"example-quiet": {"room": "example-quiet", "by": "owner"}})
+        out = call(y, job)
+        assert rows(y)[0] == row and (out == {}) is (not own), out
+        assert not own or out["hookSpecificOutput"]["permissionDecisionReason"].startswith("Held: a job booked (example-quiet) (`")
 
 
 def test_a_replay_reads_a_note_that_went_on_the_look_as_the_hold_its_rule_gives(tmp_path):

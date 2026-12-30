@@ -2024,10 +2024,10 @@ class Yerkd:
         log.info("ask: %s left %s a note in #%s, message %s" if channel else "ask: %s asked %s in #%s, message %s", room, r["asked"], r["channel"], r["message"])
         return {"ok": True, **r, "next": (words.ASK_THERE_NEXT if channel else words.ASK_NEXT).format(who=r["asked"], channel=r["channel"])}
 
-    async def ask_refusal(self, room: str, payload: dict[str, Any], alone: list[str] | None = None) -> str:
+    async def ask_refusal(self, room: str, payload: dict[str, Any], alone: list[str | None] | None = None) -> str:
         """Why an `ask` call that names a `channel` cannot go, "" when it can or is no such call: asked at the gate before any hold (the adapter's
         own look, DiscordChannel.elsewhere), so the owner is never asked to approve a note that would not go, and again by the tool when it runs.
-        `alone` is handed the channel's name when the owner alone views it (DiscordChannel.alone), asked only where the room's rule gives way to that."""
+        `alone` is handed the channel's name when the owner alone views it (DiscordChannel.alone), None when not told, where the room's rule gives way."""
         ti = dict(payload.get("tool_input") or {})
         if str(payload.get("tool_name") or "") != "mcp__yerk__ask" or not (given := str(ti.get("channel") or "").strip()):
             return ""
@@ -2045,11 +2045,12 @@ class Yerkd:
             log.warning("ask: room %s, the look at the channel its ask names failed: %s", room, type(e).__name__)
             return words.ASK_DOWN
         if alone is not None and gates.looks(self.room_gates.get(room, self.gates)):
+            seen: Any = None                             # who views it not told: held for the word as one others view is, its hold saying so
             try:                                         # in what is left of the gate's wait
-                if await asyncio.wait_for(self.channels[room].alone(ch), max(0.1, ASK_LOOK_WAIT - (time.monotonic() - began))) is True:
-                    alone.append(str(name))
-            except Exception as e:                       # who views it not told: held for the word, as one others view is
+                seen = await asyncio.wait_for(self.channels[room].alone(ch), max(0.1, ASK_LOOK_WAIT - (time.monotonic() - began)))
+            except Exception as e:
                 log.warning("ask: room %s, the look at who views the channel its ask names failed: %s", room, type(e).__name__)
+            alone += [str(name)] if seen is True else [] if seen is False else [None]
         return ""
 
     async def hand(self, room: str, text: str) -> dict[str, Any]:
@@ -4647,9 +4648,9 @@ class Yerkd:
                 return {}
             await self.named(room, payload)
             broke = self.page_step(name, room, payload)         # a step after one that failed in its message: refused ahead of every gate
-            alone: list[str] = []
+            alone: list[str | None] = []
             looked = await self.ask_refusal(name, payload, alone)   # an ask in a channel it could not post in: refused, never held
-            out, line, in_place, hold, held = await asyncio.to_thread(self.pre_tool, name, room, sid, payload, looked, broke, "".join(alone))
+            out, line, in_place, hold, held = await asyncio.to_thread(self.pre_tool, name, room, sid, payload, looked, broke, alone[0] if alone else "")
             if (out.get("hookSpecificOutput") or {}).get("permissionDecision") == "deny":
                 self.page_step(name, room, payload, broke=True)     # not run either: the page is not what the later steps expect
             if line:                          # compared as the session that made the call, right before its send (hook_made)
@@ -4801,13 +4802,13 @@ class Yerkd:
 
     @gates.one_call()
     def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any],
-                 looked: str = "", broke: str = "", alone: str = "") -> tuple[dict[str, Any], str, str, int, Path | None]:
+                 looked: str = "", broke: str = "", alone: str | None = "") -> tuple[dict[str, Any], str, str, int, Path | None]:
         """The PreToolUse gates in order: hardline, trash, restart, people-files, approval. (answer, line for the room, the line in its place
         where the room's comparison fails: HELD_OTHERS for a hold, "" for the channel's own, the hold's id, 0 for none, and the
         held call's exact text as a file when too long to show, None for none: it rides with its own hold, never by the room's
         name). `looked`: why an ask in another channel could not go, read on the loop before (ask_refusal), "" for none. `broke`: the step of this
         call's message that failed on its page before it (page_step), "" for none: refused ahead of them all, so nothing is held, posted or asked.
-        `alone`: the channel a note names when the owner alone views it (ask_refusal), "" for any other: that note is held by no look-lifted rule."""
+        `alone`: the channel a note names when the owner alone views it (ask_refusal: no look-lifted rule holds it), None when the look could not tell."""
         tool, ti = str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})
         tool = "Bash" if tool in ("Monitor", "PowerShell") else tool             # each runs its `command` in a shell
         v, work = None, str(self.state / "rooms" / name / "work")
@@ -4848,10 +4849,13 @@ class Yerkd:
         key, shown = "", ""
         hit = gates.external_hit(tool, ti, name, s, self.room_confs, theirs or "") if v is None else None
         to = gates.room_named(str(ti.get("room") or ""), self.room_confs) if hit and hit[0] == gates.STANDING else None
-        if hit and to and (given := self.standing(name).get(to)):        # the owner's standing word for that room: no hold
-            v = gates.Verdict("approval", "standing", detail=f"{hit[1]}: {hit[2]}; on the owner's standing word, {given.get('by')}", rule=hit[0])
-        elif hit and hit[0] == gates.NOTE and alone and gates.looks(s):   # need 227: nobody else views that channel, so no hold
-            v = gates.Verdict("approval", "alone", detail=f"{hit[1]}: {hit[2]}; the owner alone views #{alone}", rule=hit[0])
+        given = self.standing(name).get(to) if hit and to else None      # the owner's standing word for that room
+        lifted = hit if hit and (given or hit[0] == gates.NOTE and alone and gates.looks(s)) else None    # or (need 227) nobody else views that channel
+        if lifted:                    # that rule's hold alone gives way: the next rule that names the call, an install's own among them, holds it
+            hit = gates.external_hit(tool, ti, name, gates.without(s, lifted[0]), self.room_confs, theirs or "")
+        if lifted and not hit:
+            why = f"on the owner's standing word, {given.get('by')}" if given else f"the owner alone views #{alone}"
+            v = gates.Verdict("approval", "standing" if given else "alone", detail=f"{lifted[1]}: {lifted[2]}; {why}", rule=lifted[0])
         elif hit:
             rule, what, call = hit
             if tool == texts.TOOL and len(many := texts.listed(ti)) > 1:
@@ -4879,6 +4883,7 @@ class Yerkd:
                 model, line = gates.held(what, call, self.gates.word, exact=shown, go=go,
                                          cut=self.ledger.released_cut(name, rule, key, bound, self.started), late=late)
                 model += words.STANDING_HINT.format(word=self.gates.word) if rule == gates.STANDING and to and self.admin(name) else ""
+                model += words.ASK_UNSEEN.format(word=self.gates.word) if rule == gates.NOTE and alone is None else ""
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
         if v is None:                 # no gate has a word on it: a bare command is asked for a description, a time written ahead told the time now
             bare = tool == "Bash" and not str(ti.get("description") or "").replace("`", "").split()
