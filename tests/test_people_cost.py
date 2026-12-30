@@ -40,6 +40,7 @@ SUBJECT = {
     "upsell-pages": "an app that offers a plan on its own page is where it works",
     "pay-filters": "a job board's Pay filter is where it works",
     "order-forms": "an order on an invoice is what it sends",
+    "bill-view": "a bill read before it is paid is what it shows",
     "page-watch": "a page watched for a price",
     "marketplace-watch": "listings under a price the person sets",
 }
