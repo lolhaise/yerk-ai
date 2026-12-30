@@ -1883,7 +1883,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, minute-spread-2026-12-29: files_sent_for asked from the message's side, and the three indexes a daemon's start makes beside the runs': ledger.py 8. 65,083.
 
-- `lines = 65083`
+2026-12-30, need-2026-12-30-227: a note in a channel the owner alone views goes with no hold: who views it read from Discord at the gate (a server's members against its roles and the channel's overwrites), the one rule that gives way to it, its verdict and its row in a replay's record: channels/discord.py 34, daemon.py 11, gates.py 9, replay.py 1. 65,138.
+
+- `lines = 65138`
 
 ## Uncapped
 

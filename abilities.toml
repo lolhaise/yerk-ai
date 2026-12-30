@@ -3271,7 +3271,7 @@ how = [
   "Which channel: its name as Discord shows it (a #, the case and the spaces, hyphens and underscores between its words aside), its link or its id, among the text channels and active threads of the room's own server (an id or a link reaches an archived thread too); a name two share, one of another server, a room's own channel (`send` posts there) and the one the room watches (`ask` with no channel, whose answer comes back) are each refused in words.",
   "Whose: one of `[watch] assistants` has spoken there in its last 50 messages, the newest of them the one mentioned, that one mention all the post lets ping; a channel none has spoken in is refused in words.",
   "Posted by yerkd's Discord bot with a line under it naming the room it came from and that its answer stays there; nothing waits on it, so the room's turn goes on, and the room's day log files it as its own post, the ledger an outbound row.",
-  "Held for the owner's word as a send to another room is, others perhaps reading there: the built-in `ask-elsewhere` rule shows the exact text, and an owner room's `gates_off` drops it. Its words meet the rules a send's do; owner rooms only.",
+  "Held for the owner's word as a send to another room is where others view the channel or who views it is not told (assistant-note-alone): the built-in `ask-elsewhere` rule shows the exact text, and an owner room's `gates_off` drops it. Its words meet the rules a send's do; owner rooms only.",
   "Never held for a word it would fail on: the gate looks at the channel before any hold and refuses a note it could not post, as it now refuses a `send` to a name no room has, whose words name this way on an install with another assistant.",
 ]
 tier = "free"
@@ -3280,6 +3280,24 @@ price = "none"
 free_path = "this is the free path"
 asked_as = ["send it to the other assistant's channel", "post it in its thread", "tell the other bot in that channel",
             "put it in the other assistant's thread", "a note in another channel of the other assistant's"]
+
+# need-2026-12-30-227: a room asked to leave the other assistant a note in another of its channels, one nobody but the
+# owner reads, was held for the owner's word, though an ask where the room watches reaches that assistant with no word.
+[abilities.assistant-note-alone]
+state = "built"
+what = "A note to the other assistant in a channel the owner alone views goes at once, with no word from the owner: the room's `ask` tool with a `channel`, held only where a person other than the owner views that channel or yerkd could not tell who does."
+how = [
+  "Who views it: Discord's own rules, read at the gate before any hold: the server's members against its roles and the channel's permission overwrites (a thread: the channel it hangs under). The owner and bots aside, whoever owns or administers the server, or whom everyone's, a role's or their own overwrite lets in, views it.",
+  "Not told is held: the members come in one call, which Discord answers only with the bot's Server Members intent on in its Developer Portal; that call refused or lost, a server of 1,000 members or more, a role the bot does not know and a look past the gate's wait each leave the note waiting for the word, as before.",
+  "The built-in `ask-elsewhere` rule alone gives way: an install's own rule of that name in yerkd.toml `[gates.external]` holds what it says, no look made, and a room whose `gates_off` drops the rule holds no note, as before.",
+  "The ledger's gates row says it, decision `alone` with the channel's name; nothing is shown to the room and no approval is opened. A channel the note could not post in is refused first, as before.",
+]
+tier = "free"
+needs = "an owner room on Discord with another assistant named (assistant-note), and the bot's Server Members intent switched on in Discord's Developer Portal"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["a note in my own channel without asking", "post it there with no approve", "why was the note held",
+            "the note waits for my approve", "only the owner reads that channel", "a channel nobody else reads"]
 
 # need-2026-12-23-213: a room asked where the owner's phone was had no `[place]` line to read and could not tell a phone
 # on the road from one that had stopped sending: both were silence, and the one way to learn which was the fixes file itself.
@@ -3603,6 +3621,7 @@ abilities = [
   "assistant-files",
   "assistant-hand",
   "assistant-note",
+  "assistant-note-alone",
   "attachments",
   "browser-folder",
   "browser-uploads",
