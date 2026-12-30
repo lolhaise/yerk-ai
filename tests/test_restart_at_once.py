@@ -276,8 +276,8 @@ class Box:
         self.heard = tmp_path / "said.jsonl"
 
     def said(self):
-        """Each line the stand-in for Claude Code was written, in order."""
-        return [json.loads(x) for x in self.heard.read_text().splitlines()] if self.heard.is_file() else []
+        """Each line the stand-in for Claude Code was written, in order; one it is still writing is not there yet."""
+        return [json.loads(x) for x in self.heard.read_text().splitlines(keepends=True) if x.endswith("\n")] if self.heard.is_file() else []
 
     @contextlib.asynccontextmanager
     async def up(self):
