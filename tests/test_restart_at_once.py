@@ -18,6 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from helpers import whole
 from test_discord import OTHER_CH, OWNER, ROOM_CH, Chan as DiscordChan, Client, Msg
 from test_emails import Gmail, at
 from test_gates import Rec, call, setup as gates_setup
@@ -276,8 +277,8 @@ class Box:
         self.heard = tmp_path / "said.jsonl"
 
     def said(self):
-        """Each line the stand-in for Claude Code was written, in order; one it is still writing is not there yet."""
-        return [json.loads(x) for x in self.heard.read_text().splitlines(keepends=True) if x.endswith("\n")] if self.heard.is_file() else []
+        """Each line the stand-in for Claude Code was written, in order."""
+        return whole(self.heard)
 
     @contextlib.asynccontextmanager
     async def up(self):

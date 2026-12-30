@@ -20,7 +20,7 @@ from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import RoomSpec
 from fake_channel import ConsoleChannel
-from helpers import Driven, ask
+from helpers import Driven, ask, whole
 
 FAKE = Path(__file__).with_name("fake_claude.py")
 OWNER, ROOM = "example-room", "person-room"
@@ -61,8 +61,7 @@ def until(test, timeout=15.0):
 
 def asked(tmp_path) -> list[dict]:
     """Each control request the fake Claude Code was sent, in order."""
-    f = tmp_path / "asks.jsonl"
-    return [json.loads(x)["request"] for x in f.read_text().splitlines()] if f.is_file() else []
+    return [x["request"] for x in whole(tmp_path / "asks.jsonl")]
 
 
 def make(y, name="example-jobs"):

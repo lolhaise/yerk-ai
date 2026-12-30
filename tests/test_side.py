@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from helpers import Driven
+from helpers import whole as lines
 from test_discord import Client, OWNER, ROOM_CH
 from test_slash import PERSON, STRANGER, It
 
@@ -51,10 +52,6 @@ def until(test, timeout=20):
         time.sleep(0.02)
     assert got
     return got
-
-
-def lines(path: Path) -> list:
-    return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
 
 
 def sides(tmp_path) -> list[dict]:

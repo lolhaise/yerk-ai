@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
 import subprocess
 import time
@@ -68,6 +69,11 @@ def awaited_from(monkeypatch: Any, up: Callable[[], bool]) -> None:
 def wrote(f: Path) -> str:
     """What a stand-in wrote in `f`, "" while there is nothing."""
     return f.read_text() if f.is_file() else ""
+
+
+def whole(f: Path) -> list[Any]:
+    """Each JSON line a stand-in wrote in `f`, in order. One it is still writing (a long one goes to the disk in pieces) is not there yet."""
+    return [json.loads(x) for x in wrote(f).splitlines(keepends=True) if x.endswith("\n")]
 
 
 def folder_for(root: Path, name: str) -> Path:

@@ -17,6 +17,7 @@ import discord
 import pytest
 
 from fake_channel import Guarded
+from helpers import whole
 import yerk_ai.channels.discord as dmod
 from yerk_ai import status, usage, words
 from yerk_ai.accounts import Account
@@ -155,7 +156,7 @@ def wait(cond, timeout=20):
 
 def rows(tmp_path):
     """Every start of the fake: its argv and config folder."""
-    return [json.loads(x) for x in (tmp_path / "argv.jsonl").read_text().splitlines()]
+    return whole(tmp_path / "argv.jsonl")
 
 
 def starts(tmp_path):

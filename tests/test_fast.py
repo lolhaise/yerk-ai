@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from helpers import Driven
+from helpers import Driven, whole
 from test_idle_compact import COMPACT, IDLE, band, compactions, compacts, echoed, reap, say, until, wait_idle
 
 from fake_channel import Guarded
@@ -47,12 +47,11 @@ def make(tmp_path, monkeypatch):
 
 
 def lines(tmp_path):
-    p = tmp_path / "stdin.jsonl"
-    return [json.loads(x) for x in p.read_text().splitlines()] if p.is_file() else []
+    return whole(tmp_path / "stdin.jsonl")
 
 
 def launched(tmp_path):
-    return [json.loads(x)["argv"] for x in (tmp_path / "argv.jsonl").read_text().splitlines()]
+    return [x["argv"] for x in whole(tmp_path / "argv.jsonl")]
 
 
 def test_a_fast_fable_room_launches_with_the_key_and_says_fast_on_first(make, tmp_path):

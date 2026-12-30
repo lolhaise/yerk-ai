@@ -28,6 +28,7 @@ from yerk_ai.config import EXAMPLE_PRIVATE, audience, budgets
 from yerk_ai.daemon import Yerkd
 from yerk_ai.room import Inbound
 from fake_channel import ConsoleChannel
+from helpers import whole
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
 WORDS = "EX-42 TOTAL 1,250 sf\nPat: see you at 9\nRiley: works for me"
@@ -863,7 +864,7 @@ def lent_fake(tmp_path: Path, monkeypatch, how: str = "ok", on_path: bool = Fals
 
 
 def calls(log: Path) -> list[dict]:
-    return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+    return whole(log)
 
 
 def lent_room(y: Yerkd, room: str) -> Kept:
