@@ -88,9 +88,10 @@ def test_wait_says_one_still_going_is_and_how_far_then_gives_the_result_once_it_
     async def run():
         w = s.make({"r": Busy()})
         w.begin(asyncio.get_running_loop())
-        out = await w.start("r", 'FAKE sleep=0.7 report="Both tins are in date"', card=False)
+        out = await w.start("r", f'FAKE {s.stays} report="Both tins are in date"', card=False)
         early = await w.handle("r", {"action": "wait", "id": out["id"]})
         monkeypatch.setattr(workers, "WAIT", 20.0)
+        s.go_on()
         late = await w.handle("r", {"action": "wait", "id": out["id"]})
         again = await w.handle("r", {"action": "wait", "id": out["id"]})          # ended already: at once
         return out, early, late, again, await w.handle("r", {"action": "wait", "id": "zz9zz9"})
@@ -110,7 +111,7 @@ def test_one_with_no_card_starts_past_the_line_a_carded_one_waits_in_and_wait_sa
     async def run():
         w = s.make({"r": Busy()}, per_account=1)
         w.begin(asyncio.get_running_loop())
-        long = await w.start("r", 'FAKE sleep=1.5 report="A long one"', account="one", stay=True)
+        long = await w.start("r", f'FAKE {s.stays} report="A long one"', account="one", stay=True)
         lined = await w.start("r", 'FAKE report="Behind it"', account="one", stay=True)
         said = await w.handle("r", {"action": "wait", "id": lined["id"]})
         shorts = [await w.start("r", brief, account="one", stay=stay, card=False)
@@ -118,6 +119,7 @@ def test_one_with_no_card_starts_past_the_line_a_carded_one_waits_in_and_wait_sa
         monkeypatch.setattr(workers, "WAIT", 20.0)
         got = [await w.handle("r", {"action": "wait", "id": x["id"]}) for x in shorts]
         still = {i: s.ledger.worker_get(x["id"])["finished"] for i, x in (("long", long), ("lined", lined))}
+        s.go_on()
         for x in (long, lined):
             await ended(s.ledger, x["id"], relay=False)
         return long, lined, said, shorts, got, still
@@ -140,13 +142,15 @@ def test_four_with_no_card_run_at_once_in_a_room_and_a_fifth_is_refused_until_on
     async def run():
         w = s.make({"r": Busy(), "q": Busy()}, per_account=1)
         w.begin(asyncio.get_running_loop())
-        carded = await w.start("r", "FAKE sleep=1.2")                                       # none of the four
-        four = [await w.start("r", "FAKE sleep=1.2", card=False) for _ in range(workers.SHORT_MOST)]
+        carded = await w.start("r", f"FAKE {s.stays}")                                      # none of the four
+        four = [await w.start("r", f"FAKE {s.stays}{first}", card=False) for first in ("-1", *[""] * (workers.SHORT_MOST - 1))]     # one by a file of its own
         rows = len(s.ledger.workers())
         fifth, with_card = await w.start("r", "FAKE", card=False), await w.start("r", "FAKE")
         made, other = len(s.ledger.workers()) - rows, await w.start("q", "FAKE", card=False)
+        (s.tmp / "go-on-1").touch()                                                         # one ends, the other three run on
         await w.handle("r", {"action": "wait", "id": four[0]["id"]})
         after = await w.start("r", "FAKE", card=False)
+        s.go_on()
         for x in (carded, *four, with_card, other, after):
             await ended(s.ledger, x["id"], relay=False)
         return four, fifth, with_card, made, other, after
@@ -245,13 +249,14 @@ def test_a_restart_gives_one_with_no_card_no_card_back_and_its_end_no_relay(setu
         loop = asyncio.get_running_loop()
         a = s.make({"r": room})
         a.begin(loop)
-        out = await a.start("r", 'FAKE sleep=0.7 report="Still nothing to see"', card=False)
+        out = await a.start("r", f'FAKE {s.stays} report="Still nothing to see"', card=False)
         loop.remove_reader(a.watch.fd)                  # the old daemon is gone; its unit is not
         os.close(a.watch.fd)
         b = s.make({"r": room})
         b.begin(loop)
         await b.reattach()
         await b.reconcile()                             # the minute's pass shows every live card again
+        s.go_on()
         got = await b.handle("r", {"action": "wait", "id": out["id"]})
         return out, got, await ended(s.ledger, out["id"])
     out, got, row = asyncio.run(run())
@@ -288,7 +293,7 @@ def test_wait_gives_no_word_of_a_result_briefed_for_others_than_its_room_answers
         w = s.make({"r": room})
         w.begin(asyncio.get_running_loop())
         out = await w.handle("r", {"action": "start", "card": False,
-                                   "brief": f'FAKE sleep=0.6 report="{KEPT[0]} reads best" result="{KEPT[1]}, by a clear margin."'})
+                                   "brief": f'FAKE {s.stays} report="{KEPT[0]} reads best" result="{KEPT[1]}, by a clear margin."'})
         if case == "a person added before the wait":
             conf.update(BOTH)
         waiting = asyncio.ensure_future(w.handle("r", {"action": "wait", "id": out["id"]}))
@@ -296,6 +301,7 @@ def test_wait_gives_no_word_of_a_result_briefed_for_others_than_its_room_answers
         going = not waiting.done() and not s.ledger.worker_get(out["id"])["finished"]
         if case == "a person added inside the wait":
             conf.update(BOTH)
+        s.go_on()
         got = first = await waiting
         if case == "a session made with a person dropped again":
             room.rp = NS(spec=NS(audience=audience("r", BOTH)))             # the next session's turn; the conf is as briefed again
