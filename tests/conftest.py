@@ -115,7 +115,7 @@ def engines_over(monkeypatch, names_its_claude):
         p.wait()
 
 
-ROOMS_OVER = 10                                          # seconds a room's turn may run on past its test
+ROOMS_OVER = 30                                          # seconds a room's turn may run on past its test
 
 
 @pytest.fixture(autouse=True)

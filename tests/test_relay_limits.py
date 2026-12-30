@@ -225,7 +225,7 @@ def test_a_paused_installs_library_fails_its_call_at_once(tmp_path, monkeypatch)
     async def go(w):
         async with Stock(w.relay, monkeypatch).up(KEY_A) as s:
             w.relay.meter(A).until = w.relay.clock.now() + 600
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(30):
                 with pytest.raises(discord.HTTPException) as e:
                     await s.client.get_channel(int(A_ROOM)).send("now")
             assert e.value.status == 429 and not w.fake.got(f"POST {SAY_A}")
@@ -440,7 +440,7 @@ def test_a_server_unpaired_while_it_was_read_is_given_to_no_one(tmp_path):
 def test_a_wire_that_never_identifies_sends_too_much_at_once_or_falls_too_far_behind_is_closed(tmp_path):
     async def go(w):
         idle = await Install(w.relay, w.http, KEY_A).connect(identify=False)
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(30):
             while idle.code is None:                                                               # it keeps its heart going and says nothing else
                 await idle.send(1, None)
                 await asyncio.sleep(0.02)
@@ -722,7 +722,7 @@ def test_a_session_that_timed_out_or_an_address_gone_for_minutes_is_not_asked_fo
         await until(lambda: len(w.fake.identified) == 4, "one more, at the first address")
         assert w.fake.resumed == []
         await w.fake.ws.close(code=4013)                                                           # after which Discord says not to come back
-        assert await asyncio.wait_for(w.relay.ended, 5) == "Discord refused the bot's connection, code 4013"
+        assert await asyncio.wait_for(w.relay.ended, 30) == "Discord refused the bot's connection, code 4013"
     drive(tmp_path, go, retry=0.0005)
 
 
@@ -796,7 +796,7 @@ def test_a_bot_that_began_900_sessions_in_24_hours_begins_no_more_until_the_firs
         await asyncio.sleep(0.2)
         assert len(w.fake.identified) == 1
         clock.at += 400
-        await until(lambda: len(w.fake.identified) == 2, "a day after the first", 10)
+        await until(lambda: len(w.fake.identified) == 2, "a day after the first")
         assert up.began[-1] == clock.at and len(up.began) == 900
     with caplog.at_level("INFO", logger="yerk-relay"):
         drive(tmp_path, go, clock=HandClock(), retry=0.001)

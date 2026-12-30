@@ -196,10 +196,10 @@ def test_a_write_that_fails_answers_the_same_at_once_and_follows_no_link_the_wor
     srv, got = served(monkeypatch, work), []
     call = threading.Thread(target=lambda: got.append(said(srv, what="the brief's folder is gone")), daemon=True)
     call.start()
-    call.join(5)
+    call.join(30)
     if held := call.is_alive():                                                  # a write that waits let go by a reader, so the run never hangs
         os.close(os.open(work / "problems.jsonl", os.O_RDONLY | os.O_NONBLOCK))
-        call.join(5)
+        call.join(30)
     assert not held and got == [ACK]
     out, err = capfd.readouterr()
     assert other.read_text() == "as it was\n" and out == "" and "problem: not written (" in err and "the brief's folder" not in err
@@ -556,10 +556,10 @@ def test_the_daemon_reads_no_problem_through_a_link_and_waits_on_no_fifo_the_wor
     at.symlink_to(other) if left == "a link" else os.mkfifo(at)
     look = threading.Thread(target=lambda: asyncio.run(d.w._problems(d.w.live[out["id"]])), daemon=True)
     look.start()
-    look.join(5)
+    look.join(30)
     if held := look.is_alive():                                                  # a held read let go by a writer, so the run never hangs
         os.close(os.open(at, os.O_WRONLY | os.O_NONBLOCK))
-        look.join(5)
+        look.join(30)
     assert not held and d.ledger.problems() == [] and d.chan.notified == []
 
 

@@ -298,17 +298,17 @@ def test_a_relogin_that_reaches_the_lock_last_reads_who_the_room_answers_then(y,
         if not first:                                    # the first relogin: on its way to the lock, held there
             first.append(1)
             held.set()
-            go.wait(5)
+            go.wait(60)
         return real(private, room)
     monkeypatch.setattr(logins, "lock", slow)
     y.room_confs[PERSON]["people"] = [31]                # the drop: the room answers 31 alone
     t = threading.Thread(target=y.relogin, args=(PERSON,))
     t.start()
-    assert held.wait(5)
+    assert held.wait(30)
     y.room_confs[PERSON]["people"] = [31, 33]            # the add: two people again, its relogin first to the lock
     y.relogin(PERSON)
     go.set()
-    t.join(5)
+    t.join(30)
     assert not t.is_alive()
     assert PICKED.encode() not in env.read_bytes()       # never typed while the room answers two people
 

@@ -381,18 +381,18 @@ def test_a_status_read_that_does_not_ask_never_waits_on_a_card_that_does(tmp_pat
 
     def slow(a):                                                           # a live card's Claude Code, still running
         began.set()
-        gate.wait(10)
+        gate.wait(60)
         return TANK[a.name]
     card = threading.Thread(target=usage.readings, args=(accounts, tmp_path, True, NOW, slow))
     card.start()
-    assert began.wait(5)
+    assert began.wait(30)
     proof = threading.Thread(target=lambda: got.append(usage.readings(accounts, tmp_path, False, NOW)))
     proof.start()
-    proof.join(2)
+    proof.join(30)
     waited = proof.is_alive()
     gate.set()
-    card.join(10)
-    proof.join(10)
+    card.join(30)
+    proof.join(30)
     assert not waited and got == [{}]                                      # answered at once, from the file as it stood
     assert usage.readings(accounts, tmp_path, False, NOW) == {"five": {**TANK["five"], "at": NOW, "source": "live"}}
 

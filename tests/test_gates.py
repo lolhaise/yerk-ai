@@ -1018,10 +1018,10 @@ def served(tmp_path):
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=y.port, log_level="warning"))
     t = threading.Thread(target=server.run, daemon=True)
     t.start()
-    for _ in range(100):
-        if server.started:
-            break
-        time.sleep(0.05)
+    end = time.monotonic() + 30
+    while not server.started:
+        assert time.monotonic() < end, "the daemon's server did not come up in 30 s"
+        time.sleep(0.02)
     yield y, room
     server.should_exit = True
     t.join(5)

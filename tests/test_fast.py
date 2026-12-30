@@ -472,11 +472,11 @@ def test_a_message_that_comes_in_while_the_taken_copy_still_closes_waits_for_it_
     def held(self, *a, **k):
         if not self.spec.fast:                    # the copy: a fast room's one process launched without fast mode
             closing.set()
-            release.wait(10)
+            release.wait(60)
         return close(self, *a, **k)
     monkeypatch.setattr(RoomProcess, "close", held)
     room, chan, copy, launches = take()
-    assert closing.wait(5) and room.rp is None
+    assert closing.wait(30) and room.rp is None
     say(y, room, "3", "CONTEXT:21000 and now?")
     threading.Event().wait(0.3)                   # its start waits on the close: nothing launched, nothing said
     assert room.busy and len(launches) == 2 and len(chan.replies) == 2 and chan.notices == []

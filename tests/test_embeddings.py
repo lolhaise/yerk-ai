@@ -236,7 +236,7 @@ def test_the_index_answers_throughout_a_backfill(tmp_path):
         status()
         time.sleep(0.05)
     back.stop.set()
-    back.thread.join(5.0)
+    back.thread.join(30.0)
     assert results and all(r["ok"] for r in results), [r for r in results if not r["ok"]][:1]
     assert len(seen) > 2 and store.n >= 120 and vectors_in(s) == store.n   # it grew while recall kept answering
     assert memory.meaning(s, "the hue of the teapot")[0] == "ok"

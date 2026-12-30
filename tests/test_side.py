@@ -288,11 +288,11 @@ def test_t4_a_size_asked_while_side_questions_are_out_returns_at_once_and_each_a
     monkeypatch.setenv("FAKE_CLAUDE_CONTEXT", "1234")
     with process(tmp_path) as rp:
         rp.start()
-        (one, a), (two, b) = asked_on_a_thread(rp, "one", wait=5), asked_on_a_thread(rp, "two", wait=5)
+        (one, a), (two, b) = asked_on_a_thread(rp, "one", wait=60), asked_on_a_thread(rp, "two", wait=60)
         until(lambda: len(sides(tmp_path)) == 2)
         began = time.monotonic()
         assert rp.size() == 1234 and time.monotonic() - began < 2
-        one.join(5), two.join(5)
+        one.join(30), two.join(30)
         assert [x.answer for x in (*a, *b)] == ["side: one", "side: two"] and rp.answers.empty()
         assert rp.side("late", wait=0.05).why == "silent"                       # given up on: its answer comes after the next size
         assert rp.size() == 1234

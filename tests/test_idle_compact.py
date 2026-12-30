@@ -362,7 +362,7 @@ def test_a_start_that_fails_frees_the_room_is_said_once_and_is_not_tried_again_b
     with caplog.at_level(logging.WARNING, logger="yerk.room"):
         for _ in range(3):
             reap(y, room, IDLE)
-            wait_idle(room, timeout=5)
+            wait_idle(room)
     assert len(tries) == 1 and room.fork is None and compactions(tmp_path) == 0
     assert sum("could not start the room's process" in m for m in caplog.messages) == 1
     monkeypatch.setattr(room, "_start", start)

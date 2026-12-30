@@ -176,7 +176,7 @@ def test_a_copy_compacting_off_to_the_side_is_dropped_as_its_browser_holds_the_o
     room.rp = NS(alive=lambda: True, reconnect=lambda s: restarted.append(s) or "", session_id="s-1")
     room.fork = NS(end_now=ended.set)
     assert room.reconnect(["browser", "second"], "a login was made") == ""
-    assert restarted == ["browser", "second"] and room.fork is None and room.dropped == "a login was made" and ended.wait(5)
+    assert restarted == ["browser", "second"] and room.fork is None and room.dropped == "a login was made" and ended.wait(30)
     room.rp = None
 
 

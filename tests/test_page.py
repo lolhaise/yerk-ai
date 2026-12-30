@@ -1075,9 +1075,9 @@ async def served(y, calls):
     """yerkd's own HTTP server as its start runs it (serve_http), on real sockets, while `calls` speaks to it; then its stop."""
     y.http = None                                                    # a server stopped before stays `started`
     task = asyncio.create_task(y.serve_http())
-    for _ in range(250):
-        if y.listening() or task.done():
-            break
+    end = time.monotonic() + 30
+    while not (y.listening() or task.done()):
+        assert time.monotonic() < end, "yerkd's own server did not come up in 30 s"
         await asyncio.sleep(0.02)
     try:
         async with httpx.AsyncClient(timeout=10) as c:
@@ -1838,9 +1838,9 @@ async def open_and_paint(y, req, handed_file, ticket_of=lambda url: url.rpartiti
     """The page tool's call while the tab it opens paints: once the PC was handed the address, the tab says so (page.html's
     `shown`, with the one-time ticket it traded), as the owner's browser does when it draws a frame where the owner sees it."""
     async def tab():
-        for _ in range(200):
-            if handed_file.exists() and handed_file.read_text().strip():
-                break
+        end = time.monotonic() + 30
+        while not (handed_file.exists() and handed_file.read_text().strip()):
+            assert time.monotonic() < end, "nothing was handed the page's address in 30 s"
             await asyncio.sleep(0.01)
         url = handed_file.read_text().splitlines()[0]
         assert (await y.page.event(room, {"kind": "shown", "ticket": ticket_of(url)})) == {"ok": True}

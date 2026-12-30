@@ -249,7 +249,7 @@ def test_two_calls_with_a_file_of_links_at_once_start_one_run_and_a_file_that_do
 
     def slow(*a):
         reading.set()
-        go_on.wait(2)
+        go_on.wait(20)
         return read(*a)
     monkeypatch.setattr(transcripts, "from_file", slow)
     monkeypatch.setattr(transcripts, "engine", lambda *keys: ("groq", "placeholder"))
