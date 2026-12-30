@@ -76,6 +76,7 @@ ALERT_MAX, STOP_WAIT = 300, 150      # STOP_WAIT: seconds `systemctl stop` may t
 DEFAULT_CAP = {"script": 10.0, "agent": 15.0, "note": 0.0}     # a note runs nothing: no cap
 FEW, PAGE = 4, 500                 # a job's runs read back at a time (paged), at first and at most: a streak and a failing job read past it
 NOT_RUNNING = "the daemon is not running ({})"
+NO_JOBS = "alert: no job runs"     # the delivery of the run whose line says so, until the file is put right and that is said (Jobs.no_jobs)
 KEPT, UNHEARD, RETRY_WITHIN = "job.json", "undelivered: the daemon is not running", 86400.0   # an agent run no daemon took (Jobs.retry)
 MADE = "audience.json"             # state/jobs/NAME/: who the job's room answered when it was set (stamp)
 TAKEN = "generation.json"          # state/jobs/NAME/: the taking of the name the jobs file holds now (take)
@@ -1093,10 +1094,13 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
     if (job := jobs.get(name)) is None:
         lost = unfit(private / FILE, units, (jobs, errors))      # it may well be a job of the file as it was: no word that it is none
         why = lost or errors.get(name, "not in the jobs file")
-        ledger.job_run_add(job=name, kind="", room="", unit=f"{UNIT}{name}", planned=fired, fired=fired, ended=fired,
-                           exit="not run", result=lost or f"no such job: {why}", delivery="none", made="", deliver="", generation="",
-                           cap=0.0, tz="", week_under=0.0, card=0)
+        run_id = ledger.job_run_add(job=name, kind="", room="", unit=f"{UNIT}{name}", planned=fired, fired=fired, ended=fired,
+                                    exit="not run", result=lost or f"no such job: {why}", delivery="none", made="", deliver="", generation="",
+                                    cap=0.0, tz="", week_under=0.0, card=0)
         print(f"job {name}: {why}" + ("" if lost else "; `yerk jobs sync` removes its timer"), file=sys.stderr)
+        if lost:                                    # said in the machine room, once (Jobs.no_jobs); with no daemon up the row alone has it
+            with suppress(OSError, ValueError):
+                handoff({"job": {"action": "no-jobs", "name": name, "run": run_id}})
         return 2
     folder = state / "jobs" / name / time.strftime("%Y%m%d-%H%M%S", time.localtime(fired))
     folder.mkdir(parents=True, exist_ok=True)
@@ -1451,6 +1455,7 @@ class Jobs:
         self.added_for: dict[str, str] = {}             # ...made for whom: the window counts no other audience's adds
         with suppress(sqlite3.OperationalError):        # another writer had the ledger too long: the next start makes them
             ledger.index_runs()
+        self.lost = next((int(r["id"]) for r in ledger.job_runs(delivery=NO_JOBS, limit=1)), 0)     # the run whose line says that no job runs (no_jobs)
         workers.hooks.append(self.worker_done)
         workers.launches.append(self.launch_line)       # a job's line read again at its worker's launch, every road to it
         self.stamp_all()
@@ -1544,6 +1549,8 @@ class Jobs:
 
     # the schedule tool and yerk schedule
     async def handle(self, caller: str, req: dict[str, Any]) -> dict[str, Any]:
+        if self.lost and not caller:                  # a run of a job, most often: the file reads again
+            await self.jobs_again()
         if (action := str(req.get("action", ""))) == "add":
             return await asyncio.to_thread(self.add, caller, req, self.made_now(caller, req), self.booked_for(caller))
         if action == "remove":
@@ -1560,7 +1567,31 @@ class Jobs:
             return await self.stop(str(req.get("name", "")), f"room {caller}" if caller else "the command line")
         if action == "kept" and not caller and (rid := int(req.get("run") or 0)):     # jobs.run's: a one-shot edited since it fired
             return {"ok": True, "sent": await self.alert(None, words.JOB_ONCE_KEPT_LINE.format(name=str(req.get("name", ""))), rid, owners=True)}
+        if action == "no-jobs" and not caller:
+            return {"ok": True, "sent": await self.no_jobs(int(req.get("run") or 0))}
         return {"ok": False, "error": f"no action {action!r}; actions: add, remove, list, sync, stop"}
+
+    async def no_jobs(self, run_id: int) -> list[str]:
+        """Run `run_id` found no job, since the jobs file lost them (unfit): the machine room is told at the first such run of a streak, with what is wrong,
+        and that run's row holds the streak open (NO_JOBS), over a restart too, until the file is put right (jobs_again)."""
+        if self.lost or not (why := unfit(self.path, self.units)):
+            return []
+        self.lost = run_id                            # ahead of the post: another that fired in the same second is one of its streak
+        if not (ids := await self.alert(None, words.JOBS_LOST.format(why=why), run_id)):
+            self.lost = 0                             # nobody heard: the next one says it
+            return []
+        self.ledger.job_run_set(run_id, delivery=NO_JOBS)
+        return ids
+
+    async def jobs_again(self) -> None:
+        """The jobs file reads again after `no_jobs`: said once in the machine room, by the next run any job hands over or the minute's look (reconcile),
+        whichever is first, since a run with nothing to say asks no daemon."""
+        if (run_id := self.lost) and not unfit(self.path, self.units):
+            self.lost = 0
+            if await self.alert(None, words.JOBS_AGAIN, 0):
+                self.ledger.job_run_set(run_id, delivery="alert")
+            else:
+                self.lost = run_id
 
     async def notes(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """The schedule tool in a room that is not the owner's: it adds, lists and removes its own notes, since a note runs nothing as the owner;
@@ -2302,6 +2333,7 @@ class Jobs:
         """The minute's look for a run whose runner died (a kill for memory takes a unit whole) before it wrote its script's end, or before the daemon heard of
         an agent job's or a note's (lone): closed as cut, once, and told as any failed run is; a note is told to its room. YOUNG s after it fired two unit
         lists in a row lack its unit, or that goes in a later run. With none that old, as after any quiet check, the ledger alone is asked, never systemd."""
+        await self.jobs_again()
         rows = [r for r in self.ledger.job_runs(unended=True, limit=10**6) if time.time() - float(r["fired"]) >= YOUNG and self.lone(r)]
         for _ in range(2):                               # one list can be stale (Workers._gone): a fresh one has to miss it too
             if not rows:

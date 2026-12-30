@@ -341,9 +341,10 @@ def test_a_start_on_a_jobs_file_that_lost_its_jobs_ends_no_jobs_taking_so_each_k
 
 @FAULTS
 def test_a_job_that_fires_on_such_a_file_does_not_run_and_its_row_says_why(box, capsys, how):
-    why = spoil(box.jobs.path, how)
-    assert jobs.run("one", box.private, box.state, units=box.sd, handoff=lambda p: pytest.fail("handed off")) == 2
+    why, handed = spoil(box.jobs.path, how), []
+    assert jobs.run("one", box.private, box.state, units=box.sd, handoff=lambda p: handed.append(p) or {"ok": True}) == 2
     row = box.ledger.job_runs(job="one", limit=1)[0]
+    assert handed == [{"job": {"action": "no-jobs", "name": "one", "run": row["id"]}}]                # for the machine room's line, and nothing of the job
     assert (row["exit"], row["result"], capsys.readouterr().err) == ("not run", why, f"job one: {why}\n")
 
 
@@ -356,3 +357,114 @@ def test_the_doctor_names_such_a_file_and_says_nothing_of_one_whose_last_job_was
         for x in ("timer", "service"):
             box.sd.remove(f"yerk-job-{n}.{x}")
     assert how not in ("no-bytes", "a-comment-alone", "gone") or doctor.job_review(box.private, box.state, BEFORE, box.sd) == []
+
+
+# and while it stays so no job runs: the machine room hears of it once, and once more when it is over
+STOPPED, GOING = "\N{LARGE RED CIRCLE} {why}: no job runs until it is put right", "\N{LARGE GREEN CIRCLE} the jobs file is put right: jobs run again"
+
+
+@pytest.fixture
+def firing(worker_setup, tmp_path):  # noqa: F811
+    """Three jobs, their timers made: fire(name) runs one as its unit does, handed to the yerkd that is up; `ops.notified`, the machine room's lines."""
+    j, w, sd, priv, state, rec, ops = care(worker_setup, tmp_path, THREE)
+    j.sd, j.rec, j.ops, j.up = sd, rec, ops, True
+
+    def handoff(payload):
+        if not j.up:
+            raise ConnectionRefusedError("no daemon")
+        return asyncio.run(j.handle("", payload["job"]))
+    j.fire_one = lambda name: jobs.run(name, priv, state, units=sd, handoff=handoff)
+    return j
+
+
+def lines(j):
+    return [text for room, text in j.ops.notified if room == "ops"]
+
+
+@FAULTS
+@pytest.mark.parametrize("seen_by", ["the-next-run", "the-minutes-look"])
+def test_the_first_job_that_cannot_run_on_such_a_file_is_said_once_and_so_is_its_end_and_a_second_time_it_breaks(firing, how, seen_by):
+    """Nobody was told: each timer that fired left a row, and the first to hear of it was whoever read the doctor's findings."""
+    whole = firing.path.read_text()
+    first = STOPPED.format(why=spoil(firing.path, how))
+    assert [firing.fire_one(n) for n in NAMES] == [2, 2, 2] and lines(firing) == [first]
+    rows = firing.ledger.job_runs()
+    assert [(r["job"], r["exit"], r["delivery"], r["message_ids"]) for r in rows] == [
+        ("three", "not run", "none", None), ("two", "not run", "none", None), ("one", "not run", "alert: no job runs", "n1")]
+    asyncio.run(firing.reconcile())                                             # it stays so: neither the minute's look nor a later run says a thing
+    assert firing.fire_one("one") == 2 and lines(firing) == [first]
+    firing.path.write_text(whole)
+    if seen_by == "the-next-run":
+        assert firing.fire_one("two") == 0 and lines(firing) == [first, GOING]          # with no look between
+    asyncio.run(firing.reconcile())
+    assert firing.fire_one("three") == 0 and lines(firing) == [first, GOING] and firing.rec.notified == []
+    again = STOPPED.format(why=spoil(firing.path, how))
+    assert [firing.fire_one(n) for n in NAMES] == [2, 2, 2] and lines(firing) == [first, GOING, again]
+
+
+def test_a_restart_of_yerkd_says_neither_again_and_a_file_put_right_while_it_was_down_is_said(firing, worker_setup):  # noqa: F811
+    whole, first = firing.path.read_text(), STOPPED.format(why=spoil(firing.path, "a-bad-bracket"))
+    assert firing.fire_one("one") == 2 and lines(firing) == [first]
+
+    def restarted():
+        return jobs.Jobs(firing.private, firing.state, firing.ledger, {}, firing.rooms, firing.channels, firing.room_confs, {}, firing.workers, units=firing.sd)
+    j = restarted()
+    asyncio.run(j.handle("", {"action": "no-jobs", "name": "two", "run": firing.ledger.job_run_add(job="two", fired=BEFORE, exit="not run")}))
+    asyncio.run(j.reconcile())
+    assert lines(firing) == [first]
+    firing.path.write_text(whole)
+    j = restarted()
+    asyncio.run(j.reconcile())
+    assert lines(firing) == [first, GOING]
+    asyncio.run(j.reconcile())
+    asyncio.run(restarted().reconcile())                                        # said, and its row holds no streak open any more
+    assert lines(firing) == [first, GOING] and [r["delivery"] for r in firing.ledger.job_runs(job="one")] == ["alert"]
+
+
+def test_jobs_that_fire_in_one_second_on_such_a_file_make_one_line_and_so_do_two_that_find_it_put_right(firing, monkeypatch):
+    """Their timers go off together, and the first one's post is still on its way as the others are handed over."""
+    whole, first = firing.path.read_text(), STOPPED.format(why=spoil(firing.path, "no-bytes"))
+    real, ids = firing.ops.notify, [firing.ledger.job_run_add(job=n, fired=BEFORE, ended=BEFORE, exit="not run") for n in NAMES]
+
+    async def slow(*a, **k):
+        for _ in range(5):
+            await asyncio.sleep(0)                                              # the others have their turn of the loop meanwhile
+        return await real(*a, **k)
+    monkeypatch.setattr(firing.ops, "notify", slow)
+
+    async def together(*asked):
+        return await asyncio.gather(*(firing.handle("", a) for a in asked))
+    asyncio.run(together(*({"action": "no-jobs", "name": n, "run": i} for n, i in zip(NAMES, ids))))
+    assert lines(firing) == [first]
+    firing.path.write_text(whole)
+
+    async def looks():
+        await asyncio.gather(firing.reconcile(), firing.reconcile())
+    asyncio.run(looks())
+    assert lines(firing) == [first, GOING]
+
+
+def test_with_no_yerkd_up_the_row_alone_has_it_and_a_line_that_did_not_go_out_is_the_next_runs_to_say(firing, monkeypatch, capsys):
+    why = spoil(firing.path, "a-bad-bracket")
+    firing.up = False
+    assert firing.fire_one("one") == 2 and lines(firing) == [] and capsys.readouterr().err == f"job one: {why}\n"
+    assert [(r["result"], r["delivery"]) for r in firing.ledger.job_runs()] == [(why, "none")]
+    firing.up, real = True, firing.ops.notify
+
+    async def shut(*a, **k):
+        raise RuntimeError("503")
+    monkeypatch.setattr(firing.ops, "notify", shut)
+    assert firing.fire_one("two") == 2 and lines(firing) == []
+    monkeypatch.setattr(firing.ops, "notify", real)
+    assert firing.fire_one("three") == 2 and lines(firing) == [STOPPED.format(why=why)]
+    assert [r["delivery"] for r in firing.ledger.job_runs()] == ["alert: no job runs", "none", "none"]
+
+
+def test_a_room_cannot_have_that_line_said_and_a_job_that_is_only_gone_from_a_sound_file_says_none(firing):
+    rid = firing.ledger.job_run_add(job="one", fired=BEFORE, exit="not run")
+    spoil(firing.path, "a-bad-bracket")
+    assert asyncio.run(firing.handle("r", {"action": "no-jobs", "name": "one", "run": rid})) == {
+        "ok": False, "error": "no action 'no-jobs'; actions: add, remove, list, sync, stop"}
+    firing.path.write_text(THREE.replace("[jobs.two]", "[jobs.two-b]"))
+    assert firing.fire_one("two") == 2 and lines(firing) == []
+    assert firing.ledger.job_runs(job="two")[0]["result"] == "no such job: not in the jobs file"

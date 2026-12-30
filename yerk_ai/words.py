@@ -715,6 +715,8 @@ JOBS_UNFIT = "{why}, so nothing was added or removed and every timer stands as i
 JOB_OUT_UNFIT = "{name} is out of the jobs file, but {why}, so its timer stands with every other; put the file right, then sync"
 JOB_ONCE_UNFIT = "one-shot fired; {why}, so its timer, which never fires again, stands until the file is put right and synced"
 JOB_ONCE_STAYS = "none: a one-shot; {why}, so its timer, which never fires again, stands until the file is put right and synced"
+JOBS_LOST = NOT_DONE + " {why}: no job runs until it is put right"     # the machine room's line at the first job that fires on one (Jobs.no_jobs)
+JOBS_AGAIN = DONE + " the jobs file is put right: jobs run again"      # ... and once it is
 JOB_ANOTHERS = "a job of another install of yours ({private}) has this name, and systemd keeps one timer a name; give this one another"
 # at a start: open rows of a channel nothing in this release takes up, closed (Yerkd.untaken): the machine room's line, and each row's note
 UNTAKEN = NOT_DONE + " closed unanswered: {n} message{s} left open in {rooms}, since nothing in this release takes {them} up"
