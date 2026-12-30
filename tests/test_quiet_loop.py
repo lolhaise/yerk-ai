@@ -4,7 +4,6 @@ into a room mid-turn, the turn ended in exactly NO_REPLY, and the room ran the s
 model turn (200 in 12 s on the stand-in), since the card still held who its first session was made for and no later run could
 ever match that. Whole turns on test_card_quiet's house, each run held in a tool call until the test lets it go on; what a
 first run says and a later one does not is a stand-in fixture. Every room, id and sentence is made up."""
-import json
 import logging
 import time
 
@@ -15,6 +14,7 @@ from yerk_ai.channels.discord import nonce_for
 from yerk_ai.config import audience
 from yerk_ai.room import AUDIENCE_RECAP, OtherAudience
 
+from helpers import whole
 from test_audience import joined, until
 from test_card_quiet import ANSWER, HELD, QUIET, SPOKE, house, noted  # noqa: F401  (house: a fixture)
 from test_discord import ROOM_CH, card_hows
@@ -44,7 +44,7 @@ def her(house, tmp_path, monkeypatch):  # noqa: F811
                 raise
         monkeypatch.setattr(h.d, name, spy)
     h.r = h.room(HERS, ROOM_CH)
-    h.runs = lambda: [json.loads(x) for x in said.read_text().splitlines()] if said.exists() else []
+    h.runs = lambda: whole(said)
 
     def begin(text, mid="701"):
         h.ask(HERS, mid, text)

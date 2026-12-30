@@ -156,7 +156,9 @@ def setup(tmp_path, monkeypatch):
         return workers.Workers(ledger, conf, accounts, Cooldowns(None), rooms,
                                {n: channel or chan for n in rooms}, {n: {"model": "m"} for n in rooms},
                                launcher=launcher or units)
-    return NS(ledger=ledger, accounts=accounts, chan=chan, units=units, room=room, make=make, tmp=tmp_path)
+    # `stays` in a brief's FAKE line: that worker runs on until the test calls `go_on`, whatever the test does meanwhile and however long that takes
+    return NS(ledger=ledger, accounts=accounts, chan=chan, units=units, room=room, make=make, tmp=tmp_path, stays=f"until={tmp_path / 'go-on'}",
+              go_on=(tmp_path / "go-on").touch)
 
 
 async def ended(ledger, wid, relay=True, timeout=20.0):
@@ -281,7 +283,7 @@ def test_a_restart_reattaches_from_the_ledger_and_completion_still_relays(setup)
         loop = asyncio.get_running_loop()
         a = s.make({"r": room})
         a.begin(loop)
-        out = await a.start("r", 'FAKE sleep=1.0 ticks=1 report="Survived the restart"', tasks=["only step"])
+        out = await a.start("r", f'FAKE {s.stays} ticks=1 report="Survived the restart"', tasks=["only step"])
         card = s.ledger.worker_get(out["id"])["card"]
         loop.remove_reader(a.watch.fd)                  # the old daemon is gone; its unit is not
         os.close(a.watch.fd)
@@ -292,6 +294,7 @@ def test_a_restart_reattaches_from_the_ledger_and_completion_still_relays(setup)
         b = s.make({"r": room})
         b.begin(loop)
         await b.reattach()
+        s.go_on()
         return out["id"], card, await ended(s.ledger, out["id"]), await ended(s.ledger, "0ld0ne")
     wid, card, row, lost = asyncio.run(go())
     reattached = [c for c in s.chan.cards if c[0] == f"worker:{wid}"]
@@ -351,7 +354,7 @@ def test_a_unit_the_first_list_missed_is_looked_at_again_and_kept_never_settled_
         loop = asyncio.get_running_loop()
         w = s.make({"r": Busy()})
         w.begin(loop)
-        wid = (await w.start("r", 'FAKE sleep=1.0 report="merge"'))["id"]
+        wid = (await w.start("r", f'FAKE {s.stays} report="merge"'))["id"]
         s.ledger.worker_set(wid, started=time.time() - 600)          # past YOUNG: the second look alone keeps it
         w.live[wid]["started"] = time.time() - 600
         reads = stale_first(s.units)
@@ -364,6 +367,7 @@ def test_a_unit_the_first_list_missed_is_looked_at_again_and_kept_never_settled_
         await getattr(w, look)()
         assert wid in w.live and seen == [] and s.ledger.worker_get(wid)["finished"] is None
         assert len(reads) == 2 and f"yerk-worker-{wid}" in reads[1]
+        s.go_on()
         return wid, seen, await ended(s.ledger, wid, relay=False)
     wid, seen, row = asyncio.run(go())
     assert row["exit"] == "done" and seen == [(wid, "done")]          # it ends once, as it really did
@@ -1269,7 +1273,7 @@ def test_one_heavy_worker_per_account_the_next_waits_in_line_then_starts(setup):
     async def go():
         w = s.make({"r": room}, per_account=1)
         w.begin(asyncio.get_running_loop())
-        first = await w.start("r", 'FAKE sleep=0.6 report="First"', account="one")
+        first = await w.start("r", f'FAKE {s.stays} report="First"', account="one")
         second = await w.start("r", 'FAKE report="Second"', account="one")
         other = await w.start("r", 'FAKE report="Other account"', account="two")      # its own account: no wait
         assert "waiting" not in first and second["waiting"] == W.WAITING_ACCOUNT and second["line"] == 1
@@ -1279,6 +1283,7 @@ def test_one_heavy_worker_per_account_the_next_waits_in_line_then_starts(setup):
                                          f"{W.WAITING} 1st in line for account one"]
         full = workers.status_lines(s.ledger, s.units.running())
         assert full[-1].startswith(f"worker {second['id']}: room r, waiting for account one, 1st in line")
+        s.go_on()
         a = await ended(s.ledger, first["id"], relay=False)
         b = await ended(s.ledger, second["id"], relay=False)
         return a, b

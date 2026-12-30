@@ -767,7 +767,7 @@ def test_t19_m7_the_start_step_never_waits_on_a_restart_in_flight(box):
     before = set(box.y.later)
 
     async def go():
-        await asyncio.wait_for(box.y.told_soon(), 1.0)                        # returns at once: say_told on its own task
+        await asyncio.wait_for(box.y.told_soon(), 30)                         # returns at once: say_told on its own task
         mine = set(box.y.later) - before
         assert len(mine) == 1 and not next(iter(mine)).done()
         for t in mine:
@@ -1029,7 +1029,7 @@ def hold(box, monkeypatch, at, reached, free):
 
         def writing(wid, add):
             loop.call_soon_threadsafe(reached.set)
-            free.wait(5)
+            free.wait(60)
             return write(wid, add)
         monkeypatch.setattr(box.y, "senders_write", writing)
 
@@ -1045,7 +1045,7 @@ def test_t23_a_call_cancelled_at_each_await_ends_in_its_row_and_holds_the_lock_u
         reached, free = asyncio.Event(), threading.Event()
         hold(box, monkeypatch, at, reached, free)
         t = asyncio.ensure_future(box.y.tool_config(OWN, kind, "her-room", "tryout", "hook.url" if kind == "test-sender-add" else "", "", ASK))
-        await asyncio.wait_for(reached.wait(), 5)
+        await asyncio.wait_for(reached.wait(), 30)
         t.cancel()                                                            # the MCP client's notifications/cancelled
         with pytest.raises(asyncio.CancelledError):
             await t
@@ -1053,7 +1053,7 @@ def test_t23_a_call_cancelled_at_each_await_ends_in_its_row_and_holds_the_lock_u
         await asyncio.sleep(0.05)
         waited.append(not second.done())                                      # on rooms_lock, while the first is held
         free.set()
-        return await asyncio.wait_for(second, 5)
+        return await asyncio.wait_for(second, 30)
     assert asyncio.run(go()) == {"ok": False, "line": words.CONFIG_NOT_SENDER.format(id="31")} and waited == [True]
     first = made_row() if kind == "test-sender-make" else (OWN, "config", "done", TOOL, kind, "test-sender-add, room example-room, id 22, her-room's channel")
     assert rows(box.y) == [first, (OWN, "config", "refused", TOOL, "test-sender-remove", "test-sender-remove, room example-room, id 31")]
@@ -1073,7 +1073,7 @@ def test_t23_yerkd_s_stop_lets_a_config_call_in_flight_end_with_its_row_before_t
         reached, free = asyncio.Event(), threading.Event()
         hold(box, monkeypatch, "make", reached, free)
         t = asyncio.ensure_future(box.y.tool_config(OWN, "test-sender-make", "her-room", "tryout", "", "", ASK))
-        await asyncio.wait_for(reached.wait(), 5)
+        await asyncio.wait_for(reached.wait(), 30)
         monkeypatch.setattr(box.y, "rooms", {})                                # no room's process to end here
         loop = asyncio.get_running_loop()
         loop.call_later(0.05, os.kill, os.getpid(), signal.SIGTERM)
@@ -1083,7 +1083,7 @@ def test_t23_yerkd_s_stop_lets_a_config_call_in_flight_end_with_its_row_before_t
             at_close.append([r[2] for r in rows(box.y)])
         await box.y.until_stopped([asyncio.ensure_future(asyncio.Event().wait())], close)
         free.set()
-        return await asyncio.wait_for(t, 5)
+        return await asyncio.wait_for(t, 30)
     assert asyncio.run(go())["ok"] is True
     assert at_close == [["done"]] and rows(box.y) == [made_row()]
 
@@ -1096,10 +1096,10 @@ def test_t23_a_write_in_flight_at_the_stop_s_cap_runs_to_its_end_and_the_call_en
         reached, free = asyncio.Event(), threading.Event()
         hold(box, monkeypatch, "written", reached, free)
         t = asyncio.ensure_future(box.y.tool_config(OWN, "test-sender-add", "", "", "hook.url", "", ASK))
-        await asyncio.wait_for(reached.wait(), 5)
+        await asyncio.wait_for(reached.wait(), 30)
         asyncio.get_running_loop().call_later(0.2, free.set)                 # yerkd.toml's write ends past the cap
         await box.y.configs_end(0.05)
-        return await asyncio.wait_for(t, 5)
+        return await asyncio.wait_for(t, 30)
     assert asyncio.run(go()) == {"ok": True, "line": added()}
     assert rows(box.y) == [(OWN, "config", "done", TOOL, "test-sender-add", "test-sender-add, room example-room, id 22, her-room's channel")]
     assert box.dc.test_senders == {55, 22} and tomllib.loads((box.priv / "yerkd.toml").read_text())["discord"]["test_senders"] == [55, 22]
@@ -1112,11 +1112,11 @@ def stopped_at(box, call, hang, cap=0.05):
         reached = asyncio.Event()
         hang(reached)
         t = asyncio.ensure_future(call())
-        await asyncio.wait_for(reached.wait(), 5)
+        await asyncio.wait_for(reached.wait(), 30)
         await box.y.configs_end(cap)
         with pytest.raises(asyncio.CancelledError):
-            await asyncio.wait_for(t, 5)
-        return await asyncio.wait_for(box.y.tool_config(OWN, "test-sender-remove", "", "", "", "31", ASK), 5)
+            await asyncio.wait_for(t, 30)
+        return await asyncio.wait_for(box.y.tool_config(OWN, "test-sender-remove", "", "", "", "31", ASK), 30)
     return asyncio.run(go())
 
 

@@ -17,7 +17,7 @@ import test_slash
 import yerk_ai.channels.discord as dmod
 from helpers import Driven
 from test_discord import HOOK, OWNER, ROOM_CH, Client, Msg, Room, run
-from test_room import Chan, env, send, wait_idle  # noqa: F401  (env: the room fixture)
+from test_room import Chan, env, send, until, wait_idle  # noqa: F401  (env: the room fixture)
 from yerk_ai import __version__, cli, usage, words
 from yerk_ai.accounts import Account
 from yerk_ai.channels.discord import DiscordChannel
@@ -33,10 +33,7 @@ def test_a_stop_mid_turn_leaves_the_messages_open_marked_with_the_turn_and_untri
     chan = Chan()
     room = make(chan)
     send(room, ledger, "1", "SLOW please")
-    for _ in range(200):
-        if room.reading and room.rp is not None and room.rp.alive():
-            break
-        time.sleep(0.02)
+    until(lambda: room.reading and room.rp is not None and room.rp.alive())
     t0, key = time.time(), room.turn_key
     assert ledger.inbound_get("1")["attempts"] == 1 and ledger.inbound_get("1")["cut_turn"] is None
     assert room.shutdown() is True                    # a turn was cut

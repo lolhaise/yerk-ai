@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from fake_channel import Guarded
+from helpers import whole
 from yerk_ai import cli, context, retention, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
@@ -154,7 +155,7 @@ def started_on(tmp_path):
 
 
 def argvs(tmp_path):
-    return [json.loads(x)["argv"] for x in (tmp_path / "argv.jsonl").read_text().splitlines()]
+    return [x["argv"] for x in whole(tmp_path / "argv.jsonl")]
 
 
 def mode(path: Path) -> int:
@@ -195,7 +196,7 @@ def gate(monkeypatch):
 
 
 def forks(tmp_path):
-    return [json.loads(x)["argv"] for x in (tmp_path / "argv.jsonl").read_text().splitlines() if "--fork-session" in x]
+    return [x for x in argvs(tmp_path) if "--fork-session" in x]
 
 
 # the readers, pure

@@ -3,11 +3,11 @@ background that becomes the room's session once it is ready. A room learns its s
 the copy's band and grows across it ends in the held compaction, and a message then waits about two minutes (in 96 hours measured: 7
 of 1,189 turns grew over 100,000, one ended 7,544 under the held line). On, the copy starts at the call whose message_start first reaches the
 band. Every test drives a GROW turn of the fake (tests/fake_claude.py), its calls held after each message_start until the test lets them go on."""
-import json
 import logging
 import threading
 
 import pytest
+from helpers import line_of, whole
 from test_idle_compact import FAKE, ROOM, Cards, Chan, bound, compactions, echoed, say, until, wait_idle
 
 from yerk_ai import words
@@ -63,7 +63,7 @@ def step(tmp_path, n=1):
 
 
 def forks(tmp_path):
-    return [a for a in (json.loads(x)["argv"] for x in (tmp_path / "argv.jsonl").read_text().splitlines()) if "--fork-session" in a]
+    return [x["argv"] for x in whole(tmp_path / "argv.jsonl") if "--fork-session" in x["argv"]]
 
 
 def room_in(y, mode, chan=None):
@@ -271,11 +271,12 @@ def test_the_turn_running_at_the_fork_reaches_the_copy_once_in_its_tail_with_the
         wait_idle(room)
         say(y, room, "4", "CONTEXT:22000 and after that")
         wait_idle(room)
+        took = line_of(caplog, "now the room's")
     first = echoed(chan, 2)
     assert first.startswith(f"{TAIL_HEAD}\n\n{TAIL_RAN}\n[") and first.count(TAIL_RAN) == 1 and first.count(TAIL_HEAD) == 1
     assert first.index("owner: GROW:150000,195000") < first.index("the room: echo: GROW:") < first.index("owner: CONTEXT:200000 meanwhile")
     assert first.index(TAIL_RAN) < first.index("owner: GROW:") and first.endswith("\n\nCONTEXT:21000 after")
-    assert "2 turn(s) overtook it" in lines(caplog, "now the room's")[0] and TAIL_HEAD not in echoed(chan, 3)
+    assert "2 turn(s) overtook it" in took and TAIL_HEAD not in echoed(chan, 3)
 
 
 def test_a_mid_turn_copys_first_exchange_keeps_its_reply_whole_past_copy_tail(y, tmp_path, gate, caplog):

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from fake_channel import Guarded
+from helpers import whole
 from yerk_ai import words
 from yerk_ai.accounts import Account, Cooldowns
 from yerk_ai.config import override, table
@@ -102,7 +103,7 @@ def until(test, timeout=20):
 
 
 def argvs(tmp_path):
-    return [json.loads(x) for x in (tmp_path / "argv.jsonl").read_text().splitlines()]
+    return whole(tmp_path / "argv.jsonl")
 
 
 def test_mid_turn_message_folds_into_the_running_turn(env):

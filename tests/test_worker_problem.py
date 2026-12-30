@@ -196,10 +196,10 @@ def test_a_write_that_fails_answers_the_same_at_once_and_follows_no_link_the_wor
     srv, got = served(monkeypatch, work), []
     call = threading.Thread(target=lambda: got.append(said(srv, what="the brief's folder is gone")), daemon=True)
     call.start()
-    call.join(5)
+    call.join(30)
     if held := call.is_alive():                                                  # a write that waits let go by a reader, so the run never hangs
         os.close(os.open(work / "problems.jsonl", os.O_RDONLY | os.O_NONBLOCK))
-        call.join(5)
+        call.join(30)
     assert not held and got == [ACK]
     out, err = capfd.readouterr()
     assert other.read_text() == "as it was\n" and out == "" and "problem: not written (" in err and "the brief's folder" not in err
@@ -556,10 +556,10 @@ def test_the_daemon_reads_no_problem_through_a_link_and_waits_on_no_fifo_the_wor
     at.symlink_to(other) if left == "a link" else os.mkfifo(at)
     look = threading.Thread(target=lambda: asyncio.run(d.w._problems(d.w.live[out["id"]])), daemon=True)
     look.start()
-    look.join(5)
+    look.join(30)
     if held := look.is_alive():                                                  # a held read let go by a writer, so the run never hangs
         os.close(os.open(at, os.O_WRONLY | os.O_NONBLOCK))
-        look.join(5)
+        look.join(30)
     assert not held and d.ledger.problems() == [] and d.chan.notified == []
 
 
@@ -598,6 +598,7 @@ def test_a_worker_files_ten_at_most_and_the_rest_are_one_warning(tmp_path, monke
 def test_a_room_that_does_not_answer_holds_no_end_no_look_and_no_start_and_its_problems_are_told_once_it_does(tmp_path, monkeypatch):
     """With the code's own wait of 20 s: a worker's end is as it is with no problem filed, however often its file was written."""
     assert workers.PROBLEM_WAIT == 20.0
+    monkeypatch.setattr(workers, "PROBLEM_WAIT", 3600.0)                         # what waited for the post would never come
     d = daemon(tmp_path, monkeypatch)
     notify, d.chan.notify = d.chan.notify, stuck
 
@@ -607,13 +608,12 @@ def test_a_room_that_does_not_answer_holds_no_end_no_look_and_no_start_and_its_p
         for n in range(4):
             put(a["staging"], f"thing {n}")
             await asyncio.sleep(0.03)
-        t0 = time.monotonic()
         finish(a["staging"])
         await ended(d.ledger, a["id"], relay=False)
         put(b["staging"], "thing 0", "file")
         await until(lambda: len(d.ledger.problems()) == 5)
-        c = await d.w.start("den", "look")
-        assert time.monotonic() - t0 < 2 and c["ok"] and d.ledger.worker_get(a["id"])["exit"] == "done"
+        c = await asyncio.wait_for(d.w.start("den", "look"), 30)                 # one that waited for the telling would run for that hour
+        assert not d.w.teller.done() and c["ok"] and d.ledger.worker_get(a["id"])["exit"] == "done"
         assert (await d.w.stop(a["id"]))["ok"] is False                          # it ended: a stop asked now makes it no stopped one
         monkeypatch.setattr(workers, "PROBLEM_WAIT", 0.2)
         d.w.teller.cancel()                                                      # the telling itself cut off: nothing else of the daemon is

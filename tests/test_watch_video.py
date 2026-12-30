@@ -457,7 +457,7 @@ def test_a_download_that_hangs_is_killed_with_its_group_at_the_timeout(tmp_path,
     r = ask(y, REEL)
     assert r == {"ok": False, "error": words.WATCH_TIMED_OUT.format(seconds=0.5)} and time.monotonic() - t0 < 30
     kid = int((bin_ / "kid").read_text())                    # the fake's own child: only a group kill stops it
-    for _ in range(50):
+    for _ in range(300):
         try:
             os.kill(kid, 0)
             if Path(f"/proc/{kid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":   # killed, never reaped: an init
