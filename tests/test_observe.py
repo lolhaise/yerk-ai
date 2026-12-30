@@ -87,7 +87,8 @@ def test_proc_reads_a_process_its_tree_and_its_use(tmp_path):
 
 def test_the_card_is_phone_width_state_first_and_colours_only_what_means_something(tmp_path):
     now = time.time()
-    proc = fake_proc(tmp_path / "proc", {os.getpid(): ("python", 1, 3.0, 0.0, 20480), 10: ("claude", os.getpid(), 6.0, 900.0, 25600)})
+    child = 2 ** 22 + 10                     # no process is ever given that number: behind a wall this run's own may be 10, a child of itself
+    proc = fake_proc(tmp_path / "proc", {os.getpid(): ("python", 1, 3.0, 0.0, 20480), child: ("claude", os.getpid(), 6.0, 900.0, 25600)})
     led = Ledger(tmp_path / "ledger.sqlite")
     led.worker_add(id="abc123", room="example-room", account="one", unit="yerk-worker-abc123", started=now - 180, cap=900)
     led.worker_add(id="def456", room="example-room", account="one", unit="yerk-worker-def456", started=now - 60, cap=900)
@@ -95,7 +96,7 @@ def test_the_card_is_phone_width_state_first_and_colours_only_what_means_somethi
     Meters(tmp_path / "meters.json").seen("one", {"five_hour": {"utilization": 0.95, "resetsAt": now + 3000}})
     cool = Cooldowns(tmp_path / "cooldowns.json")
     cool.set("two", "quota", now + 1800)
-    rooms = {"example-room": busy_room(now - 120, waiting=1, pid=10), "example-quiet": busy_room(now - 900)}
+    rooms = {"example-room": busy_room(now - 120, waiting=1, pid=child), "example-quiet": busy_room(now - 900)}
     (theirs := tmp_path / "theirs").mkdir()                            # another install of the same user
     (theirs / "jobs.toml").touch()
     s = status.collect(EXAMPLE_PRIVATE, tmp_path, load_accounts(EXAMPLE_PRIVATE / "accounts.toml"), cool, led, rooms,

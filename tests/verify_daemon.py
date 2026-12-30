@@ -635,7 +635,8 @@ class Run:
         (self.private / "rooms.toml").write_text(rooms + LADDER.format(server=setup.SERVER, private=self.private, state=self.state))
         before = len(own.sent)
         card = self.slash(ROOM, "setup").said
-        posts = own.sent[before:]
+        mine = {r["message_id"] for r in self.ledger("SELECT message_id FROM outbound WHERE kind = 'setup-card'")}
+        posts = [p for p in own.sent[before:] if str(p.id) in mine]      # its own: the room may answer a message or a worker in the same moment
         first = next((b["custom_id"] for p in posts for r in getattr(p, "components", []) for b in r.get("components", [])), "")
         tapped = self.tap(ROOM, first).said if first else []
         (self.private / "rooms.toml").write_text(rooms)
