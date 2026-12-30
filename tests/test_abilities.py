@@ -1292,6 +1292,46 @@ def test_a_room_whose_checkout_shows_the_card_the_store_keeps_hears_the_another_
     assert not abilities.asked("my library card expired last week", y.memory, TAB)
 
 
+def test_a_room_asked_to_read_a_bill_behind_a_payment_pages_own_button_hears_the_bill_view_way(tmp_path):
+    """need-2026-12-29-226: a room asked to check a bill before it was paid opened the pay page the bill came on and read its
+    total; the bill itself sat behind the page's own button, and the browser pressed nothing on a payment page without the
+    owner's word, and on it only a box, a choice or the control for another card. Asked that way, a room gets bill-view whole
+    under the recall cap (it rides on the hands browser plug-in, whose test/run.mjs has the rule and the wall's case, one in
+    a real engine): the page's own control by its whole words, pressed with no word by its label only, never one that sends
+    the checkout's form, then the bill read, and everything else there waiting as before. It is built, beside another-card
+    in the desktop browser's menu entry; an ask to pay with another card still gets another-card alone, and an everyday
+    line about a bill gets none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the pay page only shows a total, can you open the invoice behind its button?",
+                "could you look at the bill before anything is paid on that link",
+                "press view invoice and tell me the lines on it", "can you check the invoice before it goes through?"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["bill-view"], (ask, [e["key"] for e in found])
+    ab = TAB["bill-view"]
+    assert ab["state"] == "built" and "why_not" not in ab and ab["tier"] == "free"
+    text = found[0]["text"]
+    assert text.startswith(f"bill-view, a Yerk AI ability ({abilities.state('bill-view', ab, TAB, y.memory)[1]}): Reads the "
+                           "bill behind a payment page's own button before anything is paid")
+    assert ("The page's own control, by its whole words; Pressed with no word, by its label only; Never one that sends the "
+            "checkout's form; Then the bill is read; Everything else there waits as before") in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = abilities.explain("bill-view", ab, TAB, y.memory)
+    pressed = next(x for x in told if x.startswith("- Pressed with no word"))
+    assert all(w in pressed for w in ("only when the label is such words whole", "judges the control the label finds by its own words",
+                                      "presses it in one page call", "a button that sends no form or a link",
+                                      "asked by position it is refused")), pressed
+    sends = next(x for x in told if x.startswith("- Never one that sends the checkout's form"))
+    assert all(w in sends for w in ("can pay with a card the page keeps", "the owner's word or not", "by the tab hold")), sends
+    read = next(x for x in told if x.startswith("- Then the bill is read"))
+    assert all(w in read for w in ("named in the reply", "a new picture of the tab", "download with the same label")), read
+    assert "the card and the pay button by pay alone" in next(x for x in told if x.startswith("- Everything else there waits"))
+    assert not life(text_of(ab)) and not [w for w in DEV if w in text_of(ab)]
+    menu = tomllib.loads(table("abilities.toml").read_text())["menu"]
+    assert [n for n, e in menu.items() if "bill-view" in e["abilities"]] == ["desktop-browser"]
+    assert [e["key"] for e in abilities.asked("pay with another card, not the card on file", y.memory, TAB)] == ["another-card"]
+    assert not abilities.asked("the power bill came in the post this morning", y.memory, TAB)
+
+
 def test_a_room_whose_sites_json_page_met_page_not_found_hears_the_site_data_way(tmp_path):
     """need-2026-12-13-193: a room asked for a signed-in site's own data, a list its page shows a screen at a time, opened the
     site's JSON API address in the browser, and the site answered Page Not Found, since a page load sends no header and that
