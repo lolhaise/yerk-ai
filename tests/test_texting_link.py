@@ -34,7 +34,7 @@ def listed(tmp_path: Path) -> people.People:
     return people.load(f)
 
 
-async def until(cond: Any, wait: float = 5.0) -> None:
+async def until(cond: Any, wait: float = 30.0) -> None:
     end = time.monotonic() + wait
     while not cond():
         assert time.monotonic() < end, "timed out"

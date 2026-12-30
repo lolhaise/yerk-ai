@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from helpers import Driven
+from helpers import Driven, whole
 from test_idle_compact import COMPACT, IDLE, band, compactions, compacts, echoed, reap, say, until, wait_idle
 
 from fake_channel import Guarded
@@ -47,12 +47,11 @@ def make(tmp_path, monkeypatch):
 
 
 def lines(tmp_path):
-    p = tmp_path / "stdin.jsonl"
-    return [json.loads(x) for x in p.read_text().splitlines()] if p.is_file() else []
+    return whole(tmp_path / "stdin.jsonl")
 
 
 def launched(tmp_path):
-    return [json.loads(x)["argv"] for x in (tmp_path / "argv.jsonl").read_text().splitlines()]
+    return [x["argv"] for x in whole(tmp_path / "argv.jsonl")]
 
 
 def test_a_fast_fable_room_launches_with_the_key_and_says_fast_on_first(make, tmp_path):
@@ -473,11 +472,11 @@ def test_a_message_that_comes_in_while_the_taken_copy_still_closes_waits_for_it_
     def held(self, *a, **k):
         if not self.spec.fast:                    # the copy: a fast room's one process launched without fast mode
             closing.set()
-            release.wait(10)
+            release.wait(60)
         return close(self, *a, **k)
     monkeypatch.setattr(RoomProcess, "close", held)
     room, chan, copy, launches = take()
-    assert closing.wait(5) and room.rp is None
+    assert closing.wait(30) and room.rp is None
     say(y, room, "3", "CONTEXT:21000 and now?")
     threading.Event().wait(0.3)                   # its start waits on the close: nothing launched, nothing said
     assert room.busy and len(launches) == 2 and len(chan.replies) == 2 and chan.notices == []

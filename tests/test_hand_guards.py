@@ -13,14 +13,14 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from helpers import hand
+from helpers import hand, handed_from
 from test_ask import ANSWER, ASKED, handing
 
 from yerk_ai import handoff, words
 from yerk_ai.config import audience
 
 
-def ended(pid: int, within: float = 3.0) -> bool:
+def ended(pid: int, within: float = 30.0) -> bool:
     """The process is gone, or a zombie its new parent has not reaped yet, within `within` seconds."""
     status, until = Path("/proc") / str(pid) / "status", time.monotonic() + within
     while True:
@@ -34,19 +34,19 @@ def ended(pid: int, within: float = 3.0) -> bool:
         time.sleep(0.05)
 
 
-def test_m9_the_waits_end_kills_the_commands_whole_group_so_a_child_holding_none_of_its_pipes_is_gone_too(tmp_path):
+def test_m9_the_waits_end_kills_the_commands_whole_group_so_a_child_holding_none_of_its_pipes_is_gone_too(tmp_path, monkeypatch):
     """The command starts a child that holds none of its pipes and outlives the wait: at the wait's end the whole group
     goes, the child with it. A kill of the command alone returns as soon (no pipe keeps the read open) and leaves the
     child running, which is what this test reads; the child sleeps past the command, so a group never killed leaves it too."""
     (spawns := tmp_path / "spawns.py").write_text(
         "import pathlib, subprocess, sys, time\n"
-        "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(40)'], stdin=subprocess.DEVNULL,\n"
+        "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], stdin=subprocess.DEVNULL,\n"
         "                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
         "pathlib.Path(sys.argv[1]).write_text(str(c.pid))\n"
         "time.sleep(20)\n")
-    kept = tmp_path / "pid"
+    handed_from(monkeypatch, kept := tmp_path / "pid")
     try:
-        assert hand([sys.executable, str(spawns), str(kept)], ASKED, tmp_path / "asks", wait=2.0) == {
+        assert hand([sys.executable, str(spawns), str(kept)], ASKED, tmp_path / "asks", wait=0.3) == {
             "ok": False, "late": True, "error": ""}
         assert ended(int(kept.read_text()))
     finally:

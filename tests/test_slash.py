@@ -17,6 +17,7 @@ import discord
 import pytest
 
 from fake_channel import Guarded
+from helpers import whole
 import yerk_ai.channels.discord as dmod
 from yerk_ai import status, usage, words
 from yerk_ai.accounts import Account
@@ -155,7 +156,7 @@ def wait(cond, timeout=20):
 
 def rows(tmp_path):
     """Every start of the fake: its argv and config folder."""
-    return [json.loads(x) for x in (tmp_path / "argv.jsonl").read_text().splitlines()]
+    return whole(tmp_path / "argv.jsonl")
 
 
 def starts(tmp_path):
@@ -462,6 +463,11 @@ def test_new_posts_no_could_not_go_on(y, tmp_path):
     asyncio.run(session_start("a-session-that-replaced-it"))   # the control: a lost one is still said
     assert chan.notified == [f"{words.NOTHING} {words.RESET}"]
     room.rp.close()
+
+
+def test_a_commands_answer_is_deferred_well_inside_the_three_seconds_discord_gives(monkeypatch):
+    monkeypatch.undo()                                       # conftest gives a command a minute in every test (answered_at_once)
+    assert 0 < dmod.QUICK <= 2
 
 
 def test_a_slow_call_is_deferred_first_and_a_quick_one_answered_at_once(tmp_path, monkeypatch):

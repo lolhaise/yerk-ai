@@ -144,8 +144,11 @@ def test_an_agent_jobs_worker_is_stopped_and_its_run_reads_stopped_with_one_line
         run = s.ledger.job_runs(job="think")[0]
         await asyncio.sleep(0.3)
         out = await j.handle("r", {"action": "stop", "name": "think"})
-        row = await ended(s.ledger, run["worker"], relay=False)
-        await asyncio.sleep(0.2)
+        row, end = await ended(s.ledger, run["worker"], relay=False), time.monotonic() + 30
+        while not (ops.notified and s.ledger.job_run_get(run["id"])["delivery"]):
+            assert time.monotonic() < end, "the job never heard of its worker's end, in 30 s"
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.2)                                              # and nothing is said after it
         return out, run, row
     out, run, row = asyncio.run(go())
     assert out["ok"] and out["line"].startswith(f"stopped think's worker {row['id']} after ") and row["exit"] == "stopped"

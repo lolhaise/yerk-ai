@@ -26,6 +26,7 @@ from yerk_ai.lifted.classify import FailureTable
 from yerk_ai.texting import check, holds, intake, writer
 from yerk_ai.texting.link import Link
 from yerk_ai.texting.people import Sheet, load
+from helpers import whole
 from test_observe import Timers
 from test_texting_holds import Card
 from test_texting_link import A1, FakeBridge, listed, stamp, until
@@ -72,8 +73,7 @@ def deciding(led: Ledger, guid: str = "g-1", ago: float = 900.0) -> dict[str, An
 
 
 def calls(tmp_path: Path) -> list[dict[str, Any]]:
-    f = tmp_path / "record.jsonl"
-    return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
+    return whole(tmp_path / "record.jsonl")
 
 
 def test_the_call_offers_no_built_in_tool_and_only_the_report_rooms_worker_server(tmp_path, monkeypatch):

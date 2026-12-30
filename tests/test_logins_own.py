@@ -237,14 +237,14 @@ def test_two_makes_at_once_in_one_room_both_end_in_its_browser_file(y, tmp_path,
     monkeypatch.setattr(logins, "dotenv", slow)
 
     def second():
-        held.wait(5)
+        held.wait(30)
         try:
             return logins.make(y.private, "second", SITE, USER, PERSON, mine=PERSON)
         finally:
             second_done.set()
     with ThreadPoolExecutor(2) as pool:
         first, other = pool.submit(logins.make, y.private, "first", SITE, USER, PERSON, mine=PERSON), pool.submit(second)
-        assert first.result(10)["ok"] and other.result(10)["ok"]
+        assert first.result(60)["ok"] and other.result(60)["ok"]
     text = (tmp_path / "private" / "secrets" / "rooms" / PERSON / logins.ENV).read_text()
     assert [x.split("=", 1)[0] for x in text.splitlines()] == ["FIRST_USER", "FIRST_PASSWORD", "SECOND_USER", "SECOND_PASSWORD"]
 

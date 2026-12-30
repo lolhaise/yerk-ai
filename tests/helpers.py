@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
 import subprocess
 import time
@@ -46,6 +47,19 @@ def timed_from(monkeypatch: Any, up: Callable[["subprocess.Popen[Any]"], bool]) 
     monkeypatch.setattr(subprocess.Popen, "communicate", communicate)
 
 
+def handed_from(monkeypatch: Any, up: Path) -> None:
+    """timed_from for a hand-off's command, which a program of its own runs (handoff.RUN): its wait runs from the moment it has written `up`."""
+    monkeypatch.setattr(handoff, "RUN", f"""import pathlib, subprocess, time
+real, up = subprocess.Popen.communicate, pathlib.Path({str(up)!r})
+def communicate(self, *a, **k):
+    end = time.monotonic() + 60
+    while not (up.is_file() and up.read_text()) and time.monotonic() < end:
+        time.sleep(0.02)
+    return real(self, *a, **k)
+subprocess.Popen.communicate = communicate
+{handoff.RUN}""")
+
+
 def awaited_from(monkeypatch: Any, up: Callable[[], bool]) -> None:
     """timed_from for a wait on the loop: what `asyncio.timeout` gives runs from the moment `up` is so."""
     real = asyncio.timeout
@@ -65,9 +79,23 @@ def awaited_from(monkeypatch: Any, up: Callable[[], bool]) -> None:
     monkeypatch.setattr(asyncio, "timeout", timeout)
 
 
+def line_of(caplog: Any, text: str, most: float = 30.0) -> str:
+    """The first line of the log that holds `text`, waited for: a room's thread says it a moment after it let the room go."""
+    end = time.monotonic() + most
+    while not (got := next((m for m in caplog.messages if text in m), "")):
+        assert time.monotonic() < end, f"no line with {text!r} in {most:g} s, the last ones: {caplog.messages[-3:]}"
+        time.sleep(0.02)
+    return got
+
+
 def wrote(f: Path) -> str:
     """What a stand-in wrote in `f`, "" while there is nothing."""
     return f.read_text() if f.is_file() else ""
+
+
+def whole(f: Path) -> list[Any]:
+    """Each JSON line a stand-in wrote in `f`, in order. One it is still writing (a long one goes to the disk in pieces) is not there yet."""
+    return [json.loads(x) for x in wrote(f).splitlines(keepends=True) if x.endswith("\n")]
 
 
 def folder_for(root: Path, name: str) -> Path:
