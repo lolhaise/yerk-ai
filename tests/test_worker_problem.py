@@ -598,6 +598,7 @@ def test_a_worker_files_ten_at_most_and_the_rest_are_one_warning(tmp_path, monke
 def test_a_room_that_does_not_answer_holds_no_end_no_look_and_no_start_and_its_problems_are_told_once_it_does(tmp_path, monkeypatch):
     """With the code's own wait of 20 s: a worker's end is as it is with no problem filed, however often its file was written."""
     assert workers.PROBLEM_WAIT == 20.0
+    monkeypatch.setattr(workers, "PROBLEM_WAIT", 3600.0)                         # what waited for the post would never come
     d = daemon(tmp_path, monkeypatch)
     notify, d.chan.notify = d.chan.notify, stuck
 
@@ -607,13 +608,12 @@ def test_a_room_that_does_not_answer_holds_no_end_no_look_and_no_start_and_its_p
         for n in range(4):
             put(a["staging"], f"thing {n}")
             await asyncio.sleep(0.03)
-        t0 = time.monotonic()
         finish(a["staging"])
         await ended(d.ledger, a["id"], relay=False)
         put(b["staging"], "thing 0", "file")
         await until(lambda: len(d.ledger.problems()) == 5)
         c = await d.w.start("den", "look")
-        assert time.monotonic() - t0 < 2 and c["ok"] and d.ledger.worker_get(a["id"])["exit"] == "done"
+        assert not d.w.teller.done() and c["ok"] and d.ledger.worker_get(a["id"])["exit"] == "done"
         assert (await d.w.stop(a["id"]))["ok"] is False                          # it ended: a stop asked now makes it no stopped one
         monkeypatch.setattr(workers, "PROBLEM_WAIT", 0.2)
         d.w.teller.cancel()                                                      # the telling itself cut off: nothing else of the daemon is

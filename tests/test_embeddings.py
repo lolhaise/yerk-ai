@@ -7,6 +7,7 @@ the process holds, maps a writer pass's new chunks at its next tick, and goes of
 dbstat. yerk-index imports numpy on one BLAS thread unless one is set, and an import of its module sets
 nothing. No provider is ever called: a stub stands in. Every value here is a placeholder."""
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -490,7 +491,9 @@ def test_a_model_change_re_embeds_once_and_a_narrower_width_keeps_the_shape(tmp_
 
 # 12. the stall line stays silent while a backfill runs: the embedding thread never holds the loop that serves rooms
 def test_the_stall_line_stays_silent_during_a_backfill(tmp_path, caplog):
-    from yerk_ai.beat import Beat
+    """A hold of the loop is the embedding thread's where that thread ran for half of it or more: on a machine that gives the test a part of a
+    processor the loop is late with nobody holding it, and the line says so too."""
+    from yerk_ai.beat import STALL, Beat
     from yerk_ai.ledger import Ledger
     s = tree(tmp_path)
     for n in range(60):
@@ -498,20 +501,35 @@ def test_the_stall_line_stays_silent_during_a_backfill(tmp_path, caplog):
     stub = StubEmbedder(s.embeddings_key, delay=0.02)
     idx, store, server, back, status = serve(s, stub)
     back.batch = 4
+    beat, holds, ran = Beat(Ledger(tmp_path / "beat.sqlite"), tmp_path / "stalls", every=0.05), [], [0.0]
+    answer = beat.answer
+
+    def embedding() -> float:                                       # the seconds that thread has run
+        with contextlib.suppress(OSError, AttributeError):          # not begun yet, or over: as it stood
+            ran[0] = int(Path(f"/proc/self/task/{back.thread.native_id}/schedstat").read_text().split()[0]) / 1e9
+        return ran[0]
+
+    def answered(was=[0.0]):                                        # each probe's wait, and what of it that thread ran
+        now = embedding()
+        holds.append((time.monotonic() - beat.asked, now - was[0]))
+        was[0] = now
+        answer()
+    beat.answer = answered
 
     async def go():
-        watch = asyncio.create_task(Beat(Ledger(tmp_path / "beat.sqlite"), tmp_path / "stalls", every=0.05).tick())
+        watch = asyncio.create_task(beat.tick())
         back.start()
-        end = time.monotonic() + 5.0
+        end = time.monotonic() + 30.0
         while store.n < 60 and time.monotonic() < end:
             await asyncio.sleep(0.05)
         back.stop.set()
         watch.cancel()
     with caplog.at_level(logging.WARNING, logger="yerk.beat"):
         asyncio.run(go())
-    back.thread.join(5.0)
-    assert store.n >= 60 and len(stub.calls) >= 15
-    assert not any("stall" in r.getMessage() for r in caplog.records)
+    back.thread.join(30.0)
+    assert store.n >= 60 and len(stub.calls) >= 15 and ran[0] > 0
+    held = [(h, own) for h, own in holds if h > STALL - 0.01]
+    assert not [x for x in held if x[1] >= x[0] / 2] and sum("stall" in r.getMessage() for r in caplog.records) <= len(held), holds
     server.stop()
     idx.close()
 

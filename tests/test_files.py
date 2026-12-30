@@ -153,21 +153,32 @@ def test_a_message_sent_after_a_file_still_being_read_reaches_the_room_after_it_
 
 
 def test_a_message_with_several_files_waits_once_for_all_of_them_and_each_text_still_lands(tmp_path, monkeypatch):
-    """files.WAIT is the message's whole wait, not each file's: three slow PDFs hold it about WAIT, never three times it."""
-    real = files.write
+    """files.WAIT is the message's whole wait, not each file's: three slow PDFs hold it one WAIT, never three. Each wait runs out here as the
+    third begins and never before it, so waits one after another would each end by the limit below, ahead of the next one's beginning."""
+    real, taken, waits, wait_for, third = files.write, threading.Event(), [], asyncio.wait_for, asyncio.Event()
 
     def slow(*a, **k):
-        time.sleep(0.5)
+        taken.wait(20)                                       # until the room has the message
         return real(*a, **k)
+
+    async def waited(job, most):
+        if most != files.WAIT:                               # somebody else's
+            return await wait_for(job, most)
+        text = asyncio.ensure_future(job)
+        waits.append("begun")
+        if waits.count("begun") == 3:
+            third.set()
+        await asyncio.wait({asyncio.ensure_future(third.wait())}, timeout=5)
+        waits.append("over")
+        text.cancel()
+        raise TimeoutError
     monkeypatch.setattr(files, "write", slow)
-    monkeypatch.setattr(files, "WAIT", 0.3)
+    monkeypatch.setattr(asyncio, "wait_for", waited)
     d = DiscordChannel("token", OWNER, [], Ledger(tmp_path / "l.sqlite"), client=(client := Client()), state=tmp_path)
     d.add_room(ROOM_CH, box := Box(tmp_path, "own-room"))
-    at: list[float] = []
-    box.submit = lambda m: (box.got.append(m), at.append(time.monotonic()))[0]     # type: ignore[method-assign]
-    start = time.monotonic()
+    box.submit = lambda m: (box.got.append(m), waits.append("given"), taken.set())[0]     # type: ignore[method-assign]
     run(d.on_message(Msg(client.chans[ROOM_CH], 5, "the quarter", attachments=[Attachment(f"q{i}.pdf", pdf_bytes(REPORT)) for i in range(3)])))
-    assert len(box.got) == 1 and at[0] - start < 0.6, at[0] - start                # one wait of 0.3 s, not three
+    assert len(box.got) == 1 and waits == ["begun"] * 3 + ["over"] * 3 + ["given"]           # one wait, not three
     inbox = tmp_path / "rooms" / "own-room" / "work" / "inbox" / "5"
     assert all((inbox / f"q{i}.pdf.txt").read_text().splitlines()[1] == "## page 1" for i in range(3))   # each written all the same
 
