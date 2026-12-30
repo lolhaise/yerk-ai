@@ -32,7 +32,7 @@ from types import SimpleNamespace
 import pytest
 
 from yerk_ai import abilities, cgroups, deploy, doctor, engine, handoff, jobs, ledger, memindex, memory, retention, science, scope, usage, workers
-from yerk_ai.channels import page
+from yerk_ai.channels import discord, page
 from yerk_ai.config import REPO
 
 
@@ -308,6 +308,13 @@ def no_bwrap(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def no_openclaw_setup(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENCLAW_CONFIG_PATH", str(tmp_path / "no-openclaw.json"))   # no test reads the box's own OpenClaw setup
+
+
+@pytest.fixture(autouse=True)
+def answered_at_once(monkeypatch):
+    """A slash command or a tap is answered in one piece in every test, however little of a processor the test gets: one that runs past QUICK, a
+    second on the wall, is deferred first and its answer comes as another. A test of that sets a QUICK of its own."""
+    monkeypatch.setattr(discord, "QUICK", 60.0)
 
 
 @pytest.fixture(autouse=True)
