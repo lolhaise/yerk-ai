@@ -7,6 +7,9 @@
   held to two cores, yerkd stood still for up to 1.9 s with all of them on the mark and for 0.02 s at the most with the spread. A job's name, its time, its cap, its
   output and where that goes are as they were, `yerk jobs list` says the second it runs next, and a job at a clock time of the day, one with seconds of its own, a
   one-shot, a note and an agent job keep their second.
+- **Your message's turn waits for no signal.** Its turn began only once Discord had answered twice, for the typing signal and for the eyes on the message: about a
+  second of each message. They go out as it is taken now and nothing waits for them, not even the turn's end. What Discord answers late stays right: no eyes on a message
+  that was answered, no typing in a room whose turn is over. Messages keep their order.
 
 **Upgrading:** run `yerk jobs sync` once: it writes the timers of the jobs that come round by the minute anew, and until then they go on starting on the mark. A script that
 goes by the clock's own second (runs until second 55, say) should go by its own start instead.

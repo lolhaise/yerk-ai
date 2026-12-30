@@ -339,7 +339,8 @@ class DiscordChannel:
         self.known: dict[int, str] = {}           # user id -> the name the server shows them by (_meet), once fetched
         self.after_recover: list[Callable[[], Awaitable[None]]] = [self.resume_offers]   # once, after the rooms recovered
         self.room_back: list[Callable[[str], Awaitable[None]]] = []   # each room's own, once its channel is recovered (daemon.rehand)
-        self.typing: dict[str, asyncio.Task[None]] = {}   # room name -> its typing refresh, while nothing is visible
+        self.typing: dict[str, asyncio.Task[None] | None] = {}   # room name -> its typing refresh, while nothing is visible (None: asked, no answer yet)
+        self.hearing: dict[str, asyncio.Future[Any]] = {}   # message id -> its signals on their way to Discord (_hear), until its eyes are on it
         self.later: set[asyncio.Future[Any]] = set()      # what runs with nobody waiting for it, held until it is done (_apart)
         self.retry: set[int] = set()              # channels read again in RETRY s: a message the ledger could not take
         self.told: set[int] = set()               # threads told in this process that no thread is read (in_thread)
@@ -684,14 +685,11 @@ class DiscordChannel:
                 log.exception("room %s: the owner's verdict on message %s was not kept", room.name, m.id)
         if m.channel.id != self.names[room.name] and self.assistants:   # watched, an assistant there to wait for
             return self._hold(room, m, sender, live=live)
+        self.hearing[str(m.id)] = self._apart(self._hear(room.name, m))     # a signal, never a reason to hold the message: nothing waits for it
         ahead, mine = self.order.get(room.name), asyncio.get_running_loop().create_future()
         self.order[room.name] = mine              # in the room in the order taken: staging waits on a file's text, and the
         try:                                      # message sent after it must not overtake it
-            try:                                  # "heard you" is a signal, never a reason to hold the message
-                await self._typing_begin(room.name, await self._channel(room.name))   # its own channel, never the watched one
-                await self._react(m.channel.id, m.id, ACK)
-            except Exception as e:
-                log.warning("room %s: message %s taken with no typing signal or reaction: %s", room.name, m.id, fault(e))
+            await asyncio.sleep(0)                # the signals are on their way before its turn's card is
             try:
                 files = await self.stage(room, m)
             except Exception as e:                # the staging's own fault, no file's: it runs, each file named as not fetched
@@ -789,7 +787,7 @@ class DiscordChannel:
         rest follow that row (`then`). An ask alone is a harness turn of its own (Inbound.alone), never folded into another."""
         room = h.room
         try:
-            await self._typing_begin(room.name, await self._channel(room.name))
+            await self._typing_begin(room.name)
             group = sorted(h.msgs.values(), key=lambda x: int(x[0].id))
             staged = [[] if s == HARNESS else await self.stage(room, m) for m, s, *_ in group]
             kept = await got if h.answer is not None and (got := self._keep(h.answer)) is not None else []   # the answer's files
@@ -844,20 +842,35 @@ class DiscordChannel:
                             if f.get("ok") else words.WATCH_NOT_KEPT.format(who=who, name=f["name"], why=f.get("error", "unknown"))
                             for f in kept or [])])
 
-    # the typing signal: "heard you", from the moment a message is taken until something is visible
-    async def _typing_begin(self, room: str, ch: Any) -> None:
-        """The first typing event at once, then a refresh every TYPING_EVERY seconds, unless a card is
-        up (the card is what says what is happening) or one already runs. Ledgered as nothing: it is
-        not a delivery."""
-        if room in self.cards or room in self.typing or not hasattr(ch, "typing"):
-            return
+    async def _hear(self, room: str, m: Any) -> None:
+        """"Heard you" for a message being taken: the typing signal, then the eyes on it. Its turn waits for neither (take); a mark put on the message
+        after them does (_react)."""
         try:
-            await ch.typing()
+            await self._typing_begin(room)
+            await self._react(m.channel.id, m.id, ACK)
+        except Exception as e:
+            log.warning("room %s: message %s taken with no typing signal or reaction: %s", room, m.id, fault(e))
+        finally:
+            del self.hearing[str(m.id)]
+
+    # the typing signal: "heard you", from the moment a message is taken until something is visible
+    async def _typing_begin(self, room: str) -> None:
+        """The first typing event at once in the room's own channel, then a refresh every TYPING_EVERY seconds, unless a card is
+        up (the card is what says what is happening) or one already runs. A card or a reply that came before Discord's answer to the
+        first (_typing_end) ends it too: a refresh begun after would never end. Ledgered as nothing: it is not a delivery."""
+        if room in self.cards or room in self.typing:
+            return
+        self.typing[room] = None
+        try:
+            if hasattr(ch := await self._channel(room), "typing"):
+                await ch.typing()
+                if room in self.typing and self.typing[room] is None:
+                    self.typing[room] = asyncio.ensure_future(self._typing(room, ch))
         except Exception as e:                    # cosmetic: a failed typing event never holds the message
             log.debug("typing in %s failed: %s", room, e)
-            return
-        if room not in self.typing:               # nor since: a second message's, begun while Discord was asked, would never end
-            self.typing[room] = asyncio.ensure_future(self._typing(room, ch))
+        finally:
+            if room in self.typing and self.typing[room] is None:
+                del self.typing[room]
 
     async def _typing(self, room: str, ch: Any) -> None:
         try:
@@ -1513,10 +1526,11 @@ class DiscordChannel:
                              file=name, inbound=r["inbound"])
         log.info("room %s: file %s (%s) sent again from its snapshot after a restart", room, name, key)
 
-    def _apart(self, step: Coroutine[Any, Any, Any]) -> None:
+    def _apart(self, step: Coroutine[Any, Any, Any]) -> asyncio.Future[Any]:
         """`step` run with nobody waiting for it, its task held until it is done: Python may drop one only the loop knows."""
         self.later.add(task := asyncio.ensure_future(step))
         task.add_done_callback(self.later.discard)
+        return task
 
     # outbound: called from room threads
     def _call(self, coro: Coroutine[Any, Any, T], wait: bool = True) -> T | None:
@@ -1588,7 +1602,10 @@ class DiscordChannel:
         return self.client.get_channel(cid) or await self.client.fetch_channel(cid)
 
     async def _react(self, cid: int, mid: int | str, emoji: str, remove: str | None = None) -> None:
-        """Only in a room's own channel, on a message the ledger does not place elsewhere (watched, a relay)."""
+        """Only in a room's own channel, on a message the ledger does not place elsewhere (watched, a relay). Every other mark comes after the
+        message's eyes (_hear): taken off while they were on their way, they would land after and stay."""
+        if emoji != ACK and (eyes := self.hearing.get(str(mid))) is not None:
+            await asyncio.wait([eyes])
         row = self.ledger.inbound_get(str(mid))
         if cid not in self.names.values() or (row is not None and row["channel"] != str(cid)):
             return
@@ -2215,7 +2232,8 @@ class DiscordChannel:
         cid = self.names[room]
         for mid in inbound:
             if mid.isdigit():                     # a Discord message; the harness's own (a relay) has no reaction
-                await self._react(cid, mid, mark, remove=ACK)
+                swap = self._react(cid, mid, mark, remove=ACK)
+                await swap if mid not in self.hearing else self._apart(swap)     # its eyes still on their way: the turn's end waits for no signal
         return ids
 
     async def _drop(self, room: str, card: Any, how: str) -> None:

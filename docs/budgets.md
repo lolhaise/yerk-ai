@@ -1879,7 +1879,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, minute-spread-2026-12-29: a script job that comes round by the minute starts at a second of its own, which schedules count and why 50 said beside it, and a schedule call leaves another job's changed timer to the next sync: jobs.py 18. 65,057.
 
-- `lines = 65057`
+2026-12-29, minute-spread-2026-12-29: the typing signal and the eyes go apart from their message's turn, and what comes late from Discord stays right: channels/discord.py 18. 65,075.
+
+- `lines = 65075`
 
 ## Uncapped
 
