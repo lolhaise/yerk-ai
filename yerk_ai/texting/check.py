@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import words
+from . import number
 from .people import Sheet, load, sheet_text
 from .writer import Writer, answer, dry, fence, line, taps
 
@@ -137,7 +138,7 @@ class Check:
     """The check's task beside the writer's: its loop, slots, account hop and dry file are the writer's own."""
 
     def __init__(self, conf: dict[str, Any], writer: Writer):
-        self.w, self.model, self.cap = writer, str(conf.get("check_model") or writer.model), float(conf.get("check_seconds", 120))
+        self.w, self.model, self.cap = writer, str(conf.get("check_model") or writer.model), number(conf, "check_seconds")
         self.names = never(conf.get("never_say"))
         self.cwd = writer.state / "texting" / "check-cwd"            # empty, and nothing is ever written into it
         self.cwd.mkdir(mode=0o700, parents=True, exist_ok=True)

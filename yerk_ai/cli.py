@@ -325,8 +325,8 @@ def cmd_jobs(a: argparse.Namespace) -> int:
             if not out["ok"]:
                 raise OSError(out["error"])
             lines, back, bad = out["lines"], {r["name"]: r for r in out["jobs"]}, bool(out["errors"])
-    except (OSError, subprocess.SubprocessError) as e:
-        print(f"systemd could not be read or written: {e}", file=sys.stderr)
+    except (OSError, subprocess.SubprocessError, jobs.Unfit) as e:
+        print(e if isinstance(e, jobs.Unfit) else f"systemd could not be read or written: {e}", file=sys.stderr)
         return 2
     print(json.dumps({"lines": lines, "jobs": back}, default=str) if a.json else "\n".join(lines))
     return 1 if bad else 0
@@ -1273,7 +1273,7 @@ def parser() -> argparse.ArgumentParser:
     mw = sub.add_parser("mail-watch", prefix_chars="\0", add_help=False, help="a watch's line: the headers of the owner's new mail read "
                         "with no model, nothing printed until an email answers one this room sent (or matches a --from or a --subject), "
                         "one line then that says where the mail is and never a word its sender wrote, each mail told once (exit 2 an "
-                        "argument, 3 the ledger unread, 4 the third failed read in a row, 5 no Gmail login or a refused one)")
+                        "argument, 3 the ledger unread, 4 the third failed read in a row, 5 no Gmail login, a refused one or a yerkd.toml that does not read)")
     mw.add_argument("args", nargs=argparse.REMAINDER, metavar="ARGS", help="any of --from ADDRESS or @DOMAIN, --subject WORDS (3 to 80 "
                     "characters), each repeated as needed, --answers (answers too, beside them), --days N (1 to 60, default 14: how "
                     "long a sent email waits for its answer), --room NAME (default $YERK_ROOM) and --show (the last two days, by hand, "
@@ -1478,7 +1478,8 @@ def days(text: str) -> float:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """The command; and for each of them its end on a settings file that does not read: which file and which line, never a word of it, on stderr, exit 2."""
+    """The command; and for each of them its end on a settings file that does not read: which file and which line, never a word of it, on stderr, exit 2 (the
+    recall bench 1)."""
     a = parser().parse_args(argv)
     try:
         return run(a)
@@ -1486,7 +1487,7 @@ def main(argv: list[str] | None = None) -> int:
         if e.path.name not in SETTINGS:
             raise
         print(e, file=sys.stderr)
-        return 2
+        return 1 if a.cmd == "recall-bench" else 2         # its unit counts a 2, no question set, as a success
 
 
 def run(a: argparse.Namespace) -> int:

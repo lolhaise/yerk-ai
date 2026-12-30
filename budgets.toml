@@ -4150,4 +4150,16 @@ secs = 60
 # 2026-12-29, quiet-ends-2026-12-29: a process whose log the sweep moved writes on where the log stands: engine.py 19. 64,421.
 # 2026-12-29, quiet-ends-2026-12-29: a worker's unit refused at once is told by one road: jobs.py 1. 64,422.
 # 2026-12-29, quiet-ends-2026-12-29: a stop ends the process that is only coming up, and none is made after it: room.py 9. 64,431.
-lines = 64431
+# 2026-12-29, timers-stay-2026-12-29 (57d10bc9 with #268, at 64,431): what the package is with each of its seven mends and no more, not folded to
+# fit. No timer is touched from a jobs file that does not read, nor from one that names no job beside two or more of its timers: one look
+# (jobs.unfit) that every sync goes through: doctor.py 2, jobs.py 49, setup.py 12, words.py 7. 64,501.
+# 2026-12-29, timers-stay-2026-12-29: a turn is not asked again for what a process before a restart had opened, by the file each picture, recording
+# and video is left with: pictures.py 10, room.py 4, transcribe.py 5, watch.py 11. 64,531.
+# 2026-12-29, timers-stay-2026-12-29: a column the ledger misses is looked for again and added in one write transaction, the migrations' own, and an
+# open told that a new ledger is locked as another switches it to its log asks again: ledger.py 15. 64,546.
+# 2026-12-29, timers-stay-2026-12-29: a job's worker stopped before its unit started is told as stopped alone: jobs.py 2, workers.py 1. 64,549.
+# 2026-12-29, timers-stay-2026-12-29: the erase, the mail watch and the recall bench on a yerkd.toml that does not read: cli.py 1, erase.py 7,
+# mailwatch.py 2, words.py 1. 64,560.
+# 2026-12-29, timers-stay-2026-12-29: [texting]'s ten numbers read by one function, for its start and for the doctor: doctor.py 1,
+# texting/__init__.py 17, texting/check.py 1, texting/holds.py 1, texting/sender.py -2, texting/writer.py 1. 64,579.
+lines = 64579

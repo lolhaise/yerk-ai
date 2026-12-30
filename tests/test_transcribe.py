@@ -819,6 +819,20 @@ def test_a_voice_note_never_transcribed_bounces_once_at_stop():
     assert room.stop_check(active=False) is None
 
 
+def test_a_voice_note_transcribed_before_a_restart_is_not_asked_for_again_and_one_that_was_not_is(tmp_path, monkeypatch):
+    """The process that heard it is gone; the file its words were saved in is there."""
+    audio, keys, _, _ = setup(tmp_path, monkeypatch, [8000], {("openai", 0): {"segments": [seg(0, 1, "Call Nora.")]}}, groq=None)
+    (other := audio.with_name("second.ogg")).write_bytes(b"OggS")
+    room = Room.__new__(Room)
+    room.lock, room.rp, room.bounced = threading.Lock(), NS(read_paths=set()), set()       # the next process, which has heard nothing
+    room.to_open = {str(p): p.name for p in (audio, other)}
+    asks = "You were sent {}, a recording, and have not transcribed it. Call transcribe on {}, then open your answer with what it says."
+    assert room.stop_check(active=False) == asks.format("voice-message.ogg, second.ogg", f"{audio} {other}")
+    assert transcribe.run(audio, *keys, lambda *row: None)["ok"]
+    room.bounced.clear()
+    assert room.stop_check(active=False) == asks.format("second.ogg", other)
+
+
 def test_only_a_transcribe_call_counts_as_hearing_a_recording(monkeypatch):
     rp = RoomProcess.__new__(RoomProcess)
     calls = [("Read", {"file_path": "/in/9/voice-message.ogg"}), ("Read", {"file_path": "/in/9/photo.png"}),

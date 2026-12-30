@@ -173,6 +173,13 @@ class JobError(ValueError):
     """Why a job cannot be scheduled, in one sentence."""
 
 
+class Unfit(JobError):
+    """A sync that touched no timer (unfit): `why`, what is wrong with the jobs file; its own words say what came of it too."""
+    def __init__(self, why: str):
+        super().__init__(words.JOBS_UNFIT.format(why=why))
+        self.why = why
+
+
 # the schedule: a calendar line, or one time
 DAY_NAMES = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 DURATION = re.compile(r"(\d+)\s*(d|days?|h|hours?|hrs?|m|min|mins|minutes?|s|secs?|seconds?)(?![a-z])", re.I)   # location.py's
@@ -371,12 +378,14 @@ def load(path: Path, now: float | None = None) -> tuple[dict[str, Job], dict[str
         return {}, {}
     try:
         data = load_toml(path)
-    except (Unread, OSError) as e:
+    except Unread as e:
         return {}, {"(file)": str(e)}
+    except OSError as e:
+        return {}, {"(file)": words.FILE_SHUT.format(file=path.name, why=e.strerror or type(e).__name__)}
     jobs, errors = {}, {}
     table = data.get("jobs", {})
     if not isinstance(table, dict):
-        return {}, {"(file)": f"{path}: [jobs] must be a table of tables"}
+        return {}, {"(file)": f"{path.name}: [jobs] must be a table of tables"}
     for name, raw in table.items():
         try:
             if not isinstance(raw, dict):
@@ -462,7 +471,7 @@ def table_of(path: Path, name: str, text: str | None = None) -> str:
     "" when it is not there or the file cannot be read."""
     try:
         text = path.read_text() if text is None else text
-    except OSError:
+    except (OSError, ValueError):
         return ""
     return "" if (span := _span(text, name)) is None else text[span[0]:span[1]].strip()
 
@@ -473,7 +482,10 @@ def remove(path: Path, name: str, mine: Callable[[], bool] | None = None, after:
     not the caller's, or when `table` (a run's table as it fired) is not the file's now: edited by hand since, it stays. `after`,
     run under the same lock once it is out: no add of the name comes between the removal and the end."""
     with locked(path):
-        text = path.read_text() if path.is_file() else ""
+        try:
+            text = path.read_text() if path.is_file() else ""
+        except ValueError:                      # bytes that are no text: no table in it can be told
+            return False
         if (span := _span(text, name)) is None or (mine is not None and not mine()) or (table is not None and table_of(path, name, text) != table):
             return False
         rewrite(path, text[:span[0]] + text[span[1]:])
@@ -691,8 +703,23 @@ def anothers(units: Systemd, name: str, private: Path) -> str:
         return ""
 
 
-def plan(path: Path, units: Systemd, env: Env, now: float | None = None) -> Plan:
+def unfit(path: Path, units: Systemd, read: tuple[dict[str, Job], dict[str, str]] | None = None) -> str:
+    """Why no timer is made, changed or taken out from the jobs file as it stands (`read`: as `load` had it just now), "" where a sync may go: it does not
+    read, or it names no job while two or more of this install's timers stand, as a full disk leaves it. One timer may be its last job's, just ended."""
+    jobs, errors = read or load(path)
+    if jobs or errors:
+        return errors.get("(file)", "")
+    how = "is not there" if not path.is_file() else "names no job" if path.read_text().strip() else "is empty"
+    stand = [n for n in units.ours() if units.read(f"{UNIT}{n}.timer") is not None and not anothers(units, n, path.parent)]
+    return words.JOBS_GONE.format(file=path.name, how=how) if len(stand) > 1 else ""
+
+
+def plan(path: Path, units: Systemd, env: Env, now: float | None = None, own: bool = False) -> Plan:
+    """What a sync would do. Unfit where no timer may be touched (unfit), so no road of a sync goes past it; `own`: the caller took a job out of the file
+    just now, so one that names none is its doing."""
     jobs, errors = load(path, now)
+    if (errors or not own) and (why := unfit(path, units, (jobs, errors))):
+        raise Unfit(why)
     kept = running_one_shots(path, units, errors)               # kept as they are, never checked for a next fire
     p = Plan(jobs=jobs, errors=errors)
     confs = room_confs(env.private) if any(j.addons or j.deliver == "tell" for j in jobs.values()) else None
@@ -739,8 +766,8 @@ def apply(p: Plan, units: Systemd, env: Env, taken_now: Collection[str] = ()) ->
         units.remove(f"{UNIT}{name}.timer")
         if not units.running(service := f"{UNIT}{name}.service"):    # a run that goes on keeps its file through the reload below: with
             units.remove(service)                # it gone, systemd puts the run on its own limit of 90 s and kills it as late (run)
-        if env.state.is_dir() and name not in {*p.jobs, *p.errors} and "(file)" not in p.errors:   # its job left the file: its
-            end(env.state, name)                 # taking ends; one still in it (in error, or the file not loading) keeps it whole
+        if env.state.is_dir() and name not in {*p.jobs, *p.errors}:      # its job left the file: its taking ends; one still in it
+            end(env.state, name)                 # (in error) keeps it whole
     for name in p.added + p.changed + p.unchanged:   # each job judged by what it holds, before its timer: one new to its units
         # keeps the taking of its content and takes anew over any other (or none); one whose content changed in place takes anew
         if env.state.is_dir() and name not in taken_now:
@@ -781,8 +808,8 @@ def readback(jobs: dict[str, Job], units: Systemd, now: float | None = None, pri
 
 
 def sync(path: Path, units: Systemd, env: Env, now: float | None = None,
-         taken_now: Collection[str] = ()) -> tuple[Plan, dict[str, dict[str, Any]]]:
-    p = plan(path, units, env, now)
+         taken_now: Collection[str] = (), own: bool = False) -> tuple[Plan, dict[str, dict[str, Any]]]:
+    p = plan(path, units, env, now, own)
     apply(p, units, env, taken_now)
     return p, readback(p.jobs, units, now, env.private)
 
@@ -806,7 +833,7 @@ def read_lines(back: dict[str, dict[str, Any]], jobs: dict[str, Job], now: float
     out = []
     for name, r in back.items():
         if r.get("stray"):
-            out.append(f"timer {r['unit']}: NOT IN THE JOBS FILE (`yerk jobs sync` removes it)")
+            out.append(f"timer {r['unit']}: NOT IN THE JOBS FILE" + " (`yerk jobs sync` removes it)" * bool(jobs))     # none does from a file that names none
         elif not r["scheduled"] and name not in running:
             out.append(f"{name}: NOT SCHEDULED (no timer loaded; run `yerk jobs sync`)")
         else:
@@ -1064,11 +1091,12 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
     ledger, seen = Ledger(state / "ledger.sqlite"), jobrun.marks(str(private), str(state), name)
     jobs, errors = load(private / FILE, now=0)              # now=0: a one-shot that just fired is still a job
     if (job := jobs.get(name)) is None:
-        why = errors.get(name, "not in the jobs file")
+        lost = unfit(private / FILE, units, (jobs, errors))      # it may well be a job of the file as it was: no word that it is none
+        why = lost or errors.get(name, "not in the jobs file")
         ledger.job_run_add(job=name, kind="", room="", unit=f"{UNIT}{name}", planned=fired, fired=fired, ended=fired,
-                           exit="not run", result=f"no such job: {why}", delivery="none", made="", deliver="", generation="",
+                           exit="not run", result=lost or f"no such job: {why}", delivery="none", made="", deliver="", generation="",
                            cap=0.0, tz="", week_under=0.0, card=0)
-        print(f"job {name}: {why}; `yerk jobs sync` removes its timer", file=sys.stderr)
+        print(f"job {name}: {why}" + ("" if lost else "; `yerk jobs sync` removes its timer"), file=sys.stderr)
         return 2
     folder = state / "jobs" / name / time.strftime("%Y%m%d-%H%M%S", time.localtime(fired))
     folder.mkdir(parents=True, exist_ok=True)
@@ -1121,17 +1149,19 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
         log.info("job %s: one-shot fired; its name is not this run's taking now, so the jobs file is left as it is", name)
     elif job.when == "at" and kept:
         try:                                   # this run's own taking alone, and its table as it fired, read again under the file's
-            if not remove(private / FILE, name, mine=lambda: taken(state, name) == gen, after=lambda: end(state, name), table=table) \
+            if not (own := remove(private / FILE, name, mine=lambda: taken(state, name) == gen, after=lambda: end(state, name), table=table)) \
                     and table_of(private / FILE, name) not in ("", table) and taken(state, name) == gen:     # lock: out, its taking ended
                 print(f"job {name}: one-shot fired, and was edited by hand since; the jobs file keeps it", file=sys.stderr)
                 with suppress(OSError, ValueError):     # edited by hand since it fired: it stays, the machine room told once
                     handoff({"job": {"action": "kept", "name": name, "run": run_id}})
                 return rc
-            p, _ = sync(private / FILE, units, env_for(private, state))
+            p, _ = sync(private / FILE, units, env_for(private, state), own=own)
             log.info("job %s: one-shot fired, %s (%s)", name, "another taking of its name stands in the file" if table_of(private / FILE, name)
                      else "removed from the file", "; ".join(diff_lines(p)))      # what the file holds after the removal, said
             if name in p.removed:
                 units.remove(f"{job.unit}.service")      # no reload after it
+        except Unfit as e:                      # its run is told and on record as ever; its timer, which never fires again, goes with the next sync
+            log.warning("job %s: %s", name, words.JOB_ONCE_UNFIT.format(why=e.why))
         except (OSError, subprocess.SubprocessError, JobError) as e:
             print(f"job {name}: fired, but could not be removed from the file: {e}", file=sys.stderr)
     return rc
@@ -1181,6 +1211,8 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
     if not tz:
         return {"ok": False, "error": f"give `tz` (an IANA name such as Europe/Paris): room {room!r} has no timezone "
                                       "configured, and nothing is put on UTC by accident"}
+    if why := unfit(path, units):               # asked before its own job makes the file one that names a job
+        return {"ok": False, "error": str(Unfit(why))}
     gen = ""
 
     def out_again() -> bool:                    # a failure road: the job it added out of the file and its own taking (and that
@@ -1206,6 +1238,9 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
             out_again()
             return {"ok": False, "error": f"who the job is set for could not be kept ({e}); it was taken out of the file again"}
         p, back = sync(path, units, env, taken_now=(name,) if gen else ())
+    except Unfit as e:                           # the file broke under the add
+        out_again()
+        return {"ok": False, "error": str(e)}
     except JobError as e:
         if gen:                                 # refused before it was in the file: its own taking ends, read under the file's lock
             with locked(path):
@@ -1226,9 +1261,13 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
 
 
 def schedule_remove(path: Path, units: Systemd, env: Env, name: str) -> dict[str, Any]:
+    if why := unfit(path, units):                       # and the file is left as it is too: its lines cannot be told apart
+        return {"ok": False, "error": str(Unfit(why))}
     try:                                                # its job out of the file: its taking ends at once, under the same lock
         had = remove(path, name, after=(lambda: end(env.state, name)) if env.state.is_dir() else None)
-        p, _ = sync(path, units, env)
+        p, _ = sync(path, units, env, own=had)
+    except Unfit as e:                                   # the file broke under the removal, or by it
+        return {"ok": False, "error": words.JOB_OUT_UNFIT.format(name=name, why=e.why) if had else str(e)}
     except (OSError, subprocess.SubprocessError) as e:
         return {"ok": False, "error": f"the sync failed: {e}"}
     if not had and name not in p.removed:
@@ -1324,19 +1363,25 @@ def stop_script(path: Path, units: Systemd, env: Env, ledger: Ledger, job: Job, 
     if not units.running(service := f"{job.unit}.service"):
         return idle(job, units, ledger)
     found = ledger.job_runs(job=job.name, unended=True, limit=10**6)      # the run going now, as the stop found it
+    table, stays = table_of(path, job.name), ""
     if (why := units.stop(service)) or units.running(service):
         return {"ok": False, "error": f"{job.name} was not stopped: {why or service + ' still runs'}"}
     now, closed = time.time(), ledger.job_runs(job=job.name, unended=True, limit=10**6)
     for r in closed:
         ledger.job_run_set(int(r["id"]), ended=now, exit="stopped", result="stopped", delivery="none", note=f"stopped from {who}")
     if job.when == "at":
-        if remove(path, job.name) and env.state.is_dir():          # out of the file: its taking ends with it
+        own = remove(path, job.name, table=table if unfit(path, units) else None)     # of a file that does not read, its very lines alone
+        if own and env.state.is_dir():                             # out of the file: its taking ends with it
             end(env.state, job.name)
-        sync(path, units, env)
+        try:
+            sync(path, units, env, own=own)
+        except Unfit as e:
+            stays = e.why
     run = (closed or found or [{"id": 0, "fired": now}])[0]      # none on file yet: stopped as the runner started
     return {"ok": True, "name": job.name, "run": int(run["id"]), "closed": [int(r["id"]) for r in closed], "line": words.JOB_STOP.format(
         name=job.name, what=f"script run {run['id']}" if run["id"] else "script, its run not on record yet", ran=words.span(now - float(run["fired"])),
-        next="none: a one-shot, out of the jobs file, its units gone" if job.when == "at" else next_fire(job, units))}
+        next=words.JOB_ONCE_STAYS.format(why=stays) if stays else "none: a one-shot, out of the jobs file, its units gone" if job.when == "at"
+        else next_fire(job, units))}
 
 
 def stop_now(private: Path, state: Path, units: Systemd, name: str) -> dict[str, Any]:
@@ -1349,7 +1394,7 @@ def stop_now(private: Path, state: Path, units: Systemd, name: str) -> dict[str,
             return {"ok": False, "error": f"the daemon did not answer: {e}"}
     jobs = load(private / FILE, now=0)[0]
     if (job := jobs.get(name := name.strip().lower())) is None:
-        return {"ok": False, "error": no_job(name, jobs)}
+        return {"ok": False, "error": unfit(private / FILE, units) or no_job(name, jobs)}
     if job.kind == "agent":
         return {"ok": False, "error": words.JOB_STOP_DOWN.format(name=name)}
     ledger = Ledger(state / "ledger.sqlite")
@@ -1366,6 +1411,7 @@ def schedule_list(path: Path, units: Systemd, only: set[str] | None = None) -> d
         kept = running_one_shots(path, units, errors)          # in the file and running, as the sync reads them
         jobs, errors = {**jobs, **kept}, {n: w for n, w in errors.items() if n not in kept}
         back = readback(jobs, units, private=path.parent)
+        errors = {**({"(file)": lost} if (lost := unfit(path, units, (jobs, errors))) else {}), **errors}
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         return {"ok": False, "error": f"the timer list could not be read: {e}"}
     if only is not None:
@@ -1429,6 +1475,7 @@ class Jobs:
         leaves it (noted): a deploy changes the code every note stands on, and the minute after it would be a whole run of each at once."""
         at, tables = jobrun.mark(self.path), dict[str, str]()
         jobs, errors = load(self.path, now=0)
+        lost = unfit(self.path, self.units, (jobs, errors))     # a file that lost its jobs: each keeps who it was set for
         with suppress(OSError, ValueError, LookupError, AttributeError):
             tables = jobrun.tables(str(self.private))
         for name, job in jobs.items():
@@ -1453,7 +1500,7 @@ class Jobs:
                 noted(self.private, self.state, job, tables[name], stamped(self.state, name, job.room), taken(self.state, name), seen)
         with suppress(OSError):
             for d in (self.state / "jobs").iterdir():
-                if d.name not in {*jobs, *errors} and "(file)" not in errors and d.is_dir():
+                if d.name not in {*jobs, *errors} and not lost and d.is_dir():
                     end(self.state, d.name)     # its name left the file: no taking or stamp outlives it
 
     def stamp_runs(self) -> None:
@@ -1520,6 +1567,8 @@ class Jobs:
         any other kind, and a job for another room, get the line that says what the room can do instead. Its own notes are those set for who its
         calling session and the room answer now (shown); it keeps [jobs] room_notes at most and adds room_note_burst per room_note_minutes."""
         action, name = str(req.get("action", "")), str(req.get("name", "")).strip().lower()
+        if lost := unfit(self.path, self.units):      # which notes are the room's cannot be told: not that it has none
+            return {"ok": False, "error": str(Unfit(lost))}
         session = self.workers.calling(room)          # read once at the call: the list, the remove, the cap, the window
         kind, mine = str(req.get("kind") or "note"), self.shown(room, session)
         last = self.added.get(room, []) if self.added_for.get(room, session) == session else []
@@ -1581,7 +1630,7 @@ class Jobs:
         """A job's run in progress stopped (J1): a script's by stop_script, the machine room then told the stopped worker's
         line, never the failure alert; an agent job's running worker by Workers.stop, its end ("stopped") saying itself."""
         if (job := self.jobs().get(name := name.strip().lower())) is None:
-            return {"ok": False, "error": no_job(name, self.jobs())}
+            return {"ok": False, "error": unfit(self.path, self.units) or no_job(name, self.jobs())}
         if job.kind == "script":
             self.stopping.add(name)
             try:
@@ -1606,7 +1655,7 @@ class Jobs:
     def sync_now(self) -> dict[str, Any]:
         try:
             p, back = sync(self.path, self.units, self.env())
-        except (OSError, subprocess.SubprocessError) as e:
+        except (OSError, subprocess.SubprocessError, Unfit) as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "diff": diff_lines(p), "lines": read_lines(back, p.jobs)}
 
@@ -1667,6 +1716,8 @@ class Jobs:
                                        made=lambda wid: self.ledger.job_run_set(run_id, worker=wid))   # before any launch reads it
         if out.get("held"):                                      # its line read again at its own launch held it (launch_line)
             return {"ok": True, "run": run_id, "held": True}
+        if out.get("stopped"):                                   # before its unit started: its worker's end said so, and wrote the row (worker_done)
+            return {"ok": True, "run": run_id, "stopped": True}
         if not out.get("ok"):
             why = str(out.get("error", "") or out.get("line", ""))   # a people start's refusal of an add-on is a line (picked)
             await self.refusal(job, run, why)

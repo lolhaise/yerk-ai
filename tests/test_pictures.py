@@ -141,6 +141,57 @@ def test_a_picture_read_and_not_filed_bounces_once_in_every_room(tmp_path):
     assert own.stop_check(active=False) is None                              # filed: nothing to say
 
 
+def in_a_process(tmp_path, name, *sent):
+    """The room in a process of its own that has opened nothing yet, a message with the pictures `sent` written into it: before a restart, or as the next
+    yerkd takes the turn up again on the same state. `room.reads(p)`: its Claude Code's own Read of one, as the engine notes it."""
+    y = daemon(tmp_path, "example-room", "her-room")
+    room = y.rooms[name]
+    room.rp, room.y = NS(read_paths=set(), session_id="sid-1", send=lambda text: None), y
+    room._write(Inbound("m-1", "owner", "what is on them?", files=[{"name": p.name, "type": "image/png", "size": 40, "path": str(p), "ok": True} for p in sent]))
+    assert [*room.to_open] == [str(p) for p in sent]
+    room.reads = lambda p: room.rp.read_paths.add(str(p))
+    return room
+
+
+@pytest.mark.parametrize("name", ["example-room", "her-room"])
+def test_a_turn_a_restart_cut_is_not_sent_back_for_pictures_it_had_opened_and_filed(tmp_path, name):
+    """What a process opened is in its own memory. The next one was told that it never opened four pictures it had read and filed: its finished reply was sent
+    back, it opened them all again and wrote it twice."""
+    four = [picture(tmp_path, name, "m-1", f"page-{n}.png") for n in range(4)]
+    room = in_a_process(tmp_path, name, *four)
+    for p in four:
+        room.reads(p)
+        assert asyncio.run(room.y.tool_seen(name, str(p), WORDS, "a page of a plan"))["ok"]
+    assert room.stop_check(active=False) is None
+    room = in_a_process(tmp_path, name, *four)                               # the restart
+    assert room.unopened() == [] and room.stop_check(active=False) is None and not room.bounced
+
+
+def test_a_picture_whose_twin_was_filed_is_asked_for_since_the_two_share_one_sidecar(tmp_path):
+    png, jpg = (picture(tmp_path, "example-room", "m-1", f"plan.{x}") for x in ("png", "jpg"))
+    room = in_a_process(tmp_path, "example-room", png, jpg)
+    room.reads(png)
+    assert asyncio.run(room.y.tool_seen("example-room", str(png), WORDS, "a plan"))["ok"] and pictures.sidecar(png) == pictures.sidecar(jpg)
+    for room in (room, in_a_process(tmp_path, "example-room", png, jpg)):
+        assert room.unopened() == [("plan.jpg", str(jpg))]
+
+
+def test_a_picture_never_opened_is_asked_for_before_a_restart_and_after_it_and_one_read_and_not_filed_as_ever(tmp_path):
+    filed, never, read = (picture(tmp_path, "example-room", "m-1", f"{n}.png") for n in ("filed", "never", "read"))
+    asks = "You were sent {} and have not opened it. Read {} with the Read tool, then answer with what it shows."
+    room = in_a_process(tmp_path, "example-room", filed, never, read)
+    for p in (filed, read):
+        room.reads(p)
+    assert asyncio.run(room.y.tool_seen("example-room", str(filed), WORDS, "a page"))["ok"]
+    assert room.stop_check(active=False) == f"{asks.format('never.png', never)} {words.UNSEEN.format(names='read.png', paths=read)}"
+    room = in_a_process(tmp_path, "example-room", filed, never, read)         # the restart: of one read and not filed nothing on file says that it was
+    assert room.stop_check(active=False) == asks.format("never.png, read.png", f"{never} {read}")
+    assert room.stop_check(active=False) is None                              # once per result
+    room.reads(read)
+    room.bounced.clear()
+    assert room.stop_check(active=False) == f"{asks.format('never.png', never)} {words.UNSEEN.format(names='read.png', paths=read)}"
+
+
 def test_a_picture_read_outside_what_was_sent_never_bounces_the_hands_screenshots_included(tmp_path):
     """Cold read, 2026-10-23: an owner room Read eleven of the hands plug-in's desktop screenshots under work/hands-shots/
     in one turn. The rule counts only a picture sent to the room in this result (to_open: the inbox, from the message's

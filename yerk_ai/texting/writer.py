@@ -24,6 +24,7 @@ from ..accounts import Account, Cooldowns, account_env, pick, read_token
 from ..ledger import Ledger
 from ..lifted.classify import FailureTable
 from ..workers import mcp_config
+from . import number
 from .bridge import BridgeDown, BridgeError, attached, is_tapback, when_of
 from .pairs import shown as answers
 from .people import load, sheet_text
@@ -201,9 +202,9 @@ class Writer:
         self.file, self.state, self.ledger, self.thread, self.recall, self.place = file, state, ledger, thread, recall, place
         self.head = list(head or [])           # ssh to the Mac, where a photo is converted: with none (the replay's), none is looked at
         self.accounts, self.cooldowns, self.failures, self.clock = accounts, cooldowns, failures, clock
-        self.model, self.hours = str(conf.get("model") or model), float(conf.get("catch_up_hours", 6))
+        self.model, self.hours = str(conf.get("model") or model), number(conf, "catch_up_hours")
         self.mode = "live" if conf.get("mode") == "live" else "dry"      # what a decision says it was made in (J44)
-        self.cap, self.parallel = float(conf.get("decide_seconds", 240)), max(1, int(conf.get("parallel", 2)))
+        self.cap, self.parallel = number(conf, "decide_seconds"), max(1, int(number(conf, "parallel")))
         self.fallback = str(conf.get("fallback") or "")       # the second model, when every account refuses the first (J33)
         self.cwd = state / "texting" / "writer-cwd"
         for d in (state / "texting", self.cwd):

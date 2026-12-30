@@ -199,7 +199,8 @@ def test_a_change_to_anything_a_note_stands_on_sends_the_run_the_whole_way(setup
         assert way.light("looks") is None and way.whole("looks") == 0
     r = way.row("looks")
     if change in ("the-jobs-file-broken", "its-table-gone"):
-        assert (r["exit"], r["result"]) == ("not run", "no such job: not in the jobs file") and way.light("looks") is None
+        why = "no such job: not in the jobs file" if change == "its-table-gone" else "jobs.toml does not read at line 9"
+        assert (r["exit"], r["result"]) == ("not run", why) and way.light("looks") is None
     else:
         assert r["result"] == "nothing" and way.light("looks") == 0
         kept = jobs.load(v.priv / "jobs.toml", now=0)[0]["looks"].cap, jobs.taken(v.state, "looks"), jobs.stamped(v.state, "looks", "r")

@@ -1027,10 +1027,14 @@ class Room:
 
     def unopened(self) -> list[tuple[str, str]]:
         """(name, path) of the images, voice notes and videos sent in this result that the process never Read, transcribed or
-        watched."""
+        watched, nor the one before a restart, by the file that each one opened leaves: a picture's sidecar, a recording's
+        transcript, a video's frames and transcript."""
+        def opened(name: str, p: Path) -> bool:
+            return (transcribe.written(p).is_file() if transcribe.is_audio(name) else watch.watched(p) if watch.is_video(name)
+                    else pictures.filed(p))
         with self.lock:
             read = self.rp.read_paths if self.rp else set()
-            return [(n, p) for p, n in self.to_open.items() if p not in read]
+            return [(n, p) for p, n in self.to_open.items() if p not in read and not opened(n, Path(p))]
 
     def unfiled(self) -> list[tuple[str, str]]:
         """(name, path) of the pictures sent to this room in this result that it Read and did not file with `seen`."""

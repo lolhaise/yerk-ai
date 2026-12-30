@@ -29,9 +29,10 @@ from typing import Any, Callable
 
 from . import backup, context, deploy, doctor, jobs, logins, memindex, memory, needs, pipeline, rehearse, retention, status, waits, words, workers
 from .accounts import load_accounts
-from .config import change_override, flag, load_toml, room_id, rooms, trusted, write_private, writes_own
+from .config import Unread, change_override, flag, load_toml, room_id, rooms, trusted, write_private, writes_own
 from .engine import SessionTable, project_dir
 from .ledger import LINKED, OPEN
+from .setup import read as settings
 
 log = logging.getLogger("yerk.erase")
 
@@ -49,10 +50,13 @@ SIDE = ("file-history", "session-env", "tasks", "todos", "debug")     # what Cla
 
 def allowed(private: Path) -> list[str]:
     """[erase] rooms in yerkd.toml as the file is now: the names or patterns (fnmatch, matched whole) of the rooms this command may
-    erase. No default: none where it is not set, and none where it is no list of names (a bare string would be read letter by letter)."""
+    erase. No default: none where it is not set, and none where it is no list of names (a bare string would be read letter by letter). A file
+    that does not read is Unread, never one that names no room."""
     try:
-        got = dict((load_toml(f) if (f := private / "yerkd.toml").is_file() else {}).get("erase") or {}).get("rooms")
-    except (SystemExit, OSError, ValueError, TypeError):
+        got = dict(settings(private / "yerkd.toml").get("erase") or {}).get("rooms")
+    except Unread:
+        raise
+    except (ValueError, TypeError):
         return []
     return [str(x) for x in got] if isinstance(got, list) and all(isinstance(x, str) and x for x in got) else []
 
@@ -60,8 +64,11 @@ def allowed(private: Path) -> list[str]:
 def refusal(private: Path, room: str) -> str:
     """Why `room` is never erased, "" for a room that may be: named by [erase] rooms (allowed), and, whatever that list says, in
     rooms.toml as a sealed room with people."""
-    if not (names := allowed(private)):
-        return words.ERASE_NO_SETTING.format(room=words.line(room, 40))
+    try:
+        if not (names := allowed(private)):
+            return words.ERASE_NO_SETTING.format(room=words.line(room, 40))
+    except Unread as e:
+        return words.ERASE_UNREAD_FILE.format(why=e, room=words.line(room, 40))
     if not any(fnmatch.fnmatchcase(room, x) for x in names) or Path(room).name != room:
         return words.ERASE_NOT_LISTED.format(room=words.line(room, 40))
     try:

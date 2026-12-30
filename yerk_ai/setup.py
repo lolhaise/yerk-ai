@@ -814,6 +814,12 @@ def sync_jobs(private: Path, folder: Path) -> Any:
     return jobs.sync(private / jobs.FILE, jobs.Systemd(), jobs.env_for(private, folder))
 
 
+def jobs_unfit(private: Path) -> str:
+    """Why no job is put into the jobs file as it stands (jobs.unfit), "" where one may be."""
+    from . import jobs
+    return jobs.unfit(private / jobs.FILE, jobs.Systemd())
+
+
 def trash(folder: Path) -> Path:
     """A trash folder of this undo's own, made here, never another's: the second it runs in (trash/YYYY-MM-DD/HHMMSS), and -1,
     -2 after it when an undo of the same second has that one already; its `setup` inside, for what it moves. Its callers ask
@@ -924,6 +930,9 @@ def turn_on(name: str, entry: dict[str, Any], private: Path, folder: Path, tab: 
         steps.append(("yerkd", {"tables": ", ".join(f"[{t}]" for t in entry["yerkd"])}))
     job: dict[str, Any] = {}
     if entry.get("job") and not job_there(private, entry):
+        if why := jobs_unfit(private):                        # asked before its own job makes the file one that names a job
+            say(f"{W.NOT_DONE} " + W.SETUP_NO_JOBS.format(name=name, to="on", why=why))
+            return 2
         if name in tomllib.loads(before["jobs.toml"] or "").get("jobs", {}):
             say(f"{W.NOT_DONE} " + W.SETUP_TABLE_TAKEN.format(file="jobs.toml", table=f"jobs.{name}"))
             return 2
@@ -1020,6 +1029,9 @@ def turn_off(name: str, entry: dict[str, Any], private: Path, folder: Path, tab:
         say(f"{W.PLAIN} " + (W.SETUP_NOT_OURS_FILE.format(file="rooms.toml, yerkd.toml or jobs.toml", name=name) if st.kind != "off"
                              else W.SETUP_WAS_OFF.format(name=name)))
         return 0
+    if "jobs.toml" in changed and (why := jobs_unfit(private)):
+        say(f"{W.NOT_DONE} " + W.SETUP_NO_JOBS.format(name=name, to="off", why=why))
+        return 2
     if (refused := starts(private, folder, new))[0]:
         say(f"{W.NOT_DONE} " + W.SETUP_START.format(name=name, to="off", file="the files", check=W.SETUP_CHECKS[refused[0]], why=refused[1]))
         return 2

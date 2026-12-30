@@ -324,13 +324,24 @@ def pulled(url: str, frames: int, root: Path, hear: Hear, home: Path | None, hol
             "reused": reused, "note": "; ".join(x for x in (lost, said if text else "", why, unseen) if x), **moved}, took
 
 
+def own_folder(root: Path, video: Path) -> Path:
+    """The folder under `root` that holds the frames of a video file: file-<its name>-<10 hex of its path's sha1>."""
+    return root / f"file-{re.sub(r'[^A-Za-z0-9_-]', '', video.stem)[:SLUG] or 'video'}-{hashlib.sha1(str(video).encode()).hexdigest()[:10]}"
+
+
+def watched(video: Path) -> bool:
+    """Whether a call of run_file on a video in a room's inbox went to its end, by what it leaves: the frames, and then the transcript. One with no sound
+    leaves no transcript, and nothing tells its whole call from one a restart cut: False."""
+    root = video.parent.parent.with_name(FOLDER)
+    return transcribe.written(video).is_file() and any(own_folder(root, video.resolve()).glob("frame-*.jpg"))
+
+
 def run_file(video: Path, frames: int, root: Path, hear: Hear, home: Path | None = None,
              at: nolink.Folder | None = None, see: motion.See | None = None) -> tuple[dict[str, Any], float]:
     """The tool's call on a video file in the room's own folders (`path`, checked by the daemon), in run's shape: nothing pulled,
-    its frames in a folder of their own under `root`, file-<its name>-<10 hex of its path's sha1>, its transcript beside it, read
+    its frames in a folder of their own under `root` (own_folder), its transcript beside it, read
     from there when it is there, so none is paid for twice. `at`: its folder, held by the daemon for the whole call."""
-    n = max(1, min(MOST, int(frames)))
-    folder = root / f"file-{re.sub(r'[^A-Za-z0-9_-]', '', video.stem)[:SLUG] or 'video'}-{hashlib.sha1(str(video).encode()).hexdigest()[:10]}"
+    n, folder = max(1, min(MOST, int(frames))), own_folder(root, video)
     try:
         with GUARD:
             d = held(root, folder.name, home)

@@ -1393,20 +1393,18 @@ def test_a_room_asked_whether_the_own_browser_list_names_a_site_hears_the_own_br
     assert not abilities.asked("the browser on my phone is slow today", y.memory, TAB)
 
 
-def test_the_guide_counts_the_manifest_as_it_stands():
-    """docs/GUIDE.md says abilities.toml holds every ability, with no figure there, since each change that added one wrote that figure
-    again and met the next change on it: `yerk abilities` counts them. Its words on the described ones keep theirs, their tiers and the
-    four it names before "and N more", counted here from the file, so one described or built without them fails."""
+def test_the_guide_s_paragraph_on_the_manifest_holds_no_figure_and_names_abilities_that_are_described_still():
+    """docs/GUIDE.md says abilities.toml holds every ability, and `yerk abilities` counts them: a figure there was written again by each change that added
+    or built one, and met the next change on it. The four it names as described are held to the file."""
     core = tomllib.loads(table("abilities.toml").read_text())["abilities"]
-    described = [v for v in core.values() if v["state"] == "described"]
-    tier = {t: sum(v["tier"] == t for v in described) for t in ("free", "key", "paid")}
     guide = (REPO / "docs" / "GUIDE.md").read_text()
     said = "`abilities.toml` holds every ability, built and described, known and not built; `yerk abilities` lists and counts them. The described ones"
-    assert said in guide and not re.search(r"`abilities\.toml` holds[^.;]*\d|\d+ built and \d+ described", guide)
+    counted, = (x for x in guide.splitlines() if x.startswith(said))
+    assert re.findall(r"\d", counted) == [] and not re.search(r"\d+ built and \d+ described", guide)
     named = ("bank-balances", "browser", "morning-brief", "page-watch")
     assert all(core[k]["state"] == "described" for k in named), "the guide names these four as described: name another when one is built"
-    assert f"watching a page, and {len(described) - len(named)} more." in guide
-    assert f"its tier ({tier['free']} free, {tier['key']} need a provider key, {tier['paid']} are paid)" in guide and sum(tier.values()) == len(described)
+    assert "a morning brief, watching a page, and others `yerk abilities` lists. " in counted and "its tier (free, a provider key or paid)" in counted
+    assert {v["tier"] for v in core.values() if v["state"] == "described"} == {"free", "key", "paid"}
 
 
 # an ability's `programs` (abilities.absent): each lookup goes through a folder the test makes, never the box's own PATH

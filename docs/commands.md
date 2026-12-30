@@ -208,7 +208,7 @@ a watch's line: one yes or no question asked of the web by the web plug-in's wat
 
 ### yerk mail-watch ARGS
 
-a watch's line: the headers of the owner's new mail read with no model, nothing printed until an email answers one this room sent (or matches a --from or a --subject), one line then that says where the mail is and never a word its sender wrote, each mail told once (exit 2 an argument, 3 the ledger unread, 4 the third failed read in a row, 5 no Gmail login or a refused one)
+a watch's line: the headers of the owner's new mail read with no model, nothing printed until an email answers one this room sent (or matches a --from or a --subject), one line then that says where the mail is and never a word its sender wrote, each mail told once (exit 2 an argument, 3 the ledger unread, 4 the third failed read in a row, 5 no Gmail login, a refused one or a yerkd.toml that does not read)
 
 - `ARGS`: any of --from ADDRESS or @DOMAIN, --subject WORDS (3 to 80 characters), each repeated as needed, --answers (answers too, beside them), --days N (1 to 60, default 14: how long a sent email waits for its answer), --room NAME (default $YERK_ROOM) and --show (the last two days, by hand, nothing kept)
 

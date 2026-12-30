@@ -960,6 +960,33 @@ def test_a_worker_s_unit_refused_at_once_is_one_line_in_the_machine_room_and_one
     assert len(h.asked()) == 1 and h.rec.notified == h.rec.sent == []
 
 
+@pytest.mark.parametrize("when", [HOURLY, ONCE], ids=["repeating", "one-shot"])
+def test_a_worker_stopped_before_its_unit_started_is_said_as_stopped_once_and_no_room_is_asked(house, monkeypatch, when):
+    """Its start answered as a refused one's does, so the run read `did not start`, the machine room had that line behind the stopped one, and the job's room was
+    asked to see to a job that a person had just stopped."""
+    h, made = think(house, when=when), []
+    monkeypatch.setattr(h.w.launcher, "start", lambda *a, **k: made.append(a))
+
+    async def stops(row):                                          # a person's stop as its unit is being made ready
+        assert (await h.w.stop(str(row["id"])))["ok"]
+        return ""
+    h.w.launches.append(stops)
+    run = h.run("think")
+    assert made == [] and h.ops.notified == [("ops", W.job_line("think", "stopped"))] and h.rec.notified == h.rec.sent == []
+    assert (run["exit"], run["result"], run["delivery"]) == ("stopped", "stopped", "none") and run["ended"] and h.j.firing == set()
+    assert h.ledger.worker_get(run["worker"])["exit"] == "stopped" and h.here.turns == [] and h.row(run["id"]) is None
+    assert ("think" in h.j.jobs()) == (when == HOURLY)              # a one-shot leaves the file, as at the end of any run
+    if when == HOURLY:                                              # systemd's own no is told as ever, the first of its streak
+        h.w.launches.remove(stops)
+        no_unit(h, monkeypatch)
+        run = h.run("think")
+        assert h.ops.notified[1:] == [("ops", TOLD_LINE)] and run["result"] == "did not start" and h.asked() == [[run["id"]]]
+        h.end()
+    said = len(h.ops.notified), len(h.here.turns)
+    h.restart()
+    assert (len(h.ops.notified), len(h.here.turns)) == said, "and a start says nothing of it"
+
+
 HOLDS = {"its name taken again": lambda h: jobs.take(h.state, "think", h.j.jobs()["think"]),
          "its room answers others": lambda h: h.here.conf.update(FAMILY),
          "no walls of its own": lambda h: h.j.room_confs["r"].update(FAMILY),

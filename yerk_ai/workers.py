@@ -2378,8 +2378,9 @@ class Workers:
             self._spawn(self.sweep_early())
             return {**out, "waiting": words.WAITING_PC if held else words.WAITING_ACCOUNT, "line": self.place(row), "card": row["card"]}
         await self._show(row)
-        if (why := await self._launch(row)):
-            return {"ok": False, "id": wid, **({"held": why} if row.get("unlaunched") else {"error": words.WORKER_NO_UNIT.format(why=why)})}
+        if (why := await self._launch(row)):                # `stopped`: by a person's stop, which is no refusal
+            stop = {"stopped": True} if (self.ledger.worker_get(wid) or {}).get("exit") == "stopped" else {}
+            return {"ok": False, "id": wid, **({"held": why} if row.get("unlaunched") else {"error": words.WORKER_NO_UNIT.format(why=why), **stop})}
         self._spawn(self.sweep_early())
         return {**out, "card": row["card"]}
 

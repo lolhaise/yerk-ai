@@ -24,7 +24,7 @@ from test_needs_pipeline import OWN_UNIT, host_tmp, pipe, row, shipping  # noqa:
 from test_restart_waits import BROKEN, FILES, OWN, WORD, install  # noqa: F401
 from test_texting_link import listed
 
-from yerk_ai import cli, config, deploy, doctor, jobs, memory, scope, setup, status, words
+from yerk_ai import cli, config, deploy, doctor, erase, jobs, memory, scope, setup, status, texting, words
 from yerk_ai.channels import discord as dmod
 from yerk_ai.accounts import load_accounts
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, rooms as rooms_of
@@ -591,7 +591,35 @@ def test_a_number_of_texting_that_is_a_word_keeps_texting_off_and_never_the_room
         y = Yerkd(priv, state)
         assert y.texting() == [] and y.holds is y.texting_link is None
     assert len([r for r in caplog.records if r.getMessage().startswith("texting is off: ")]) == 2
-    assert f"{words.NOT_DONE} [texting] {key}: not a number above 0; texting stays off" in doctor.run(priv, state, dry=True)
+    assert f"{words.NOT_DONE} [texting] {key}: not a number{' above 0' * (key == 'claim_seconds')}; texting stays off" in doctor.run(priv, state, dry=True)
+
+
+@pytest.mark.parametrize("value", ["0", '"30"', '"long"', "-1", "true", "[1]", "inf", "nan", '"2.5"', "2.5"])
+def test_the_doctor_says_a_number_of_texting_is_none_exactly_where_a_start_of_it_does(tmp_path, caplog, value):
+    """It called a 0 and a number in quotes none for all ten, and said that texting stays off, where the start takes both for seven of them."""
+    keys, said = [*texting.INTAKE, *texting.REPORT], {}
+    for report in ("one", "nowhere"):                                         # with no report room only the intake runs, and reads its own three
+        text = "".join(f"{k} = {value}\n" for k in keys)
+        priv, state = on_discord(tmp_path / report / "private", tmp_path / report / "state",
+                                 f'{DISCORD}\n[texting]\nmode = "dry"\nreport = "{report}"\n{text}\n[imessage]\nhost = "mac"\nsocket = "/Users/someone/bridge.sock"\n')
+        (priv / "texting").mkdir()
+        listed(priv / "texting")
+        y, said[report] = Yerkd(priv, state), {}
+        table = y.conf["texting"]
+        for k in keys:                                                        # each by itself: a start ends on the first
+            y.conf["texting"] = {"mode": "dry", "report": report, k: table[k]}
+            caplog.clear()
+            tasks = y.texting()
+            for t in tasks:
+                t.close()
+            off = [r.getMessage().removeprefix("texting is off: ") for r in caplog.records if r.getMessage().startswith("texting is off: ")]
+            assert (tasks == []) == bool(off)
+            said[report].update({k: x for x in off})
+        assert [x for x in doctor.run(priv, state, dry=True) if re.search(r"\[texting\] \w+: not a number", x)] == [
+            f"{words.NOT_DONE} [texting] {x}; texting stays off" for x in said[report].values()]
+    none = {'"long"': keys, "[1]": keys, "inf": ["parallel"], "nan": ["parallel", *texting.SENDER], '"2.5"': ["parallel", *texting.SENDER], "2.5": []}
+    assert sorted(said["one"]) == sorted(none.get(value, texting.SENDER))
+    assert said["nowhere"] == {k: x for k, x in said["one"].items() if k in texting.INTAKE}
 
 
 @pytest.mark.parametrize("when", ["in-the-wait", "as-it-is-asked"])
@@ -721,7 +749,7 @@ def yerk(tmp_path, monkeypatch, capsys):
     def run(line):
         code = cli.main([*line.split(), "--private", str(priv), "--state", str(tmp_path / "state")])
         return (code, *capsys.readouterr())
-    run.priv, run.state = priv, tmp_path / "state"
+    run.priv, run.state, run.out = priv, tmp_path / "state", lambda: tuple(capsys.readouterr())
     return run
 
 
@@ -731,7 +759,40 @@ def test_a_command_on_a_settings_file_that_does_not_read_says_the_file_and_the_l
     (yerk.priv / file).write_text(BROKEN["twice"][0])
     with pytest.raises(tomllib.TOMLDecodeError, match=WORD):
         tomllib.loads(BROKEN["twice"][0])
-    assert yerk(command) == (2, "", f"{file} does not read at line 4\n")
+    assert yerk(command) == (1 if command == "recall-bench" else 2, "", f"{file} does not read at line 4\n")
+
+
+def test_the_weekly_bench_on_a_yerkd_toml_that_does_not_read_fails_its_unit(yerk):
+    """It ended with 2, which the unit counts as a success: that is an install with no question set."""
+    unit = (REPO / "units" / "yerk-recall-bench.service").read_text().splitlines()
+    fine = {0, *(int(x) for line in unit if line.startswith("SuccessExitStatus=") for x in line.partition("=")[2].split())}
+    (yerk.priv / "yerkd.toml").write_text(BROKEN["twice"][0])
+    code, out, err = yerk("recall-bench")
+    assert code not in fine and (code, out, err) == (1, "", "yerkd.toml does not read at line 4\n")
+    (yerk.priv / "yerkd.toml").unlink()
+    assert yerk("recall-bench --questions no-such.json")[0] == 2 and 2 in fine
+
+
+@pytest.mark.parametrize("how", BROKEN)
+def test_the_erase_on_a_yerkd_toml_that_does_not_read_says_so_and_never_that_no_room_is_named(yerk, how):
+    """It took the file for an empty one: that [erase] rooms names no room, where it may well name this one."""
+    listed = "\n[erase]\nrooms = [\"guest-*\"]\n"
+    (yerk.priv / "yerkd.toml").write_bytes((BROKEN[how][0]).encode("utf-8", "surrogateescape"))
+    said = f"never erased: yerkd.toml does not read at line {BROKEN[how][1]}, so whether [erase] rooms names guest-a is not known"
+    before = (yerk.priv / "yerkd.toml").read_bytes()
+    for go in ("", " --go guest-a"):
+        code = cli.main(["room", "erase", "guest-a", *go.split(), "--private", str(yerk.priv), "--state", str(yerk.state)])
+        assert code == 2 and yerk.out() == (f"{words.NOT_DONE} {said}\n", "")
+    assert erase.refusal(yerk.priv, "guest-a") == said and (yerk.priv / "yerkd.toml").read_bytes() == before      # yerkd's own side of it asks the same
+    for text in ("", listed.replace("guest-*", "elm-*"), None):                          # one that reads, and one that is not there: as they were
+        (yerk.priv / "yerkd.toml").unlink() if text is None else (yerk.priv / "yerkd.toml").write_text(text)
+        assert erase.refusal(yerk.priv, "guest-a") == (words.ERASE_NOT_LISTED if text else words.ERASE_NO_SETTING).format(room="guest-a")
+
+
+def test_the_erase_on_a_yerkd_toml_it_cannot_open_says_so_too(yerk, monkeypatch):
+    (yerk.priv / "yerkd.toml").write_text("")
+    monkeypatch.setattr(setup, "load_toml", lambda path: (_ for _ in ()).throw(PermissionError(13, "Permission denied", str(path))))
+    assert erase.refusal(yerk.priv, "guest-a") == "never erased: yerkd.toml cannot be read (Permission denied), so whether [erase] rooms names guest-a is not known"
 
 
 @pytest.mark.parametrize("command", ["jobs sync", "schedule remove one"])

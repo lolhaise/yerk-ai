@@ -233,6 +233,16 @@ def sidecar(picture: Path) -> Path:
     return picture.with_name(f"{picture.stem}{SEEN}")
 
 
+def filed(picture: Path) -> bool:
+    """Whether what is on it was filed: its sidecar stands, and is not by its header another picture's of the message (photo.jpg's, beside photo.png)."""
+    try:
+        with sidecar(picture).open(encoding="utf-8", errors="replace") as f:
+            first = f.readline().rstrip("\n")
+    except OSError:
+        return False
+    return not first.startswith(SEEN_HEAD) or first.endswith(f": {picture.name}")
+
+
 def kept_private(top: Path, picture: Path) -> bool:
     """Whether `picture`'s sidecar is a plain file, made 0600 if so (a worker's Write leaves its umask's mode): through its folder
     held from `top` (the room's own folder for its inbox, else the listed root the batch was given) and at its own name, opened
