@@ -7,6 +7,7 @@ import json
 import logging
 import shlex
 import shutil
+import tomllib
 
 import pytest
 
@@ -341,9 +342,10 @@ def test_a_start_on_a_jobs_file_that_lost_its_jobs_ends_no_jobs_taking_so_each_k
 
 @FAULTS
 def test_a_job_that_fires_on_such_a_file_does_not_run_and_its_row_says_why(box, capsys, how):
-    why = spoil(box.jobs.path, how)
-    assert jobs.run("one", box.private, box.state, units=box.sd, handoff=lambda p: pytest.fail("handed off")) == 2
+    why, handed = spoil(box.jobs.path, how), []
+    assert jobs.run("one", box.private, box.state, units=box.sd, handoff=lambda p: handed.append(p) or {"ok": True}) == 2
     row = box.ledger.job_runs(job="one", limit=1)[0]
+    assert handed == [{"job": {"action": "no-jobs", "name": "one", "run": row["id"]}}]                # for the machine room's line, and nothing of the job
     assert (row["exit"], row["result"], capsys.readouterr().err) == ("not run", why, f"job one: {why}\n")
 
 
@@ -356,3 +358,167 @@ def test_the_doctor_names_such_a_file_and_says_nothing_of_one_whose_last_job_was
         for x in ("timer", "service"):
             box.sd.remove(f"yerk-job-{n}.{x}")
     assert how not in ("no-bytes", "a-comment-alone", "gone") or doctor.job_review(box.private, box.state, BEFORE, box.sd) == []
+
+
+# Yerk's own removal: a job written by hand may have a text of several lines, and a line of that may begin with `[`, which was taken for the next table's
+HAND = {"boxes": '"""Go down the list:\n[ ] milk\n[ ] eggs\n"""', "a-literal-text": "'''\n[the list](https://example.com) has a \\ in it\n'''",
+        "the-tables-of-others": '"""They were booked so:\n[jobs.one]\nkind = "note"\n\n[jobs.two]\nkind = "note"\n"""',
+        "quotes-of-its-own": '"""\\"""\n[x] says "it is done"\n[ ] ends in a "quote""""', "a-header-after-a-hash": '"""# no comment\n[jobs.two]  # nor this\n"""'}
+
+
+@pytest.mark.parametrize("place", ["first", "in-the-middle", "last"])
+@pytest.mark.parametrize("text", HAND)
+def test_a_job_whose_own_text_has_a_line_that_begins_with_a_bracket_is_read_whole_and_removed_whole(tmp_path, text, place):
+    """The rest of its text stayed behind, and the file read no more: no job ran and no timer could be touched until a person mended it."""
+    by_hand = f'[jobs.by-hand]   # ["mine"], written by hand\nkind = "agent"\nschedule = "Mon 10:00"\ntz = "UTC"\nroom = "r"\nmessage = {HAND[text]}\n'
+    tables = [script("one", "true", "# [ ] Sam's\n"), script("two", "echo '['")]
+    tables.insert(["first", "in-the-middle", "last"].index(place), by_hand + "\n")
+    (path := tmp_path / "jobs.toml").write_text(whole := "# my jobs\n\n" + "".join(tables))
+    every = tomllib.loads(whole)["jobs"]
+    assert sorted(every) == ["by-hand", "one", "two"] and jobs.table_of(path, "by-hand") == by_hand.strip()
+    assert all(tomllib.loads(jobs.table_of(path, n)) == {"jobs": {n: every[n]}} for n in every)
+    for name in every:                                                          # it goes whole, and so does each that stands beside it
+        path.write_text(whole)
+        assert jobs.remove(path, name) and tomllib.loads(path.read_text())["jobs"] == {n: x for n, x in every.items() if n != name}
+        assert path.read_text().startswith("# my jobs\n") and jobs.table_of(path, name) == ""
+        left = path.read_text()                                                 # gone, it is not found again in another's words
+        assert not jobs.remove(path, name) and path.read_text() == left and jobs.add(path, name, every[name]).name == name
+
+
+def test_the_tool_removes_such_a_job_and_the_file_reads_and_every_other_timer_stands(box):
+    box.jobs.path.write_text(f'{box.jobs.path.read_text()}\n[jobs.by-hand]\nkind = "note"\nschedule = "Mon 10:00"\ntz = "UTC"\nroom = "example-room"\nmessage = {HAND["boxes"]}\n'
+                             + script("four", "true").replace('room = "r"', 'room = "example-room"'))
+    assert ask(box, "example-room", action="sync")["ok"] and len(box.sd.enabled) == 6
+    out = ask(box, "example-room", action="remove", name="by-hand")
+    assert (out["ok"], out["removed"]) == (True, True) and sorted(jobs.load(box.jobs.path)[0]) == ["four", "one", "tea", "three", "two"]
+    assert sorted(box.sd.enabled) == [f"yerk-job-{n}.timer" for n in ("four", "one", "tea", "three", "two")]
+
+
+def test_a_removal_from_a_sound_file_of_150_jobs_goes_over_it_once_and_parses_none_of_it(tmp_path, monkeypatch):
+    """The work is counted and never timed: the look at where a table ends is one pass, and it ends at that table."""
+    (path := tmp_path / "jobs.toml").write_text(whole := "".join(script(f"job-{i:03}", "true") for i in range(150)))
+    seen, real = [], jobs.HEADS
+
+    class Passes:
+        def finditer(self, text):
+            seen.append(0)
+            for m in real.finditer(text):
+                seen[-1] = m.end()
+                yield m
+    monkeypatch.setattr(jobs, "HEADS", Passes())
+    monkeypatch.setattr(jobs.tomllib, "loads", lambda *a, **k: pytest.fail("the file was parsed"))
+    for name, at in (("job-000", 2 * len(whole) // 150), ("job-149", len(whole) + 1)):
+        path.write_text(whole)
+        assert jobs.remove(path, name) and path.read_text().count("[jobs.") == 149 and f"[jobs.{name}]" not in path.read_text()
+        assert len(seen) == 1 and seen.pop() <= at
+
+
+# and while it stays so no job runs: the machine room hears of it once, and once more when it is over
+STOPPED, GOING = "\N{LARGE RED CIRCLE} {why}: no job runs until it is put right", "\N{LARGE GREEN CIRCLE} the jobs file is put right: jobs run again"
+
+
+@pytest.fixture
+def firing(worker_setup, tmp_path):  # noqa: F811
+    """Three jobs, their timers made: fire(name) runs one as its unit does, handed to the yerkd that is up; `ops.notified`, the machine room's lines."""
+    j, w, sd, priv, state, rec, ops = care(worker_setup, tmp_path, THREE)
+    j.sd, j.rec, j.ops, j.up = sd, rec, ops, True
+
+    def handoff(payload):
+        if not j.up:
+            raise ConnectionRefusedError("no daemon")
+        return asyncio.run(j.handle("", payload["job"]))
+    j.fire_one = lambda name: jobs.run(name, priv, state, units=sd, handoff=handoff)
+    return j
+
+
+def lines(j):
+    return [text for room, text in j.ops.notified if room == "ops"]
+
+
+@FAULTS
+@pytest.mark.parametrize("seen_by", ["the-next-run", "the-minutes-look"])
+def test_the_first_job_that_cannot_run_on_such_a_file_is_said_once_and_so_is_its_end_and_a_second_time_it_breaks(firing, how, seen_by):
+    """Nobody was told: each timer that fired left a row, and the first to hear of it was whoever read the doctor's findings."""
+    whole = firing.path.read_text()
+    first = STOPPED.format(why=spoil(firing.path, how))
+    assert [firing.fire_one(n) for n in NAMES] == [2, 2, 2] and lines(firing) == [first]
+    rows = firing.ledger.job_runs()
+    assert [(r["job"], r["exit"], r["delivery"], r["message_ids"]) for r in rows] == [
+        ("three", "not run", "none", None), ("two", "not run", "none", None), ("one", "not run", "alert: no job runs", "n1")]
+    asyncio.run(firing.reconcile())                                             # it stays so: neither the minute's look nor a later run says a thing
+    assert firing.fire_one("one") == 2 and lines(firing) == [first]
+    firing.path.write_text(whole)
+    if seen_by == "the-next-run":
+        assert firing.fire_one("two") == 0 and lines(firing) == [first, GOING]          # with no look between
+    asyncio.run(firing.reconcile())
+    assert firing.fire_one("three") == 0 and lines(firing) == [first, GOING] and firing.rec.notified == []
+    again = STOPPED.format(why=spoil(firing.path, how))
+    assert [firing.fire_one(n) for n in NAMES] == [2, 2, 2] and lines(firing) == [first, GOING, again]
+
+
+def test_a_restart_of_yerkd_says_neither_again_and_a_file_put_right_while_it_was_down_is_said(firing, worker_setup):  # noqa: F811
+    whole, first = firing.path.read_text(), STOPPED.format(why=spoil(firing.path, "a-bad-bracket"))
+    assert firing.fire_one("one") == 2 and lines(firing) == [first]
+
+    def restarted():
+        return jobs.Jobs(firing.private, firing.state, firing.ledger, {}, firing.rooms, firing.channels, firing.room_confs, {}, firing.workers, units=firing.sd)
+    j = restarted()
+    asyncio.run(j.handle("", {"action": "no-jobs", "name": "two", "run": firing.ledger.job_run_add(job="two", fired=BEFORE, exit="not run")}))
+    asyncio.run(j.reconcile())
+    assert lines(firing) == [first]
+    firing.path.write_text(whole)
+    j = restarted()
+    asyncio.run(j.reconcile())
+    assert lines(firing) == [first, GOING]
+    asyncio.run(j.reconcile())
+    asyncio.run(restarted().reconcile())                                        # said, and its row holds no streak open any more
+    assert lines(firing) == [first, GOING] and [r["delivery"] for r in firing.ledger.job_runs(job="one")] == ["alert"]
+
+
+def test_jobs_that_fire_in_one_second_on_such_a_file_make_one_line_and_so_do_two_that_find_it_put_right(firing, monkeypatch):
+    """Their timers go off together, and the first one's post is still on its way as the others are handed over."""
+    whole, first = firing.path.read_text(), STOPPED.format(why=spoil(firing.path, "no-bytes"))
+    real, ids = firing.ops.notify, [firing.ledger.job_run_add(job=n, fired=BEFORE, ended=BEFORE, exit="not run") for n in NAMES]
+
+    async def slow(*a, **k):
+        for _ in range(5):
+            await asyncio.sleep(0)                                              # the others have their turn of the loop meanwhile
+        return await real(*a, **k)
+    monkeypatch.setattr(firing.ops, "notify", slow)
+
+    async def together(*asked):
+        return await asyncio.gather(*(firing.handle("", a) for a in asked))
+    asyncio.run(together(*({"action": "no-jobs", "name": n, "run": i} for n, i in zip(NAMES, ids))))
+    assert lines(firing) == [first]
+    firing.path.write_text(whole)
+
+    async def looks():
+        await asyncio.gather(firing.reconcile(), firing.reconcile())
+    asyncio.run(looks())
+    assert lines(firing) == [first, GOING]
+
+
+def test_with_no_yerkd_up_the_row_alone_has_it_and_a_line_that_did_not_go_out_is_the_next_runs_to_say(firing, monkeypatch, capsys):
+    why = spoil(firing.path, "a-bad-bracket")
+    firing.up = False
+    assert firing.fire_one("one") == 2 and lines(firing) == [] and capsys.readouterr().err == f"job one: {why}\n"
+    assert [(r["result"], r["delivery"]) for r in firing.ledger.job_runs()] == [(why, "none")]
+    firing.up, real = True, firing.ops.notify
+
+    async def shut(*a, **k):
+        raise RuntimeError("503")
+    monkeypatch.setattr(firing.ops, "notify", shut)
+    assert firing.fire_one("two") == 2 and lines(firing) == []
+    monkeypatch.setattr(firing.ops, "notify", real)
+    assert firing.fire_one("three") == 2 and lines(firing) == [STOPPED.format(why=why)]
+    assert [r["delivery"] for r in firing.ledger.job_runs()] == ["alert: no job runs", "none", "none"]
+
+
+def test_a_room_cannot_have_that_line_said_and_a_job_that_is_only_gone_from_a_sound_file_says_none(firing):
+    rid = firing.ledger.job_run_add(job="one", fired=BEFORE, exit="not run")
+    spoil(firing.path, "a-bad-bracket")
+    assert asyncio.run(firing.handle("r", {"action": "no-jobs", "name": "one", "run": rid})) == {
+        "ok": False, "error": "no action 'no-jobs'; actions: add, remove, keep, list, sync, stop"}
+    firing.path.write_text(THREE.replace("[jobs.two]", "[jobs.two-b]"))
+    assert firing.fire_one("two") == 2 and lines(firing) == []
+    assert firing.ledger.job_runs(job="two")[0]["result"] == "no such job: not in the jobs file"

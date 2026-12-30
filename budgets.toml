@@ -4162,4 +4162,17 @@ secs = 60
 # mailwatch.py 2, words.py 1. 64,560.
 # 2026-12-29, timers-stay-2026-12-29: [texting]'s ten numbers read by one function, for its start and for the doctor: doctor.py 1,
 # texting/__init__.py 17, texting/check.py 1, texting/holds.py 1, texting/sender.py -2, texting/writer.py 1. 64,579.
-lines = 64579
+# 2026-12-29, jobs-look-2026-12-29 (7f678109, #271's with main's #270 in it, at 64,579): what the package is with each of its four parts and no
+# more, not folded to fit. The first job that cannot run on a jobs file that lost its jobs is said once in the machine room, and so is the file put
+# right: jobs.py 32, words.py 2. 64,613.
+# 2026-12-29, jobs-look-2026-12-29: a removal finds where a job's table ends by the file's own strings, so a line of a job's text is never taken for
+# the next table: jobs.py 4. 64,617.
+# 2026-12-29, jobs-look-2026-12-29: a job can say why it was made and what ends it, from the tool and the command line, in the jobs list and in no
+# taking: cli.py 2, jobs.py 16, mcp_server.py 1. 64,636.
+# 2026-12-29, jobs-look-2026-12-29: `yerk jobs look`, a room's repeating jobs looked over for those that outlived what they were booked for, by
+# facts read off the ledger, the runs' folders and the jobs' own lines, with the words its room is told, its record and `schedule` keep: cli.py 12,
+# joblook.py 309, jobs.py 33, mcp_server.py 1, owndocs.py 2, words.py 31. 65,024.
+# 2026-12-29, jobs-look-2026-12-29: the look tried on an install of 126 repeating jobs: a post's words are read where yerkd keeps them and a card's never, a
+# watch's room is not quoted as the watch, a file named by a pattern is not one that is gone, the same words count where they are most of what a job said,
+# silence where it ran five times in those days, and two programs of one folder are no family: joblook.py 15. 65,039.
+lines = 65039

@@ -302,12 +302,19 @@ def cmd_calls(a: argparse.Namespace) -> int:
 
 
 def cmd_jobs(a: argparse.Namespace) -> int:
-    """sync: the jobs file to one timer and service per job (idempotent), the diff, then every next
-    fire read back from systemd; list: the read-back alone. Both work with the daemon down; stop NAME ends a job's run in
-    progress (a script's with the daemon down too), its timer left as it is."""
+    """sync: the jobs file to one timer and service per job (idempotent), the diff, then every next fire read back from systemd; list: the
+    read-back alone. Both work with the daemon down; stop NAME ends a job's run in progress (a script's with the daemon down too), its timer
+    left as it is. look: a room's repeating jobs looked over (joblook.py holds every rule), systemd not asked."""
     from . import jobs
     from .config import load_toml
     priv, state = private_dir(a.private), state_dir(a.state)
+    if a.action == "look":
+        import os
+        from . import joblook
+        code, text, trouble = joblook.run(priv, state, a.room or os.environ.get("YERK_ROOM", ""), time.time(), a.show)
+        sys.stdout.write(text)
+        sys.stderr.write(trouble)
+        return code
     units, path = jobs.Systemd(), private_dir(a.private) / jobs.FILE
     try:
         if a.action == "stop":
@@ -404,7 +411,7 @@ def cmd_schedule(a: argparse.Namespace) -> int:
                                 a.tz or jobs.default_tz(rs, room, conf), a.deliver, a.cap, a.account or "",
                                 int(conf.get("jobs", {}).get("note_chars", jobs.NOTE_CHARS)), a.model or "", a.effort or "", models(conf),
                                 a.addon, rs[room], a.wakes, context.answering(priv, state, rs, room, conf), a.week_under,   # as the daemon answers it
-                                a.card, a.now)
+                                a.card, a.now, reason=a.why or "", ends=a.ends or "")
     if a.json:
         print(json.dumps(out, default=str))
     elif not out["ok"]:
@@ -1227,10 +1234,15 @@ def parser() -> argparse.ArgumentParser:
     cl.add_argument("source", help="the wrong line, as path:line (a cite the diff shows)")
     cl.add_argument("note", help="what is true instead")
     jb = sub.add_parser("jobs", help="scheduled jobs from the private jobs.toml: sync (one systemd user timer and "
-                        "service per job, the diff, then every next fire time read back), list (the read-back) or stop "
-                        "NAME (its run in progress ends; the timer and the next fire stay)")
-    jb.add_argument("action", choices=["sync", "list", "stop"])
+                        "service per job, the diff, then every next fire time read back), list (the read-back), stop "
+                        "NAME (its run in progress ends; the timer and the next fire stay) or look (a room's repeating jobs that "
+                        "may have outlived what they were booked for, laid out for the room's own session, which asks the owner; it is "
+                        "booked once for each room of the owner's: yerk schedule add jobs-look-ROOM --room ROOM --kind script --deliver tell "
+                        "--when \"Mon 10:00\" --what \"yerk jobs look\")")
+    jb.add_argument("action", choices=["sync", "list", "stop", "look"])
     jb.add_argument("name", nargs="?", help="stop: the job's name")
+    jb.add_argument("--room", help="look: the room whose jobs are looked over (default $YERK_ROOM, which a job's run has)")
+    jb.add_argument("--show", action="store_true", help="look: print by hand what a look would tell the room now, and keep nothing of it")
     jb.add_argument("--json", action="store_true")
     sc = sub.add_parser("schedule", help="add a one-shot or a recurring job, remove one, or list them (the room's "
                         "`schedule` tool, from the command line)")
@@ -1258,6 +1270,8 @@ def parser() -> argparse.ArgumentParser:
     sc.add_argument("--effort", help="add: agent jobs, the worker's thinking level, one of low, medium, high, xhigh, max (default [workers], else the room's)")
     sc.add_argument("--addon", action="append", default=[], help="add: agent jobs, one of the room's own add-on tools the worker gets "
                     "too, a tool or a server's name (repeat for each), beside the room's worker_addons")
+    sc.add_argument("--why", help="add: why the job is made, one line of 200 characters at most, for whoever looks the jobs over (yerk jobs look)")
+    sc.add_argument("--ends", help="add: what ends it, one line the same way: a date, or the thing it waits for")
     sc.add_argument("--json", action="store_true")
     si = sub.add_parser("sites", prefix_chars="\0", add_help=False, help="the keeper for outside sites (one per site family on this "
                         "connection): ask, done, tell, inflight, grant, refuse, lift, pending, state; one JSON line, exit 0 go, 75 wait, "

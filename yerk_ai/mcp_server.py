@@ -341,7 +341,7 @@ def build(daemon: "Yerkd", port: int, hook: Handler, control: Handler | None = N
     async def schedule(action: str, name: str = "", when: str = "", what: str = "", kind: str = "",
                        tz: str = "", deliver: str = "announce", room: str = "", cap_minutes: float = 0,
                        account: str = "", model: str = "", effort: str = "", addons: list[str] | None = None,
-                       wakes: int = 0, said: str = "", now: bool = False, *, ctx: Context) -> str:
+                       wakes: int = 0, said: str = "", now: bool = False, why: str = "", ends: str = "", *, ctx: Context) -> str:
         """Timed work that lands in a room, kept on systemd timers that outlive the daemon. action
         "add": `name` (lowercase letters, digits, hyphens); `when` is a date and time ("2026-03-09 09:00":
         a one-shot, removed after it fires) or a systemd calendar line, recurring ("Mon..Fri 09:00",
@@ -366,14 +366,16 @@ def build(daemon: "Yerkd", port: int, hook: Handler, control: Handler | None = N
         ("*:0/5"): each run reads the inbox's headers with no model, and this room is told once when an answer
         lands (`--from` and `--subject` name other mail to be told of), so waiting for an answer is never a timed check of the
         inbox. Returns the
-        next fire time read back from systemd. "remove": by `name`. "stop": by `name`, its run going now; the timer stays.
+        next fire time read back from systemd. On a repeating job give `why` it is made and what `ends` it (a date, or the thing
+        it waits for), a few words each, so a later look over the jobs can tell when it is done. "remove": by `name`. "keep": by
+        `name`, a repeating job the owner said to keep, not looked over for 60 days. "stop": by `name`, its run going now; the timer stays.
         "list": the jobs this room may see. "standing": the owner's standing word that a job this room books in `room` is never
         held for their approve, on their own words in this turn (`said`, three or more); `what` "off" takes it back, no `room` lists them.
         <example>"remind me Saturday at 10 to call the clinic": action "add", kind "note", name
         "call-clinic", when "2026-10-24 10:00", what "Remind them to call the clinic now."</example>"""
         req = {"action": action, "name": name, "when": when, "what": what, "kind": kind, "tz": tz, "deliver": deliver,
                "room": room, "cap_minutes": cap_minutes, "account": account, "model": model, "effort": effort,
-               "addons": addons or [], "wakes": wakes, "said": said, "now": now}
+               "addons": addons or [], "wakes": wakes, "said": said, "now": now, "why": why, "ends": ends}
         return json_out(await daemon.tool_schedule(caller_room(ctx), req))
 
     @mcp.tool()
