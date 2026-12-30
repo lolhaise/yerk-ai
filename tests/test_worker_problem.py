@@ -612,7 +612,7 @@ def test_a_room_that_does_not_answer_holds_no_end_no_look_and_no_start_and_its_p
         await ended(d.ledger, a["id"], relay=False)
         put(b["staging"], "thing 0", "file")
         await until(lambda: len(d.ledger.problems()) == 5)
-        c = await d.w.start("den", "look")
+        c = await asyncio.wait_for(d.w.start("den", "look"), 30)                 # one that waited for the telling would run for that hour
         assert not d.w.teller.done() and c["ok"] and d.ledger.worker_get(a["id"])["exit"] == "done"
         assert (await d.w.stop(a["id"]))["ok"] is False                          # it ended: a stop asked now makes it no stopped one
         monkeypatch.setattr(workers, "PROBLEM_WAIT", 0.2)

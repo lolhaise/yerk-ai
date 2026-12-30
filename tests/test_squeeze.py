@@ -67,6 +67,9 @@ def test_fewer_files_than_parts_run_in_every_part_and_none_red_is_exit_0(tmp_pat
     assert (code, err) == (0, "") and "2 passed" in out[0] and out[1].startswith("no tests red in 1 passes of 1 files in "), (out, err)
     code, out, _ = squeezed(t, "--passes", "1", "--parts", "3", "--busy", "0", "tests/test_b.py::test_lucky")
     assert code == 1 and out[-2] == "2 of 3  tests/test_b.py::test_lucky", out
+    (t / "tests" / "test_c.py").write_text("import os\n\n\ndef test_dies():\n    os._exit(3)\n")            # a part that ends naming no test
+    code, out, _ = squeezed(t, "--passes", "1", "--parts", "1", "--busy", "0", "tests/test_c.py")
+    assert code == 1 and out[-2] == "1 of 1  part-1", out
 
 
 def test_a_judging_runs_own_programs_are_gone_through_and_a_word_it_does_not_know_runs_nothing(tmp_path):

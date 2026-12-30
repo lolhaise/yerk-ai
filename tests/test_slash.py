@@ -465,6 +465,11 @@ def test_new_posts_no_could_not_go_on(y, tmp_path):
     room.rp.close()
 
 
+def test_a_commands_answer_is_deferred_well_inside_the_three_seconds_discord_gives(monkeypatch):
+    monkeypatch.undo()                                       # conftest gives a command a minute in every test (answered_at_once)
+    assert 0 < dmod.QUICK <= 2
+
+
 def test_a_slow_call_is_deferred_first_and_a_quick_one_answered_at_once(tmp_path, monkeypatch):
     monkeypatch.setattr(dmod, "QUICK", 0.05)
 
