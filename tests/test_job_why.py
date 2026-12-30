@@ -74,7 +74,7 @@ def test_ends_may_be_a_date_as_toml_writes_one():
 
 
 def test_a_job_whose_why_or_ends_changed_is_the_same_job_its_taking_and_its_timer_untouched(box):
-    assert ask(box, "example-room", **FAIR, why="the fair")["ok"]
+    assert ask(box, "example-room", **FAIR, why="the fair")["ok"] and ask(box, "example-room", action="sync")["ok"]      # the example's own jobs' timers made too
     was, files, calls = box.jobs.jobs()["fair"], tree(box.state / "jobs"), len(box.sd.calls)
     units = {p.name: p.read_text() for p in box.sd.folder.iterdir()}
     box.jobs.path.write_text(box.jobs.path.read_text().replace('why = "the fair"', 'why = "the winter fair"\nends = "2099-01-05"'))

@@ -133,6 +133,11 @@ LINKED = {("turns", "inbound"): "id", ("inbound", "reply_ids"): "message_id", ("
 LOUD = f"delivery != '{QUIET}'"
 RUN_INDEXES = {"job_runs_loud": f"(job, delivery) WHERE {LOUD}", "job_runs_told": "(job, told) WHERE told IS NOT NULL",
                "job_runs_going": "(job) WHERE ended IS NULL", "job_runs_unsaid": "(job) WHERE ended IS NOT NULL AND delivery IS NULL"}
+# every index a daemon's start makes (index_runs), by its table with the last column it reads there. The other three are for a room's newest reply (last_reply:
+# each message of the owner's asks), what a room last said (last_outbound: a card's edits, nearly every row of the table, are no entry of it) and one turn's
+# gates (did, cut_of): each read a whole table off the disk on the event loop, up to 10 s
+START_INDEXES = {"job_runs": ("delivery", RUN_INDEXES), "outbound": ("kind", {"outbound_said": "(room) WHERE kind NOT IN ('progress', 'progress-edit')"}),
+                 "deliveries": ("sent", {"deliveries_replied": "(room, sent) WHERE kind = 'reply' AND state = 'sent'"}), "gates": ("turn", {"gates_turn": "(turn)"})}
 INDEXES = """CREATE INDEX IF NOT EXISTS inbound_room_received ON inbound (room, received);
 CREATE INDEX IF NOT EXISTS inbound_channel_created ON inbound (channel, created, received);
 CREATE INDEX IF NOT EXISTS inbound_state ON inbound (state);
@@ -903,14 +908,15 @@ class Ledger:
 
     # job runs (jobs.py): one row per fire of a scheduled job
     def index_runs(self) -> None:
-        """RUN_INDEXES made where they are missing, once, at a daemon's start, and by no migration: the release before opens the ledger as it did. The
+        """START_INDEXES made where they are missing, once, at a daemon's start, and by no migration: the release before opens the ledger as it did. A
         table is read through first: an index is made with the ledger held, and a run that waits 5 s for it is lost."""
         have = {r["name"] for r in self._select("SELECT name FROM sqlite_master WHERE type = 'index'", ())}
-        if missing := {k: v for k, v in RUN_INDEXES.items() if k not in have}:
-            self._select("SELECT max(length(delivery)) FROM job_runs", ())
-            with self.lock:
-                for name, of in missing.items():
-                    self.db.execute(f"CREATE INDEX IF NOT EXISTS {name} ON job_runs {of}")
+        for table, (last, indexes) in START_INDEXES.items():
+            if missing := {k: v for k, v in indexes.items() if k not in have}:
+                self._select(f"SELECT max(length({last})) FROM {table}", ())
+                with self.lock:
+                    for name, of in missing.items():
+                        self.db.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {table} {of}")
 
     def job_run_add(self, **row: Any) -> int:
         known(row, JOB_RUNS, "job_runs")
@@ -1096,13 +1102,14 @@ class Ledger:
         return self._select(sql + " ORDER BY created, key", args)
 
     def files_sent_for(self, message_ids: list[str]) -> list[dict[str, Any]]:
-        """Files already in the room for any of these inbound messages (a turn a crash cut short): by
-        the id rows, never by loading every sent delivery."""
+        """Files already in the room for any of these inbound messages (a turn a crash cut short): from
+        the messages' own id rows to each delivery by its key, never by a look at every sent delivery."""
         if not (want := [m for m in message_ids if m]):
             return []
-        return self._select("SELECT DISTINCT d.* FROM deliveries d JOIN message_links l ON l.tbl = 'deliveries' AND "
-                            "l.col = 'inbound' AND l.row_key = d.key WHERE d.kind = 'file' AND d.state = 'sent' AND "
-                            f"l.message_id IN ({', '.join('?' * len(want))}) ORDER BY d.created", tuple(want))
+        # +: found by the messages, whose rows are few; by the table's name, as sqlite takes it for two messages and more, it is every delivery's
+        return self._select("SELECT DISTINCT d.* FROM message_links l CROSS JOIN deliveries d ON d.key = l.row_key WHERE "
+                            f"l.message_id IN ({', '.join('?' * len(want))}) AND +l.tbl = 'deliveries' AND l.col = 'inbound' "
+                            "AND d.kind = 'file' AND d.state = 'sent' ORDER BY d.created, d.key", tuple(want))
 
     def job_told(self, job: str, since: float, generation: str | None | EllipsisType = ...) -> list[float]:
         """When each run of the job (of that one taking of its name, `generation`) had its room told since `since`, oldest first:
@@ -1147,9 +1154,10 @@ class Ledger:
                                          (room, message_id)))
 
     def last_reply(self, room: str) -> dict[str, Any] | None:
-        """The room's newest reply as it went out (taste.py): its parts in order, its first part's message id and time."""
+        """The room's newest reply as it went out (taste.py): its parts in order, its first part's message id and time. Of two sent at one moment, the one
+        planned first."""
         if (r := self._first("SELECT key FROM deliveries WHERE room = ? AND kind = 'reply' AND state = 'sent' "
-                             "ORDER BY sent DESC LIMIT 1", (room,))) is None:
+                             "ORDER BY sent DESC, created, rowid LIMIT 1", (room,))) is None:
             return None
         base = str(r["key"]).rsplit(":", 1)[0]
         parts = sorted((p for p in self._select("SELECT key, message_id, body, sent FROM deliveries WHERE key >= ? AND key < ? "
