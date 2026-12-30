@@ -46,7 +46,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import cuts, jobrun, scope, usage, words
 from .accounts import Account
-from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, Unread, kept_json, load_toml, set_aside, toml_value, write_private
+from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, Unread, json_to_change, kept_json, load_toml, set_aside, toml_value, write_private
 from .config import rooms as read_rooms
 from .engine import answers
 from .jobrun import cleared, run_script
@@ -80,12 +80,14 @@ NO_JOBS = "alert: no job runs"     # the delivery of the run whose line says so,
 KEPT, UNHEARD, RETRY_WITHIN = "job.json", "undelivered: the daemon is not running", 86400.0   # an agent run no daemon took (Jobs.retry)
 MADE = "audience.json"             # state/jobs/NAME/: who the job's room answered when it was set (stamp)
 TAKEN = "generation.json"          # state/jobs/NAME/: the taking of the name the jobs file holds now (take)
+LOOKED = "look.json"               # state/jobs/NAME/: when its room last looked the job over, and when it said to keep it, in that taking (joblook)
 CONTENT = ("kind", "room", "payload", "deliver", "cap", "account", "model", "effort", "addons", "wakes", "week_under", "card", "now")   # a taking's
 LATER = ("week_under", "card", "now")     # keys of CONTENT added since takings held a fingerprint: counted only when not the default (fingerprint)
 WEEK_FRESH = 2 * usage.EVERY       # a reading of an account's week older than this (two keeper rounds) is none to a job's line
 RETRY_EVERY, RETRY_SPARE = 3.0, 30.0     # an agent job's hand-off that finds no daemon listening yet (at boot the timers start before yerkd) is
                                          # tried every RETRY_EVERY s until its unit's limit less RETRY_SPARE s; a script or a note gives up at once
 ROOM_NOTES, ROOM_NOTE_MINUTES, NOTE_CHARS = 20, 5, 600     # the [jobs] defaults (CONF)
+KEPT_DAYS = 60           # days a job its owner said to keep is not looked over (joblook)
 REASON_MOST = 200        # characters of a job's `why`, and of its `ends`
 ROOM_NOTE_BURST = 3      # notes per room_note_minutes window: a reminder, its follow-up check and a watch in one turn
                          # (2026-10-21: one per window refused a person's second note twice, put off to the next turn)
@@ -993,17 +995,34 @@ def taken(state: Path, name: str) -> str:
 
 
 def end(state: Path, name: str) -> bool:
-    """The taking of job `name` ended, its job out of the jobs file: its note (jobrun.leave), its generation, then its stamps for
-    every room, removed, so taken and stamped answer "" until a new taking writes its own, and a run of it finds no job of its
+    """The taking of job `name` ended, its job out of the jobs file: its note (jobrun.leave), its looks (LOOKED), its generation, then its
+    stamps for every room, removed, so taken and stamped answer "" until a new taking writes its own, and a run of it finds no job of its
     taking. False (logged) when they could not be removed: a stamp left is read for no later taking."""
     try:
-        for x in (jobrun.NOTE, TAKEN):
+        for x in (jobrun.NOTE, LOOKED, TAKEN):
             (state / "jobs" / name / x).unlink(missing_ok=True)
         stamp(state, name, "", None)
         return True
     except OSError as e:
         log.warning("job %s: its taking could not be ended: %s", name, e)
         return False
+
+
+def looks(job: Job | None) -> bool:
+    """Whether a job's line is `yerk jobs look` and nothing else (joblook): what it prints is Yerk AI's own words, and no look goes over it."""
+    return job is not None and job.kind == "script" and re.fullmatch(r"(?:\S*/)?yerk jobs look(?: --room[ =]\S+)?", job.payload.strip()) is not None
+
+
+def looked(state: Path, name: str) -> dict[str, float]:
+    """When job `name`'s room looked it over last (`looked`) and said to keep it (`kept`), in its taking now; 0.0 for never."""
+    d = kept_json(state / "jobs" / name / LOOKED)
+    return {k: float(d.get(k) or 0.0) if d.get("generation") == taken(state, name) != "" else 0.0 for k in ("looked", "kept")}
+
+
+def look_set(state: Path, name: str, **at: float) -> None:
+    """`looked` or `kept` of job `name` written down for its taking now, the other as it was. A record that does not read is set aside first."""
+    had, gen = json_to_change(f := state / "jobs" / name / LOOKED), taken(state, name)
+    write_private(f, json.dumps({**(had if had.get("generation") == gen else {}), "generation": gen, **at}))
 
 
 def generation_of(run: dict[str, Any] | None) -> str | None:
@@ -1282,6 +1301,18 @@ def schedule_add(path: Path, units: Systemd, env: Env, name: str, kind: str, whe
             "kind": kind, "deliver": job.deliver, **({"wakes": job.wakes} if job.deliver == "tell" else {}), **({"card": True} if job.card else {}),
             **({"now": True} if job.now else {}), **job.runs_on(), **job.reasons(), "next": r["next"],
             "next_text": f"{when_text(r['next'], job.tz)} ({in_text(r['next'], time.time())})", "diff": diff_lines(p)}
+
+
+def schedule_keep(path: Path, state: Path, name: str, now: float | None = None) -> dict[str, Any]:
+    """The owner said to keep repeating job `name`: no look goes over it for KEPT_DAYS (joblook), written down for its taking now."""
+    table, errors = load(path, now=0)
+    if (job := table.get(name := name.strip().lower())) is None or job.when == "at":
+        return {"ok": False, "error": words.LOOK_ONCE.format(name=name) if job else errors.get("(file)") or no_job(name, table)}
+    if not taken(state, name):                          # put in the file by hand, and no sync, run or start since
+        take(state, name, job)
+    look_set(state, name, kept=(now := time.time() if now is None else now))
+    until = datetime.fromtimestamp(now + KEPT_DAYS * DAY, job.zone)
+    return {"ok": True, "name": name, "line": words.LOOK_KEPT.format(name=name, until=f"{until:%b} {until.day}")}
 
 
 def schedule_remove(path: Path, units: Systemd, env: Env, name: str) -> dict[str, Any]:
@@ -1575,6 +1606,8 @@ class Jobs:
             return await asyncio.to_thread(self.add, caller, req, self.made_now(caller, req), self.booked_for(caller))
         if action == "remove":
             return await asyncio.to_thread(self.remove, str(req.get("name", "")))
+        if action == "keep":
+            return await asyncio.to_thread(schedule_keep, self.path, self.state, str(req.get("name", "")))
         if action == "list":
             return await asyncio.to_thread(schedule_list, self.path, self.units)
         if action == "sync":
@@ -1589,7 +1622,7 @@ class Jobs:
             return {"ok": True, "sent": await self.alert(None, words.JOB_ONCE_KEPT_LINE.format(name=str(req.get("name", ""))), rid, owners=True)}
         if action == "no-jobs" and not caller:
             return {"ok": True, "sent": await self.no_jobs(int(req.get("run") or 0))}
-        return {"ok": False, "error": f"no action {action!r}; actions: add, remove, list, sync, stop"}
+        return {"ok": False, "error": f"no action {action!r}; actions: add, remove, keep, list, sync, stop"}
 
     async def no_jobs(self, run_id: int) -> list[str]:
         """Run `run_id` found no job, since the jobs file lost them (unfit): the machine room is told at the first such run of a streak, with what is wrong,
@@ -1955,7 +1988,7 @@ class Jobs:
             oldest = min(float(r["fired"]) for r in batch)
             held = words.WATCH_HELD.format(n=len(batch), findings="finding was" if len(batch) == 1 else "findings were",
                                            since="in the last hour" if oldest >= time.time() - HOUR else f"since {words.clock(oldest)}")
-        return words.WATCH_FOUND.format(name=run["job"], at=at, held=held, output=output, under=under)
+        return (words.LOOK_TOLD if looks(self.job_of(run)) else words.WATCH_FOUND).format(name=run["job"], at=at, held=held, output=output, under=under)
 
     async def result(self, req: dict[str, Any]) -> dict[str, Any]:
         """A script's end, delivered by the cron-wrap rule where and how the run's own record says (its room, made_of,

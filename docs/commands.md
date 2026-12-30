@@ -161,10 +161,12 @@ fix ID PATH:LINE NOTE: a call (as the morning diff numbers it) that stood on a w
 
 ### yerk jobs ACTION [NAME]
 
-scheduled jobs from the private jobs.toml: sync (one systemd user timer and service per job, the diff, then every next fire time read back), list (the read-back) or stop NAME (its run in progress ends; the timer and the next fire stay)
+scheduled jobs from the private jobs.toml: sync (one systemd user timer and service per job, the diff, then every next fire time read back), list (the read-back), stop NAME (its run in progress ends; the timer and the next fire stay) or look (a room's repeating jobs that may have outlived what they were booked for, laid out for the room's own session, which asks the owner; it is booked once for each room of the owner's: yerk schedule add jobs-look-ROOM --room ROOM --kind script --deliver tell --when "Mon 10:00" --what "yerk jobs look")
 
-- `ACTION`: one of sync, list, stop
+- `ACTION`: one of sync, list, stop, look
 - `[NAME]`: stop: the job's name
+- `--room ROOM`: look: the room whose jobs are looked over (default $YERK_ROOM, which a job's run has)
+- `--show`: look: print by hand what a look would tell the room now, and keep nothing of it
 - `--json`
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)

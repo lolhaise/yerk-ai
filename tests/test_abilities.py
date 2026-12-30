@@ -738,6 +738,17 @@ def test_a_room_asked_for_a_scheduled_jobs_own_thinking_level_hears_the_schedule
     assert not abilities.asked("the job ran and its card settled quiet", y.memory, TAB)
 
 
+def test_a_room_asked_which_of_its_jobs_are_stale_hears_the_job_look_way(tmp_path):
+    """Asked whether it could suggest improvements to the owner's automations, a room had nothing to say but that it was coming."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for said in ("can you look over my jobs and drop the stale ones?", "which reminders I no longer need are still on?"):
+        found = abilities.asked(said, y.memory, TAB)
+        assert [e["key"] for e in found] == ["job-look"], said
+    text = hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    assert "a script job with deliver \"tell\" whose line is `yerk jobs look`, once a week" in text and "nothing is removed or changed without that yes" in text
+    assert '--room ROOM --kind script --deliver tell --when "Mon 10:00" --what "yerk jobs look"' in TAB["job-look"]["how"][0]
+
+
 def test_a_room_asked_how_to_settle_a_lesson_out_of_the_shape_hears_the_keep_way_never_a_rewrite_of_his_words(tmp_path, capsys):
     """need-2026-11-23-137: the doctor found lessons written by hand out of the lesson shape every day and filed the need, and
     no proposal could settle one. Asked, a room gets lesson-keeps whole: a keep applied on the owner's word, none of their words

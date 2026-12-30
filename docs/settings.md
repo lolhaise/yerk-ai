@@ -355,7 +355,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 
 ## jobs.toml
 
-One `[jobs.NAME]` table a scheduled job; `yerk jobs sync` makes its systemd timer.
+One `[jobs.NAME]` table a scheduled job; `yerk jobs sync` makes its systemd timer. `yerk jobs look` goes over a room's repeating jobs for those that outlived what they were booked for, once it is booked, weekly, for that room: `yerk schedule add jobs-look-ROOM --room ROOM --kind script --deliver tell --when "Mon 10:00" --what "yerk jobs look"`.
 
 - `kind`: what runs: "script" (a shell command, no model call, its output posted as is), "agent" (a worker: a headless Claude Code run with the message as its brief, its last message told by the room) or "note" (a reminder: when it is due the room's own session is told its message and says it in its voice; no worker, no shell, no account, no cap, so any room may set one for itself)
 - `schedule`: a systemd calendar line (OnCalendar, `man systemd.time`: "Mon 10:00", "Mon..Fri *-*-* 07:30", "*:0/30" every half hour), read in `tz`; a missed run fires once on return. One of schedule or at

@@ -302,12 +302,19 @@ def cmd_calls(a: argparse.Namespace) -> int:
 
 
 def cmd_jobs(a: argparse.Namespace) -> int:
-    """sync: the jobs file to one timer and service per job (idempotent), the diff, then every next
-    fire read back from systemd; list: the read-back alone. Both work with the daemon down; stop NAME ends a job's run in
-    progress (a script's with the daemon down too), its timer left as it is."""
+    """sync: the jobs file to one timer and service per job (idempotent), the diff, then every next fire read back from systemd; list: the
+    read-back alone. Both work with the daemon down; stop NAME ends a job's run in progress (a script's with the daemon down too), its timer
+    left as it is. look: a room's repeating jobs looked over (joblook.py holds every rule), systemd not asked."""
     from . import jobs
     from .config import load_toml
     priv, state = private_dir(a.private), state_dir(a.state)
+    if a.action == "look":
+        import os
+        from . import joblook
+        code, text, trouble = joblook.run(priv, state, a.room or os.environ.get("YERK_ROOM", ""), time.time(), a.show)
+        sys.stdout.write(text)
+        sys.stderr.write(trouble)
+        return code
     units, path = jobs.Systemd(), private_dir(a.private) / jobs.FILE
     try:
         if a.action == "stop":
@@ -1227,10 +1234,15 @@ def parser() -> argparse.ArgumentParser:
     cl.add_argument("source", help="the wrong line, as path:line (a cite the diff shows)")
     cl.add_argument("note", help="what is true instead")
     jb = sub.add_parser("jobs", help="scheduled jobs from the private jobs.toml: sync (one systemd user timer and "
-                        "service per job, the diff, then every next fire time read back), list (the read-back) or stop "
-                        "NAME (its run in progress ends; the timer and the next fire stay)")
-    jb.add_argument("action", choices=["sync", "list", "stop"])
+                        "service per job, the diff, then every next fire time read back), list (the read-back), stop "
+                        "NAME (its run in progress ends; the timer and the next fire stay) or look (a room's repeating jobs that "
+                        "may have outlived what they were booked for, laid out for the room's own session, which asks the owner; it is "
+                        "booked once for each room of the owner's: yerk schedule add jobs-look-ROOM --room ROOM --kind script --deliver tell "
+                        "--when \"Mon 10:00\" --what \"yerk jobs look\")")
+    jb.add_argument("action", choices=["sync", "list", "stop", "look"])
     jb.add_argument("name", nargs="?", help="stop: the job's name")
+    jb.add_argument("--room", help="look: the room whose jobs are looked over (default $YERK_ROOM, which a job's run has)")
+    jb.add_argument("--show", action="store_true", help="look: print by hand what a look would tell the room now, and keep nothing of it")
     jb.add_argument("--json", action="store_true")
     sc = sub.add_parser("schedule", help="add a one-shot or a recurring job, remove one, or list them (the room's "
                         "`schedule` tool, from the command line)")

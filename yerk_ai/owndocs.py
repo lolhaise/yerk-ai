@@ -126,7 +126,9 @@ def settings() -> str:
     for s, ks in yerkd().items():
         para(out, f"### [{s}]")
         out += [f"- `{k}`: {w}" for k, w in ks.items()]
-    para(out, "## jobs.toml", "One `[jobs.NAME]` table a scheduled job; `yerk jobs sync` makes its systemd timer.")
+    para(out, "## jobs.toml", "One `[jobs.NAME]` table a scheduled job; `yerk jobs sync` makes its systemd timer. `yerk jobs look` goes over a room's "
+         "repeating jobs for those that outlived what they were booked for, once it is booked, weekly, for that room: `yerk schedule add jobs-look-ROOM --room "
+         "ROOM --kind script --deliver tell --when \"Mon 10:00\" --what \"yerk jobs look\"`.")
     out += [f"- `{k}`: {w}" for k, w in jobs.KEYS.items()]
     return "\n".join(out).rstrip() + "\n"
 

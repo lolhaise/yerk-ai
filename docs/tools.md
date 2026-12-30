@@ -208,7 +208,8 @@ job. An email this room sent whose answer it waits for is a watch too, its line 
 lands (`--from` and `--subject` name other mail to be told of), so waiting for an answer is never a timed check of the
 inbox. Returns the
 next fire time read back from systemd. On a repeating job give `why` it is made and what `ends` it (a date, or the thing
-it waits for), a few words each, so a later look over the jobs can tell when it is done. "remove": by `name`. "stop": by `name`, its run going now; the timer stays.
+it waits for), a few words each, so a later look over the jobs can tell when it is done. "remove": by `name`. "keep": by
+`name`, a repeating job the owner said to keep, not looked over for 60 days. "stop": by `name`, its run going now; the timer stays.
 "list": the jobs this room may see. "standing": the owner's standing word that a job this room books in `room` is never
 held for their approve, on their own words in this turn (`said`, three or more); `what` "off" takes it back, no `room` lists them.
 <example>"remind me Saturday at 10 to call the clinic": action "add", kind "note", name

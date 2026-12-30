@@ -518,7 +518,7 @@ def test_a_room_cannot_have_that_line_said_and_a_job_that_is_only_gone_from_a_so
     rid = firing.ledger.job_run_add(job="one", fired=BEFORE, exit="not run")
     spoil(firing.path, "a-bad-bracket")
     assert asyncio.run(firing.handle("r", {"action": "no-jobs", "name": "one", "run": rid})) == {
-        "ok": False, "error": "no action 'no-jobs'; actions: add, remove, list, sync, stop"}
+        "ok": False, "error": "no action 'no-jobs'; actions: add, remove, keep, list, sync, stop"}
     firing.path.write_text(THREE.replace("[jobs.two]", "[jobs.two-b]"))
     assert firing.fire_one("two") == 2 and lines(firing) == []
     assert firing.ledger.job_runs(job="two")[0]["result"] == "no such job: not in the jobs file"

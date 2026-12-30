@@ -3339,6 +3339,23 @@ free_path = "this is the free path"
 asked_as = ["worker with no card", "start a worker without a card", "a silent short worker", "check it in a worker without posting",
             "worker cards stacked up", "wait for the worker"]
 
+[abilities.job-look]
+state = "built"
+what = "A look over a room's repeating jobs for those that outlived what they were booked for: the room's own session is told of up to six at a time, each with the fact that brought it there, and asks the owner about three at most, in its own words. \"Drop the first\" is answer enough, and nothing is removed or changed without that yes. It is booked once for each of the owner's rooms and by nobody else: a script job with deliver \"tell\" whose line is `yerk jobs look`, once a week."
+how = [
+  "The booking: `yerk schedule add jobs-look-ROOM --room ROOM --kind script --deliver tell --when \"Mon 10:00\" --what \"yerk jobs look\"`, or the `schedule` tool's add with the same. Nothing books it by itself, and a week with nothing to show costs no turn.",
+  "Which jobs: the room's repeating ones, booked 14 days ago or more, with five runs or more since their last look; none shown in the last 28 days, none the owner kept in the last 60. A room with people is never looked over, nor a job made for others.",
+  "The facts, read by code and with no model, the strongest first: a date of the job's own is past, what it names is gone (a room, a file, another job), most of its last ten runs failed, it said the same thing three times or more, it said something ten times or more in 14 days and the owner wrote nothing beside any of them, it has said nothing for 28 days or more. The last alone is no sign that a job is done, and the look says so: a watch waits for its one thing in silence.",
+  "The answer: the room judges by what it knows, and `schedule` with action \"keep\" leaves a job out for 60 days. Jobs that differ in one word, such as one board for each of nine shops, are one entry. `yerk jobs look --room ROOM --show` prints by hand what a look would say now, and keeps nothing.",
+  "A job can say why it was made and what ends it: `why` and `ends` in its table, on the `schedule` tool's add, or `--why` and `--ends` on `yerk schedule add`; the look and the jobs list show both.",
+]
+tier = "free"
+needs = "the jobs ability; one job for each room that wants the look"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["jobs that are stale", "stale jobs", "jobs i no longer need", "look over my jobs", "go over my jobs", "clean up my jobs", "improve my automations",
+            "watches that are done", "reminders i no longer need"]
+
 # need-2026-12-24-218: a timed agent job whose runs each have a deadline stood in its account's line as any worker's start
 # does, so a run fired behind a long worker started after its time had passed: neither the jobs file nor the `schedule`
 # tool had a key for a start past the line, and a worker started by hand with `now` is no timed job.
@@ -3600,6 +3617,7 @@ abilities = [
   "harness-docs",
   "job-cards",
   "job-fires",
+  "job-look",
   "job-now",
   "jobs",
   "late-word",

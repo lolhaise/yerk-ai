@@ -159,6 +159,7 @@ def test_the_preloaded_tools_with_slim_schemas(tmp_path):
     assert "\"standing\": the owner's standing word that a job this room books in `room` is never held for their approve" in said
     assert ("On a repeating job give `why` it is made and what `ends` it (a date, or the thing it waits for), a few words each, so a later look over the "
             "jobs can tell when it is done.") in said
+    assert "\"keep\": by `name`, a repeating job the owner said to keep, not looked over for 60 days." in said
     assert list(tools["send"].inputSchema["properties"]) == ["room", "text", "file"]
     assert list(tools["hold"].inputSchema["properties"]) == ["wait_for", "reason"]
     assert list(tools["recall"].inputSchema["properties"]) == ["query", "k", "since", "until"]

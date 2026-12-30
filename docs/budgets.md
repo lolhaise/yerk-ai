@@ -1873,7 +1873,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, jobs-look-2026-12-29: a job can say why it was made and what ends it, from the tool and the command line, in the jobs list and in no taking: cli.py 2, jobs.py 16, mcp_server.py 1. 64,636.
 
-- `lines = 64636`
+2026-12-29, jobs-look-2026-12-29: `yerk jobs look`, a room's repeating jobs looked over for those that outlived what they were booked for, by facts read off the ledger, the runs' folders and the jobs' own lines, with the words its room is told, its record and `schedule` keep: cli.py 12, joblook.py 309, jobs.py 33, mcp_server.py 1, owndocs.py 2, words.py 31. 65,024.
+
+- `lines = 65024`
 
 ## Uncapped
 
