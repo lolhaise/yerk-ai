@@ -107,6 +107,15 @@ def test_a_removal_that_leaves_a_file_that_does_not_read_says_that_the_job_is_ou
     assert ask(box, "example-room", action="sync")["ok"] and sorted(box.sd.enabled) == [f"yerk-job-{n}.timer" for n in ("tea", "three", "two")]
 
 
+def test_a_file_that_breaks_under_an_add_does_not_keep_the_new_job(box, monkeypatch):
+    """It read as it was asked, and no more once the job was in it: told that nothing was added, so nothing of it stays."""
+    real, timers = jobs.add, as_is(box.sd, box.jobs.path)[:2]
+    monkeypatch.setattr(jobs, "add", lambda path, *a, **k: (real(path, *a, **k), spoil(path, "a-bad-bracket"))[0])
+    out = ask(box, "example-room", **FOUR)
+    assert not out["ok"] and out["error"].startswith("jobs.toml does not read at line ") and "[jobs.four]" not in box.jobs.path.read_text()
+    assert as_is(box.sd, box.jobs.path)[:2] == timers
+
+
 def test_a_jobs_file_that_cannot_be_opened_is_one_that_does_not_read(box, monkeypatch):
     def shut(path):
         raise PermissionError(13, "Permission denied", str(path))
@@ -199,6 +208,14 @@ def test_a_one_shot_stopped_as_the_jobs_file_lost_its_jobs_is_stopped_and_takes_
     assert jobs.sync(j.path, j.sd, j.env())[0].removed == ["once"]
 
 
+def test_a_one_shot_stopped_by_hand_leaves_lines_that_somebody_wrote_anew_in_a_file_that_does_not_read(shot, monkeypatch):
+    j = shot("sleep 600")
+    j.ledger.job_run_add(job="once", kind="script", room="r", unit="yerk-job-once", planned=BEFORE, fired=BEFORE)
+    j.sd.active, new = {"yerk-job-once.service"}, j.path.read_text().replace("sleep 600", "sleep 900") + "\n[broken\n"
+    monkeypatch.setattr(j.sd, "stop", lambda unit: j.path.write_text(new) and Units.stop(j.sd, unit))      # edited while the stop took its time
+    assert jobs.stop_now(j.private, j.state, j.sd, "once")["ok"] and j.path.read_text() == new
+
+
 @FAULTS
 @pytest.mark.parametrize("by", ["the-tool", "no-daemon"])
 def test_a_stop_asked_on_such_a_file_is_told_of_the_file_and_never_that_there_is_no_such_job(shot, how, by):
@@ -286,6 +303,16 @@ def test_a_person_who_emptied_the_file_to_end_every_job_puts_one_back_syncs_and_
     box.jobs.path.write_text(one)
     assert box.yerk("jobs sync")[0] == 0 and sorted(box.sd.enabled) == ["yerk-job-one.timer"]
     assert box.yerk("schedule remove one")[0] == 0 and (box.sd.ours(), box.sd.enabled) == ([], {})
+
+
+def test_two_timers_beside_an_empty_file_are_a_fault_and_the_service_a_run_goes_on_with_is_no_timer(box):
+    """Two is the least that the last job's own removal cannot leave behind."""
+    box.jobs.path.write_text("".join(script(n, "true") for n in ("one", "two")).replace('room = "r"', 'room = "example-room"'))
+    assert box.yerk("jobs sync")[0] == 0 and len(box.sd.enabled) == 2
+    box.jobs.path.write_text("")
+    assert box.yerk("jobs sync")[0] == 2 and len(box.sd.enabled) == 2
+    (box.sd.folder / "yerk-job-two.timer").unlink()
+    assert box.yerk("jobs sync")[0] == 0 and box.sd.ours() == []
 
 
 def test_one_timer_beside_an_empty_file_may_be_its_last_jobs_and_goes_and_another_installs_count_for_nothing(box, tmp_path):
