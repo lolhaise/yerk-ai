@@ -666,14 +666,14 @@ class Systemd:
         p = systemctl(*args, timeout=timeout)
         return "" if p.returncode == 0 else f"systemctl --user {' '.join(args)} exited {p.returncode}: {p.stderr.strip()[:200]}"
 
-    def enable_now(self, timer: str) -> str:
-        return self._unit_cmd("enable", "--now", timer)
+    def enable_now(self, timer: str) -> str:                  # --no-reload, as in disable_now: each reloads the manager by itself, 0.4 s with a busy
+        return self._unit_cmd("enable", "--now", "--no-reload", timer)          # install's timers, and apply asks for the one reload there is to be
 
     def restart(self, timer: str) -> str:
         return self._unit_cmd("restart", timer)
 
     def disable_now(self, timer: str) -> str:
-        return self._unit_cmd("disable", "--now", timer)
+        return self._unit_cmd("disable", "--now", "--no-reload", timer)
 
     def stop(self, unit: str) -> str:                         # back once it is down: systemd's stop wait, then its kill
         why = self._unit_cmd("stop", unit, timeout=STOP_WAIT)
@@ -747,8 +747,8 @@ def unfit(path: Path, units: Systemd, read: tuple[dict[str, Job], dict[str, str]
 
 def plan(path: Path, units: Systemd, env: Env, now: float | None = None, own: bool = False, only: str | None = None) -> Plan:
     """What a sync would do. Unfit where no timer may be touched (unfit), so no road of a sync goes past it; `own`: the caller took a job out of the file
-    just now, so one that names none is its doing. `only`: the job a schedule call is about, whose room waits: another's timer that no longer reads as its
-    job's does (every one that counts for SPREAD, after the release that brought it) is left to the next sync, 0.4 s each, and said (Plan.left)."""
+    just now, so one that names none is its doing. `only`: the one job a schedule call is about, whose room waits: systemd is asked about its line alone,
+    and what a sync would do to another's timer (missing, stray, or not as its job's reads now) is left to the next one and said (Plan.left)."""
     jobs, errors = load(path, now)
     if (errors or not own) and (why := unfit(path, units, (jobs, errors))):
         raise Unfit(why)
@@ -765,7 +765,7 @@ def plan(path: Path, units: Systemd, env: Env, now: float | None = None, own: bo
         if confs is not None and job.deliver == "tell" and job.room not in confs:
             p.errors[name] = words.TELL_NO_ROOM.format(room=job.room)
             continue
-        for spec in job.calendar():
+        for spec in job.calendar() if only in (None, name) else ():
             if (why := units.check(spec)):
                 p.errors[name] = why
                 break
@@ -784,9 +784,9 @@ def plan(path: Path, units: Systemd, env: Env, now: float | None = None, own: bo
         p.unchanged.append(name)
     wanted = set(jobs) - set(p.errors)
     p.removed = [n for n in units.ours() if n not in wanted and not anothers(units, n, env.private)]
-    if only is not None:
-        p.left = [f"{x}; left to the next `yerk jobs sync`" for n, x in moves(p).items() if n in p.changed and n != only]
-        p.changed = [n for n in p.changed if n == only]
+    if only is not None and (jobs or errors):    # with its last job out, every timer goes along: left there, a later sync would find a file that lost its jobs
+        p.left = [f"{x}; left to the next `yerk jobs sync`" for n, x in moves(p).items() if n != only]
+        p.added, p.changed, p.removed = ([n for n in of if n == only] for of in (p.added, p.changed, p.removed))
     return p
 
 

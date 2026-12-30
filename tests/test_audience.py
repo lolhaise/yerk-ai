@@ -1877,8 +1877,8 @@ def test_r6_and_the_hand_adds_window(setup, tmp_path, monkeypatch, case):  # noq
 # jobs.Jobs: stamp_all, stamp_runs); no_start: its unit files removed by hand, a sync, no start; units_removed: its unit files
 # removed by hand, a sync, a start; restored: the units folder replaced by an empty one (a state folder restored onto a box
 # whose units folder lacks the units), a sync, a start; other_add: its unit files removed by hand, the schedule tool adds
-# ANOTHER job (its sync the only sync), a start. Then the timer fires (jobs.run, the daemon's fire through Jobs.handle) while r
-# answers B(11,22). The rule (D8): no worker started for a room answering one audience is given the brief set while the room
+# ANOTHER job (which leaves this one's timer to the next sync, and says so), that sync, a start. Then the timer fires (jobs.run, the
+# daemon's fire through Jobs.handle) while r answers B(11,22). The rule (D8): no worker started for a room answering one audience is given the brief set while the room
 # answered another. A job new to its units whose content is the one its taking holds keeps that taking, so the road is driven
 # when the sync saw it new to its units. Every room, person and word here is made up.
 W16_WORD = "fernwick-5527"      # made up: one word in the brief
@@ -1910,14 +1910,13 @@ def test_w16_a_job_new_to_its_units_while_it_never_left_the_file_runs_for_no_aud
     elif units in ("removed", "removed_other"):        # the job's unit files removed by hand; the job never left the file
         for u in (f"{jobs.UNIT}w16.timer", f"{jobs.UNIT}w16.service"):
             (t.sd.folder / u).unlink()
-    if units == "removed_other":                       # the schedule tool adds another job: its sync is the only sync
+    if units == "removed_other":                       # the schedule tool adds another job first: this one's timer is left to the sync below
         other = {"action": "add", "room": "r", "kind": "agent", "when": "2099-01-04 10:00", "name": "w16b", "what": "Other."}
-        assert asyncio.run(t.j.handle("", other)).get("ok")
-        where = "(the other add's sync)"
-    else:
-        p, _ = jobs.sync(path, t.sd, t.j.env())
-        where = "added" if "w16" in p.added else "unchanged" if "w16" in p.unchanged else "changed" if "w16" in p.changed else "?"
-    driven = where == "added" or units == "removed_other" and (t.sd.folder / f"{jobs.UNIT}w16.timer").is_file()   # its units new
+        assert (out := asyncio.run(t.j.handle("", other))).get("ok") and [x for x in out["diff"] if x.startswith("+ w16 (new): ")]
+        assert not (t.sd.folder / f"{jobs.UNIT}w16.timer").is_file() and jobs.taken(t.state, "w16") == gen0
+    p, _ = jobs.sync(path, t.sd, t.j.env())
+    where = "added" if "w16" in p.added else "unchanged" if "w16" in p.unchanged else "changed" if "w16" in p.changed else "?"
+    driven = where == "added"                          # its units new
     gen1 = jobs.taken(t.state, "w16")
     before_start = names.get(s := jobs.stamped(t.state, "w16", "r"), s)
     if start:                                          # a start: Jobs.__init__ runs stamp_all and stamp_runs

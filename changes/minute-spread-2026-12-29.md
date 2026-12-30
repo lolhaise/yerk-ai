@@ -13,6 +13,9 @@
 - **No question reads a whole table of the ledger.** Which files went out for a message was looked up over every delivery there is, a room's last reply over every
   delivery of the room, on each message of yours, and what a room last said and what a cut turn did over all the cards' edits and all the gates: up to ten seconds off a
   busy disk, with yerkd standing still. Each reads its own rows now, with the same answers.
+- **The schedule tool asks systemd about the job at hand.** An add or a remove had systemd check the calendar line of every job on file and read all its files again
+  twice. It checks the one job's line and reloads once. Another job's timer that is missing, left over or not as its job reads now is left as it is and named in the
+  answer; `yerk jobs sync` goes over all of them, as before, and is faster by a reload a timer.
 
 **Upgrading:** run `yerk jobs sync` once: it writes the timers of the jobs that come round by the minute anew, and until then they go on starting on the mark. A script that
 goes by the clock's own second (runs until second 55, say) should go by its own start instead.
