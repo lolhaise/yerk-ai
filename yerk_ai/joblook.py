@@ -40,11 +40,13 @@ CUT = {"what": 200, "why": 200, "ends": 200, "last": 120, "when": 60, "names": 4
 MONTH = ("(?:(?i:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)|May|MAY)")
 DATE = re.compile(rf"(?<![\w/-])(?<!\w\.)(20\d\d)[-/](\d\d)[-/](\d\d)(?![\d/_-]|[A-SU-Za-z]|\.\w)|\b({MONTH})\.? (\d{{1,2}})(?:st|nd|rd|th)?\b(?:,? (20\d\d)\b)?|"
                   rf"\b(\d{{1,2}})(?:st|nd|rd|th)?(?: of)? ({MONTH})\b\.?(?:,? (20\d\d)\b)?")
-# a file's place in a job's text, behind what says that the job waits for it or writes it; then a room's or a job's name, behind what says which
+# a file's place in a job's text, behind what says that the job waits for it or writes it, and none that goes on as a pattern of many; then a room's or a
+# job's name, behind what says which
 PLACE = re.compile(r"""(-[efsdrwxLo] |--(?:out(?:put)?|state|seen|cache|log|save|db)[ =]|>|exists\(|(?i:\b(?:when|once|until|unless|if|whether|touch|tee|writ\w+|sav\w+|append\w*|add\w*|put\w*)\b)"""
-                   r"""[^.;\n]{0,60}?)?\s*["']?((?:~|\$\{?(?:HOME|YERK_PRIVATE|YERK_STATE)\}?|(?<![\w.*?~$}/]))/[^\s"'`;|&<>()$*?{}\[\],]+)""")
+                   r"""[^.;\n]{0,60}?)?\s*["']?((?:~|\$\{?(?:HOME|YERK_PRIVATE|YERK_STATE)\}?|(?<![\w.*?~$}/]))/[^\s"'`;|&<>()$*?{}\[\],]++)(?![$*?{\[<(])""")
 NAMED = re.compile(r"(--room[ =]|\bjobs stop |\bschedule remove |\byerk-job-|\brooms? |\bjobs? |#)?\b([a-z0-9]+(?:-[a-z0-9]+)*)\b")
 SURE = {"--room ": "room", "--room=": "room", "jobs stop ": "job", "schedule remove ": "job", "yerk-job-": "job"}      # a name by its form alone, in a line of yerk's
+PROGRAM = re.compile(r"(?:(?:\S*/)?(?:python[\d.]*|bash|sh|node) +(?:-\S+ +)*)?(\S+)")      # what a script's line runs
 SPLITS = re.compile(r"[\w-]+(?:[.,]\d+)*|\S"), re.compile(r"\d+(?:[.,]\d+)*|[^\W\d_]+|\S")     # a text's words, one with hyphens whole, then in its parts
 
 
@@ -71,8 +73,8 @@ class Look:
 
     @cached_property
     def posts(self) -> dict[str, str]:
-        """The words of each post in the room, by its id: read once, and only where a run's folder is gone."""
-        return dict(self.db.execute("SELECT message_id, body FROM outbound WHERE room = ? AND message_id IS NOT NULL AND body IS NOT NULL", (self.room,)))
+        """The words of each post in the room, by its id, and of no card."""
+        return dict(self.db.execute("SELECT message_id, body FROM deliveries WHERE room = ? AND state = 'sent' AND message_id IS NOT NULL AND body != ''", (self.room,)))
 
     # which are due, and what is on file of each
     def due(self) -> Iterator[Seen]:
@@ -121,33 +123,39 @@ class Look:
     def spoke(self, name: str, at: int, most: int = -1) -> list[dict[str, Any]]:
         """The job's runs from id `at` on that had something for the room, the newest first: none of a job set to say nothing (`silent`), nor one made for
         others. Off the index of the runs that were no check's silence (ledger.RUN_INDEXES): `+id` keeps it from walking them all."""
-        return self.read("SELECT id, fired, kind, message_ids, worker, folder FROM job_runs WHERE job = ? AND generation IS NOT '' AND +id >= ? AND COALESCE(made, '') "
-                         f"IN ('', ?) AND {LOUD} AND result IN ('output', 'note', 'done') AND delivery NOT LIKE 'silent%' ORDER BY +id DESC LIMIT ?",
-                         name, at, OWNER_AUDIENCE, most)
+        return self.read("SELECT id, fired, kind, COALESCE(deliver, ?) AS deliver, message_ids, worker, folder FROM job_runs WHERE job = ? AND generation IS NOT '' AND "
+                         f"+id >= ? AND COALESCE(made, '') IN ('', ?) AND {LOUD} AND result IN ('output', 'note', 'done') AND delivery NOT LIKE 'silent%' "
+                         "ORDER BY +id DESC LIMIT ?", self.table[name].deliver, name, at, OWNER_AUDIENCE, most)
 
     def text(self, r: dict[str, Any]) -> str:
-        """What run `r` said, on one line: off its folder while that stands (a script's output, a worker's last message), else its posts' own words."""
+        """What run `r` said, on one line: off its folder while that stands (a script's output, a worker's last message), else its post's words, which are the
+        room's own and not a watch's where its room was told of it ("tell")."""
         said = ""
         if r["kind"] == "script":
             with suppress(OSError), open(Path(str(r["folder"] or "/nonexistent")) / "stdout", errors="replace") as f:
                 said = f.read(WHOLE)
         elif r["worker"] and (w := self.led.worker_get(str(r["worker"]))):
             said = last_message(Path(str(w["staging"] or "/nonexistent"))) or str(w["result"] or "")
-        return line(said) or line(" ".join(str(self.posts.get(m) or "") for m in str(r["message_ids"] or "").split(",")))
+        return line(said) or ("" if r["deliver"] == "tell" else line(self.post(r)))
+
+    def post(self, r: dict[str, Any]) -> str:
+        """What the room saw of run `r`: its posts' words, "" where the room was told of it and had nothing to add."""
+        return " ".join(x for m in str(r["message_ids"] or "").split(",") if (x := self.posts.get(m)))
 
     # the facts that bring a job here
     def facts(self, s: Seen) -> list[tuple[int, str]]:
         """What brings the job here, each with its place in the order, the strongest 1."""
         job, silent = s.job, (self.now - (float(s.last["fired"]) if s.last else s.since)) / DAY
         bad = [jobs.failure(r) or r["result"] in jobs.GONE or jobs.refused(r) for r in jobs.ended(self.rows(job.name, s.first, 3 * LAST))][:LAST]
-        same = max(Counter(t.casefold() for r in s.said[:60] if (t := self.text(r))).values(), default=0) if job.kind != "note" else 0     # its text is its own
-        lately = [float(r["fired"]) for r in s.said if r["fired"] >= self.now - SHORT * DAY]
+        talk = Counter(t.casefold() for r in s.said[:60] if job.kind != "note" and (t := self.text(r)))                                  # a note's text is its own
+        same = max(talk.values(), default=0)
+        lately = [float(r["fired"]) for r in s.said if r["fired"] >= self.now - SHORT * DAY and self.post(r)]
         found = [(n, what) for n, what in enumerate((
             self.past(s), self.gone(job),
             words.LOOK_FAILED.format(n=sum(bad), of=len(bad)) if 2 * sum(bad) > len(bad) else "",
-            words.LOOK_SAME.format(n=same) if same >= SAME else "",
+            words.LOOK_SAME.format(n=same) if same >= SAME and 2 * same > talk.total() else "",
             words.LOOK_UNHEARD.format(n=len(lately), days=SHORT) if len(lately) >= OFTEN and not any(map(self.answered, lately)) else "",
-            words.LOOK_SILENT.format(days=int(silent)) if silent >= LONG and job.deliver != "silent" else ""), 1) if what]
+            words.LOOK_SILENT.format(days=int(silent)) if silent >= LONG and job.deliver != "silent" and s.ran >= RAN else ""), 1) if what]
         return [(n, what + words.LOOK_WEAK) for n, what in found] if [n for n, _ in found] == [6] else found
 
     def answered(self, at: float) -> bool:
@@ -171,7 +179,8 @@ class Look:
                 for what in (SURE.get(how) or ("room" if how in ("room ", "rooms ", "#") else "job"),) if how else ("room", "job"):
                     if how in SURE and "yerk" in job.payload or self.was(what, name):
                         return words.LOOK_GONE.format(what=what, name=name[:60])
-        places = [(how, re.sub(r":\d+(?:-\d+)?$", "", os.path.normpath(self.at_home(at.rstrip(".:!"))))) for how, at in PLACE.findall(job.payload)]
+        places = [(how, re.sub(r":\d+(?:-\d+)?$", "", os.path.normpath(self.at_home(at.rstrip(".:!"))))) for how, at in PLACE.findall(job.payload)
+                  if not re.search(r"YYYY|%[A-Za-z]", at)]                                    # a day's file, by the pattern of its name
         for _, at in places:
             if any(at.startswith(f"{r}/") for r in self.roots) and not any(how and at == x for how, x in places) and not os.path.lexists(at):
                 return words.LOOK_NO_FILE.format(at=quoted(at if len(at) <= PATH else "\N{HORIZONTAL ELLIPSIS}" + at[1 - PATH:], PATH))     # its end names it
@@ -239,13 +248,18 @@ def alike(a: str, b: str) -> str:
     return ""
 
 
+def program(job: Job) -> str:
+    """The name of the program a script's line runs: two of one folder are two jobs, whatever else of their lines is alike."""
+    return os.path.basename(m[1]) if job.kind == "script" and (m := PROGRAM.match(job.payload.strip())) else ""
+
+
 def families(seen: list[Seen]) -> list[list[Seen]]:
     """The jobs in their order, and as one those that the same fact brought here and whose text differs from the first's in one and the same word or number."""
     out, left = list[list[Seen]](), list(seen)
     while left:
         first, kin = left.pop(0), dict[str, list[Seen]]()
         for s in left:
-            if (s.facts[0][0], s.job.kind) == (first.facts[0][0], first.job.kind) and (word := alike(first.job.payload, s.job.payload)):
+            if (s.facts[0][0], s.job.kind, program(s.job)) == (first.facts[0][0], first.job.kind, program(first.job)) and (word := alike(first.job.payload, s.job.payload)):
                 kin.setdefault(word, []).append(s)
         most = max(kin.values(), key=len, default=[])
         left = [s for s in left if s not in most]

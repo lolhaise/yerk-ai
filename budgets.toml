@@ -4172,4 +4172,7 @@ secs = 60
 # 2026-12-29, jobs-look-2026-12-29: `yerk jobs look`, a room's repeating jobs looked over for those that outlived what they were booked for, by
 # facts read off the ledger, the runs' folders and the jobs' own lines, with the words its room is told, its record and `schedule` keep: cli.py 12,
 # joblook.py 309, jobs.py 33, mcp_server.py 1, owndocs.py 2, words.py 31. 65,024.
-lines = 65024
+# 2026-12-29, jobs-look-2026-12-29: the look tried on an install of 126 repeating jobs: a post's words are read where yerkd keeps them and a card's never, a
+# watch's room is not quoted as the watch, a file named by a pattern is not one that is gone, the same words count where they are most of what a job said,
+# silence where it ran five times in those days, and two programs of one folder are no family: joblook.py 15. 65,039.
+lines = 65039
