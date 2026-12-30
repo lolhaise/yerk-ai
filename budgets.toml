@@ -4183,5 +4183,5 @@ secs = 60
 # 65,083.
 # 2026-12-30, need-2026-12-30-227: a note in a channel the owner alone views goes with no hold: who views it read from Discord at the gate (a server's
 # members against its roles and the channel's overwrites), the one rule that gives way to it, its verdict and its row in a replay's record:
-# channels/discord.py 34, daemon.py 11, gates.py 9, replay.py 1. 65,138.
-lines = 65138
+# channels/discord.py 33, daemon.py 11, gates.py 9, replay.py 1. 65,137.
+lines = 65137
