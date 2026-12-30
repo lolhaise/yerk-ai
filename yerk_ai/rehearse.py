@@ -32,7 +32,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from .config import EXAMPLE_PRIVATE, REPO, load_toml, rooms
+from .config import EXAMPLE_PRIVATE, REPO, Unread, load_toml, rooms
 
 FOLDER, KEPT_DAYS = "rehearse", 7                       # under the state folder: what each run said, kept so many days
 NOT_RUN = 125                                           # nothing ran, the code `timeout` and `env` give for it; any other is the command's
@@ -581,7 +581,7 @@ def main(private: Path, state: Path, ref: str, command: Sequence[str], index: bo
     except (CannotRun, deploy.NoCopy, OSError, ValueError, SystemExit, sqlite3.Error, subprocess.SubprocessError) as e:
         if began:
             raise
-        print(f"not rehearsed: {' '.join((str(e) if isinstance(e, (CannotRun, SystemExit, OSError)) else deploy.fault(e)).split())}", file=sys.stderr)
+        print(f"not rehearsed: {' '.join((str(e) if isinstance(e, (CannotRun, SystemExit, OSError, Unread)) else deploy.fault(e)).split())}", file=sys.stderr)
         return NOT_RUN
 
 

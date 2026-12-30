@@ -20,7 +20,7 @@ import time
 from itertools import islice, takewhile
 from pathlib import Path
 from types import EllipsisType
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Collection, Iterator
 
 from . import words
 from .jobrun import QUIET
@@ -193,8 +193,8 @@ OPEN = ("received", "running")
 ASIDE, SIDE_CHANNEL = "aside", "btw"   # a side question's state, from its first write, and its channel: never a Discord channel's
 # id, since the newest row of one is where the channel is read on from after a gap (last_inbound), and its id is the command's
 # what takes up, at a start, the row a stop or a crash left open, by its channel: a Discord channel's is its id, a texting row's `imessage:` and the person.
-# An open row holds its room busy, so one of a channel that is not here (a newer release's, after a rollback) or that nothing takes up ("") is closed
-# then, and said (inbound_untaken, Yerkd.untaken). Every channel the code writes stands here: tests/test_open_rows.py
+# An open row holds its room busy, so one of a channel that is not here (a newer release's, after a rollback), that nothing takes up ("") or that its room has
+# left (a Discord one) is closed then, and said (inbound_untaken, Yerkd.untaken). Every channel the code writes stands here: tests/test_open_rows.py
 TAKERS = {"discord": "DiscordChannel.recover", "page": "DiscordChannel.recover", "imessage": "Intake.recover", "worker": "Workers.reattach",
           "go-on": "Workers.go_on_left", "note": "Jobs.reattach", "watch": "Jobs.reattach", "repair": "Jobs.left_asks", "ask": "Yerkd.rehand",
           SIDE_CHANNEL: "Ledger.asides_lost", "transcripts": ""}
@@ -801,10 +801,11 @@ class Ledger:
         args: tuple[Any, ...] = (*OPEN, room) if room else OPEN
         return self._select(sql + " ORDER BY received", args)
 
-    def inbound_untaken(self, start: float) -> list[dict[str, Any]]:
-        """The open rows from before `start`, a start of yerkd, that nothing in this release takes up then (TAKERS), oldest first."""
+    def inbound_untaken(self, start: float, living: Collection[tuple[str, str]]) -> list[dict[str, Any]]:
+        """The open rows from before `start`, a start of yerkd, that nothing in this release takes up then (TAKERS), oldest first. `living`: each (room, id) of a
+        Discord channel a room has or watches, since its recovery takes up that room's rows in those alone: one of a channel the room has left is nobody's."""
         return [r for r in self.inbound_open() if float(r["received"] or 0) < start and
-                not TAKERS.get("discord" if str(r["channel"]).isdigit() else str(r["channel"]).partition(":")[0])]
+                ((r["room"], str(r["channel"])) not in living if str(r["channel"]).isdigit() else not TAKERS.get(str(r["channel"]).partition(":")[0]))]
 
     def asides_lost(self) -> list[dict[str, Any]]:
         """The side questions a stop or a crash of yerkd left out: neither answered nor told why not. Read once at its start."""

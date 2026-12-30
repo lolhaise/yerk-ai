@@ -224,6 +224,7 @@ class Yerkd:
                  only_account: Account | None = None, log_dir: Path | None = None):
         self.private, self.state = private, state
         self.conf = load_toml(private / "yerkd.toml") if (private / "yerkd.toml").is_file() else {}
+        self.tables()
         words.configure(self.conf.get("presentation"))          # what every card and notice shows (STYLE.md)
         self.port = port or int(self.conf.get("http", {}).get("port", 0)) or free_port()
         self.url = f"http://127.0.0.1:{self.port}"
@@ -449,6 +450,15 @@ class Yerkd:
         wk, _, wid = str(conf.get("watch", "")).partition(":")
         return (int(cid), int(wid) if wk == "discord" and wid.isdigit() else None) if kind == "discord" and cid.isdigit() else None
 
+    def tables(self) -> None:
+        """Every table of yerkd.toml that __init__ reads, as the lines there read it: asked before all of them, and by a look at the files (refuses), so that a start
+        and the look end on the same one in the same words. Nothing is kept: each field's own line stays in __init__, where `yerk replay` finds it."""
+        conf, state = self.conf, self.state
+        (conf.get("presentation") or {}).get("footer"), int(conf.get("http", {}).get("port", 0)), models(conf), self.dialect(conf)
+        location.settings(conf.get("location"), self.private), conf.get("import", {}).get("me"), dict(conf.get("jobs", {})), dict(conf.get("rooms") or {})
+        workers.settings(state, dict(conf.get("workers", {})), budgets(conf), dict(conf.get("needs", {})))
+        gates.settings(conf.get("gates")), deletes.kept(dict(conf.get("deletes") or {}))
+
     def dial(self, confs: dict[str, dict[str, Any]]) -> tuple[str, LoopGuard, list[int], frozenset[int], float, float]:
         """What a start asks of yerkd.toml and of the rooms `confs` once its Yerkd is made and before its first task, in one place for the start (run_discord)
         and for a look at the files (refuses). The bot's token, the adapter's guard, its test senders, the other assistants, the seconds a secret is shown and
@@ -513,18 +523,18 @@ class Yerkd:
         return list(style.get("dialect", []))
 
     @classmethod
-    def refuses(cls, private: Path, state: Path, conf: dict[str, Any], accounts: list[Account], confs: dict[str, dict[str, Any]]) -> tuple[str, str]:
-        """(the file, why) where a start would refuse yerkd.toml's table `conf` or one of the rooms `confs`, else ("", ""): its own readers and its own checks of
-        each room (CHECKS), and what it asks once its Yerkd is made (dial), asked with no start and no yerkd made. Nothing is written."""
+    def refuses(cls, private: Path, state: Path, conf: dict[str, Any], accounts: list[Account], confs: dict[str, dict[str, Any]],
+                on: bool | None = None) -> tuple[str, str]:
+        """(the file, why) where a start would refuse yerkd.toml's table `conf` or one of the rooms `confs`, else ("", ""): its own readers (tables) and its own checks
+        of each room (CHECKS), and what it asks once its Yerkd is made (dial), asked with no start and no yerkd made. Nothing is written. `on`: a yerkd serves Discord
+        here, so a `conf` with no [discord] is one that none could go on with; None: as it is now (status.on_discord)."""
         y, file = cls.__new__(cls), "yerkd.toml"
         y.private, y.state, y.conf, y.accounts, y.room_confs = private, state, conf, accounts, RoomTable()
         try:
-            cls.dialect(conf), gates.settings(conf.get("gates")), deletes.kept(dict(conf.get("deletes") or {})), int(conf.get("http", {}).get("port", 0))
-            y.budgets = budgets(conf)
-            workers.settings(state, dict(conf.get("workers", {})), y.budgets, dict(conf.get("needs", {})))
-            file = "rooms.toml"
+            y.tables()
+            y.budgets, file = budgets(conf), "rooms.toml"
             y.checked(confs, y.memory_of(confs, keep=False), *CHECKS)
-            if "discord" in conf:                        # with no such table there is no Discord to ask for
+            if "discord" in conf or (status.on_discord(state) if on is None else on):      # with neither there is no Discord to ask for
                 file = "yerkd.toml"
                 y.dial(confs)
         except (Exception, SystemExit) as e:             # a start ends on either
@@ -2467,27 +2477,28 @@ class Yerkd:
         if (report := str(conf.get("report") or "")) not in self.room_confs:
             return [link.start(), took.run()]
         named = [a for n in self.room_confs[report].get("accounts") or [] for a in self.accounts if a.name == n]    # its order
-        wrote = twriter.Writer(conf, tpeople.path(self.private, conf), self.state, self.ledger, report, link.thread,
-                               lambda text: self.texting_recall(report, text), lambda now: self.place_for(report, now),
-                               named + [a for a in self.accounts if a not in named], self.cooldowns, self.failures,
-                               room_settings(self.room_confs[report], self.state, report, self.models)["model"][0],
-                               head=texts.head(self.imessage()))       # a photo in their texts is looked at over the hands' ssh
         out = "text-out" in self.room_gates[report].external    # its report room's gates_off names text-out: no text goes, one left waiting included
-        self.holds = tholds.Holds(conf, tpeople.path(self.private, conf), self.state, self.ledger, self.texting_to, wrote.last,
-                                  self.texting_show, out=out, window_s=self.gates.window_s, word=self.gates.word)
         file = tpeople.path(self.private, conf)
         hands = thands.Live(file, str(conf.get("outbox") or ""), texts.head(self.imessage()) if out else []) \
             if conf["mode"] == "live" else thands.Dry(file, self.state)          # the hands, chosen once: nothing shared
         try:
+            wrote = twriter.Writer(conf, file, self.state, self.ledger, report, link.thread,
+                                   lambda text: self.texting_recall(report, text), lambda now: self.place_for(report, now),
+                                   named + [a for a in self.accounts if a not in named], self.cooldowns, self.failures,
+                                   room_settings(self.room_confs[report], self.state, report, self.models)["model"][0],
+                                   head=texts.head(self.imessage()))       # a photo in their texts is looked at over the hands' ssh
+            self.holds = tholds.Holds(conf, file, self.state, self.ledger, self.texting_to, wrote.last,
+                                      self.texting_show, out=out, window_s=self.gates.window_s, word=self.gates.word)
+            check = tcheck.Check(conf, wrote)
             send = tsender.Sender(conf, file, self.ledger, link.thread, hands, self.holds.edits, self.texting_post, self.texting_to,
                                   status=link.more, out=out, machine=self.to_machine,
                                   day_file=self.state / "texting" / "daily.json")
-        except ValueError as e:                               # `yerk doctor` names it
+        except (ValueError, TypeError) as e:                  # a number that is none: `yerk doctor` names it, and the rooms start
             log.error("texting is off: %s", e)
             self.holds = self.texting_link = None
             return []
         took.withdraw, took.claim, took.stop = self.holds.withdraw, send.claim, send.cancel
-        return [link.start(), took.run(), wrote.run(), tcheck.Check(conf, wrote).run(), self.holds.run(), send.run()]
+        return [link.start(), took.run(), wrote.run(), check.run(), self.holds.run(), send.run()]
 
     def killed_told(self, room: str, sid: str) -> str:
         """The one line that tells a room the kernel stopped processes of its own for memory, "" with none: beside the next tool
@@ -3431,7 +3442,8 @@ class Yerkd:
         """At a start: the open rows nothing in this release takes up (Ledger.inbound_untaken) closed, so that none holds its room busy for good
         (retention.in_flight, `yerk room erase`), and said once, in the log and the machine room: how many and where, never a word of them. The line
         goes first, under a key of those rows, so one that cannot go out leaves them open for the next start, which says it as the same post."""
-        if not (rows := self.ledger.inbound_untaken(self.since)):
+        living = {(r.name, str(c)) for ch in self.channels.values() for c, r in getattr(ch, "rooms", {}).items()}       # as on_ready recovers them
+        if not (rows := self.ledger.inbound_untaken(self.since, living)):
             return
         ids, rooms = [str(r["message_id"]) for r in rows], list(dict.fromkeys(str(r["room"]) for r in rows))
         line = words.UNTAKEN.format(n=len(rows), s="s" * (len(rows) > 1), rooms=words.few(rooms, 8), them="them" if len(rows) > 1 else "it")
@@ -5024,10 +5036,10 @@ class Yerkd:
         (page.reach), the host `yerk room page` prints."""
         try:
             far = page.reach(self.conf, self.port)
-        except ValueError:                        # not an address: the Mac's open says why
+        except (ValueError, TypeError):           # not an address, or no table: the Mac's open says why
             far = ""
         write_private(self.state / "yerkd.json", json.dumps({
-            "pid": os.getpid(), "port": self.port, "mode": mode, "started": round(time.time(), 3),
+            "pid": os.getpid(), "born": scope.born(os.getpid()), "port": self.port, "mode": mode, "started": round(time.time(), 3),
             "rooms": sorted(self.rooms), "secret_file": str(self.secret_file),      # paths, never values
             "worker_secret_file": str(self.worker_secret_file), **({"page": far} if far else {})}))
 

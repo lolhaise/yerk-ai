@@ -1176,6 +1176,7 @@ def test_page_listen_takes_one_tailnet_or_lan_address_and_says_in_words_why_not_
         with caplog.at_level("WARNING", logger="yerk.page"):
             assert pagemod.sockets({"page": {"listen": said}}, 1) == []
         assert str(e.value) in caplog.text
+    assert pagemod.sockets({"page": 5}, 1) == []                        # nor does one that is no table end the start
     y, _, state = plain_daemon(tmp_path)
     mac_box(tmp_path, monkeypatch)
     y.conf["page"] = {"listen": "0.0.0.0", "mac": "owner-mac"}

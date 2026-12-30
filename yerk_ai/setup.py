@@ -31,7 +31,7 @@ from typing import Any, Callable, NamedTuple
 
 from . import abilities, addons, deploy, status, words
 from .accounts import load_accounts
-from .config import EXAMPLE_PRIVATE, REPO, flag, json_to_change, kept_json, load_toml, rooms, table, write_private
+from .config import EXAMPLE_PRIVATE, REPO, Unread, flag, json_to_change, kept_json, load_toml, rooms, table, write_private
 from .engine import claude_bin
 
 WEB = REPO / "plugins" / "web"
@@ -509,21 +509,12 @@ def allowed(private: Path, tools: list[str]) -> int:
                 for n, srv in c["mcp"].items() if runs_plugin(srv)], default=0)
 
 
-class Unread(ValueError):
-    """A settings file that is there and does not read. Its words are the file's name and the line, never a word of the file."""
-
-
 def read(path: Path) -> dict[str, Any]:
     """A settings file's table, {} for none. One that is there and does not read is never taken for none: Unread."""
     try:
         return load_toml(path) if path.is_file() else {}
     except OSError as e:
-        raise Unread(words.FILE_SHUT.format(file=path.name, why=e.strerror or type(e).__name__)) from None
-    except UnicodeDecodeError as e:
-        n = e.object[:e.start].count(b"\n") + 1
-    except ValueError as e:                        # tomllib's own words may quote the file; at the end of it they name no line
-        n = int(m[1]) if (m := re.search(r"\(at line (\d+), column \d+\)$", str(e))) else path.read_text().rstrip("\n").count("\n") + 1
-    raise Unread(words.FILE_UNREAD.format(file=path.name, line=n))
+        raise Unread(words.FILE_SHUT.format(file=path.name, why=e.strerror or type(e).__name__), path) from None
 
 
 def start_files(private: Path) -> tuple[dict[str, Any], str]:
@@ -563,8 +554,8 @@ def must(private: Path) -> dict[str, str]:
     return {f: (private / f).read_text() if (private / f).is_file() else "" for f in MUST}
 
 
-def refused(private: Path, folder: Path, new: dict[str, str]) -> tuple[str, str]:
-    """(the file, why) where a start would refuse these texts of MUST, else ("", ""): load_accounts, starts, Yerkd.refuses."""
+def refused(private: Path, folder: Path, new: dict[str, str], on: bool | None = None) -> tuple[str, str]:
+    """(the file, why) where a start would refuse these texts of MUST, else ("", ""): load_accounts, starts, Yerkd.refuses (its `on`)."""
     from .daemon import Yerkd                      # late: daemon reads this module
     try:
         accounts = load_accounts(private / "accounts.toml", new["accounts.toml"])
@@ -573,13 +564,14 @@ def refused(private: Path, folder: Path, new: dict[str, str]) -> tuple[str, str]
     what, why = starts(private, folder, {**new, "jobs.toml": None})
     if what:
         return "yerkd.toml" if what == "yerkd" else "rooms.toml", why
-    return Yerkd.refuses(private, folder, tomllib.loads(new["yerkd.toml"]), accounts, rooms(private, text=new["rooms.toml"]))
+    return Yerkd.refuses(private, folder, tomllib.loads(new["yerkd.toml"]), accounts, rooms(private, text=new["rooms.toml"]), on)
 
 
 def unfit(private: Path, folder: Path, line: bool = True) -> str:
     """Why yerkd would not start on the private folder's files as they stand now, "" when it would: the first of MUST that does not read, else the one a start
     refuses (refused), with the `line` that makes it (brings). No word of a file, as in Unread. jobs.toml is none of them."""
-    if why := start_files(private)[1]:
+    toml, why = start_files(private)
+    if why:
         return why
     now = must(private)
 
@@ -588,7 +580,7 @@ def unfit(private: Path, folder: Path, line: bool = True) -> str:
             tomllib.loads(text)
         except ValueError:
             return None
-        return refused(private, folder, {**now, file: text})
+        return refused(private, folder, {**now, file: text}, "discord" not in toml)     # a cut that lost the file's own [discord] says nothing of it
     file = refused(private, folder, now)[0]
     return words.FILE_STOPS.format(file=file, line=brings(now[file], cut) if line else 0) if file else ""
 

@@ -4137,4 +4137,17 @@ secs = 60
 # 2026-12-29, recall-late-2026-12-29: a need whose own deploy went to a commit without its merge goes again, once: pipeline.py 6, words.py 2. 64,306.
 # 2026-12-29, recall-late-2026-12-29: a killed deploy's row left at begun, its way back's too, is closed once its unit is over: pipeline.py 10.
 # 64,316.
-lines = 64316
+# 2026-12-29, quiet-ends-2026-12-29 (main 7ae960ed with #267, at 64,316): what the package is with each of its seven mends and no more, not folded to
+# fit. The look before a restart refuses a yerkd.toml with no [discord] while a yerkd serves Discord, and asks every table a start asks, by the
+# start's own function: daemon.py 11, doctor.py 1, setup.py 1, status.py 7. 64,336.
+# 2026-12-29, quiet-ends-2026-12-29: a settings file that does not read ends any command in one line, the file and the line of it, said by the one
+# loader and the command line's one end: cli.py 16, config.py 17, conversion.py 2, curate.py 6, doctor.py 2, replay.py 2, retention.py 6, setup.py
+# -9. 64,378.
+# 2026-12-29, quiet-ends-2026-12-29: git is asked only in a folder that is a worktree still, and the record of one that is not goes: pipeline.py 22.
+# 64,400.
+# 2026-12-29, quiet-ends-2026-12-29: an open row of a channel its room has left is closed at a start and said with the others: daemon.py 1, ledger.py
+# 1. 64,402.
+# 2026-12-29, quiet-ends-2026-12-29: a process whose log the sweep moved writes on where the log stands: engine.py 19. 64,421.
+# 2026-12-29, quiet-ends-2026-12-29: a worker's unit refused at once is told by one road: jobs.py 1. 64,422.
+# 2026-12-29, quiet-ends-2026-12-29: a stop ends the process that is only coming up, and none is made after it: room.py 9. 64,431.
+lines = 64431

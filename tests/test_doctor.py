@@ -579,11 +579,16 @@ def test_a_dry_run_says_what_it_would_mend_and_changes_nothing(tree, capsys):
     assert not (priv / "backups").exists() and not (state / "trash").exists() and not (state / "doctor.json").exists()
 
 
-def test_a_doctor_that_cannot_run_says_why_exits_2_and_the_morning_line_says_it(tree, capsys):
+def test_a_doctor_that_cannot_run_says_why_exits_2_and_the_morning_line_says_it(tree, capsys, monkeypatch):
     priv, state, *_ = tree
     (priv / "yerkd.toml").write_text("[doctor\n")
-    assert doctor.main(priv, state) == 2 and capsys.readouterr().out.startswith(f"{words.NOT_DONE} doctor failed: TOMLDecodeError: ")
+    assert cli.main(["doctor", "--private", str(priv), "--state", str(state)]) == 2          # its end is every command's (cli.main)
+    assert capsys.readouterr() == ("", "yerkd.toml does not read at line 1\n")
+    assert json.loads((state / "doctor.json").read_text())["findings"] == [f"{words.NOT_DONE} doctor failed: Unread: yerkd.toml does not read at line 1"]
     assert doctor.line(state, time.time())[1].startswith(f"{words.NOT_DONE} doctor: 1 found, doctor failed")
+    monkeypatch.setattr(doctor, "repair", lambda *a: 1 / 0)                                  # any other end of it is its own, as it was
+    (priv / "yerkd.toml").unlink()
+    assert doctor.main(priv, state) == 2 and capsys.readouterr().out == f"{words.NOT_DONE} doctor failed: ZeroDivisionError: division by zero\n"
 
 
 def test_the_morning_diff_carries_one_doctor_line_and_says_unknown_with_no_run(tree):

@@ -46,7 +46,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import cuts, jobrun, scope, usage, words
 from .accounts import Account
-from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, kept_json, set_aside, toml_value, write_private
+from .config import ADDON_NAME, EFFORTS, OWNER_AUDIENCE, REPO, Unread, kept_json, load_toml, set_aside, toml_value, write_private
 from .config import rooms as read_rooms
 from .engine import answers
 from .jobrun import cleared, run_script
@@ -370,9 +370,9 @@ def load(path: Path, now: float | None = None) -> tuple[dict[str, Job], dict[str
     if not path.is_file():
         return {}, {}
     try:
-        data = tomllib.loads(path.read_text())
-    except (tomllib.TOMLDecodeError, OSError) as e:
-        return {}, {"(file)": f"{path} does not parse: {e}"}
+        data = load_toml(path)
+    except (Unread, OSError) as e:
+        return {}, {"(file)": str(e)}
     jobs, errors = {}, {}
     table = data.get("jobs", {})
     if not isinstance(table, dict):
@@ -2173,8 +2173,9 @@ class Jobs:
         run = self.ledger.job_run_for_worker(str(row["id"]))
         run_id = int(run["id"]) if run else 0
         job = self.job_of(run) if run else None
-        if run is not None and end["exit"] == "did not start" and run_id not in self.firing:     # it waited in line first: one refused at once is
-            await self.refusal(job, run, words.WORKER_NO_UNIT.format(why=end.get("detail")))          # _fire's to answer
+        if run is not None and end["exit"] == "did not start":
+            if run_id not in self.firing:                # it waited in line first; one refused at once is _fire's to answer, and all of it is
+                await self.refusal(job, run, words.WORKER_NO_UNIT.format(why=end.get("detail")))
             return True
         text = last_message(Path(row["staging"])) or str(end.get("result") or "")
         self.ledger.job_run_set(run_id, ended=float(end["finished"]), exit=str(end["exit"]), chars=len(text))

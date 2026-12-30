@@ -231,6 +231,13 @@ def alive(state: Path) -> bool:
         return False
 
 
+def on_discord(state: Path) -> bool:
+    """Whether a yerkd serves Discord here now, by its own yerkd.json (Yerkd.write_status). One that is long gone is none, its number handed on since too: a
+    process under the number that began at another moment is another's. A yerkd.json from before it said when goes by the number alone."""
+    st = config.kept_json(state / "yerkd.json")
+    return st.get("mode") == "discord" and alive(state) and st.get("born") in (None, scope.born(int(st["pid"])))
+
+
 def ask(state: Path, timeout: float = 10.0, payload: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """The running yerkd's /status under the install's secret (jobs.post_control); None when none answers. A live
     card's meters can take two rounds of usage.TIMEOUT, so it waits that much longer."""
