@@ -27,6 +27,7 @@ from yerk_ai.accounts import Account, Cooldowns, load_accounts, pick
 from yerk_ai.config import EXAMPLE_PRIVATE, REPO, budgets
 from yerk_ai.daemon import Yerkd
 from fake_channel import ConsoleChannel
+from helpers import timed_from, wrote
 from yerk_ai.ledger import Ledger
 from yerk_ai.meters import Meters
 from yerk_ai.room import Inbound
@@ -635,6 +636,7 @@ def test_meter_reading_light_k7_a_reading_that_times_out_in_bwrap_is_no_answer_i
         m.setattr(usage.subprocess, "run", slow)
         assert usage.read(a, tmp_path) == {"error": "no answer in 15 s"} and asked == [hide + [str(FAKE), *usage.ARGV]]
     monkeypatch.setenv("FAKE_CLAUDE_USAGE_SLOW", "3")
+    timed_from(monkeypatch, lambda p: wrote(record) != "")              # the half second runs from its record on
     assert usage.read(a, tmp_path, timeout=0.5) == {"error": "no answer in 0.5 s"}
     assert [argv for argv, _ in calls] == [hide + [str(FAKE), *usage.ARGV]] and len(ran(record)) == 1 and usage._bwrap_failed == []
 

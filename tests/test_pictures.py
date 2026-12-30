@@ -28,7 +28,7 @@ from yerk_ai.config import EXAMPLE_PRIVATE, audience, budgets
 from yerk_ai.daemon import Yerkd
 from yerk_ai.room import Inbound
 from fake_channel import ConsoleChannel
-from helpers import whole
+from helpers import timed_from, whole
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
 WORDS = "EX-42 TOTAL 1,250 sf\nPat: see you at 9\nRiley: works for me"
@@ -1012,11 +1012,12 @@ def test_t7_a_run_that_fails_or_times_out_says_one_plain_line_in_the_room_and_it
     assert lent(y, "example-room", ASKED) == {"ok": False, "error": failed, "told": True} and ch.lines == [failed]
     monkeypatch.setenv("FAKE_PICTURE", "slow")
     monkeypatch.setattr(pictures, "SECONDS", 1)
-    began = time.monotonic()
+    began: list[float] = []                                                # the run's second, from the call's own line on
+    timed_from(monkeypatch, lambda p: len(calls(log)) > 1 and not began.append(time.monotonic()))
     got = lent(y, "example-room", ASKED)
     slow = not_made(words.PICTURE_SLOW.format(seconds=1))
     assert slow == "\N{LARGE RED CIRCLE} the picture was not made with google/gemini-3.1-flash-image: the image tool did not answer in 1 s, so it was stopped"
-    assert time.monotonic() - began < 6 and got == {"ok": False, "error": slow, "told": True} and ch.lines == [failed, slow]
+    assert time.monotonic() - began[0] < 6 and got == {"ok": False, "error": slow, "told": True} and ch.lines == [failed, slow]
     monkeypatch.setenv(pictures.OPENCLAW, str(tmp_path / "no-such-program"))
     gone = not_made(words.PICTURE_NO_TOOL.format(program="no-such-program"))
     assert lent(y, "example-room", ASKED) == {"ok": False, "error": gone, "told": True} and ch.lines == [failed, slow, gone]

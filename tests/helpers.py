@@ -47,6 +47,19 @@ def timed_from(monkeypatch: Any, up: Callable[["subprocess.Popen[Any]"], bool]) 
     monkeypatch.setattr(subprocess.Popen, "communicate", communicate)
 
 
+def handed_from(monkeypatch: Any, up: Path) -> None:
+    """timed_from for a hand-off's command, which a program of its own runs (handoff.RUN): its wait runs from the moment it has written `up`."""
+    monkeypatch.setattr(handoff, "RUN", f"""import pathlib, subprocess, time
+real, up = subprocess.Popen.communicate, pathlib.Path({str(up)!r})
+def communicate(self, *a, **k):
+    end = time.monotonic() + 60
+    while not (up.is_file() and up.read_text()) and time.monotonic() < end:
+        time.sleep(0.02)
+    return real(self, *a, **k)
+subprocess.Popen.communicate = communicate
+{handoff.RUN}""")
+
+
 def awaited_from(monkeypatch: Any, up: Callable[[], bool]) -> None:
     """timed_from for a wait on the loop: what `asyncio.timeout` gives runs from the moment `up` is so."""
     real = asyncio.timeout
