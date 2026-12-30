@@ -1,0 +1,12 @@
+### minute-spread-2026-12-29 (Yerk no longer stands still as the minute turns, takes your message a second sooner, and reads its own rows alone)
+
+- **Each repeating check starts at its own second.** On an install with thirty checks due every minute they all started in the same second, each writes its row into the
+  ledger, the write lock went from one to the next with no gap, and yerkd waited behind them: for a second or two of many a minute no message was picked up, no card
+  moved and every tool call waited. Now the timer of a script job that comes round by the minute (`*:0/1`, `*:0/5`, `*:15`, `8..18:0/10`) has a delay of its own under
+  50 seconds, given by systemd from its name and the same every time, so its runs stay as far apart as they were. On a copy with 32 checks that work as an install's do,
+  held to two cores, yerkd stood still for up to 1.9 s with all of them on the mark and for 0.02 s at the most with the spread. A job's name, its time, its cap, its
+  output and where that goes are as they were, `yerk jobs list` says the second it runs next, and a job at a clock time of the day, one with seconds of its own, a
+  one-shot, a note and an agent job keep their second.
+
+**Upgrading:** run `yerk jobs sync` once: it writes the timers of the jobs that come round by the minute anew, and until then they go on starting on the mark. A script that
+goes by the clock's own second (runs until second 55, say) should go by its own start instead.

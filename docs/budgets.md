@@ -1877,7 +1877,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, jobs-look-2026-12-29: the look tried on an install of 126 repeating jobs: a post's words are read where yerkd keeps them and a card's never, a watch's room is not quoted as the watch, a file named by a pattern is not one that is gone, the same words count where they are most of what a job said, silence where it ran five times in those days, and two programs of one folder are no family: joblook.py 15. 65,039.
 
-- `lines = 65039`
+2026-12-29, minute-spread-2026-12-29: a script job that comes round by the minute starts at a second of its own, which schedules count and why 50 said beside it, and a schedule call leaves another job's changed timer to the next sync: jobs.py 18. 65,057.
+
+- `lines = 65057`
 
 ## Uncapped
 
