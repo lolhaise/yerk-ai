@@ -436,15 +436,19 @@ def block(name: str, fields: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# a line of a TOML file that heads a table; its strings and comments are matched whole, since one of several lines can hold such a line
+HEADS = re.compile(r'''"""[^"\\]*(?:(?:\\.|"(?!""))[^"\\]*)*"""|\'\'\'.*?\'\'\'|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|'[^'\n]*'|#[^\n]*|\n\[[^\n]*''', re.S)
+
+
 def _span(text: str, name: str) -> tuple[int, int] | None:
     """Where [jobs.NAME] sits in the file: its header line through the blank lines before the next
     table; for the last table, the blank lines before it go too, so the file ends cleanly."""
-    if not (m := re.search(rf"^\[jobs\.{re.escape(name)}\][ \t]*(#[^\n]*)?\n", text, re.M)):
+    heads = ((x.start(), x[0]) for x in HEADS.finditer(f"\n{text}") if x[0][0] == "\n")     # the line break ahead of each: its own place in `text`
+    start = next((at for at, line in heads if re.fullmatch(rf"\n\[jobs\.{re.escape(name)}\][ \t]*(#.*)?", line)), None)
+    if start is None:
         return None
-    nxt = re.search(r"^\[", text[m.end():], re.M)
-    start = m.start()
-    if nxt:
-        return start, m.end() + nxt.start()
+    if nxt := next(heads, None):
+        return start, nxt[0]
     while start > 0 and text[start - 1] == "\n" and (start < 2 or text[start - 2] == "\n"):
         start -= 1
     return start, len(text)

@@ -1869,7 +1869,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, jobs-look-2026-12-29 (7f678109, #271's with main's #270 in it, at 64,579): what the package is with each of its four parts and no more, not folded to fit. The first job that cannot run on a jobs file that lost its jobs is said once in the machine room, and so is the file put right: jobs.py 32, words.py 2. 64,613.
 
-- `lines = 64613`
+2026-12-29, jobs-look-2026-12-29: a removal finds where a job's table ends by the file's own strings, so a line of a job's text is never taken for the next table: jobs.py 4. 64,617.
+
+- `lines = 64617`
 
 ## Uncapped
 
