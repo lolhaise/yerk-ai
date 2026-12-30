@@ -5,17 +5,20 @@ who views the named channel by Discord's own rules (the server's members against
 overwrites) and holds only where a person other than the owner views it, or where it could not tell. The adapter's half runs on
 test_ask_there's server; the daemon's on the example layer. Every id, name and sentence here is an example."""
 import asyncio
+import json
 import time
+from datetime import datetime, timezone
 from types import SimpleNamespace as NS
 
 import discord
 import pytest
 
 import yerk_ai.channels.discord as dmod
-from yerk_ai import gates, words
+from yerk_ai import gates, replay, words
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import SessionTable
+from yerk_ai.ledger import Ledger
 
 import test_gates
 from test_ask import Refused
@@ -109,6 +112,19 @@ def test_the_librarys_own_channel_answers_for_a_person_the_bot_never_met(tmp_pat
     assert alone(dc, real) is True
     real._overwrites.append(discord.abc._Overwrites({"id": str(GUEST), "type": 1, "allow": view, "deny": "0"}))
     assert alone(dc, real) is False
+
+
+def test_a_server_that_whoever_is_no_member_can_look_into_counts_one_such_with_what_everyone_has(tmp_path):
+    """A server Discord lets people look into before they join has readers its list of members never names: an open channel
+    there is not the owner's alone though the owner and bots are its only members, and one hidden from everyone still is."""
+    dc, s = served(tmp_path)
+    assert alone(dc, s.pantry) is True
+    s.server.features = ["COMMUNITY", "DISCOVERABLE"]
+    assert alone(dc, s.pantry) is False
+    s.pantry.overwrites_for = marks(e=False, o=True)
+    assert alone(dc, s.pantry) is True
+    s.server.features, s.pantry.overwrites_for = ["PREVIEW_ENABLED"], marks()
+    assert alone(dc, s.pantry) is False
 
 
 def test_a_thread_is_viewed_by_whoever_views_the_channel_it_hangs_under(tmp_path):
@@ -227,3 +243,19 @@ def test_only_the_built_in_rule_gives_way_to_the_look(tmp_path):
     send = {**pre("mcp__yerk__send", {"room": "example-quiet", "text": NOTE}), "cwd": str(y.state)}
     told = y.pre_tool("example-room", NS(turn_key="tk-1"), "sid-1", send, "", "", "Garden Club")[0]
     assert told["hookSpecificOutput"]["permissionDecisionReason"].startswith("Held: a send to another room")
+
+
+def test_a_replay_reads_a_note_that_went_on_the_look_as_the_hold_its_rule_gives(tmp_path):
+    """A deploy's replay asks each version the recorded call with no look at Discord, so a version answers hold. The live row
+    of a note that went because the owner alone views its channel is read as that hold, as a released one is, never as an
+    answer that came out otherwise; and `alone` is among the decisions that let a call run."""
+    led, held = Ledger(tmp_path / "ledger.sqlite"), {**replay.PASS, "gate": "approval", "decision": "hold", "rule": "ask-elsewhere"}
+    made = {"who": "room", "room": "example-room", "t": datetime.now(timezone.utc).isoformat(),
+            "payload": {"tool_name": "mcp__yerk__ask", "tool_use_id": "use-1"}}
+    (record := tmp_path / "record.jsonl").write_text(json.dumps(made) + "\n")
+    led.gate(room="example-room", session_id="sid-1", turn="tk-1", gate="approval", decision="alone", tool="mcp__yerk__ask",
+             rule="ask-elsewhere", detail="a note; the owner alone views #Garden Club", tool_use_id="use-1")
+    led.db.commit()
+    got = replay.known(tmp_path, record, replay.Asked({0: held}, {}, {}), 0.0, time.time() + 60)
+    assert (got["calls"], got["same"], got["off"]) == (1, 1, {})
+    assert replay.way(held, {**held, "decision": "alone"}) == replay.NOW_GOES

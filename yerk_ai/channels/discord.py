@@ -1841,6 +1841,7 @@ class DiscordChannel:
                 can = can & ~deny | allow
             return bool(can & view)
         people = [(int(m["user"]["id"]), {int(g.id), *map(int, m.get("roles") or ())}) for m in members if not m["user"].get("bot")]
+        people += [(0, {int(g.id)})] * bool({"DISCOVERABLE", "PREVIEW_ENABLED"} & set(getattr(g, "features", ())))     # a server whoever is no member looks into: one such, with what everyone has
         return (len(members) < ASK_MEMBERS and all(r in roles for _, has in people for r in has)       # a full call (more may follow), a role not known: not told
                 and not any(views(uid, has) for uid, has in people if uid != self.owner))
 
