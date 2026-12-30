@@ -204,7 +204,7 @@ def test_a_turn_waits_for_the_one_under_way_and_the_pause_after_it_and_gives_way
     t.start()
     time.sleep(0.1)
     stop.set()
-    t.join(2)
+    t.join(30)
     assert got == [False]                                            # still the first one's turn: a stop ends the wait, no turn
     signin.give("example")
     began = time.monotonic()

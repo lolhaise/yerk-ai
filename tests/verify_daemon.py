@@ -522,7 +522,7 @@ class Run:
 
         # a program: /status over the HTTP port
         if seen.get("http") is None:
-            code, body = self.wait(lambda: (r := self.http("/status", {}))[0] == 200 and r, 5) or self.http("/status", {})
+            code, body = self.wait(lambda: (r := self.http("/status", {}))[0] == 200 and r) or self.http("/status", {})
             try:
                 got = json.loads(body) if code == 200 else {}
             except ValueError:
@@ -544,7 +544,7 @@ class Run:
         turn = (self.ledger("SELECT * FROM turns WHERE id = ?", row.get("turn_id") or -1) or [{}])[0]
         if got and not (row.get("state") == "answered" and turn):
             row = self.wait(lambda: (r := (self.ledger("SELECT * FROM inbound WHERE message_id = ?", "5000000001") or [{}])[0])
-                            .get("state") == "answered" and r, 5) or row
+                            .get("state") == "answered" and r) or row
             turn = (self.ledger("SELECT * FROM turns WHERE id = ?", row.get("turn_id") or -1) or [{}])[0]
         ok = bool(got) and row.get("state") == "answered" and bool(turn) and not other.sent
         self.say(ok, f"a message in {ROOM} is answered there, the turn on the ledger",
@@ -580,14 +580,14 @@ class Run:
 
         # the beat: READY=1 once the port listened, then the watchdog's beats
         if seen.get("beat") is None:
-            ok = self.wait(lambda: "READY=1" in self.read_notify() and "WATCHDOG=1" in self.read_notify(), 5)
+            ok = self.wait(lambda: "READY=1" in self.read_notify() and "WATCHDOG=1" in self.read_notify())
             self.say(bool(ok), "the beat: READY=1 to systemd, then WATCHDOG=1",
                      f"{n(self.said_notify.count('WATCHDOG=1'), 'beat')} so far" if ok
                      else f"the notify socket got {sorted(set(x for x in self.said_notify if x)) or 'nothing'}")
 
         # the pipeline's watch: its own round, not only the one the connect asks
         if seen.get("pipeline") is None:
-            ok = self.wait(lambda: "Pipeline.watch" in self.ticks, 5)
+            ok = self.wait(lambda: "Pipeline.watch" in self.ticks)
             self.say(bool(ok), "the pipeline's watch ran its first round",
                      f"Pipeline.tick asked by {', '.join(dict.fromkeys(self.ticks))}" if ok
                      else f"Pipeline.tick asked only by {self.ticks or 'nobody'}")
@@ -595,7 +595,7 @@ class Run:
         # the inbox check: the Mac's newest texts copied to the box (the stand-in Mac answers with none)
         if seen.get("inbox") is None:
             copy = self.state / "texts" / "inbox.json"
-            ok = self.wait(lambda: copy.is_file(), 5)
+            ok = self.wait(lambda: copy.is_file())
             self.say(bool(ok), "the inbox check copied the Mac's texts to the box",
                      f"texts/inbox.json, {n(len(json.loads(copy.read_text())['messages']), 'message')}, ssh asked "
                      f"{n(self.tail(self.outside, 50).count('ssh '), 'time')}" if ok
@@ -603,7 +603,7 @@ class Run:
 
         # the slash /status in a room: the first answer from what is on hand, then the live card edited in once
         self.wait(lambda: all(time.time() - float(usage.last(self.state).get(n, {}).get("at") or 0) > usage.FRESH
-                              for n in self.accounts), 5)
+                              for n in self.accounts))
         self.status_it = it = self.slash(ROOM, "status")
         ok = self.wait(lambda: [s for s in it.said if s[0] == "edit"], 15)
         first = [s for s in it.said if s[0] in ("message", "followup")]
@@ -635,7 +635,8 @@ class Run:
         (self.private / "rooms.toml").write_text(rooms + LADDER.format(server=setup.SERVER, private=self.private, state=self.state))
         before = len(own.sent)
         card = self.slash(ROOM, "setup").said
-        posts = own.sent[before:]
+        mine = {r["message_id"] for r in self.ledger("SELECT message_id FROM outbound WHERE kind = 'setup-card'")}
+        posts = [p for p in own.sent[before:] if str(p.id) in mine]      # its own: the room may answer a message or a worker in the same moment
         first = next((b["custom_id"] for p in posts for r in getattr(p, "components", []) for b in r.get("components", [])), "")
         tapped = self.tap(ROOM, first).said if first else []
         (self.private / "rooms.toml").write_text(rooms)

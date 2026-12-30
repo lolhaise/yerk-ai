@@ -1132,7 +1132,7 @@ def test_a_silent_turn_keeps_its_card_saying_so_posts_nothing_and_is_ledgered_si
     loop = asyncio.new_event_loop()
     threading.Thread(target=loop.run_forever, daemon=True).start()
     d.loop, line = loop, f"{words.DONE} {words.QUIET}"
-    asyncio.run_coroutine_threadsafe(d._open("test-room", "working on it", "turn"), loop).result(5)
+    asyncio.run_coroutine_threadsafe(d._open("test-room", "working on it", "turn"), loop).result(30)
     ids = d.silent("test-room", ["5"], line, key="t7")
     card = ch.sent[0]
     assert ids == [str(card.id)] and len(ch.sent) == 1 and card.edits == [line] and not card.deleted
@@ -1148,7 +1148,7 @@ def on_a_loop(d):
     call that opens a turn's card there."""
     d.loop = asyncio.new_event_loop()
     threading.Thread(target=d.loop.run_forever, daemon=True).start()
-    return lambda: asyncio.run_coroutine_threadsafe(d._open("test-room", "working on it", "turn"), d.loop).result(5)
+    return lambda: asyncio.run_coroutine_threadsafe(d._open("test-room", "working on it", "turn"), d.loop).result(30)
 
 
 def card_hows(d):

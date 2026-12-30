@@ -32,7 +32,7 @@ from types import SimpleNamespace
 import pytest
 
 from yerk_ai import abilities, cgroups, deploy, doctor, engine, handoff, jobs, ledger, memindex, memory, retention, science, scope, usage, workers
-from yerk_ai.channels import page
+from yerk_ai.channels import discord, page
 from yerk_ai.config import REPO
 
 
@@ -115,7 +115,7 @@ def engines_over(monkeypatch, names_its_claude):
         p.wait()
 
 
-ROOMS_OVER = 10                                          # seconds a room's turn may run on past its test
+ROOMS_OVER = 30                                          # seconds a room's turn may run on past its test
 
 
 @pytest.fixture(autouse=True)
@@ -311,6 +311,13 @@ def no_openclaw_setup(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def answered_at_once(monkeypatch):
+    """A slash command or a tap is answered in one piece in every test, however little of a processor the test gets: one that runs past QUICK, a
+    second on the wall, is deferred first and its answer comes as another. A test of that sets a QUICK of its own."""
+    monkeypatch.setattr(discord, "QUICK", 60.0)
+
+
+@pytest.fixture(autouse=True)
 def no_uv(monkeypatch, tmp_path):
     monkeypatch.setattr(science, "UV", str(tmp_path / "no-uv"))     # no test builds the rooms' Python from the network
 
@@ -344,13 +351,14 @@ class Hands:
 
     @staticmethod
     def kill(p):
-        """A unit's end as systemd's: its process and the command it started (a session of its own), each group killed."""
+        """A unit's end as systemd's: its process and the command it started (a session of its own), each group killed. Its process first: with
+        the command gone before it, it had time on a busy machine to write that one's end as an answer."""
         kids = []
         for d in Path("/proc").iterdir():
             with contextlib.suppress(OSError, ValueError, IndexError):
                 if d.name.isdigit() and int((d / "stat").read_text().rsplit(")", 1)[1].split()[1]) == p.pid:
                     kids.append(int(d.name))
-        for pid in [*kids, p.pid]:
+        for pid in [p.pid, *kids]:
             with contextlib.suppress(OSError):
                 os.killpg(pid, signal.SIGKILL)
         with contextlib.suppress(Exception):

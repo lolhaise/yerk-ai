@@ -59,11 +59,12 @@ class HandClock(Clock):
         return date(2026, 1, 1) + timedelta(seconds=self.at)
 
 
-async def until(true, what="it", timeout=5.0):
+async def until(true, what="it", timeout=30.0):
     """Wait for something to be so; it is looked at often, so a test is as quick as what it waits for."""
-    async with asyncio.timeout(timeout):
-        while not true():
-            await asyncio.sleep(0.002)
+    end = asyncio.get_running_loop().time() + timeout
+    while not true():
+        assert asyncio.get_running_loop().time() < end, f"{what} never came, in {timeout:g} s"
+        await asyncio.sleep(0.002)
 
 
 async def settle():
@@ -126,7 +127,7 @@ async def held_open(w, key, method, path, size, kind="application/json", base="/
 async def let_go(ends, body):
     """Its body at last: the status it is answered with, and the text."""
     ends[1].write(body)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(30):
         head, _, text = (await ends[0].read()).partition(b"\r\n\r\n")
     ends[1].close()
     return int(head.split()[1]), text
@@ -171,12 +172,12 @@ async def world(tmp_path, paired=True, fake=None, clock=None, **kw):
         await relay.stop()
         await fake.stop()
         left = asyncio.all_tasks() - {asyncio.current_task()}
-        assert not left or not (await asyncio.wait(left, timeout=3))[1], "a task was left running"
+        assert not left or not (await asyncio.wait(left, timeout=30))[1], "a task was left running"
 
 
 def drive(tmp_path, test, **kw):
     async def go():
-        async with world(tmp_path, **kw) as w, asyncio.timeout(20):                                # a call that waits for a turn that never comes is a failure
+        async with world(tmp_path, **kw) as w, asyncio.timeout(60):                                # a call that waits for a turn that never comes is a failure
             await test(w)
     asyncio.run(go())
 
@@ -902,7 +903,7 @@ def test_a_connection_that_drops_identifies_again_and_is_ready_again(tmp_path, m
         async with Stock(w.relay, monkeypatch).up(KEY_A) as s:
             first = w.relay.wires.live[sha(KEY_A)]
             await first.ws.close(code=4000)
-            await until(lambda: s.ready == 2, "a second on_ready", 15)
+            await until(lambda: s.ready == 2, "a second on_ready")
             assert w.relay.wires.live[sha(KEY_A)] is not first and not s.running.done()
             assert waits == [5.0] and w.relay.wires.patience >= 2 * 5.0                            # the relay waits longer for it than that
             assert len(w.fake.identified) == 1 and w.fake.resumed == []                            # the bot's own session is one and stays
@@ -929,8 +930,8 @@ def beside():
     loop, fake = asyncio.new_event_loop(), FakeDiscord()
     threading.Thread(target=loop.run_forever, daemon=True).start()
     try:
-        yield asyncio.run_coroutine_threadsafe(fake.start(), loop).result(5)
-        asyncio.run_coroutine_threadsafe(fake.stop(), loop).result(5)
+        yield asyncio.run_coroutine_threadsafe(fake.start(), loop).result(30)
+        asyncio.run_coroutine_threadsafe(fake.stop(), loop).result(30)
     finally:
         loop.call_soon_threadsafe(loop.stop)
 

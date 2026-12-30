@@ -216,7 +216,7 @@ def test_a_libreoffice_that_hangs_is_killed_with_its_group_at_the_timeout(tmp_pa
     r = ask(y, docx(work / "report.docx", 1))
     assert r == {"ok": False, "error": words.RENDER_TIMED_OUT.format(name="report.docx", seconds=0.5)}
     kid = int((bin_ / "kid").read_text())                    # the fake's own child: only a group kill stops it
-    for _ in range(50):
+    for _ in range(300):
         try:
             os.kill(kid, 0)
             if Path(f"/proc/{kid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":   # killed, never reaped: an init
@@ -462,7 +462,7 @@ def test_a_tex_that_hangs_is_killed_with_its_sandbox_at_the_timeout(tmp_path, mo
     t0 = time.monotonic()
     assert ask(y, doc) == {"ok": False, "error": words.RENDER_TEX_TIMED_OUT.format(name="resume.tex", seconds=2)}
     assert time.monotonic() - t0 < 30 and not (work / "resume.pdf").exists() and list((tmp_path / "render").iterdir()) == []
-    for _ in range(50):                                   # the fake inside, in the sandbox's PID namespace, dies with it
+    for _ in range(300):                                  # the fake inside, in the sandbox's PID namespace, dies with it
         if not running(str(tmp_path / "render")):
             break
         time.sleep(0.1)
@@ -864,7 +864,7 @@ def test_a_page_run_that_hangs_is_killed_with_its_sandbox_at_the_timeout(tmp_pat
     t0 = time.monotonic()
     assert ask(y, doc) == {"ok": False, "error": words.RENDER_PAGE_TIMED_OUT.format(name="card.html", seconds=2)}
     assert time.monotonic() - t0 < 30 and (work / "card.png").read_bytes() == b"an older picture"
-    for _ in range(50):                                   # the fake inside, in the sandbox's PID namespace, dies with it
+    for _ in range(300):                                  # the fake inside, in the sandbox's PID namespace, dies with it
         if not running(str(tmp_path / "state" / "render")):
             break
         time.sleep(0.1)

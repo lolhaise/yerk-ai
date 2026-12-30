@@ -175,9 +175,8 @@ def test_a_part_over_its_line_at_session_start_is_said_once_a_day_in_the_machine
     (t := threading.Thread(target=loop.run_forever)).start()
     try:
         y.spec_for("example-room")                                                      # on this thread, as on a room's
-        for _ in range(100):
-            if got := machine_said(capsys):
-                break
+        end = time.monotonic() + 30
+        while not (got := machine_said(capsys)) and time.monotonic() < end:
             time.sleep(0.02)
     finally:
         loop.call_soon_threadsafe(loop.stop)

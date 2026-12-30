@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from fake_channel import Guarded
+from helpers import line_of
 from yerk_ai import status, words
 from yerk_ai.accounts import Account
 from yerk_ai.config import EXAMPLE_PRIVATE
@@ -361,7 +362,7 @@ def test_a_start_that_fails_frees_the_room_is_said_once_and_is_not_tried_again_b
     with caplog.at_level(logging.WARNING, logger="yerk.room"):
         for _ in range(3):
             reap(y, room, IDLE)
-            wait_idle(room, timeout=5)
+            wait_idle(room)
     assert len(tries) == 1 and room.fork is None and compactions(tmp_path) == 0
     assert sum("could not start the room's process" in m for m in caplog.messages) == 1
     monkeypatch.setattr(room, "_start", start)
@@ -496,6 +497,7 @@ def test_a_failed_turn_end_compaction_is_said_once_and_waits_for_the_next_turn(y
         wait_idle(room)
         reap(y, room, IDLE)                                  # nor does the idle one try before a turn grows it
         wait_idle(room)
+        line_of(caplog, "the end-of-turn compaction did not compact")
     assert compactions(tmp_path) == 1 and chan.replies == ["echo: CONTEXT:205000 hello"]   # nothing said in the room
     assert len([m for m in caplog.messages if "the end-of-turn compaction did not compact" in m]) == 1
     say(y, room, "2", "CONTEXT:206000 more")
@@ -644,13 +646,13 @@ def test_nine_quick_turns_keep_one_copy_which_the_room_takes_at_a_turns_end_its_
             times.append(time.time() - sent)
             if i == 0:
                 live, copy = room.rp.session_id, room.fork.session_id
+        took = line_of(caplog, "now the room's")              # the take's last word: its row is there too
     argv = (tmp_path / "argv.jsonl").read_text().splitlines()
     assert len([a for a in argv if "--fork-session" in a]) == 1 and compactions(tmp_path) == 1     # one copy, no held compaction
     assert room.rp.session_id == copy == bound(tmp_path) != live and room.fork is None and room.ready is None
     assert not any("waited" in m or "compact (end-of-turn)" in m for m in caplog.messages)
     assert not any(words.COMPACTING in text for _, text in chan.cards) and max(times) < 5
-    took = next(m for m in caplog.messages if "compacted on a copy in" in m and "now the room's" in m)
-    assert "4 turn(s) overtook it" in took and copy in took
+    assert "compacted on a copy in" in took and "4 turn(s) overtook it" in took and copy in took
     first = echoed(chan, 5)                                   # the copy's first message: the tail, then turn 5's own text
     assert first.count(TAIL_HEAD) == 1 and first.endswith("turn 5")
     for i in (1, 2, 3, 4):                                    # the turns between the copy and its take, each once, in order

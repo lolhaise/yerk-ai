@@ -102,7 +102,7 @@ def look(y, n=3):
         y.workers.pump(ROOM)
 
 
-def pumping(y, test, timeout=10):
+def pumping(y, test, timeout=30):
     end = time.time() + timeout
     while not test() and time.time() < end:
         y.workers.pump(ROOM)
@@ -1045,10 +1045,10 @@ def test_what_a_turn_that_went_on_leaves_waits_behind_those_in_line_and_ahead_of
     own(long, "note-1", "STEPS:162000,530000,530000,3000 TELL:0 the job")
     own(long, "relay-aaaa01", "TELL:20 a report")
     own(long, "watch-1", "TELL:30 found")
-    pumping(long, lambda: len(rest(long)) == 2, timeout=6)
+    pumping(long, lambda: len(rest(long)) == 2)
     own(long, "note-2", "TELL:40 later")
-    pumping(long, lambda: state(long, "note-2") == "answered", timeout=6)
-    pumping(long, lambda: rest(long) == ["answered"] * 3, timeout=6)
+    pumping(long, lambda: state(long, "note-2") == "answered")
+    pumping(long, lambda: rest(long) == ["answered"] * 3)
     wait_idle(room)
     assert [t[0].partition("-")[0] for t in turns(long, "ok")] == ["1", "note", "go", "relay", "watch", "go", "note", "go"]
     said = [x for x in long.sent if GOES_ON in x]            # the first goes on at once; the others say which turn they mean
