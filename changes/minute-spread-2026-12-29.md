@@ -10,6 +10,10 @@
 - **Your message's turn waits for no signal.** Its turn began only once Discord had answered twice, for the typing signal and for the eyes on the message: about a
   second of each message. They go out as it is taken now and nothing waits for them, not even the turn's end. What Discord answers late stays right: no eyes on a message
   that was answered, no typing in a room whose turn is over. Messages keep their order.
+- **No question reads a whole table of the ledger.** Which files went out for a message was looked up over every delivery there is, a room's last reply over every
+  delivery of the room, on each message of yours, and what a room last said and what a cut turn did over all the cards' edits and all the gates: up to ten seconds off a
+  busy disk, with yerkd standing still. Each reads its own rows now, with the same answers.
 
 **Upgrading:** run `yerk jobs sync` once: it writes the timers of the jobs that come round by the minute anew, and until then they go on starting on the mark. A script that
 goes by the clock's own second (runs until second 55, say) should go by its own start instead.
+The first start adds three small indexes to the ledger, a few seconds once on a large one; the release before reads the ledger as it did.

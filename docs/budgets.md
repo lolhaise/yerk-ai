@@ -1881,7 +1881,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, minute-spread-2026-12-29: the typing signal and the eyes go apart from their message's turn, and what comes late from Discord stays right: channels/discord.py 18. 65,075.
 
-- `lines = 65075`
+2026-12-29, minute-spread-2026-12-29: files_sent_for asked from the message's side, and the three indexes a daemon's start makes beside the runs': ledger.py 8. 65,083.
+
+- `lines = 65083`
 
 ## Uncapped
 
