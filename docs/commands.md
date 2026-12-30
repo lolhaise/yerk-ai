@@ -190,6 +190,8 @@ add a one-shot or a recurring job, remove one, or list them (the room's `schedul
 - `--model MODEL`: add: agent jobs, the worker's model, an alias or a full id on the install's list (default [workers], else the room's)
 - `--effort EFFORT`: add: agent jobs, the worker's thinking level, one of low, medium, high, xhigh, max (default [workers], else the room's)
 - `--addon ADDON`: add: agent jobs, one of the room's own add-on tools the worker gets too, a tool or a server's name (repeat for each), beside the room's worker_addons; repeat for each
+- `--why WHY`: add: why the job is made, one line of 200 characters at most, for whoever looks the jobs over (yerk jobs look)
+- `--ends ENDS`: add: what ends it, one line the same way: a date, or the thing it waits for
 - `--json`
 - `--private PRIVATE`: private folder (default: $YERK_PRIVATE, else the fake example layer)
 - `--state STATE`: state folder (default: $YERK_STATE, else ~/.local/state/yerk)

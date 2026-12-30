@@ -404,7 +404,7 @@ def cmd_schedule(a: argparse.Namespace) -> int:
                                 a.tz or jobs.default_tz(rs, room, conf), a.deliver, a.cap, a.account or "",
                                 int(conf.get("jobs", {}).get("note_chars", jobs.NOTE_CHARS)), a.model or "", a.effort or "", models(conf),
                                 a.addon, rs[room], a.wakes, context.answering(priv, state, rs, room, conf), a.week_under,   # as the daemon answers it
-                                a.card, a.now)
+                                a.card, a.now, reason=a.why or "", ends=a.ends or "")
     if a.json:
         print(json.dumps(out, default=str))
     elif not out["ok"]:
@@ -1258,6 +1258,8 @@ def parser() -> argparse.ArgumentParser:
     sc.add_argument("--effort", help="add: agent jobs, the worker's thinking level, one of low, medium, high, xhigh, max (default [workers], else the room's)")
     sc.add_argument("--addon", action="append", default=[], help="add: agent jobs, one of the room's own add-on tools the worker gets "
                     "too, a tool or a server's name (repeat for each), beside the room's worker_addons")
+    sc.add_argument("--why", help="add: why the job is made, one line of 200 characters at most, for whoever looks the jobs over (yerk jobs look)")
+    sc.add_argument("--ends", help="add: what ends it, one line the same way: a date, or the thing it waits for")
     sc.add_argument("--json", action="store_true")
     si = sub.add_parser("sites", prefix_chars="\0", add_help=False, help="the keeper for outside sites (one per site family on this "
                         "connection): ask, done, tell, inflight, grant, refuse, lift, pending, state; one JSON line, exit 0 go, 75 wait, "

@@ -1871,7 +1871,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-29, jobs-look-2026-12-29: a removal finds where a job's table ends by the file's own strings, so a line of a job's text is never taken for the next table: jobs.py 4. 64,617.
 
-- `lines = 64617`
+2026-12-29, jobs-look-2026-12-29: a job can say why it was made and what ends it, from the tool and the command line, in the jobs list and in no taking: cli.py 2, jobs.py 16, mcp_server.py 1. 64,636.
+
+- `lines = 64636`
 
 ## Uncapped
 
