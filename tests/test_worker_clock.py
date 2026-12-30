@@ -24,11 +24,11 @@ DIRTY, CLEAN = PAGE, "a clean result"
 REWRITE = {"hookEventName": "PostToolUse", "updatedToolOutput": SHOWN}
 
 
-def worker(folder, cap=900, began=180.0):
-    """A worker's folder as its start and its run step leave it: a cap of 15 minutes, its claude started 180 s ago."""
+def worker(folder, cap=900, began=180.0, now=None):
+    """A worker's folder as its start and its run step leave it: a cap of 15 minutes, its claude started 180 s ago (before `now`, the test's own where it asks with one)."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "worker.json").write_text(json.dumps({"id": folder.name, **({"cap": cap} if cap is not None else {})}))
-    (folder / ".started").write_text(f"{time.time() - began:.0f}")
+    (folder / ".started").write_text(f"{(now or time.time()) - began:.0f}")
     return folder
 
 
@@ -49,15 +49,15 @@ def written(folder):
 
 # T11: the line, and the program that says it
 def test_the_clock_says_the_minutes_of_the_cap_at_most_once_a_minute_and_nothing_with_no_cap(tmp_path):
-    now, w = time.time(), worker(tmp_path / "w")
+    w = worker(tmp_path / "w", now=(now := time.time()))
     assert clock.worker_clock(w, now) == LINE
     assert clock.worker_clock(w, now) == clock.worker_clock(w, now + 59) == ""
     assert clock.worker_clock(w, now + 61) == "[clock] 4 min of 15 (past the cap the run is stopped)"
     assert clock.worker_clock(w, now + 62) == "" and clock.worker_clock(str(w), now + 16 * 60) == "[clock] 19 min of 15 (past the cap the run is stopped)"
     assert clock.worker_clock(worker(tmp_path / "none", cap=None), now) == clock.worker_clock(worker(tmp_path / "zero", cap=0), now) == ""
-    assert clock.worker_clock(worker(tmp_path / "wide", cap=10200.0, began=9000), now) == "[clock] 150 min of 170 (past the cap the run is stopped)"
-    assert clock.worker_clock(worker(tmp_path / "day", cap=86400, began=86399), now) == "[clock] 1439 min of 1440 (past the cap the run is stopped)"
-    assert clock.worker_clock(worker(tmp_path / "short", cap=20, began=0), now) == "[clock] 0 min of 1 (past the cap the run is stopped)"
+    assert clock.worker_clock(worker(tmp_path / "wide", cap=10200.0, began=9000, now=now), now) == "[clock] 150 min of 170 (past the cap the run is stopped)"
+    assert clock.worker_clock(worker(tmp_path / "day", cap=86400, began=86399, now=now), now) == "[clock] 1439 min of 1440 (past the cap the run is stopped)"
+    assert clock.worker_clock(worker(tmp_path / "short", cap=20, began=0, now=now), now) == "[clock] 0 min of 1 (past the cap the run is stopped)"
     for name, text in (("gone", None), ("odd", "not json"), ("list", "[900]")):           # a worker.json that does not read: no line
         d = worker(tmp_path / name)
         (d / "worker.json").unlink() if text is None else (d / "worker.json").write_text(text)

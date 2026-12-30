@@ -477,8 +477,8 @@ def test_a_watched_message_waits_for_the_other_assistants_answer_and_comes_in_on
     gone ANSWER_SETTLE with no edit, then comes in once, the answer under it, its file saved. Its card, edited again and again
     and then deleted, is not the answer; the reply after it is. The room's own channel runs meanwhile without waiting, the
     answer is still filed once under its own role, and nothing is posted or typed in the watched channel."""
-    monkeypatch.setattr(dmod, "ANSWER_SETTLE", 0.2)
-    monkeypatch.setattr(dmod, "SETTLE", 0.3)
+    monkeypatch.setattr(dmod, "ANSWER_SETTLE", 60.0)            # both are over when the test says so, never while a busy box holds a step
+    monkeypatch.setattr(dmod, "SETTLE", 60.0)
     dc, room, own, watched = watching(tmp_path)
 
     async def run():
@@ -503,6 +503,8 @@ def test_a_watched_message_waits_for_the_other_assistants_answer_and_comes_in_on
         await dc.on_raw_message_delete(NS(channel_id=WATCHED, message_id=1003))   # the card goes once the reply is up
         assert new.cancelled() and "1003" not in dc.held[ROOM].judging          # and its own wait ends with it
         assert len(room.got) == 1 and dc.held[ROOM].answer is None              # the reply has not settled yet
+        dc.held[ROOM].judging["1004"]._run()                        # now it has, and is filed: each its own timer's call
+        dc.settling["1004"]._run()
         async with asyncio.timeout(20):                             # the turn, the reply filed: waited for, 20 s at most
             while len(room.got) < 2 or len(lines(tmp_path)) < 3 or dc.settling:
                 await asyncio.sleep(0.01)
