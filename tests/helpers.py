@@ -66,6 +66,15 @@ def awaited_from(monkeypatch: Any, up: Callable[[], bool]) -> None:
     monkeypatch.setattr(asyncio, "timeout", timeout)
 
 
+def line_of(caplog: Any, text: str, most: float = 30.0) -> str:
+    """The first line of the log that holds `text`, waited for: a room's thread says it a moment after it let the room go."""
+    end = time.monotonic() + most
+    while not (got := next((m for m in caplog.messages if text in m), "")):
+        assert time.monotonic() < end, f"no line with {text!r} in {most:g} s, the last ones: {caplog.messages[-3:]}"
+        time.sleep(0.02)
+    return got
+
+
 def wrote(f: Path) -> str:
     """What a stand-in wrote in `f`, "" while there is nothing."""
     return f.read_text() if f.is_file() else ""

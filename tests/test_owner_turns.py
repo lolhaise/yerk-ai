@@ -193,7 +193,8 @@ def test_a_turn_somebody_else_began_is_never_asked_whoever_folds_in(his, tmp_pat
     paced(9)
     until(lambda: state(his, "2") == state(his, "3") == "answered")
     wait_idle(room)
-    assert room.context == 880000 and chan.replies[1].startswith("did 1 2 3 4: and also ") and of(his, "2")["note"] is None
+    row = of(his, "2")                       # the turn's own size: the room's is the copy's as soon as that one is taken
+    assert row["context"] == 880000 and chan.replies[1].startswith("did 1 2 3 4: and also ") and row["note"] is None
     assert not [x for x in his.sent if x.startswith(BOTH)] and rest(his) == []
 
 
