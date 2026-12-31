@@ -1895,9 +1895,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-31, the same branch, its judge: offer.py 12 (one person by two names, a short draft alone on its line, the name that was all it lacked), texting/people.py 8 (the list of names beside the reply list), gates.py 4 (the owner's fillers, the word alone), words.py 3, config.py 2, daemon.py 1. 65,484.
 
-2026-12-31, order-on-word-2026-12-31: an order whose page does not say how it is paid, held as money with the page's own lines on its card, held in a room that does without the money rule too, and an owner room's add-ons told at each start that its gate holds one, so the browser plug-in presses none under a gate that does not: paycards.py 36, gates.py 9, words.py 5, config.py 1, daemon.py 1. 65,536.
+2026-12-31, order-on-word-2026-12-31: an order whose page does not say how it is paid, held as money with the page's own lines on its card, held in a room that does without the money rule too, and an owner room's add-ons told at each start that its gate holds one, so the browser plug-in presses none under a gate that does not: paycards.py 49, gates.py 9, words.py 5, config.py 1, daemon.py 1. 65,549.
 
-- `lines = 65536`
+- `lines = 65549`
 
 ## Uncapped
 

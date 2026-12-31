@@ -17,7 +17,7 @@ import re
 import unicodedata
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from yerk_ai import words
 from yerk_ai.config import write_private
@@ -33,8 +33,8 @@ ORDER_MOST, ORDER_CHARS, ORDER_HEAD = 14, 200, 100   # the lines one order's car
 # a line of an order's page that says money or a way of paying, for the card's first line alone, by the plug-in's own list (hands, MONEY_SIGN and
 # MONEY_WORD: the press goes by that one), so no card says that none is shown over a line that holds one; every line of the call stands below it
 MONEY = re.compile(
-    r"\d[.,]\d{2}(?![\d%])|\d\s?(?:/|per )\s?(?:mo|month|yr|year|wk|week|day|ea|each|item|unit|order)\b|\d\s?% off|sav(?:e|es|ed) \d|(?<![^\W_])(?:(?:usd|cad|eur|gbp|aud|chf|kr)\s?\d+"
-    r"|\d+\s?(?:usd|cad|eur|gbp|aud|chf|kr)|(?:pre|pr\u00e9|re|un|over|under|co|auto)?-?pa(?:y(?:s|ing|able|ees?|ers?|ments?|outs?|back|day|wall|ez)?|y\u00e9e?s?|id|ie\w*)"
+    r"\d[.,]\d{2}(?![\d%])|\d\s?(?:/|per )\s?(?:mo|month|yr|year|wk|week|day|ea|each|item|unit|order)\b|\d\s?% off|sav(?:e|es|ed) \d|(?<![^\W_])(?:(?:usd|cad|cdn|eur|gbp|aud|chf|kr)\s?\d+"
+    r"|\d+\s?(?:usd|cad|cdn|eur|gbp|aud|chf|kr)|(?:pre|pr\u00e9|re|un|over|under|co|auto)?-?pa(?:y(?:s|ing|able|ees?|ers?|ments?|outs?|back|day|wall|roll|slips?|stubs?|che(?:ck|que)s?|ez)?|y\u00e9e?s?|id|ie\w*)"
     r"|(?:sur|re|over|up|un)?-?charg\w*|(?:re|e)?-?bill(?:s|ed|ers?|ings?|able)?|invoic\w*|factur\w*|(?:gift|debit|credit|bank|e|i)?-?cards?"
     r"|cardholders?|cartes?|cost(?:s|ed|ings?|ly)?|co[u\u00fb]t(?:s|e|ent|er)?|pric(?:es?|ed|ey|ings?|y)|prix|frais|(?:sub|grand)?-?total(?:s|l?ed|l?ing)?"
     r"|fees?|d[e\u00e9]p[o\u00f4](?:sit|t)\w*|(?:over|past-)?dues?|(?:im)?balances?|soldes?|cr[e\u00e9]dit\w*|d[e\u00e9]bit\w*|(?:non)?refund\w*"
@@ -46,7 +46,9 @@ MONEY = re.compile(
     r"|co-?insurance|deductibles?|out[- ]of[- ]pocket|settl\w*|remi(?:ts?|tted|ttance|ses?)|tariffs?|dut(?:y|ies)|postage|deduct\w*|withdr\w*"
     r"|penalt\w*|per month|monthly|yearly|annually|on file|in-?store|in (?:the |our |your |a )?(?:store|shop|person|branch)|on (?:delivery|pick-?up|collection|receipt)"
     r"|(?:at|upon|by|when you|before|after) (?:the )?(?:time of )?(?:pick[- ]?up|delivery|collection)|en magasin|at (?:the |our )?(?:counter|till|register|cash|front desk)"
-    r"|c\.?o\.?d|\u00e0 la livraison|au comptoir|au ramassage|(?:on|to|from|against) (?:your |my |the |a )?(?:\w+ )?(?:account|tab))(?![^\W_])", re.I)
+    r"|cover(?:ed by|age)|covers? (?:the|your|up|all|\d+)|(?:next|your|account) statements?|net \d+|e-?transfers?|arrears|lev(?:y|ies)|premiums?|commissions?"
+    r"|msrp|rrp|on us|rates (?:may )?apply|(?:hourly|daily|nightly|flat|standard) rates?|c\.?o\.?d|\u00e0 la livraison|au comptoir|au ramassage|(?:on|to|from|against) (?:your |my |the |a )?(?:\w+ )?(?:account|tab))(?![^\W_])", re.I)
+CODE, NUMBER = re.compile(r"usd|cad|cdn|eur|gbp|aud|chf|kr", re.I), re.compile(r"[.,]?\d[\d\s.,'\u2019]*")   # a price drawn in boxes of its own is a line for each part
 ADDON = re.compile(r"^mcp__(?!yerk__)")              # an add-on's tool, as the money-action rule reads it (gates.EXTERNAL)
 UNPLAIN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})   # a line break, a tab, a bidi override: no plain line
 PARTS = ("number", "expiry", "cvc", "holder", "postal")   # a card's parts, in the order save writes them
@@ -108,7 +110,7 @@ def is_number(value: str) -> bool:
     return digits(n) and 12 <= len(n) <= 19 and luhn(n)
 
 
-def plain(v: object) -> bool:
+def plain(v: object) -> TypeGuard[str]:
     """A value the hold's preview shows as it stands: a string of one line with no control or format character in it."""
     return isinstance(v, str) and bool(v.strip()) and not any(unicodedata.category(c) in UNPLAIN for c in v)
 
@@ -143,6 +145,17 @@ def preview(private: Path, tool: str, ti: dict[str, Any]) -> str:
                                  label=ti["label"])
 
 
+def about_money(lines: list[str]) -> list[str]:
+    """The lines that say money or a way of paying, by the plug-in's own rule: a sign or a code alone too, and a number alone beside one or after such a line."""
+    said: list[bool] = []
+    for v in lines:
+        alone = bool(CODE.fullmatch(v)) or any(unicodedata.category(c) == "Sc" for c in v)
+        if alone and said and NUMBER.fullmatch(lines[len(said) - 1]):
+            said[-1] = True
+        said.append(alone or bool(MONEY.search(v)) or bool(said and said[-1] and NUMBER.fullmatch(v)))
+    return [v for v, yes in zip(lines, said) if yes]
+
+
 def order(ti: dict[str, Any]) -> str:
     """A held order as the owner reads it before the word: the site and what its page says of money, the button, every line of the page the call
     holds, said to be the room's since Yerk AI cannot see that page, and last, always, that a card kept there could still be charged. "" for a
@@ -153,7 +166,7 @@ def order(ti: dict[str, Any]) -> str:
     if not all(plain(v) and "```" not in v for v in [*(v for k, v in ti.items() if k != "shows"), ti.get("tab"), ti.get("site"), ti.get("label"), *lines]) \
             or any(len(v) > ORDER_CHARS for v in lines):
         return ""
-    money = " / ".join(words.line(v, ORDER_HEAD) for v in lines if MONEY.search(v) or any(unicodedata.category(c) == "Sc" for c in v))   # each whole below
+    money = " / ".join(words.line(v, ORDER_HEAD) for v in about_money(lines))   # each whole below
     return words.ORDER_HELD.format(site=ti["site"], money=words.ORDER_SAYS.format(lines=money) if money else words.ORDER_SILENT, label=ti["label"],
                                    lines="\n".join(lines))
 

@@ -284,9 +284,15 @@ def test_an_orders_first_line_says_each_line_about_money_and_every_line_of_the_c
         assert got == [f"an order on www.gardenshop.example, the page says: {' / '.join(money)}", 'by pressing "Submit order"',
                        "the page, by the room's call:", "Tomato seedlings", *money, FRAME, LAST], money
     assert all(card_of(shows=[line]).splitlines()[-1] == LAST for line in ("Tomato seedlings", COSTS, FRAME))      # always, and last
-    for money in ("Paiement en magasin", "Pay\u00e9 \u00e0 la livraison", "\u20b9 40", "5 CAD", "45/mo", "Withdrawn from your account", "Points", "Frais de service", "C.O.D."):
+    for money in ("Paiement en magasin", "Pay\u00e9 \u00e0 la livraison", "\u20b9 40", "5 CAD", "45/mo", "Withdrawn from your account", "Points", "Frais de service", "C.O.D.",
+                  "45 CDN", "Comes off your next paycheque", "Net 30", "We'll add it to your next statement.", "Covered by your plan", "Send an e-transfer", "This one is on us"):
         assert card_of(shows=["30 pack", money]).startswith(f"an order on www.gardenshop.example, the page says: {money}\n"), money   # by the plug-in's list
-    for line in ("30 pack", "Basil seedlings", "Costume", "Billow", "Payne Street", "48 hours", "10,000 seeds", "Order requests"):
+    for parts, said in ((["Total", "$", "45", "00"], "Total / $ / 45 / 00"), (["30 pack", "45", "CAD"], "45 / CAD"), (["45", "$", "Remove"], "45 / $"), (["CAD", "45", "2 trays"], "CAD / 45")):
+        assert card_of(shows=["Tomato seedlings", *parts]).startswith(f"an order on www.gardenshop.example, the page says: {said}\n"), parts   # a price in boxes of its own
+    more = "3 more lines of this order are not shown here"                          # the plug-in's own line, where a card has no room for the whole order
+    assert card_of(shows=["Tomato seedlings", more]).splitlines() == ["an order on www.gardenshop.example, no way of paying shown", 'by pressing "Submit order"',
+                                                                      "the page, by the room's call:", "Tomato seedlings", more, LAST]
+    for line in ("30 pack", "45", "Basil seedlings", "Costume", "Billow", "Payne Street", "48 hours", "10,000 seeds", "Order requests", "Privacy statement", "Ground cover"):
         assert card_of(shows=[line]).startswith("an order on www.gardenshop.example, no way of paying shown\n"), line
     long = "Members join the program at any time of the year, at home or in the garden, and costs may apply for some of its services and supplies."
     got = card_of(shows=["Tomato seedlings", long, "Total $25.00"]).splitlines()     # a long one is cut in the first line alone, whole below it
