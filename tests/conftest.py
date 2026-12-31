@@ -13,8 +13,10 @@ systemd (Hands below): it outlives the daemon object as a unit outlives yerkd, a
 yerkd was handed no memory group: none is made for a room in the box's own cgroup tree (tests/test_cgroups.py makes up a tree). No test
 ends before the turns and the copies its rooms still run (rooms_over): what one says goes into no other test's output. No test leaves
 a process of its rooms' engines behind (engines_over). Every test's sweep and doctor ask who holds a file open of a process list with
-this run alone in it (a_process_list_of_its_own), so the suite is as green behind a unit's signal wall as outside it."""
+this run alone in it (a_process_list_of_its_own), so the suite is as green behind a unit's signal wall as outside it. No loop a test made
+says, once the test is over, that a task of it was destroyed while pending (loops_over): that goes into no other test's log."""
 import ast
+import asyncio
 import atexit
 import contextlib
 import functools
@@ -26,6 +28,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -57,6 +60,43 @@ def descriptors():
         many = False
     if many:
         gc.collect()
+
+
+LATE = "Task was destroyed but it is pending!"     # asyncio's words, as the collector takes a task nobody finished; an exception nobody read is an error's only trace, and is said
+
+
+@contextlib.contextmanager
+def loops_quiet():
+    """Around a test: each event loop made inside, in any thread, and still there as this ends no longer says LATE; the rest it says as before,
+    to the handler it had. Inside, nothing is changed: no loop is held, so one the collector takes there says what it says."""
+    made, real = [], asyncio.BaseEventLoop.__init__
+
+    def init(self, *a, **k):
+        real(self, *a, **k)
+        made.append(weakref.ref(self))
+    asyncio.BaseEventLoop.__init__ = init
+    try:
+        yield
+    finally:
+        asyncio.BaseEventLoop.__init__ = real
+        for loop in filter(None, [ref() for ref in made]):
+            loop.set_exception_handler(functools.partial(not_late, loop.get_exception_handler()))
+
+
+def not_late(said, loop, context):
+    if str(context.get("message", "")) != LATE:
+        said(loop, context) if said else loop.default_exception_handler(context)
+
+
+@pytest.fixture(autouse=True)
+def loops_over():
+    """A task a test leaves pending on a loop it stopped is said by asyncio, as an error in the log, when the garbage collector takes it, and
+    Python 3.14's runs late: it turned the suite red three times in the last week of 2026, each time inside a test that reads its own log and
+    left none. Ten tests leave such tasks (counted 2026-12-31: a side question out as its yerkd is killed, and nine of card edits asleep in the
+    second between two edits), so it is held here and not in each. Said of a loop whose test is over, it is in whichever test runs then, so it
+    is said in none (loops_quiet); a test still reads what its own loops say while it runs, and what else a loop says is said always."""
+    with loops_quiet():
+        yield
 
 
 # what stands in place of Claude Code (no_claude): beside it, a line for each start, the test's name, or the folder of a child that was not told it
