@@ -20,7 +20,7 @@ The session start: what a room's Claude Code process is handed before its first 
 
 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 151,814): 151,814 to 152,816, the 1,002 of Yerk AI's `picture` tool's entry on yerk_tools below; no other line lowered.
 
-- `total = 157972`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
+- `total = 158251`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
 
 ## [session_start.claude_code]
 
@@ -284,11 +284,13 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-17, unhobble-tools-2026-12-17: the web plug-in's two tools carry the how-to the start no longer does, 115 and 266 characters more as built: web_image 913 to 1,028 as a room sends it, so its line 1,040; web_fetch 1,228 to 1,494 among the other tool entries, 6,180 to 6,446, so that line 6,450 (tests/test_budget.py's room sends both). Each rose by what moved out of the start (mechanics, 9,300 to 7,800 below).
 
+2026-12-31, need-2026-12-31-231: the hands plug-in's browser gains `links` (a tab's links, each with its words and its address, for `open` to take one by its address), since a tab's read gives a link's words and never where it goes, and a click on a link whose own words hold an outward word waits for the owner's word. Measured the hands-line way: the browser entry as a room's JSON spaces it 8,563 to 8,842 on the plug-in's branch before Claude Code's own key, 279 more (the clause, the enum's value, and tab's and label's words), so 16,284 to 16,563. No other line was lowered to pay for it, so the total rose by the 279.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
 - `yerk_tools = 52000`
 - `deferred_tool_names = 6450`
-- `mcp__hands__ = 16284`
+- `mcp__hands__ = 16563`
 - `mcp__web-ladder__web_image = 1040`
 - `skills = 0`
 
