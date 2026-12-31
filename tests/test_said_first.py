@@ -27,6 +27,7 @@ from yerk_ai.config import EXAMPLE_PRIVATE, write_private
 from yerk_ai.daemon import Yerkd
 from yerk_ai.engine import SessionTable
 from yerk_ai.room import HARNESS, Inbound
+from yerk_ai.texting import people
 from yerk_ai.texting.people import People, Person
 
 at = "@".join                                      # an address, put together here: the repository holds none
@@ -53,6 +54,10 @@ def offered(line: str = "To Dana:", text: str = WORDS, after: str = "") -> str:
 
 def email_offered(line: str = f"To {MAIL}:", subject: str = "Subject: Statement, case 0001", text: str = EMAIL["text"]) -> str:
     return f"An email, then.\n\n{line}\n{subject}\n```\n{text}\n```"
+
+
+PLAIN = {"offer": offered(), "go": "send it", "ti": TEXT, "tool": texts.TOOL}
+MAILED = {"offer": email_offered(), "go": "send it", "ti": EMAIL, "tool": emails.TOOL}
 
 
 class Desk:
@@ -156,7 +161,9 @@ GOES = {
     "their name": ("To Dana:", "OK send it to Dana!"), "their name, no line": ("What do you think?", "yes send it to dana please"),
     "a bold line": ("**To Dana:**", "go ahead"), "a line of plain words": ("Here's the text to Dana:", "yep, send it off"),
     "the number": (f"To {DANA}:", "send it"), "the number, no country code": (f"To ({555}) 000-1111:", "send it"),
-    "both": (f"To Dana ({DANA}):", "send that"), "on the draft's own line": ("Text to Dana:", "do it")}
+    "both": (f"To Dana ({DANA}):", "send that"), "on the draft's own line": ("Text to Dana:", "do it"),
+    "yea": ("To Dana:", "yea send it"), "mate": ("Text Dana this:", "ya send it mate"), "go do it": ("To Dana:", "ok go do it man"),
+    "the approval word": ("To Dana:", "Approve"), "the word, a mark after it": ("To Dana:", "approve 👍")}
 
 
 @pytest.mark.parametrize("line, go", GOES.values(), ids=GOES)
@@ -165,6 +172,68 @@ def test_who_gets_it_is_named_by_the_number_or_the_first_name_on_the_line_above_
     desk.posts(offered(line))
     desk.says(go)
     assert (desk.calls(TEXT) or {}).get("ok") and desk.cards() == [] and len(desk.went()) == 1
+
+
+NAMES = f"""[people.robin]
+first = "Robin"
+handles = ["{NOBODY}"]
+[people.dee]
+first = "Dee"
+handles = ["{DANA}"]
+"""
+
+
+@pytest.mark.parametrize("line, to, names, goes", [("To Robin:", NOBODY, NAMES, True), ("To Dee:", DANA, NAMES, True), ("To Dana:", DANA, NAMES, True),
+                                                   ("To Dana, Dee:", DANA, NAMES, True), ("To Robin:", DANA, NAMES, False), ("To Dee:", NOBODY, NAMES, False),
+                                                   ("To Robin:", NOBODY, "", False), ("To Robin:", NOBODY, NAMES.replace("Dee", "Robin"), False),
+                                                   ("To Robin:", NOBODY, NAMES + "[", False), ("To Dana:", DANA, NAMES + "[", False)],
+                         ids=["in the names alone", "one person's other name", "their first one", "both of them", "another's number", "that name, another's number",
+                              "in no list", "two by one name", "names that do not read", "nor then the other list"])
+def test_a_name_in_the_owners_names_is_known_and_texting_never_answers_who_is_only_there(tmp_path, line, to, names, goes):
+    desk = Desk(tmp_path)
+    if names:
+        write_private(tmp_path / "private" / "texting" / "names.toml", names)
+    desk.posts(offered(line))
+    desk.says("send it")
+    assert (desk.calls({"to": to, "text": WORDS}) is not None) is goes
+    assert set(people.load(tmp_path / "private" / "texting" / "people.toml", False).people) == {"dana", "casey"}
+
+
+def test_the_owners_own_fillers_say_nothing_in_a_go_where_the_settings_name_them(tmp_path):
+    for i, (gate, goes) in enumerate((({}, False), ({"go_fillers": ["Pal", "chum"]}, True))):
+        desk = Desk(tmp_path / str(i), gate=gate)
+        desk.posts(offered())
+        desk.says("ok pal just send it chum")
+        assert (desk.calls(TEXT) is not None) is goes
+    s = gates.settings({"go_fillers": ["pal"]})
+    assert gates.go("don't send it pal", s) is None and gates.go("send it to pal", s) is None and gates.go("send pal that but later", s) is None
+
+
+@pytest.mark.parametrize("offer_, text, goes", [("To Dana:\n`On my way`", "On my way", True), ("To Dana:\n\n`ok 👍`\n\nThat is all of it.", "ok 👍", True),
+                                                ("Text Dana this:\n`Running late, there by 7`", "Running late, there by 7", True),
+                                                ("Text Dana `On my way` now.", "On my way", False), ("To Dana:\n`One`\n`Two`", "One", False)],
+                         ids=["short, alone on its line", "a blank line round it", "a long one", "short, in a sentence", "two of them"])
+def test_one_tap_words_inline_are_a_draft_and_a_short_one_where_it_stands_alone_on_its_line(tmp_path, offer_, text, goes):
+    desk = Desk(tmp_path)
+    desk.posts(offer_)
+    desk.says("send it")
+    assert (desk.calls({"to": DANA, "text": text}) is not None) is goes
+
+
+@pytest.mark.parametrize("step, told", [({"offer": offered("Tell her now:")}, True), ({"offer": offered("What do you think?"), "go": "ok send it to her"}, True),
+                                        ({**MAILED, "offer": "One for her.\n\nSubject: Statement, case 0001\n```\n" + EMAIL["text"] + "\n```"}, True),
+                                        ({"offer": offered("Tell her now:"), "ti": {**TEXT, "text": WORDS + "!"}}, False), ({"offer": offered("To Casey:")}, False),
+                                        ({"offer": offered("Tell her now:"), "go": "send it later"}, False), ({"offer": offered("Tell her now:"), "go": "send it to casey"}, False),
+                                        ({"offer": offered("To Robin:"), "ti": {**TEXT, "to": NOBODY}}, False)],
+                         ids=["nobody named", "her", "an email", "other words", "another named", "no go", "another in the go", "in no list"])
+def test_held_for_want_of_a_name_alone_the_room_is_told_to_say_it_next_time(tmp_path, step, told):
+    s = {**PLAIN, **step}
+    desk = Desk(tmp_path)
+    desk.posts(s["offer"])
+    desk.says(s["go"])
+    out = call(desk.y, {"hook_event_name": "PreToolUse", "tool_name": s["tool"], "tool_input": s["ti"]})["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny" and (words.WHO_UNSAID.format(name="Dana") in out["permissionDecisionReason"]) is told
+    assert desk.went() == [] and "did not say who" not in "".join(desk.cards())
 
 
 def test_a_person_in_no_list_is_named_by_the_number_and_by_the_word_beside_it_alone(tmp_path):
@@ -266,8 +335,6 @@ def his(how: str):
     return step
 
 
-PLAIN = {"offer": offered(), "go": "send it", "ti": TEXT, "tool": texts.TOOL}
-MAILED = {"offer": email_offered(), "go": "send it", "ti": EMAIL, "tool": emails.TOOL}
 CARD = {
     # the words
     "a letter": {"ti": {**TEXT, "text": WORDS.replace("late", "lete")}}, "a comma": {"ti": {**TEXT, "text": WORDS.replace(",", "")}},
@@ -454,7 +521,8 @@ NEVER = ("did you send it?", "did you send it", "did it send?", "send it?", "sen
          "should we send it", "you can send it when it's fixed", "almost, send it with a comma", "send it without the emoji", "shorter, then send it",
          "send it from my other number", "send it as an email", "text her", "text her tomorrow", "email it instead", "call him", "looks good",
          "ok", "yes", "yes?", "sure, but who is it to", "who is that to?", "send it to him 👎", "send it to him :(", "send it to dana -",
-         "send it to dana's", "send it to dana s", "send it to casey", "sent it", "sending it", "sends it", "resend it", "unsend it", "send it\nno",
+         "send it to dana's", "send it to dana s", "send it to casey", "approve but at 8", "approve it later", "yea but not yet", "man i would not send it",
+         "dude did you send it", "yea send it when i say", "dude wait", "go away", "go to bed", "yea no", "ya or not", "you send it", "u send it?", "just text", "sent it", "sending it", "sends it", "resend it", "unsend it", "send it\nno",
          "send it. actually no", "send it to him not her", "send it to hime", "'send it'", "\"send it\"", "send 'em that", "approve?", "/send it")
 
 
@@ -569,7 +637,7 @@ def test_the_tools_help_says_how_words_are_offered_and_a_replay_counts_the_new_w
     tools = {t.name: " ".join(str(t.description).split()) for t in asyncio.run(mcp_server.build(y, y.port, y.hook).list_tools())}
     assert ('In an owner\'s room offer the words first, one draft at a time: a line with only who gets them ("To Dana:", and the number where the '
             "owner's list lacks them), under it"
-            ' the exact text alone in one code block. On a plain go ("send it") call this at once with just that and it goes; anything '
+            ' the exact text alone in code, inline or a block. On a plain go ("send it") call this at once with just that and it goes; anything '
             "changed since, show it again. Any other call is held for the owner to read first") in tools["text"]
     assert ('Offer one to one address with no file as the text tool says, "Subject:" and the subject on a line of its own above the code block. Any other is '
             "held for the owner to read first") in tools["email"]

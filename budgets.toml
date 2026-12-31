@@ -4193,4 +4193,6 @@ secs = 60
 # 2026-12-31, said-first-2026-12-31: a text or an email the owner was just shown goes on a plain go-ahead with no card, the words, who gets them and the go
 # compared in code: offer.py 133, daemon.py 40 (the check before a hold is made, the owner's list read), ledger.py 33 (the reply a message answers, the
 # one row), gates.py 24 (whom a go is for), config.py 4, mcp_server.py 4 (how a room offers words), channels/discord.py 3, replay.py 1. 65,454.
-lines = 65454
+# 2026-12-31, the same branch, its judge: offer.py 12 (one person by two names, a short draft alone on its line, the name that was all it lacked),
+# texting/people.py 8 (the list of names beside the reply list), gates.py 4 (the owner's fillers, the word alone), words.py 3, config.py 2, daemon.py 1. 65,484.
+lines = 65484

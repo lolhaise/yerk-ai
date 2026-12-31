@@ -437,6 +437,8 @@ YERKD_WORDS = {
               "said_first": "the rules whose action needs no card where an owner room's plain go-ahead came first: one text or one email, its exact "
                             "words and who gets them shown in the room's last reply and the go-ahead said next (default [\"text-out\", "
                             "\"email-out\"], the two it can be, any other keeps its card; [] turns it off: every one is then shown on a card first)",
+              "go_fillers": "words of your own that say nothing in a go-ahead, left out before it is read, like [\"pal\"] for \"ok pal send it\" "
+                            "(default [])",
               "late_word": "the rules whose held action the word releases past approve_minutes, however late, when it is the next "
                            "thing the room hears after the action was shown, as a go-ahead does where go_ahead names the rule too "
                            "and nothing else was posted there since "

@@ -132,12 +132,12 @@ NOTE = "ask-elsewhere"
 # be compared with the call's own person (offer.py). A word that is nobody's name (NO_NAME: "send it to me", "send not that") makes it none
 NO_NAME = (r"(?!(?:me|myself|us|you|yourself|it|that|this|not|no|never|nobody|none|nothing|anyone|anybody|everyone|everybody|someone|somebody"
            r"|all|both|whoever|now|later|soon|today|tonight|tomorrow|only|just|the|a|an|my|your|his|their|our|one|other|another)\b)")
-GO_AHEAD = re.compile(r"(?:(?:yes|yeah|yep|yup|ok|okay|sure|alright|great|perfect|good|fine|cool|nice|thanks|thank you|just"
-                      r"|please|then|lgtm|all good|looks (?:good|great|fine|right)|sounds good|go ahead(?: and)?) )*"
+GO_AHEAD = re.compile(r"(?:(?:yes|yeah|yea|yah|ya|ye|yep|yup|ok|okay|sure|alright|great|perfect|good|fine|cool|nice|thanks|thank you|just"
+                      r"|please|then|lgtm|all good|looks (?:good|great|fine|right)|sounds good|go(?: ahead)?(?: and)?|man|dude|mate) )*"
                       r"(?:go(?: ahead| for it)?|send(?: it| that| this| the (?P<mail>e?mail))?(?: off| out| over)?|do it|ship it"
                       r"|(?P<way>send|text|e?mail) (?:(?:it|that|this)(?: off| out| over)? to " + NO_NAME + r"(?P<to>[\w']+)"
                       r"|" + NO_NAME + r"(?P<whom>[\w']+) (?:it|that|this)))"
-                      r"(?: (?:now|please|pls|thanks|thank you|ty|thx))*")
+                      r"(?: (?:now|please|pls|thanks|thank you|ty|thx|man|dude|mate))*")
 HIM = ("him", "her", "them")           # whom a go is for and no name: who that is stands in what it answers, never in the go
 # its only marks: . , ! … and an affirming emoji (👍 👌 ✅ ✔ ✓ 🙏 🚀, any skin tone); any other ("?" in any form, 🤔, 👎, ":(") is no go
 GO_MARKS = re.compile(r"[\w'\s.,!…👍👌✅✔✓🙏🚀\U0001F3FB-\U0001F3FF︎️]*")
@@ -154,11 +154,12 @@ class Settings:
     go_ahead: tuple[str, ...] = IN_YOUR_NAME    # the rules whose one held call a plain go-ahead releases (is_go)
     late_word: tuple[str, ...] = IN_YOUR_NAME   # the rules whose held call the word said next releases past window_s; () for none
     said_first: tuple[str, ...] = IN_YOUR_NAME  # the rules whose call needs no card where the go came first (offer.py); () for none
+    fillers: tuple[str, ...] = ()               # the owner's own words that say nothing in a go-ahead, left out before it is read (go)
 
 
 def settings(conf: dict[str, Any] | None) -> Settings:
     """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), [gates.external.NAME] tool, command, action and what, retired_marks
-    (each without its emoji variation selector, so either way of writing a mark matches), go_ahead, late_word and said_first (rule names). `external`
+    (each without its emoji variation selector, so either way of writing a mark matches), go_ahead, late_word and said_first (rule names), go_fillers. `external`
     holds every rule: what a room does without is its own (room_external). The old `off` is read no more, so every rule it names holds."""
     c = dict(conf or {})
     if not isinstance(marks := c.get("retired_marks", []), list) or not all(isinstance(m, str) for m in marks):
@@ -170,6 +171,7 @@ def settings(conf: dict[str, Any] | None) -> Settings:
     return Settings(approvers=tuple(c.get("approvers", ["owner"])), word=str(c.get("word", "approve")).lower(),
                     window_s=float(c.get("approve_minutes", 30)) * 60, trash=trash, external=ext,
                     retired=tuple(x for x in (m.replace("\ufe0f", "").strip() for m in marks) if x),
+                    fillers=tuple(str(x).lower() for x in c.get("go_fillers", [])),
                     **{k: tuple(str(x) for x in c.get(k, IN_YOUR_NAME)) for k in ("go_ahead", "late_word", "said_first")})
 
 
@@ -890,13 +892,15 @@ class Go(NamedTuple):
     whom: str
 
 
-def go(prompt: str) -> Go | None:
-    """A plain go-ahead, the whole message ("send it", "Yes, send.", "ok go ahead", "send it 👍", "send it to dana"), no mark but
-    GO_MARKS': never a question ("send it?!"), a doubt ("send it 🤔"), a remark, a condition or a no in any spelling ("don't
-    send it", "do not send", "don’t send'em yet": an apostrophe stays inside its word, so no word but GO_AHEAD's is read)."""
+def go(prompt: str, s: Settings | None = None) -> Go | None:
+    """A plain go-ahead, the whole message ("Yes, send.", "send it 👍", "send it to dana"), no mark but GO_MARKS': never a question, a doubt, a remark, a
+    condition or a no in any spelling ("don’t send'em yet": an apostrophe stays inside its word). With `s` the owner's own fillers are left out first, and
+    the approval word alone is one too: it approves what was just shown."""
     text = prompt.strip().lower().replace("’", "'")
-    m = GO_AHEAD.fullmatch(" ".join(re.findall(r"[\w']+", text))) if GO_MARKS.fullmatch(text) else None
-    if m is None:
+    said = [w for w in re.findall(r"[\w']+", text) if not s or w not in s.fillers] if GO_MARKS.fullmatch(text) else []
+    if s and said == [s.word]:
+        return Go("", "")
+    if (m := GO_AHEAD.fullmatch(" ".join(said))) is None:
         return None
     way = m["mail"] or m["way"] or ""
     return Go("email" if way.endswith("mail") else "text" if way == "text" else "", m["to"] or m["whom"] or "")
@@ -904,7 +908,7 @@ def go(prompt: str) -> Go | None:
 
 def is_go(prompt: str, sender: str, s: Settings) -> bool:
     """An approver's plain go-ahead (go) where [gates] go_ahead names a rule it may release."""
-    return sender in s.approvers and bool(s.go_ahead) and go(prompt) is not None
+    return sender in s.approvers and bool(s.go_ahead) and go(prompt, s) is not None
 
 
 @one_call()

@@ -1,12 +1,12 @@
 """The owner's go said first: words to send that a room showed the owner, with who gets them, compared with the call that sends them. Where the two are the
 same and the owner's next words were a plain go-ahead ("send it"), the call needs no card (Yerkd.said_first): the owner has just read all it would show.
 
-- The draft is the one piece of code in the offer, a fenced block or an inline span of SPAN characters or more, read as Discord shows it (draft). With
-  two of them "send it" does not say which, and a backtick that closes nothing leaves in doubt what was shown: neither is a draft.
+- The draft is the one piece of code in the offer, a fenced block or an inline span, of SPAN characters or more unless it stands alone on its line, read
+  as Discord shows it (draft). With two of them "send it" does not say which, and a backtick that closes nothing leaves in doubt what was shown: neither is a draft.
 - The words: the draft is the call's text, character for character but for line endings and the white space round it, and an email's subject stands in
   the offer on a line of its own (stands).
 - Who gets them: the line right above the draft and the go's own word name one person, the call's (meant), by the number or the address itself or by
-  the first name the owner's list (texting/people.toml) has for it.
+  the first name the owner's lists (texting/people.toml, and names.toml beside it) have for it.
 
 Everything here compares and nothing judges. What it cannot tell is a no, and a no is the card, as ever."""
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 
 from . import emails, texts
 from .gates import HIM, Go
-from .texting.people import People
+from .texting.people import People, Person
 
 SPAN = 12                        # the characters from which an inline code span is words to send, not a name or a command
 # a fenced block, less the language Discord takes off its first line and never shows, or an inline span on one line
@@ -45,7 +45,8 @@ def draft(posts: list[str]) -> Draft | None:
     found: list[str] = []
 
     def out(m: re.Match[str]) -> str:
-        if m[1] is None and len(m[3]) < SPAN:
+        line = m.string[m.string.rfind("\n", 0, m.start()) + 1:].partition("\n")[0]
+        if m[1] is None and len(m[3]) < SPAN and line.strip() != m[0]:
             return m[3]
         found.append(m[1] or m[3])
         return HERE
@@ -67,12 +68,16 @@ def alike(a: str, b: str) -> bool:
     return bool(a) and (a == b or a.isdigit() and b.isdigit() and len(a) == 10 and b.endswith(a))
 
 
+def theirs(to: str, who: People) -> list[Person]:
+    """The person `to` reaches, as each list has them: one, or one by two names; none where it is in no list."""
+    return [p for p in who.people.values() if any(alike(h, to) for h in p.handles)]
+
+
 def meant(line: str, whom: str, to: str, who: People) -> bool:
     """Whether `line`, the one above the draft, and `whom`, the word the go itself names someone by, name one person and that is the one `to`
     reaches. HIM names nobody; another known name in either, in any form ("Dana's"), and it is not."""
     line, whom = line.replace("’", "'").casefold(), "" if whom in HIM else whom.casefold()
-    their = [p for p in who.people.values() if any(alike(h, to) for h in p.handles)]
-    me = their[0] if len(their) == 1 else None
+    mine = theirs(to, who)
     bare = line.replace("*", "")
     given = [a.rstrip(".") for a in emails.ADDRESS.findall(bare)] + NUMBER.findall(left := emails.ADDRESS.sub(" ", bare))
     if not all(alike(g, to) for g in given):
@@ -81,20 +86,20 @@ def meant(line: str, whom: str, to: str, who: People) -> bool:
     def said(name: str) -> str:
         return f" {' '.join(re.findall(r'[^\W_]+', name.casefold()))} "
     # split at every mark here, an apostrophe too: a name in any form counts against the line, and only one that stands clean for it
-    if any(said(n).strip() and said(n) in said(f"{left} {whom}") for n in [who.owner, *(p.first for p in who.people.values() if p is not me)]):
+    if any(said(n).strip() and said(n) in said(f"{left} {whom}") for n in [who.owner, *(p.first for p in who.people.values() if p not in mine)]):
         return False
     words = re.findall(r"[\w']+", NUMBER.sub(" ", left).replace("_", " "))
-    name = re.findall(r"[\w']+", me.first.replace("’", "'").casefold()) if me else []
-    if whom and [whom] == name:                                  # the go's own word is their name, whatever the line leaves open
+    names = [re.findall(r"[\w']+", p.first.replace("’", "'").casefold()) for p in mine]
+    if whom and [whom] in names:                                 # the go's own word is their name, whatever the line leaves open
         return True
     if not MARKS.fullmatch(line):
         return False
-    rest = [w for w in words if w not in PLAIN and w not in name]          # what may be somebody the code does not know
+    rest = [w for w in words if w not in PLAIN and not any(w in n for n in names)]     # what may be somebody the code does not know
     if whom:                     # a person in no list: the word that stands beside their number
-        return bool(given) and me is None and rest == [whom]
-    if given:                    # a number the list has a name for, beside any other word, may be the wrong one
-        return not NOT.intersection(words) and (me is None or not rest)
-    return bool(name) and not PLAIN.issuperset(name) and f" {' '.join(name)} " in f" {' '.join(words)} " and not rest
+        return bool(given) and not mine and rest == [whom]
+    if given:                    # a number a list has a name for, beside any other word, may be the wrong one
+        return not NOT.intersection(words) and not (mine and rest)
+    return not rest and any(not PLAIN.issuperset(n) and f" {' '.join(n)} " in f" {' '.join(words)} " for n in names)
 
 
 def stands(posts: list[str], go: Go, kind: str, call: dict[str, Any], who: People) -> bool:
@@ -113,6 +118,13 @@ def stands(posts: list[str], go: Go, kind: str, call: dict[str, Any], who: Peopl
             return False
         above = [x for x in above if titled(x) != subject]          # over the draft or not, it says nothing of who
     return meant(above[0] if above else "", go.whom, str(to[0]), who)
+
+
+def unnamed(posts: list[str], go: Go, kind: str, call: dict[str, Any], who: People) -> str:
+    """The first name the list has for the person of `call`, where that name is all the offer lacked: with it in the go it would stand. "" otherwise."""
+    to = str((call.get("to") if kind == "text" else (call.get("to") or [""])[0]) or "")
+    first = next((p.first for p in theirs(to, who)), "")
+    return first if first and go.whom in ("", *HIM) and stands(posts, go._replace(whom=first), kind, call, who) else ""
 
 
 def on_card(go: Go, call: str, who: People) -> bool:

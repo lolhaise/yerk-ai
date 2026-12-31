@@ -579,10 +579,10 @@ def build(daemon: "Yerkd", port: int, hook: Handler, control: Handler | None = N
         person's phone number or email address, never a name (recall it from the owner's texts, or ask); for a group chat
         the owner already has, those of everyone in it but the owner, comma-separated, and it goes into that chat. `text`
         the message exactly as it should arrive. In an owner's room offer the words first, one draft at a time: a line with only
-        who gets them ("To Dana:", and the number where the owner's list lacks them), under it the exact text alone in one code
-        block. On a plain go ("send it") call this at once with just that and it goes; anything changed since, show it again.
-        Any other call is held for the owner to read first: once they say the word, call it again the same and it goes once. A
-        result with `maybe_sent` may have gone out: say so, and never send it again unasked.
+        who gets them ("To Dana:", and the number where the owner's list lacks them), under it the exact text alone in code, inline
+        or a block. On a plain go ("send it") call this at once with just that and it goes; anything changed since, show it
+        again. Any other call is held for the owner to read first: once they say the word, call it again the same and it goes
+        once. A result with `maybe_sent` may have gone out: say so, and never send it again unasked.
         Several people, each their own words: `many` alone, a list of {"to", "text", "name"} (`name` who that is to the
         owner, shown on the card beside the number). One card shows every text, one word sends them in order, and the list
         stops at the first that does not go: `texts` in the result says how each ended."""
