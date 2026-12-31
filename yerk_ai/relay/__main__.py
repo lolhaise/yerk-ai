@@ -222,10 +222,10 @@ class Relay:
 
     async def own(self, method: str, path: str, body: bytes = b"", server: str | None = None) -> Answer:
         """A call of the relay's own with the bot's token, in its turn. One for a server is not made when that was paused, or was no more the same
-        install's, by then."""
+        install's, by then, nor when it had none as this began: whoever asked for it looked a step of the loop earlier, and an unpairing fits between."""
         install = self.table.install(server) if server else None
         await self.line.turn(server or "")
-        if server and (self.meter(server).paused(self.clock.now()) or self.table.install(server) != install):
+        if server and (install is None or self.meter(server).paused(self.clock.now()) or self.table.install(server) != install):
             return Answer(502, b"", {})
         return await self.call(server, method, path, body=[body] if body else (), kind="application/json" if body else "")
 

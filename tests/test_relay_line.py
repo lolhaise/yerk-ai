@@ -217,13 +217,14 @@ def test_calls_that_waited_for_one_look_go_up_each_in_a_turn_of_its_own(tmp_path
 
 def test_what_the_relay_asks_for_a_server_waits_in_that_servers_queue_and_is_not_asked_once_it_is_paused_or_unpaired(tmp_path):
     async def go(w):
-        clock, calls, ups = w.relay.clock, w.fake.calls, went_up(w)
+        clock, calls, ups, waiting = w.relay.clock, w.fake.calls, went_up(w), w.relay.line.waiting
         w.relay.line.hold(clock.at + 20)
         many = [asyncio.create_task(w.a.call("GET", f"{SAY_A}?limit={n}")) for n in range(15)]
+        await until(lambda: len(waiting.get(A, ())) == 15, "A's calls in the line")               # each wait is for the line itself: no order is luck
         many += [asyncio.create_task(w.a.call("GET", "/channels/600001/messages"))]                # a channel no one knows: A's look at it waits behind A's calls
-        await until(lambda: len(w.relay.meter(A).calls) == 16, "A's calls in the relay")
+        await until(lambda: len(waiting.get(A, ())) == 16, "A's look behind them")
         mine = [asyncio.create_task(w.b.call("GET", "/channels/600001/messages")), asyncio.create_task(w.b.connect())]
-        await settle()
+        await until(lambda: len(waiting.get(B, ())) == 4, "B's look and its server's three reads")
         clock.at += 20
         await asyncio.gather(*many, *mine)
         assert [s for _, s, _ in ups[:8]] == [A, B] * 4 and ups[19][1:] == (A, "/channels/600001") and len(w.fake.got("GET /channels/600001")) == 2
@@ -233,10 +234,23 @@ def test_what_the_relay_asks_for_a_server_waits_in_that_servers_queue_and_is_not
             clock.at += 60
             w.relay.line.hold(clock.at + 20)
             look, before = asyncio.create_task(w.a.call("GET", "/channels/600002/messages")), len(calls)
-            await until(lambda: w.relay.rest.asking, "the look")
+            await until(lambda: waiting.get(A), "the look in the line")                            # asked for: its task alone, not yet begun, is none
             change()
             clock.at += 20
             assert (await look)[0] in (502, 401) and len(calls) == before
+    drive(tmp_path, go, clock=HandClock())
+
+
+def test_a_look_whose_server_was_unpaired_before_it_began_is_not_asked_of_discord(tmp_path):
+    """The call that needs the look is checked in one step of the loop and the look begins in the next: an unpairing fits between the two."""
+    async def go(w):
+        look, before = w.relay.rest._look, len(w.fake.calls)
+
+        async def late(channel, server):
+            w.relay.table.forget(A)
+            return await look(channel, server)
+        w.relay.rest._look = late
+        assert (await w.a.call("GET", "/channels/600002/messages"))[0] == 401 and len(w.fake.calls) == before
     drive(tmp_path, go, clock=HandClock())
 
 

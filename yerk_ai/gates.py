@@ -25,7 +25,7 @@ import stat
 import sys
 import time
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
@@ -121,6 +121,9 @@ STEP_RULE = "after-failed-step"        # the gates row's rule of a step refused 
 # need 192: the one rule the owner's standing word lifts, for a job an owner room books in a room it names (Yerkd.standing); a
 # worker started there and a send there wait for the word as before
 STANDING = "schedule-elsewhere"
+# need 227: the one rule a look at who views the named channel lifts (Yerkd.ask_refusal, DiscordChannel.alone): a note in a channel
+# the owner alone views goes as an ask where the room watches does; one others view, or one it could not tell, waits for the word
+NOTE = "ask-elsewhere"
 # need 60: a plain go-ahead, the whole message as its words: a go verb with only yes-words before it and only now, please or
 # thanks after it, so a remark ("send it but fix the date"), a condition, a "don't" ("don't send'em yet") or another thing is none
 GO_AHEAD = re.compile(r"(?:(?:yes|yeah|yep|yup|ok|okay|sure|alright|great|perfect|good|fine|cool|nice|thanks|thank you|just"
@@ -175,6 +178,18 @@ def room_external(external: dict[str, dict[str, str]], conf: dict[str, Any]) -> 
         elif rule.get("room") == "other":
             out[name] = {**rule, "room": "people"}          # dropped toward the owner's own rooms alone
     return out
+
+
+def looks(s: Settings) -> bool:
+    """Whether a note's hold under `s` gives way to a look at who views its channel: only where the rule is the built-in one. A room that
+    dropped it holds none, and an install's own (yerkd.toml [gates.external.ask-elsewhere]) is the owner's own word on which notes wait."""
+    return s.external.get(NOTE) == EXTERNAL[NOTE]
+
+
+def without(s: Settings, rule: str) -> Settings:
+    """`s` less the one rule a standing word (STANDING) or a look (NOTE) lifted: what external_hit finds under it still holds the call, since the
+    word and the look each lift that rule's hold and no other's (an install's own `ask-out`, which holds every ask, is such a one)."""
+    return replace(s, external={k: r for k, r in s.external.items() if k != rule})
 
 
 def find_trash() -> tuple[str, ...]:
