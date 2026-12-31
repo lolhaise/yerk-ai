@@ -1205,15 +1205,20 @@ def test_an_owner_worker_is_told_git_s_lock_error_is_the_wall_a_hidden_one_at_le
     plain, = go(p.y.workers.start("work-room", "Sort the shelf.", account="a0"))         # the home open to it
     theirs, = go(p.y.tool_worker("family-room", {"action": "start", "brief": "Sort the recipes."}))
     said = {k: (Path(o["staging"]) / "PROMPT.md").read_text() for k, o in (("need", need), ("plain", plain), ("theirs", theirs))}
-    assert len(workers.GIT_WALL) < 400 and workers.GIT_WALL.startswith("- Git works in here") and "packed-refs.lock" in workers.GIT_WALL
+    assert len(workers.GIT_WALL) < 600 and workers.GIT_WALL.startswith("- Git works in here") and "packed-refs" not in workers.GIT_WALL    # nor the noise
+    assert len(workers.GIT_SHARED) < 400 and workers.GIT_SHARED.startswith("- Git works in here") and "packed-refs.lock" in workers.GIT_SHARED
     assert said["need"].count(workers.GIT_WALL) == 1 and said["need"].index(workers.GIT_WALL) < said["need"].index("The brief (also in")
-    assert said["plain"].count(workers.CLOSED_GIT) == said["plain"].count("packed-refs") == 1 and said["need"].count("packed-refs") == 1
+    assert said["plain"].count(workers.CLOSED_GIT) == said["plain"].count("packed-refs") == 1 and "packed-refs" not in said["need"]
     assert "packed-refs" not in said["theirs"] and "Nothing in here can write" not in said["theirs"] and all(
         said[k].count(f"- Nothing in here can write to the owner's private folder ({p.y.private.resolve()}) or the code") == 1 for k in ("need", "plain"))
     tar = ('- tar cannot unpack in here ("Function not implemented"): that is your unit\'s wall and nothing is broken, and '
            "`python3 -m tarfile -e FILE DIR` does it.\n")
     assert said["need"].count(tar) == 1 and f"{workers.GIT_WALL}{tar}" in said["need"] and "tarfile" not in said["plain"] + said["theirs"]
     assert p.units.hides({"room": "family-room", "people": True})                                  # hidden too, a room with people
+    p.units.git = "shared"                                          # where its git writes in the repository's own .git, whole again
+    need, = go(p.y.workers.start("work-room", "Build the made-up need.", account="a0", more={"need": "need-7"}))
+    told = (Path(need["staging"]) / "PROMPT.md").read_text()
+    assert told.count(f"{workers.GIT_SHARED}{tar}") == 1 == told.count("packed-refs") and workers.GIT_WALL not in told
 
 
 def test_what_the_line_says_git_in_a_dot_git_read_only_but_for_its_writable_parts_prints_the_error_and_succeeds(tmp_path):

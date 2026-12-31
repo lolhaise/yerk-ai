@@ -37,7 +37,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
 
-from . import cuts, hold, logins, memory, nolink, scope, words
+from . import cuts, hold, logins, memory, nolink, owngit, scope, words
 from .walls import WALL, room_browser  # noqa: F401  (moved: walls.py)
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
@@ -145,11 +145,18 @@ EARLY = 20.0                                   # seconds: a limit death this soo
 CGROUP, OWN_CGROUP = Path("/sys/fs/cgroup"), Path("/proc/self/cgroup")   # cgroup v2: where a unit's memory.events is
 SIZE, SUFFIXES = re.compile(r"([1-9][0-9]*)([KMGT]?)"), ("", "K", "M", "G", "T")   # a size as systemd reads it, base 1024
 HOMES = ("open", "needs", "hidden")            # [workers] home: the owner's home as a worker's unit sees it (Systemd.sandbox)
+GITS = ("own", "shared")                       # [workers] git: a hidden worker's git, a folder of its own (owngit.py) or the repository's (GIT_RW)
 GIT_RW = ("objects", "refs", "logs", "FETCH_HEAD")   # all of .git a commit and a fetch write; the list of worktrees apart (Systemd._repo)
-# told before it is met, to a worker whose home is hidden and whose room answers the owner alone (Workers.start): the rest of
+# told before it is met, to a worker whose home is hidden and whose room answers the owner alone (Workers.start): what its git reaches, and what of it
+# goes back (Workers.hands_back)
+GIT_WALL = ("- Git works in here, all of it, the name to commit under set already: each repository you are shown has a .git of your own in its place, so what "
+            "you commit, fetch, tag or tidy stays in here while you run. As you end one branch of each goes back: the one your brief names, else the one your "
+            "report's first line names (`branch NAME`). It goes back only as what it was with new commits on top, so never delete, amend, reset or "
+            "rebase what was there. Any other branch you make or move stays in here.\n")
+# told in its place where [workers] git is "shared": the rest of
 # .git is read-only by decision, so git prints that packed-refs.lock could not be created and succeeds; workers that took it
 # for a failure wrote files of their own under .git to see, and one left under refs/heads broke every later fetch
-GIT_WALL = ("- Git works in here: a worktree add, a commit, a merge and a fetch each write where they should. Some of them print that "
+GIT_SHARED = ("- Git works in here: a worktree add, a commit, a merge and a fetch each write where they should. Some of them print that "
             "packed-refs.lock could not be created (Read-only file system): that is your unit's wall round the rest of .git, and "
             "nothing failed. Put no file of your own in any .git, not even to see whether git can: one there has broken every fetch "
             "of a repository.\n")
@@ -162,7 +169,7 @@ SIGNAL_WALL = ("- A signal from in here reaches only what your run started: kill
                "\"Operation not permitted\", which is your unit's wall and nothing broken. Stop a script of yours by its own number, "
                "never by its parent's: once its shell has ended, that parent is the system's own.\n")
 # told beside the text about its folder to every worker but a room with people's (Workers._start): what nothing in its unit writes (Systemd.closed)
-# and the way instead; {but}: its job's own folder in there (its spec's `writes`). To one whose home is open, what git does there too (GIT_WALL)
+# and the way instead; {but}: its job's own folder in there (its spec's `writes`). To one whose home is open, what git does there too (GIT_SHARED)
 CLOSED = ("- Nothing in here can write to the owner's private folder ({private}{but}) or the code Yerk AI runs from ({code}, and each add-on's own "
           "checkout): write a change to either as a file in your folder, and name it in your report with where it goes, for the room to put in place.")
 CLOSED_GIT = (" Git still makes worktrees, commits and fetches from there, and a line of theirs that packed-refs.lock could not be created means nothing "
@@ -231,6 +238,7 @@ class Settings:
     per_account: int = 1                # heavy workers at once on one account; the next waits in line (a need's workers counted apart)
     yerk_tools: list[str] = field(default_factory=list)   # read-only Yerk AI tools (WORKER_TOOLS); none by default
     home: str = "open"                  # one of HOMES; "hidden": the home empty but what a worker's job reaches; "needs": a need's workers only
+    git: str = "own"                    # one of GITS, a hidden worker's; an open one's and a room with people's are as they are
     hold_minutes: float = hold.MINUTES  # [needs] hold_minutes: how old the hold file's time may be and still hold
     hold_most: float = HOLD_MOST        # past this many minutes in line a held worker starts anyway; 0: no limit
     hold_key: str = "[needs] hold"      # the key the hold file came from, as the machine room's line names it
@@ -252,7 +260,7 @@ def settings(state: Path, conf: dict[str, Any], budgets: dict[str, Any] | None =
                     idle_seconds=float(conf.get("idle_seconds", 60.0)),
                     relay_message=0 if whole else int(relay.get("message", 1500)), relay_reply=0 if whole else int(relay.get("reply", 1500)),
                     per_account=max(1, int(conf.get("per_account", 1))), yerk_tools=yerk_tools(conf), memory_max=memory_max(conf),
-                    home=home(conf), hold=str((conf if own else needs).get("hold") or ""),
+                    home=home(conf), git=git(conf), hold=str((conf if own else needs).get("hold") or ""),
                     hold_key="[workers] hold" if own else "[needs] hold",
                     hold_minutes=hold.minutes(needs.get("hold_minutes"), hold.MINUTES),
                     hold_most=hold.minutes(conf.get("hold_most"), HOLD_MOST),
@@ -278,9 +286,16 @@ def home(conf: dict[str, Any]) -> str:
     return v
 
 
+def git(conf: dict[str, Any]) -> str:
+    """[workers] git, one of GITS; any other value stops yerkd at its start, as a home misspelt does."""
+    if (v := str(conf.get("git", "own"))) not in GITS:
+        raise SystemExit(f"yerkd.toml: [workers] git must be one of {', '.join(GITS)}, not {v!r}")
+    return v
+
+
 def reach(repos: Sequence[Path], gate: str = "", trash: Sequence[str] = ()) -> list[tuple[Path, str]]:
     """What a hidden home gives back of itself besides the worker's own folder and account, as (path, "ro" | "rw" | "repo"): every repository
-    a need is built in (a "repo": of its .git only GIT_RW is written), uv with its pythons, its tools and the workers' own cache, each
+    a need is built in (a "repo": Systemd._own, or _repo where [workers] git is shared), uv with its pythons, its tools and the workers' own cache, each
     python's user site-packages (the trash a delete becomes runs from them), Playwright's browsers and the pull request gate."""
     data, cache = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share"), uv_cache().parents[1]
     out = [(Path(r), "repo") for r in repos] + [(Path(t), "ro") for x in ("uv", "uvx", *trash[:1]) if (t := shutil.which(x))]
@@ -585,14 +600,18 @@ class Systemd:
 
     def __init__(self, state: Path | None = None, hidden: Sequence[Path] = (), memory_max: str = MEMORY_MAX, home: str = "open",
                  reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None, scratch: Path | None = None,
-                 private: Path | None = None):
-        self.state, self.hidden, self.memory_max, self.scratch, self.private = state, tuple(hidden), memory_max, scratch, private
+                 private: Path | None = None, git: str = "own"):
+        self.state, self.hidden, self.memory_max, self.scratch, self.private, self.git = state, tuple(hidden), memory_max, scratch, private, git
         self.home, self.reach, self.hold = home, reach or (lambda: ()), hold or (lambda: "")
 
     def hides(self, spec: dict[str, Any]) -> bool:
         """[workers] home: "hidden" hides the home from every worker, "needs" from a need's builder, cold read and fix (their
         spec carries the need: Workers.start), "open" from none; a people room's worker's (its spec says `people`) always."""
         return bool(spec.get("people")) or self.home == "hidden" or (self.home == "needs" and bool(spec.get("need")))
+
+    def owns(self, spec: dict[str, Any]) -> bool:
+        """[workers] git: is a git of its own this worker's? A hidden one's, but a room with people's, whose unit has no .git at all."""
+        return self.git == "own" and self.hides(spec) and not spec.get("people")
 
     def own(self, folder: Path, env: dict[str, str], spec: dict[str, Any] | None = None) -> dict[str, str]:
         """A hidden worker's environment, its three folders made: a Claude config folder of its own (its account's holds every
@@ -677,6 +696,15 @@ class Systemd:
         own = [f"TemporaryFileSystem={at / 'worktrees'}:mode=0700"] if not real and (at / "worktrees").is_dir() else []
         return [f"BindReadOnlyPaths={p}", *(f"BindPaths={at / n}" for n in (*GIT_RW, *(["worktrees"] if real else [])) if (at / n).exists()), *own]
 
+    @staticmethod
+    def _own(p: Path, folder: Path) -> list[str]:
+        """A checkout that runs, read-only whole, with a git folder of the worker's own (owngit.make) over its .git, the one part of it written in there; the
+        repository's objects read-only where that folder looks for them, so no command in there reaches its refs, its objects, its logs or its config."""
+        if not (dot := p / ".git").is_dir():
+            return [f"BindReadOnlyPaths={p}"]
+        own = owngit.make(folder, p)
+        return [f"BindReadOnlyPaths={p}", f"BindPaths={own}:{dot}", f"BindReadOnlyPaths={dot / 'objects'}:{owngit.objects(own)}"]
+
     def shown(self, spec: dict[str, Any]) -> list[str]:
         """[needs] hold's folder read-only, so a need worker's waiter (hold.py) reads the hold its writer replaces there, and the
         test slots' folder ([needs] test_slots) when it is there; no hold's when none is set, or its path is not one a unit may be
@@ -694,6 +722,8 @@ class Systemd:
         its own folder of the cgroup tree read-only (own_cgroup) and the WALLS."""
         roots, token = self._roots(spec), env.get("YERK_TOKEN_FILE", "")
         props = ["PrivateUsers=yes", *(f"TemporaryFileSystem={r}:ro" for r in roots)]
+        if own := self.owns(spec):        # the folder its git folders stand in never its to write, there or not a repository: the daemon goes by what is in it,
+            (folder / owngit.GITS).mkdir(mode=0o700, exist_ok=True)      # and its stop step's mounts, made anew from their sources, by the names in it
         for p, how in self.back(spec, folder, env):
             if how == "hide":                 # its room's browser folder: a tmpfs of its own, no source to resolve (systemd lays
                 props.append(f"TemporaryFileSystem={p}:ro")   # it after the work folder's bind, its path below; made if gone)
@@ -701,8 +731,8 @@ class Systemd:
             if how != "repo":
                 props.append(f"{'BindReadOnlyPaths' if how.startswith('ro') else 'BindPaths'}={'-' if how.endswith('-') else ''}{p}")
                 continue
-            props += self._repo(p)
-        props += [f"ReadOnlyPaths={folder / n}" for n in (*GATE_FILES, MEMORY_TOKEN, ADDONS) if (folder / n).is_file()]
+            props += self._own(p, folder) if own else self._repo(p)
+        props += [f"ReadOnlyPaths={folder / n}" for n in (*GATE_FILES, MEMORY_TOKEN, ADDONS) if (folder / n).is_file()] + [f"ReadOnlyPaths={folder / owngit.GITS}"] * own
         props += [f"TemporaryFileSystem={g}:ro" if g.is_dir() else f"InaccessiblePaths={g}" for g in self._gitless(spec)]
         for p in (h for h in self.hidden if not any(h.is_relative_to(r) for r in roots)):
             mine = bool(token) and Path(token).is_relative_to(p)
@@ -1109,18 +1139,24 @@ def _pump(read: Callable[[int], bytes], write: Callable[[bytes], Any], done: Cal
 
 
 def post(folder: Path) -> int:
-    """ExecStopPost: how the unit ended, as systemd tells it, and how many of its processes the kernel killed for memory
-    (oom_kills), in exit.json. First its report and its tasks are copied from its ground (carry), so its record has its last words
-    with the daemon down too; a fault there is a line in its log, since with no exit written the worker would be lost."""
+    """ExecStopPost: how the unit ended, as systemd tells it, and how many of its processes the kernel killed for memory (oom_kills), in exit.json. First, so
+    its record has both with the daemon down too, its report and tasks are copied from its ground (carry) and what a hidden one committed in its own git is
+    packed up (owngit.pack), behind its own wall; a fault in either is a line in its log, since with no exit written the worker would be lost."""
     try:
         carry(folder)
     except Exception as e:
         print(f"its report and its tasks were not copied from its ground ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
+    spec = Systemd._spec(folder)
+    cold = isinstance(need := spec.get("need"), dict) and need.get("role") == "read"      # a cold read hands back none
+    back = [f"need-{need.get('day')}-{need.get('n')}"] if isinstance(need, dict) else sorted(reported(folder / REPORT))     # as hands_back, with no store in here
+    lost = owngit.pack(folder, back) if spec.get("git") == "own" and not cold else []       # before the exit is there, by which the daemon looks for them
     rec: dict[str, Any] = {"result": os.environ.get("SERVICE_RESULT", ""), "code": os.environ.get("EXIT_CODE", ""),
                            "status": os.environ.get("EXIT_STATUS", ""), "ended": round(time.time(), 3)}
     if (n := oom_kills()) is not None:
         rec["oom_kill"] = n
-    if n and (rec["result"], rec["code"], rec["status"]) == ("exit-code", "exited", "137") and Systemd._spec(folder).get("hidden"):
+    if lost:
+        rec["git"] = lost
+    if n and (rec["result"], rec["code"], rec["status"]) == ("exit-code", "exited", "137") and spec.get("hidden"):
         # a hidden worker's INIT ends 137 where the kernel's KILL ended its command: told as an open unit's
         rec.update(result="signal", code="killed", status="KILL")
     write_private(folder / EXIT, json.dumps(rec))
@@ -1437,6 +1473,12 @@ def first_line(path: Path) -> str:
     return ""
 
 
+def reported(path: Path) -> set[str]:
+    """The branch the report's first line names, as a need's builder writes it (`branch NAME at SHA: ...`); none for any other line."""
+    from . import needs                                      # late: needs is the pipeline's, and imports nothing of a room's worker
+    return {m[1]} if (m := needs.BRANCH.search(first := first_line(path))) and not needs.NO_BRANCH.match(first) else set()
+
+
 def second_line(path: Path) -> str:
     """The report's second non-empty line as `first_line` reads the first, but whole, since a command cut short is another command: a cold
     read's `rehearse:` line (Pipeline.ended). "" when there is none."""
@@ -1669,7 +1711,7 @@ def relay_text(row: dict[str, Any], end: dict[str, Any], cap: int, tail: str = "
     _, state = settled_state(row, tasks_of(Path(row["tasks"])), end)
     ran = float(end["finished"]) - float(row["started"])
     head = (f"[worker {row['id']} finished] {state}, {words.of_cap(ran, float(row['cap']))}"
-            + (f"; {note}" if (note := oom_note(end)) else "") + "\n" + (f"first line: \"{end['result']}\"\n" if end.get("result") else ""))
+            + "".join(f"; {note}" for note in (oom_note(end), *(end.get("git") or ())) if note) + "\n" + (f"first line: \"{end['result']}\"\n" if end.get("result") else ""))
     raw = own_file((at := Path(row["report"])).parent, at.name, most=(most := 4 * cap + 4 if cap else TAIL_MOST))
     body = "(no report file)" if raw is None else raw.decode(errors="replace").strip()
     saved = relay_line(row)
@@ -1801,6 +1843,7 @@ class Workers:
         self.unread: dict[str, dict[str, Any]] = {}
         # a worker's id to the lock its carries take in turn (_carry), and the ids of those with one waiting already
         self.carries: dict[str, asyncio.Lock] = {}
+        self.backs: dict[str, asyncio.Future[tuple[list[str], dict[str, str]]]] = {}    # a worker's id to the one take of its own git (_back)
         self.behind: set[str] = set()
         self.swept = float("-inf")                      # when the sweep was last started early (sweep_early), on time.monotonic
         self.rooms, self.channels, self.room_confs, self.models = rooms, channels, room_confs, models or {}
@@ -1810,7 +1853,7 @@ class Workers:
         # and every unit gets [workers] memory_max as its memory ceiling; with [workers] home hidden, the home is not there
         # but what `reach` names (the daemon's: its repositories, the toolchains, the gate)
         self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold, conf.scratch,
-                                                     Path(private) if private else None)
+                                                     Path(private) if private else None, conf.git)
         self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external (room_gate)
         self.key_file: Callable[[Path], bool] = lambda p: False      # is a path a key file (the daemon's, Yerkd.key_file): never a brief
         self.people_paths: dict[str, list[str]] = {}     # each room with people's own files, by its name: the daemon's (room_gate)
@@ -1938,6 +1981,27 @@ class Workers:
                 await asyncio.to_thread(carry, d)
             except Exception as e:
                 self._once(f"carry {wid}", "worker %s: its report and its tasks were not copied from its ground (%s: %s)", wid, type(e).__name__, e)
+
+    def hands_back(self, row: dict[str, Any], spec: dict[str, Any]) -> set[str] | None:
+        """The names the one branch of a worker with a git of its own may go back under (owngit.take): its need's (needs.branches; None for a cold read, which
+        hands back none), else the one its report's first line names."""
+        from . import needs                                  # late, as in `reported`
+        return needs.branches(self.state, need) if isinstance(need := spec.get("need"), dict) else reported(Path(row["report"]))
+
+    async def _back(self, row: dict[str, Any]) -> tuple[list[str], dict[str, str]]:
+        """What a worker's own git hands back (owngit.take), off the loop, one take however many settle it at once, and before its end is written: a stop of
+        yerkd in between leaves it to the next start. Never raises: ([a line for each branch that did not come], {repository: the head that came})."""
+        wid, d = str(row["id"]), Path(row["staging"])
+        if (spec := self.launcher._spec(d)).get("git") != "own" or (self.ledger.worker_get(wid) or {}).get("finished"):
+            return [], {}
+        if (f := self.backs.get(wid)) is None:
+            lost = None if not (x := exit_of(d)) else [str(n) for n in got] if isinstance(got := x.get("git"), list) else []
+            f = self.backs[wid] = asyncio.ensure_future(asyncio.to_thread(owngit.take, d, self.hands_back(row, spec), lost))
+        try:
+            return await asyncio.shield(f)
+        except Exception as e:
+            log.exception("worker %s: what its git hands back could not be taken", wid)
+            return [words.GIT_REFUSED.format(repo="its repository", why=f"an error ({type(e).__name__})")], {}
 
     async def _card(self, row: dict[str, Any]) -> None:
         """A running worker's card shown again, what its ground took since in its record first; not one that ended meanwhile."""
@@ -2298,7 +2362,7 @@ class Workers:
             + "- Your tool calls pass Yerk AI's gates: a plain delete in your folder goes to the trash; a delete "
             "elsewhere or after a cd, an external action (a post, a login, money, a message out) and a change to "
             "Yerk AI's own config are refused. Put what you could not do in your report.\n"
-            + (GIT_WALL + TAR_WALL if hide and not people else SIGNAL_WALL * fenced)
+            + ((GIT_SHARED if self.launcher.git == "shared" else GIT_WALL) + TAR_WALL if hide and not people else SIGNAL_WALL * fenced)
             + (f"- Not there for you, since your unit hides them: {', '.join(unseen)}. The brief names them; name them in your "
                "report's first lines, with what you did without them.\n" if unseen else "")
             + (f"- A file meant for the room goes in its work folder, {work}: the one place the room can read it, and your shell writes there. "
@@ -2526,7 +2590,8 @@ class Workers:
                 env = self.launcher.own(d, env, spec)
                 # said in its spec, here and never at the start: a worker in line launches under the setting of this moment, and
                 # the daemon runs no git in a folder a hidden unit wrote (hid)
-                write_private(d / "worker.json", json.dumps({**spec, "hidden": True}, indent=1))
+                own = {"git": "own"} if self.launcher.owns(spec) else {}     # and whose git it has: its end goes by that, not by the setting then
+                write_private(d / "worker.json", json.dumps({**spec, "hidden": True, **own}, indent=1))
             if spec.get("people"):                           # its room's browser folder opened from the room's own folder (nolink):
                 try:                                         # a link there refuses the start; its unit hides the folder, nothing held
                     nolink.Folder(self.state / "rooms" / self.launcher._bound(spec), "work", "browser", make=False).close()
@@ -2656,16 +2721,19 @@ class Workers:
             self.missed(row, end)
 
     async def _settle(self, wid: str, row: dict[str, Any] | None, lost: bool, failed: str) -> dict[str, Any] | None:
-        """complete's ledger half, up to the write that says the row finished: how it ended, None for a row that is gone or
-        finished already. Cut short by the ledger, it is run again whole. What its ground holds goes to its record first of all
-        (_carry): that waits, and no two who complete one worker may both find it unfinished."""
+        """complete's ledger half, up to the write that says the row finished: how it ended, None for a row that is gone or finished already. Cut short by the
+        ledger, it is run again whole. First its ground's report goes to its record (_carry) and its own git's branch to the repository (_back), where who reads
+        its end next looks for it: both wait, and no two who complete one worker may both find it unfinished."""
+        kept, came = list[str](), dict[str, str]()
         if row is not None:
             await self._carry(row)
+            kept, came = await self._back(row) if not (failed or row.get("failed")) else (kept, came)     # one that never started has committed nothing
         if row is None or (self.ledger.worker_get(wid) or {}).get("finished"):
             return None
         failed = failed or str(row.get("failed") or "")      # a start that failed, its first settle cut short
         self._unfollow(row)
         self.carries.pop(wid, None)
+        self.backs.pop(wid, None)
         self.tokens.pop(wid, None)                           # a people room's worker's memory token opens nothing more
         self.heard_by.pop(wid, None)
         if (unit := self.launcher._spec(Path(row["staging"])).get("addons_unit")):
@@ -2693,6 +2761,8 @@ class Workers:
         end = ending(row, x, state, detail)
         if said := words.died("oom-kill") if for_memory(end) else oom_note(end):      # memory, in plain words, in the ledger too
             detail = end["detail"] = f"{detail}; {said}"
+        end.update(git=kept, came=came)                      # its hooks', its relay's and its note's
+        detail = end["detail"] = "; ".join([detail, *kept])
         self.ledger.worker_set(wid, finished=round(end["finished"], 3), exit=state, exit_detail=detail, result=end["result"])
         row["card"] = row.get("card") or fresh.get("card")
         row["job"] = row.get("job") or fresh.get("job")

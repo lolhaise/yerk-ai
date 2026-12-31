@@ -2096,7 +2096,10 @@ def _hidden(s, monkeypatch, home="hidden"):
     """A launcher with [workers] home = `home` on the setup's state folder, the setup's folder standing as the home; the
     daemon's reach a checkout and the gate under it."""
     monkeypatch.setenv("HOME", str(s.tmp))
-    (s.tmp / "yerk-ai" / ".git" / "objects").mkdir(parents=True, exist_ok=True)
+    for d in ("objects", "refs"):                                    # a repository git reads, with no commit yet
+        (s.tmp / "yerk-ai" / ".git" / d).mkdir(parents=True, exist_ok=True)
+    (s.tmp / "yerk-ai" / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    (s.tmp / "yerk-ai" / ".git" / "config").write_text("")
     (s.tmp / "tools").mkdir(exist_ok=True)
     (s.tmp / "tools" / "pr-check").write_text("x")
     unit = Record(s.tmp, fence_of(s.tmp))

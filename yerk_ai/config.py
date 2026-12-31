@@ -379,6 +379,11 @@ YERKD_WORDS = {
                         "code that runs, Yerk's checkout and each plug-in's, read-only), hidden (empty but its own folder, its account's "
                         "token, Yerk's checkout and each plug-in's, the toolchains and the PR gate) or needs (hidden for a need's builder, "
                         "cold read and fix, open for the rest; default open)",
+                "git": "whose git a hidden worker has: own (a .git of its own over that of each checkout it is shown, so nothing it does with git "
+                       "reaches yours while it runs; as it ends its one branch is checked and fetched in, and one that is not what its job is to "
+                       "hand back, or is no fast-forward, stays out, with a line that says why) or shared (it commits straight into yours, whose "
+                       "objects, refs and logs it can write). A worker whose home is open, and one of a room with people, are as they are "
+                       "(default own)",
                 "hold": "the machine's hold file a worker's start waits on: while its first line is a time no older than [needs] "
                         "hold_minutes, a new worker waits in its account's line, its card saying it waits for room on the PC, and "
                         "starts by itself once the PC has room; a running worker is never touched, and a start given now (the "

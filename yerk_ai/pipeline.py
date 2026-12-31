@@ -736,8 +736,10 @@ class Pipeline:
             return log.info("needs: PR %s: %s", r["pr"], p["error"])
         if p["merged"]:                                  # merged by a person meanwhile: its plug-ins land, the deploy and live follow
             return await self.hand(r, p, now, "pr")
+        if (came := r.get("came")) and p["head"] == r.get("head") != came[0] and now - float(came[1]) < NO_PR:
+            return                                       # the head a fix just handed back is not pushed yet: the old one's checks are read for no verdict
         if p["head"] != r.get("head"):                   # a new head (a fix commit): both its clocks start again
-            r = await self.set(r, {"head": p["head"], "since": now, **self.start(now, str(p["head"])), "checks": {}}, "pr") or r
+            r = await self.set(r, {"head": p["head"], "since": now, **self.start(now, str(p["head"])), "checks": {}, **({"came": None} if r.get("came") else {})}, "pr") or r
             since = now
         c = await asyncio.to_thread(github.checks, repo, str(r["head"]), tok)
         if not c["ok"]:
@@ -920,6 +922,10 @@ class Pipeline:
         first, how = workers.first_line(Path(row["report"])), workers.settled_state(row, workers.tasks_of(Path(row["tasks"])), end)[1]
         verdict, _, why = first.partition(":")
         verdict, why = verdict.strip().strip("`*").lower(), why.strip() or how
+        if verdict == "fixed" and end.get("git"):        # its branch did not come back from its own git: nothing is fixed, and why is a person's to read
+            verdict, why = "cannot", "; ".join(end["git"])
+        # the head that came back as it ended, which the box's sync pushes from now on: until then its PR shows the old one (`checked`)
+        came = {"came": [sha, self.now()]} if (sha := (end.get("came") or {}).get(str(REPO))) else {}
         if role == "read" and verdict == "merge":
             await self.merge(r, workers.second_line(Path(row["report"])))
         elif role == "read" and verdict == "fix first":
@@ -928,12 +934,12 @@ class Pipeline:
         elif role == "read":
             await self.stop(r, "held", f"the cold read was unsure: {why}" if verdict == "unsure" else f"the cold read gave no verdict: {how}")
         elif role == "fold" and verdict == "fixed":      # PR again on the land line with its new head: its checks, then the carry
-            await self.set(r, {"state": "pr", "worker": ""}, "folding")
+            await self.set(r, {"state": "pr", "worker": "", **came}, "folding")
             await self.say(words.NEED_FOLDED.format(n=needs.called(self.y.state, r), pr=r["pr"]))
         elif role == "fold":
             await self.stop(r, "held", f"the fold worker could not: {why}" if verdict == "cannot" else f"the fold worker {how}")
         elif verdict == "fixed":
-            await self.set(r, {"state": "pr", "worker": ""}, "fixing")
+            await self.set(r, {"state": "pr", "worker": "", **came}, "fixing")
             await self.say(words.NEED_FIXED.format(n=needs.called(self.y.state, r), pr=r["pr"]))
         else:
             await self.stop(r, "held", f"the fix worker could not: {why}" if verdict == "cannot" else f"the fix worker {how}")
