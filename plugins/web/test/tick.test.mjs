@@ -304,3 +304,14 @@ test("K13 a page, or a frame, that is slow and not dead is asked again once its 
   assert.equal(await asked(w, 3), opens(3, PASSED));
   assert.deepEqual([at.asked.slice(0, 3), at.asked.includes("dead"), at.clicks], [["the page", "slow", "the box"], false, [[66, 138]]]);
 });
+
+test("K14 Cloudflare's check is asked nothing: neither its frame nor one in it, however deep, while a box in another site's frame beside it is still ticked", async () => {
+  const { page, at } = pageOf({ click: (a) => (a.checked = true) });
+  const at_ = (name, url, parent = null) => Object.assign(frameOf(at, name), { url: () => url, parentFrame: () => parent });
+  const check = at_("the check", "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/x/0x4AAA/auto/fbE/new/normal?lang=auto");
+  const inner = at_("a frame in it", "about:blank", check);
+  at.others.push(check, inner, at_("one deeper", "about:srcdoc", inner), at_("a name like it", "https://challenges.cloudflare.com.example.org/"), at_("an employer's form", "https://jobs.example.org/form"));
+  const w = wired(page);
+  assert.equal(await asked(w, 1), opens(1, PASSED));
+  assert.deepEqual([...new Set(at.asked)], ["the page", "a name like it", "an employer's form", "the box"]);
+});
