@@ -5,6 +5,7 @@ turn being read it waits for a turn of its own as before, and so does every note
 Claude Code (tests/test_room.py's), from the jobs file through the timer's step (tests/test_jobs.py's manager) and on the daemon
 (tests/test_long_turns.py's). Rooms, jobs and texts are made up."""
 import asyncio
+import contextlib
 import dataclasses
 import re
 from types import SimpleNamespace
@@ -44,6 +45,20 @@ def note(ledger, mid, **k):
     """A note's message as jobs.tell makes one marked `now`: its row, then the message its line would offer the room."""
     ledger.inbound_add(mid, "r", "note", HARNESS, len(NOTE))
     return Inbound(mid, HARNESS, NOTE, cap=1500, alone=True, now=True, **k)
+
+
+@contextlib.contextmanager
+def being_read(room, made, turn, alive=True):
+    """`room` with a turn being read that holds a message of each sender in `turn`, on the room's own state: what is written into it."""
+    sent = []
+    room.pending.clear()
+    room.busy, room.reading, room.turn_key, room.folds = True, True, "tk-1", []
+    room.inflight = [Inbound(f"m{i}", who, "count the jars") for i, who in enumerate(turn)]
+    room.rp = SimpleNamespace(send=sent.append, alive=lambda: alive, spec=SimpleNamespace(audience=made), session_id="s1")
+    try:
+        yield sent
+    finally:
+        room.rp, room.busy, room.reading, room.inflight = None, False, False, []
 
 
 def test_a_marked_note_is_written_into_the_turn_being_read_under_its_own_line_and_ends_with_that_turns_reply(env):  # noqa: F811
@@ -89,21 +104,31 @@ def test_with_no_turn_read_one_of_yerk_ais_own_waiting_a_stop_or_a_session_made_
     assert not ledger.inbound_get("note-5")["folded"] and [ids for _, ids in chan.replies] == [["1"], ["9"]]
 
 
+def test_a_session_between_two_turns_a_dead_one_and_a_turn_being_ended_take_nothing_in_and_one_that_joins_reads_as_begun(env):  # noqa: F811
+    """Each alone, the rest of the room as a turn being read has it. A session between two turns is alive and nobody reads it: a note written there
+    would be answered to no one. One that joins is begun from the write on, by its row, so a start after a crash knows of it."""
+    make, ledger, _ = env
+    room = make(Marked())
+    room.last_human = 77.0
+    for i, (off, alive) in enumerate(((("reading", False), True), (("stopped", True), True), (("closing", True), True), (("reading", True), False))):
+        with being_read(room, OWNER_AUDIENCE, ["person"], alive) as sent:
+            setattr(room, *off)
+            assert room.join(note(ledger, f"note-{i}")) is False and sent == [] and ledger.inbound_get(f"note-{i}")["state"] == "received", (off, alive)
+            room.stopped = room.closing = False
+    with being_read(room, OWNER_AUDIENCE, ["person"]) as sent:
+        assert room.join(m := note(ledger, "note-9")) is True and sent == [m.sent] and m.prev_human == 77.0
+    assert [ledger.inbound_get("note-9")[k] for k in ("state", "folded", "attempts")] == ["running", 1, 1]
+
+
 def test_in_a_room_that_answers_others_the_owners_own_turn_takes_no_note_in_and_every_other_turn_does(env):  # noqa: F811
     """What only the owner may do runs in a turn that holds the owner's messages alone (Room.owner_turn). A note is words set in its room, so
     where the room answers others it never rides in such a turn, whichever came first; a turn it joins is never the owner's own after."""
     make, ledger, _ = env
 
     def offered(room, made, turn):
-        """Whether a marked note joins a turn being read that holds a message of each sender in `turn`; played on the room's own state."""
-        room.pending.clear()
-        room.busy, room.reading, room.turn_key, room.folds = True, True, "tk-1", []
-        room.inflight = [Inbound(f"m{i}", who, "count the jars") for i, who in enumerate(turn)]
-        room.rp = SimpleNamespace(send=lambda text: 0.0, alive=lambda: True, spec=SimpleNamespace(audience=made), session_id="s1")
-        try:
+        """Whether a marked note joins a turn being read that holds a message of each sender in `turn`, and whether the turn is the owner's own then."""
+        with being_read(room, made, turn):
             return room.join(note(ledger, f"note-{room.conf.get('privacy', 'owner')}-{'-'.join(turn)}", made=made)), bool(room.owner_turn())
-        finally:
-            room.rp, room.busy, room.reading, room.inflight = None, False, False, []
     family = make(Marked(), conf={"privacy": "family"})
     for turn, joined in ((["owner"], False), (["owner", HARNESS], False), (["person"], True), (["person", "owner"], True), ([HARNESS], True)):
         assert offered(family, audience("r", family.conf), turn) == (joined, not joined), turn
@@ -139,6 +164,8 @@ def test_from_the_jobs_file_a_marked_note_reaches_the_running_turn_and_an_unmark
         return [await settled(s.ledger, run_of(n)["id"]) for n in ("marked", "plain")]
     marked, plain = asyncio.run(go())
     assert (marked["now"], plain["now"]) == (1, 0)
+    with pytest.raises(ValueError):                                                      # a run's own record, written at its making alone
+        s.ledger.job_run_set(marked["id"], now=0)
     assert [(r["exit"], r["result"], r["delivery"], r["message_ids"]) for r in (marked, plain)] == [("done", "note", "delivered", "m1"),
                                                                                                     ("done", "note", "delivered", "m2")]
     (first, with_it), (second, alone) = s.chan.replies
@@ -161,7 +188,11 @@ def test_on_the_daemon_a_marked_note_joins_a_long_turn_and_one_held_from_its_roo
     assert y.jobs.tell(held) == {"ok": True, "run": held["id"], "inbound": jobs.told_id(held), "held": True}
     assert len(y.sent) == 1 and [(m.id, m.now) for m in y.workers.waiting[ROOM]] == [(jobs.told_id(held), False)]
     marked = waits(y, tmp_path, "jars", "the third jar was counted twice", 10, now=1)
-    assert y.jobs.tell(marked)["ok"] and len(y.sent) == 2
+    y.workers.filling = True                                  # a start that still puts the lines back writes nothing of one anywhere
+    assert y.jobs.tell(marked)["ok"] and len(y.sent) == 1
+    y.workers.filling = False
+    y.workers.pump(ROOM)
+    assert len(y.sent) == 2
     assert line(y.sent[1]) == f"{words.FOLDED_NOTE.format(n=0)}\n\n{text(marked, 'the third jar was counted twice', LIMIT)}"
     pumping(y, lambda: all(y.ledger.job_run_get(r["id"])["delivery"] in ("delivered", words.JOB_HELD) and y.ledger.job_run_get(r["id"])["message_ids"]
                            for r in (marked, held)), timeout=20)
