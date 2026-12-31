@@ -120,6 +120,8 @@ ACTING: dict[str, tuple[str, ...]] = {
 }
 IN_YOUR_NAME = ("text-out", "email-out")     # one text or one email in the owner's name: what a plain go-ahead is enough for, unless [gates] says otherwise
 STEP_RULE = "after-failed-step"        # the gates row's rule of a step refused for the one that failed before it in its message
+SILENT_RULE = "after-time-limit"       # and of any call on a browser's page refused for one before it in its message that ran into its time limit there
+TIME_LIMIT = re.compile(r'MCP server "[^"]+" tool "[^"]+" timed out after \d+s')     # Claude Code's own words for such a call
 # need 192: the one rule the owner's standing word lifts, for a job an owner room books in a room it names (Yerkd.standing); a
 # worker started there and a send there wait for the word as before
 STANDING = "schedule-elsewhere"
@@ -762,6 +764,13 @@ def acting(tool: str, ti: dict[str, Any]) -> str:
         return ""
     action, own = str(ti.get("action") or ""), tool.rsplit("__", 1)[-1]
     return own if not does else f"{own} {action}".strip() if action in does else ""
+
+
+def paged(tool: str, ti: dict[str, Any]) -> str:
+    """The short name of any call of a browser that acting knows, a look, a script, a wait and the tabs too: each asks a page of it. "" for any other."""
+    if tool.startswith("mcp__browser__browser_"):
+        return acting(tool, ti) or tool.rsplit("__", 1)[-1]
+    return f"browser {a}" if tool == "mcp__hands__browser" and re.fullmatch(r"[a-z]{1,20}", a := str(ti.get("action") or "")) else ""
 
 
 def as_shell(tool: str, ti: dict[str, Any]) -> tuple[str, dict[str, Any]]:

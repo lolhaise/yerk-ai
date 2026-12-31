@@ -52,7 +52,8 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
     "that replaced a session which had answered something, it posts the reset line",
     "PreToolUse": "runs the gates in order (gates.py): hardline, trash (a delete rewritten into the trash), restart, people files (a "
     "write into another room's, one with people), approval; ahead of them all, a step on a browser's page (gates.ACTING) that comes after one "
-    "that failed or was refused in its message on that server is refused, with one line for the model; a "
+    "that failed or was refused in its message on that server is refused, with one line for the model, and so is any call there after one "
+    "of its message that ran into its time limit (gates.paged); a "
     "call the daemon gave no answer for (down, slow past 8 s, an error) is refused, never run, with one line for the model; a "
     "command no gate has a word on that came with no description, all its row on the card can say, runs and is asked for one beside its result; "
     "a call that writes a clock time later than now runs and is told the time now beside its result",
@@ -62,7 +63,7 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
     "memory (words.ROOM_KILLED, or ROOMS_KILLED where the line met was the one over all rooms), which its next message says when no call came after; "
     "and beside the very call whose kill, pkill or killall the room's own signal wall refused (Yerkd.refused_told), that the process is not one this "
     "start of the room started and nothing is broken, with the command that ends one an earlier start left, where the room's shell can run it",
-    "PostToolUseFailure": "times the call, marks the message of a step on a browser's page, whose later steps there then do not run, and a "
+    "PostToolUseFailure": "times the call, marks the message of a step on a browser's page, whose later steps there then do not run (nor any call there after a time limit), and a "
     "rewritten delete whose trash command failed is ledgered with one line for the room; "
     "beside the error, the same line on processes stopped for memory, and the same on a refused kill",
     "ConfigChange": "writes the tamper row (who, what, when, the hashes before and after), never blocks",
