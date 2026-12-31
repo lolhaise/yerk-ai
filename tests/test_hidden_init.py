@@ -72,13 +72,16 @@ def test_a_command_the_init_cannot_start_is_127_and_one_line_no_start_never_read
 
 def test_the_command_has_the_environment_folder_streams_and_signals_it_has_without_the_init(tmp_path):
     env = {"A": "1", "PATH": os.environ["PATH"]}     # no LANG: the init's interpreter sets LC_CTYPE for itself, never for its child
-    shown = "echo \"$(env | sort | tr '\\n' ' ')|$(pwd)|$(cat)|$(grep -E '^Sig(Ign|Blk)' /proc/$$/status | tr -s ' \\t\\n' ' ')\"; echo e >&2"
+    # its signals are read by the shell itself, as the wall's test reads them (test_scope.py): a fork holds them all back until the
+    # parent runs again, and the grep a child of the shell ran here could read the shell before that (SigBlk fffffffffffbfeff)
+    shown = ("while read -r k v; do case $k in SigIgn:|SigBlk:) s=\"$s $k $v\";; esac; done </proc/$$/status; "
+             "echo \"$(env | sort | tr '\\n' ' ')|$(pwd)|$(cat)|$s\"; echo e >&2")
 
     def run(argv):
         return subprocess.run(argv, input="the prompt", capture_output=True, text=True, env=env, cwd=tmp_path, timeout=30)
     plain, behind = run(["sh", "-c", shown]), run(workers.init(["sh", "-c", shown]))
     assert (behind.returncode, behind.stdout, behind.stderr) == (plain.returncode, plain.stdout, plain.stderr) == (0, plain.stdout, "e\n")
-    assert f"|{tmp_path}|the prompt|" in behind.stdout and "LC_CTYPE" not in behind.stdout
+    assert f"|{tmp_path}|the prompt| SigBlk: " in behind.stdout and " SigIgn: " in behind.stdout and "LC_CTYPE" not in behind.stdout
 
 
 def test_term_to_the_init_alone_ends_the_command_and_one_that_handles_it_ends_as_it_says(tmp_path):

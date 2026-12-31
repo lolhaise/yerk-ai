@@ -1,10 +1,10 @@
 """The data-science Python every room's shell runs: numpy, pandas, SciPy, scikit-learn and matplotlib at the versions
 science.txt pins, in one environment under the state folder that yerkd builds with uv after its start, since a room's
 sandbox reaches no package index and the daemon does. It is a venv over the python3 the rooms find, its own libraries kept
-(--system-site-packages), put first on each shell room's PATH (Yerkd.spec_for), so `python3` there imports them; a trusted
-room's wall re-opens it read only. Built in a folder of its own and moved into place whole, so a room never imports a
-half-built one, with copies and not links into uv's cache, which the wall hides; its stamp names the pins and the
-interpreter it was built over, as that python says it is (said), and a change of either builds it again."""
+(--system-site-packages), put first on each shell room's PATH (Yerkd.spec_for) and each script job's (jobrun.path_for), so
+`python3` there imports them; a trusted room's wall re-opens it read only. Built in a folder of its own and moved into place
+whole, so a room never imports a half-built one, with copies and not links into uv's cache, which the wall hides; its stamp
+names the pins and the interpreter it was built over, as that python says it is (said), and a change of either builds it again."""
 from __future__ import annotations
 
 import hashlib

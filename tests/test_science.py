@@ -1,15 +1,19 @@
 """Checks the rooms' data-science Python (science.py): a room's sandbox reaches no package index, so a pip install there is
 refused and its python3 had none of numpy, pandas, SciPy or scikit-learn. yerkd builds one environment at the pinned
 versions with uv, outside every sandbox, moves it into place whole, and puts its bin first on each shell room's PATH; a
-trusted room's wall re-opens it read only once it is there. No test here reaches the network: uv is a stand-in."""
+trusted room's wall re-opens it read only once it is there. A script job's PATH starts with the same bin, so a line a room
+books finds the python3 it found in that room's shell. No test here reaches the network: uv is a stand-in."""
 import asyncio
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 from test_trusted_room import covered, layout
 
-from yerk_ai import daemon, science, words
+from yerk_ai import daemon, jobrun, science, words
 from yerk_ai.daemon import Yerkd
 
 
@@ -202,3 +206,44 @@ def test_a_python3_link_moved_to_another_interpreter_builds_it_again(tmp_path, m
     (py / "python3").symlink_to("python3.15")
     assert science.build(state) == (True, "") and len(runs) == 4                   # the link moved: built again
     assert runs[2][runs[2].index("--python") + 1] == str(py / "python3.15")       # over the file, not the link that moves
+
+
+def booked(tmp_path: Path, line: str) -> list[str]:
+    """What `line` prints as a script job's command, a line apiece: the run every script job's unit makes (jobrun.run_script)."""
+    (folder := tmp_path / "run").mkdir(exist_ok=True)
+    done = jobrun.run_script(SimpleNamespace(name="suite", room="work-room", tz="", deliver="", cap=1.0, payload=line), folder)
+    assert done["exit"] == 0, done
+    return str(done["output"]).splitlines()
+
+
+def test_a_booked_scripts_python3_is_the_file_its_rooms_shell_finds_and_its_yerk_this_installs(tmp_path, monkeypatch):
+    """The wall a room hit: its own checks, green as a line in its shell, were red as the same line in a script job. The job's
+    PATH put the folder of Yerk's own interpreter first, a python3 with none of the libraries the shell's has, and the shell's
+    PATH the rooms' environment. A script's PATH now starts where a shell room's does, so both find one file, and this install's
+    bin stands next, the first that holds a `yerk`."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    monkeypatch.setenv("PATH", "/usr/local/bin:/usr/bin:/bin")
+    monkeypatch.setenv("YERK_STATE", str(state))
+    (rooms := state / "science" / "bin").mkdir(parents=True)
+    (rooms / "python3").write_text("#!/bin/sh\necho the one a room runs\n")
+    (rooms / "python3").chmod(0o755)
+    shell, own = Yerkd(private, state).spec_for("work-room").env["PATH"], str(Path(sys.executable).parent)
+    found, said, path = booked(tmp_path, 'command -v python3; python3 -c "import a_library"; echo "$PATH"')
+    assert found == shutil.which("python3", path=shell) == str(rooms / "python3") and said == "the one a room runs"
+    assert path == science.path_for(state, f"{own}:/usr/local/bin:/usr/bin:/bin") and path.split(":")[:2] == [str(rooms), own]
+
+
+def test_a_script_keeps_the_path_it_had_where_no_environment_is_built_and_where_no_state_folder_is_named(tmp_path, monkeypatch):
+    """No environment there (`[science] build = false`, or no uv): its bin is named first all the same, as a shell room's PATH
+    names it built or not, and holds nothing, so a script finds what it found before. A run told of no state folder gets no such
+    entry, and the unit's PATH stays as it is written after this install's bin, an empty entry too."""
+    home, private, state = layout(tmp_path, monkeypatch)
+    monkeypatch.setenv("PATH", "/usr/local/bin:/usr/bin:/bin")
+    monkeypatch.delenv("YERK_STATE", raising=False)
+    own, before = str(Path(sys.executable).parent), booked(tmp_path, "command -v python3; command -v sh")
+    monkeypatch.setenv("YERK_STATE", str(state))
+    assert booked(tmp_path, "command -v python3; command -v sh") == before
+    assert booked(tmp_path, 'echo "$PATH"') == [f"{state}/science/bin:{own}:/usr/local/bin:/usr/bin:/bin"]
+    assert jobrun.path_for("", "/usr/bin::/bin") == f"{own}:/usr/bin::/bin" and jobrun.path_for("", "") == own
+    assert jobrun.path_for("/s", "/usr/bin:/s/science/bin:/bin") == f"/s/science/bin:{own}:/usr/bin:/bin"       # first, and once
+    assert jobrun.path_for(str(state), "").split(":")[0] == science.path_for(state, "") == str(science.folder(state) / "bin")
