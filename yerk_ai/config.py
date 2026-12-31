@@ -431,12 +431,18 @@ YERKD_WORDS = {
               "trash": "the trash command a worker's delete is rewritten into (default: one found on the machine); a room's goes to its work folder's .trash",
               "off": "read no more: every rule it names holds. The approval rules the owner's rooms do without are rooms.toml's "
                      "[defaults] gates_off; put its names there and delete it",
-              "go_ahead": "the rules whose one held action an owner room's plain go-ahead (\"send it\", \"yes send\", \"go\") releases as "
-                          "the word does, from a new message sent next after it was shown (default [\"email-out\"]; [] turns it off)",
+              "go_ahead": "the rules whose one held action an owner room's plain go-ahead (\"send it\", \"yes send\", \"go\", \"send it to him\") "
+                          "releases as the word does, from a new message sent next after it was shown (default [\"text-out\", \"email-out\"]; "
+                          "[] turns it off)",
+              "said_first": "the rules whose action needs no card where an owner room's plain go-ahead came first: one text or one email, its exact "
+                            "words and who gets them shown in the room's last reply and the go-ahead said next (default [\"text-out\", "
+                            "\"email-out\"], the two it can be, any other keeps its card; [] turns it off: every one is then shown on a card first)",
+              "go_fillers": "words of your own that say nothing in a go-ahead, left out before it is read, like [\"pal\"] for \"ok pal send it\" "
+                            "(default [])",
               "late_word": "the rules whose held action the word releases past approve_minutes, however late, when it is the next "
                            "thing the room hears after the action was shown, as a go-ahead does where go_ahead names the rule too "
                            "and nothing else was posted there since "
-                           "(default [\"email-out\"]; [] turns it off: every held action then waits approve_minutes and no longer)",
+                           "(default [\"text-out\", \"email-out\"]; [] turns it off: every held action then waits approve_minutes and no longer)",
               "external": "[gates.external.NAME] tables, outward-action rules of your own: tool, command, action and what",
               "retired_marks": "marks a reply may not hold in a room without people (an owner room, the machine room), like "
                                "[\"☐\", \"🟦\"]: a final message holding one anywhere in a line outside a fenced block is "

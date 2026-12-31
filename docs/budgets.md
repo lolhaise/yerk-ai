@@ -1889,7 +1889,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-30, need-2026-12-30-228: a note marked `now` is written into the turn running in its room, where every note was a turn of its own and waited for that turn's end: the room's join 20, the job key and its run's 11, the line ahead of it 8, the line's offer 4, the tool's and the command's words 3, the run's column 1. 65,212.
 
-- `lines = 65212`
+2026-12-31, said-first-2026-12-31: a text or an email the owner was just shown goes on a plain go-ahead with no card, the words, who gets them and the go compared in code: offer.py 133, daemon.py 40 (the check before a hold is made, the owner's list read), ledger.py 33 (the reply a message answers, the one row), gates.py 24 (whom a go is for), config.py 4, mcp_server.py 4 (how a room offers words), channels/discord.py 3, replay.py 1. 65,454.
+
+2026-12-31, the same branch, its judge: offer.py 12 (one person by two names, a short draft alone on its line, the name that was all it lacked), texting/people.py 8 (the list of names beside the reply list), gates.py 4 (the owner's fillers, the word alone), words.py 3, config.py 2, daemon.py 1. 65,484.
+
+- `lines = 65484`
 
 ## Uncapped
 

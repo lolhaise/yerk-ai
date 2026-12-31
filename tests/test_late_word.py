@@ -223,7 +223,7 @@ def test_a_late_go_ahead_takes_nothing_once_anything_else_was_posted_in_the_room
 def test_only_a_rule_the_setting_names_is_answered_late_and_one_it_does_not_name_waits_the_minutes_alone(tmp_path):
     """The reach of a late word and its off switch: an email alone unless the install says otherwise, so a public post, money
     and every other hold wait approve_minutes and no longer, as before; and an install that names no rule has that for all."""
-    assert gates.Settings().late_word == gates.settings({}).late_word == ("email-out",)
+    assert gates.Settings().late_word == gates.settings({}).late_word == ("text-out", "email-out")
     assert gates.settings({"late_word": []}).late_word == () and gates.settings({"late_word": ["public-post"]}).late_word == ("public-post",)
     assert set(gates.Settings().late_word) <= set(gates.EXTERNAL) and "[] turns it off" in config.YERKD_WORDS["gates"]["late_word"]
     y, room, ch = gates_setup(tmp_path)

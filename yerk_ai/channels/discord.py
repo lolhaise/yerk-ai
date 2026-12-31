@@ -345,6 +345,7 @@ class DiscordChannel:
         self.later: set[asyncio.Future[Any]] = set()      # what runs with nobody waiting for it, held until it is done (_apart)
         self.retry: set[int] = set()              # channels read again in RETRY s: a message the ledger could not take
         self.told: set[int] = set()               # threads told in this process that no thread is read (in_thread)
+        self.others: dict[str, float] = {}        # a room -> when somebody it does not answer last wrote in its own channel (take)
         if client is None:
             intents = discord.Intents.none()
             intents.guilds = intents.guild_messages = intents.message_content = True
@@ -648,6 +649,8 @@ class DiscordChannel:
     async def take(self, room: Room, m: Any, live: bool = True) -> None:
         """`live` False: read from history (catch_up), whose reader starts a held message's wait once it has read on."""
         if (sender := self.sender_of(m)) is None:
+            if m.channel.id == self.names[room.name] and m.author.id != self._me():
+                self.others[room.name] = time.time()     # no row says so: a go said next may be for them (Yerkd.said_first)
             return
         if getattr(m, "webhook_id", None) and not self.guard.admit(m.channel.id)[0]:   # a test sender's or a site's
             log.warning("room %s: loop guard holding webhook messages", room.name)

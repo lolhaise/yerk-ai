@@ -81,7 +81,7 @@ def test_a_go_ahead_is_the_whole_message_and_never_a_question_a_remark_a_conditi
     assert [p for p in ASKED if gates.is_go(p, "owner", s)] == []
     assert [p for p in DOUBT if gates.is_go(p, "owner", s)] == []
     assert not gates.is_go("send it", "test-webhook", s) and not gates.is_go("send it", "person", s)   # not an approver
-    assert s.go_ahead == ("email-out",) and not gates.is_go("send it", "owner", gates.settings({"go_ahead": []}))   # turned off
+    assert s.go_ahead == ("text-out", "email-out") and not gates.is_go("send it", "owner", gates.settings({"go_ahead": []}))   # turned off
     assert gates.settings({"go_ahead": ["email-out", "text-out"]}).go_ahead == ("email-out", "text-out")
 
 

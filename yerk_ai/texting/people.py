@@ -22,6 +22,7 @@ from .. import texts, words
 from ..config import load_toml, toml_value, write_private
 
 PEOPLE = "texting/people.toml"
+NAMES = "names.toml"                    # beside it: names alone, of people texting never answers (known)
 KEYS, PACING = ("open", "knows", "night", "reacts", "unanswered_share", "pacing", "voice"), (
     "weekday_day", "weekday_evening", "weekend_day", "weekend_evening", "active", "burst_gap")
 NIGHT, REACTS, OPS, LOG = ("hold", "answer"), ("love", "like"), ("open", "close", "knows", "forget", "release"), "sheets.log"
@@ -82,6 +83,13 @@ def load(file: Path, sheets: bool = True) -> People:
     people = listed(raw, file)
     return People(str(dict(raw.get("owner") or {}).get("name") or ""), people,
                   {k: sheet(sheet_file(file, p)) for k, p in people.items()} if sheets else {})
+
+
+def known(file: Path) -> People:
+    """Whom the owner calls what, for a gate that compares a name with a number: the reply list `file` and beside it NAMES, in the same form, people
+    texting never answers. A number may stand in both, one person by two names. Nobody where neither is there; ValueError where one does not read."""
+    lists = [load(f, False) for f in (file, file.with_name(NAMES)) if f.exists()]
+    return People(next((x.owner for x in lists if x.owner), ""), {f"{i}.{k}": p for i, x in enumerate(lists) for k, p in x.people.items()})
 
 
 def listed(raw: dict[str, Any], file: Path) -> dict[str, Person]:

@@ -532,8 +532,11 @@ takes a turn-down back on the owner's word, and it is built in its turn. The own
 Texts as the owner when the owner asks you to: an iMessage, else an SMS, from the owner's Mac. `to` is one
 person's phone number or email address, never a name (recall it from the owner's texts, or ask); for a group chat
 the owner already has, those of everyone in it but the owner, comma-separated, and it goes into that chat. `text`
-the message exactly as it should arrive. It is held for the owner to read first: once they say the word, call it
-again the same and it goes once. A result with `maybe_sent` may have gone out: say so, and never send it again unasked.
+the message exactly as it should arrive. In an owner's room offer the words first, one draft at a time: a line with only
+who gets them ("To Dana:", and the number where the owner's list lacks them), under it the exact text alone in code, inline
+or a block. On a plain go ("send it") call this at once with just that and it goes; anything changed since, show it
+again. Any other call is held for the owner to read first: once they say the word, call it again the same and it goes
+once. A result with `maybe_sent` may have gone out: say so, and never send it again unasked.
 Several people, each their own words: `many` alone, a list of {"to", "text", "name"} (`name` who that is to the
 owner, shown on the card beside the number). One card shows every text, one word sends them in order, and the list
 stops at the first that does not go: `texts` in the result says how each ended.
@@ -548,9 +551,10 @@ stops at the first that does not go: `texts` in the result says how each ended.
 ```text
 Emails as the owner from the owner's own Gmail when the owner asks you to. `to` their email addresses, never a name
 (ask, or find it in the owner's mail); `subject` one line; `text` the email exactly as it should arrive; `files` whole
-paths of files in this room's folders to attach (a file sent to the room is in its inbox). It is held for the owner to
-read first: once they say the word, call it again the same and it goes once. A result with `maybe_sent` may have gone
-out: say so, and never send it again unasked.
+paths of files in this room's folders to attach (a file sent to the room is in its inbox). Offer one to one address with no
+file as the text tool says, "Subject:" and the subject on a line of its own above the code block. Any other is held for
+the owner to read first: once they say the word, call it again the same and it goes once. A result with `maybe_sent` may
+have gone out: say so, and never send it again unasked.
 ```
 
 - `to`: list of string, required

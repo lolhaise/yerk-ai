@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Coroutine, ParamSpec
 from zoneinfo import ZoneInfo
 
 from . import (beat, cgroups, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
-               handoff, hidden, mcp_server, memory, mentions, motion, move, needs, nolink, paycards, pictures, pipeline, render, science, scope, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+               handoff, hidden, mcp_server, memory, mentions, motion, move, needs, nolink, offer, paycards, pictures, pipeline, render, science, scope, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
                walls, watch, workers)
 from .walls import SANDBOX, WALL, around, site_packages  # noqa: F401  (moved: walls.py)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
@@ -4758,7 +4758,7 @@ class Yerkd:
                 self.worded.add(said.id)                  # an owner room's, never a person's; the same: one message, one approval
                 go, word = self.gates.go_ahead, self.gates.word
                 row, waiting = self.ledger.go_ahead(name, said.sender, self.gates.window_s, go, said.id, said.received, said.prev_human,
-                                                    self.gates.late_word)
+                                                    self.gates.late_word, functools.partial(self.go_names, said.text))
                 if row:
                     self.ledger.gate(room=name, session_id=sid, turn=self.rooms[name].turn_key, gate="approval", decision="approved",
                                      tool="", rule=row["rule"], detail=f"{row['what']}; by {said.sender}, a go-ahead")
@@ -4868,10 +4868,12 @@ class Yerkd:
                      else deletes.preview(ti) if tool == deletes.TOOL else buy or (gates.plain(tool, ti) if self.room_confs[name].get("people") else key))
             use, bound = str(payload.get("tool_use_id") or ""), gates.bound_to(tool, cwd)
             rel = self.ledger.release(name, rule, key, bound, self.gates.window_s, use)
-            if rel:
+            by, lacked = ("", "") if rel else self.said_first(name, room, sid, rule, what, tool, mail[0] if mail else ti, key, cwd, use)
+            if rel or by:
                 if use:
                     self.uses.add(use)
-                v = gates.Verdict("approval", "release", detail=f"{what}: {call}; approved by {rel['approved_by']}", rule=rule)
+                v = gates.Verdict("approval", "release" if rel else "said-first", rule=rule, detail=f"{what}: {call}; " + (
+                    f"approved by {rel['approved_by']}" if rel else f"{by}'s go, said before any card"))
                 if tool in (texts.TOOL, deletes.TOOL, emails.TOOL):
                     self.released.add((name, key))
             else:
@@ -4884,6 +4886,7 @@ class Yerkd:
                                          cut=self.ledger.released_cut(name, rule, key, bound, self.started), late=late)
                 model += words.STANDING_HINT.format(word=self.gates.word) if rule == gates.STANDING and to and self.admin(name) else ""
                 model += words.ASK_UNSEEN.format(word=self.gates.word) if rule == gates.NOTE and alone is None else ""
+                model += words.WHO_UNSAID.format(name=lacked) if lacked else ""
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
         if v is None:                 # no gate has a word on it: a bare command is asked for a description, a time written ahead told the time now
             bare = tool == "Bash" and not str(ti.get("description") or "").replace("`", "").split()
@@ -4908,6 +4911,44 @@ class Yerkd:
             self.rewrites[str(payload.get("tool_use_id") or "")] = (name, str(v.new_input.get("command")), v.names)
         log.info("room %s: gate %s %s: %s", name, v.gate, v.decision, v.detail[:160])
         return v.output(), v.line, in_place, hold, held
+
+    def said_first(self, name: str, room: Room, sid: str, rule: str, what: str, tool: str, ti: dict[str, Any], key: str, cwd: str, use: str) -> tuple[str, str]:
+        """(who, name). Who said the go that stands for just this call already, its row then written (Ledger.said_first) and no card shown; "" for none, and
+        the card as ever, with the person's first name where that was all the offer did not say (offer.unnamed): one text or one email under a rule [gates] said_first names, the newest message of the turn a plain go on an offer of just these words to
+        just this person (Ledger.offered, offer.stands), no hold waiting for a word in the room, and that message has approved nothing yet."""
+        # an owner's room, not sealed and with no people in it, and its own session calling (said_in_turn's binding)
+        s, kind = self.gates, "text" if tool == texts.TOOL else "email" if tool == emails.TOOL else ""
+        if not kind or rule not in s.said_first or not self.admin(name) or self.room_confs[name].get("people") or self.sessions.by_session(sid) != name:
+            return "", ""
+        with room.lock:
+            said = next((m for m in reversed(room.inflight) if m.sender != HARNESS), None) if room.busy else None
+        if said is None or said.sender not in s.approvers or said.sender == "test-webhook" or said.files or (go := gates.go(said.text, s)) is None:
+            return "", ""                                 # typed by an approver, the whole of it a go
+        since = time.time() - s.window_s
+        if self.ledger.holds_open(name, since) or self.ledger.unanswered(name, said.id, said.prev_human) or self.ledger.released_cut(
+                name, rule, key, None, self.started) is not None:
+            return "", ""                                 # the last: let through before a restart cut it, it may have gone, and its card says so
+        other = getattr(self.channels.get(name), "others", {}).get(name, 0.0)     # another assistant's or a stranger's words there: the go may be theirs
+        posts, who = self.ledger.offered(name, said.id, max(since, other)), self.owners_list()
+        if posts is None or who is None:
+            return "", ""
+        if not offer.stands(posts, go, kind, one := texts.normal(ti) if kind == "text" else ti, who):
+            return "", offer.unnamed(posts, go, kind, one, who)
+        return said.sender if self.ledger.said_first(name, rule, what, key, cwd, said.sender, said.id, use) else "", ""
+
+    def go_names(self, text: str, hold: dict[str, Any]) -> bool:
+        """Whether what the go-ahead `text` names, a text or an email or a person, is the held action's own (offer.on_card)."""
+        go = gates.go(text, self.gates)
+        return go is not None and offer.on_card(go, str(hold["call"] or ""), self.owners_list() or tpeople.People("", {}))
+
+    def owners_list(self) -> tpeople.People | None:
+        """The people the owner's two lists name, read now (texting/people.py known): none where there is no list, None where one does not read, so whom
+        it names is not known."""
+        try:
+            return tpeople.known(tpeople.path(self.private, dict(self.conf.get("texting") or {})))
+        except (OSError, ValueError, TypeError) as e:
+            log.warning("a list of the owner's people does not read, so no name is known: %s", e)
+            return None
 
     def said_in_turn(self, name: str, sid: str, prompt: str) -> Inbound | None:
         """The message behind a prompt, for the approval word: the hook call must carry the room's bound session id (the cwd
