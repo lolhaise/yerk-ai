@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from test_deploy_wall import own_folder
 
-from yerk_ai import workers
+from yerk_ai import owngit, workers
 
 
 def _walled(home: Path) -> tuple[Path, Path, Path, tuple[Path, ...]]:
@@ -37,6 +37,9 @@ def _home(tmp_path, monkeypatch):
     for f in (".local/bin/uv", ".local/bin/uvx", ".local/bin/trash", "ws/tools/pr-check", ".ssh/id_ed25519", ".netrc"):
         (home / f).write_text("x")
         (home / f).chmod(0o755)
+    for r in ("yerk-ai", "plug"):                                   # each a repository git reads, with no commit yet
+        (home / r / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+        (home / r / ".git" / "config").write_text("")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", f"{home / '.local' / 'bin'}:/usr/bin:/bin")
     for k in ("XDG_DATA_HOME", "XDG_CACHE_HOME", "UV_CACHE_DIR", "PLAYWRIGHT_BROWSERS_PATH"):
@@ -93,21 +96,27 @@ def test_the_home_setting_reads_and_a_misspelt_one_stops_yerkd(tmp_path):
     assert y.worker_reach()[0] == (REPO, "repo")
 
 
-def test_a_hidden_home_binds_back_only_what_a_workers_job_reaches(tmp_path, monkeypatch):
+@pytest.mark.parametrize("git", workers.GITS)
+def test_a_hidden_home_binds_back_only_what_a_workers_job_reaches(tmp_path, monkeypatch, git):
     # D2: the home an empty read-only filesystem; each bind back is one a need worker's own step uses (workers.reach's counts):
-    # its folder, its account's token, its room's work folder, the checkouts with only the parts of .git a worktree add, a
-    # commit and a fetch write, uv and the workers' own cache, python's user site-packages, Playwright's browsers, the gate
+    # its folder, its account's token, its room's work folder, the checkouts with a git folder of its own for each .git (or, [workers] git
+    # shared, only the parts of .git a worktree add, a commit and a fetch write), uv and the workers' own cache, python's user site-packages,
+    # Playwright's browsers, the gate
     home, reach = _home(tmp_path, monkeypatch)
     state, keys, folder, hidden = _walled(home)
     repo, plug = home / "yerk-ai", home / "plug"
-    props = workers.Systemd(state, hidden, workers.MEMORY_MAX, "hidden", reach).sandbox(folder, _env(home, keys))[1::2]
+    props = workers.Systemd(state, hidden, workers.MEMORY_MAX, "hidden", reach, git=git).sandbox(folder, _env(home, keys))[1::2]
+
+    def written(r: Path) -> list[str]:
+        own, dot = owngit.at(folder, r), r / ".git"
+        return [f"BindPaths={dot / n}" for n in workers.GIT_RW] if git == "shared" else [
+            f"BindPaths={own}:{dot}", f"BindReadOnlyPaths={dot / 'objects'}:{owngit.objects(own)}"]
     assert props[:2] == ["PrivateUsers=yes", f"TemporaryFileSystem={home}:ro"]
     binds = [p for p in props if p.startswith("Bind")]
     assert binds == [
         f"BindPaths={folder}", f"BindReadOnlyPaths=-{keys / 'claude-two.token'}",
         f"BindPaths=-{state / 'rooms' / 'r' / 'work'}",
-        f"BindReadOnlyPaths={repo}", *(f"BindPaths={repo / '.git' / n}" for n in workers.GIT_RW),
-        f"BindReadOnlyPaths={plug}", *(f"BindPaths={plug / '.git' / n}" for n in workers.GIT_RW),
+        f"BindReadOnlyPaths={repo}", *written(repo), f"BindReadOnlyPaths={plug}", *written(plug),
         *(f"BindReadOnlyPaths={home / '.local' / 'bin' / n}" for n in ("uv", "uvx", "trash")), f"BindPaths={home / '.cache' / 'yerk' / 'uv'}",
         f"BindReadOnlyPaths={home / '.local' / 'share' / 'uv'}", f"BindReadOnlyPaths={home / '.local' / 'lib' / 'py' / 'site-packages'}",
         f"BindReadOnlyPaths={home / '.cache' / 'ms-playwright'}", f"BindReadOnlyPaths={home / 'ws' / 'tools' / 'pr-check'}",
@@ -115,8 +124,10 @@ def test_a_hidden_home_binds_back_only_what_a_workers_job_reaches(tmp_path, monk
         f"BindReadOnlyPaths=-{own_folder(folder.name)}"]                        # and its own folder of the cgroup tree, for its stop step
     assert f"ReadOnlyPaths={folder / 'worker.json'}" in props                   # its own gate stays as the daemon wrote it
     assert f"BindPaths={repo / '.git'}" not in props and not any("hooks" in p or "/config" in p for p in props)   # .git/config read-only
-    assert (repo / ".git" / "worktrees").is_dir() and (repo / ".git" / "FETCH_HEAD").is_file()   # made as git would, then bound
-    for r in (repo, plug):                                          # its list of worktrees is the unit's own, empty and written
+    shared = git == "shared"
+    assert (repo / ".git" / "worktrees").is_dir() == (repo / ".git" / "FETCH_HEAD").is_file() == shared             # made as git would, then bound
+    assert (f"ReadOnlyPaths={folder / owngit.GITS}" in props) is not shared
+    for r in (repo, plug) if shared else ():                        # its list of worktrees is the unit's own, empty and written
         assert f"TemporaryFileSystem={r / '.git' / 'worktrees'}:mode=0700" in props and f"BindPaths={r / '.git' / 'worktrees'}" not in props
         assert props.index(f"BindReadOnlyPaths={r}") < props.index(f"TemporaryFileSystem={r / '.git' / 'worktrees'}:mode=0700")
     named = " ".join(props)
@@ -226,7 +237,10 @@ def test_a_hidden_home_gives_back_of_the_state_folder_only_docs_the_same_needs_w
 
     def of_state(spec: dict, env: dict[str, str] = env) -> list[str]:
         (folder / "worker.json").write_text(json.dumps(spec))
-        return [p for p in s.sandbox(folder, env)[1::2] if str(state) in p]
+        got = [p for p in s.sandbox(folder, env)[1::2] if str(state) in p]
+        git = [p for p in got if str(folder / owngit.GITS) in p]                # in its own folder: two repositories' git folders and objects, and where they stand
+        assert len(git) == 5 and git[-1] == f"ReadOnlyPaths={folder / owngit.GITS}"
+        return [p for p in got if p not in git]
     mine = [f"BindPaths={folder}", f"BindReadOnlyPaths={state / 'docs'}"]                       # a need's: never a room's work folder
     room = [mine[0], f"BindPaths=-{state / 'rooms' / 'r' / 'work'}", mine[1]]                    # a room's: its own, as an open unit's
     need = {"room": "r", "need": {"day": "2026-11-24", "n": 7, "role": "read"}}

@@ -274,7 +274,7 @@ DIED = {"exit-code": "it ended with an error", "signal": "it was killed", "core-
 OOM_LOST = ("one of its processes ran out of memory", "{n} of its processes ran out of memory")
 REPORT_SAVED, NO_REPORT = "report saved: `yerk worker report {id}`", "no report: `yerk worker report {id}`"
 BRANCH_UNREAD = "git could not read it: {why}"   # a worktree in a worker's folder whose git is gone (workers.branch)
-BRANCH_UNKNOWN = "its repository has no record of it (a hidden worker's is its unit's own, gone with it; its branch is in the repository)"
+BRANCH_UNKNOWN = "its repository has no record of it (a hidden worker's is its unit's own, gone with it; its branch, once it came back, is in the repository)"
 RELAY_ASK = ("[tell the room the outcome in your own voice{under}, ending with the line "
              "\"{saved}\"; no file path and no exit code; {where}; do not paste it]")
 # a relay a daemon restart cut, asked again at the next start (Workers.retell): the line a telling that had begun ends
@@ -1755,6 +1755,11 @@ WORKER_LIMIT_THERE_ON, WORKER_LIMIT_THERE_NONE = ", so it starts again as {again
 WORKER_AGAIN = "started again as {id}"                              # the dead worker's note, ahead of its line's
 WORKTREE_KEPT = "its worktree {name} stays: {why}"                  # a need worker's note, after its line's
 WORKTREE_CHANGES, WORKTREE_REFUSED = "it has changes", "git would not remove it"
+# a hidden worker's branch that did not come back from its own git (owngit.take): on its note and beside how it ended, and each why
+GIT_REFUSED = "its branch in {repo} did not come back: {why}; what it left is in its record"
+GIT_NO_FILE, GIT_NO_BUNDLE, GIT_BIG = "what its unit left is no plain file", "what its unit left is no bundle", "it is over {mb} MB"
+GIT_HEADS, GIT_NO_FORWARD = "it holds {heads}, and {want} alone goes back", "it is not the branch here with commits on top"
+GIT_UNPACKED, GIT_SAID = "its unit could not pack it up", "git refused it: {said}"
 LINE_WENT, LINE_NOT_POSTED = "{what}: its line went to {where}", "{what}: its line could not be posted: {why}"   # Yerkd.posted
 LINE_MACHINE, LINE_ITS_ROOM = "the machine room", "its room"
 LINE_POSTED = LINE_WENT.format(what="{what}", where=LINE_MACHINE)     # a need's note, as it was

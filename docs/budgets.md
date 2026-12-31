@@ -1895,11 +1895,15 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-31, the same branch, its judge: offer.py 12 (one person by two names, a short draft alone on its line, the name that was all it lacked), texting/people.py 8 (the list of names beside the reply list), gates.py 4 (the owner's fillers, the word alone), words.py 3, config.py 2, daemon.py 1. 65,484.
 
-2026-12-31, order-on-word-2026-12-31: an order whose page does not say how it is paid, held as money with the page's own lines on its card, held in a room that does without the money rule too, and an owner room's add-ons told at each start that its gate holds one, so the browser plug-in presses none under a gate that does not: paycards.py 49, gates.py 9, words.py 5, config.py 1, daemon.py 1. 65,549.
+2026-12-31, own-git-2026-12-31: a hidden worker's git is a folder of its own, made for it, packed up by its unit's stop step, and one branch of it is fetched in by the daemon once it is checked: owngit.py 209 (the folder, the pack, the take), workers.py 66 (the setting, the unit's lines, the take at its end, what it is told), needs.py 12 (which branch a need's worker hands back), pipeline.py 6 (the head that came back waited for), config.py 5, words.py 5. 65,787.
 
-2026-12-31, stuck-page-2026-12-31: after a browser call that ran into its time limit no later one of its message runs on that browser, where each waited out its own: gates.py 9, daemon.py 6, words.py 3, engine.py 1, hooks.py 1. 65,504.
+2026-12-31, the same branch, its judge: a branch a worker made or moved on the way keeps its own out no more, its unit packs up the one it hands back: owngit.py 5, workers.py 4 (the branch its report names read in the unit too). 65,796.
 
-- `lines = 65569`
+2026-12-31, order-on-word-2026-12-31: an order whose page does not say how it is paid, held as money with the page's own lines on its card, held in a room that does without the money rule too, and an owner room's add-ons told at each start that its gate holds one, so the browser plug-in presses none under a gate that does not: paycards.py 49, gates.py 9, words.py 5, config.py 1, daemon.py 1. 65,861.
+
+2026-12-31, stuck-page-2026-12-31: after a browser call that ran into its time limit no later one of its message runs on that browser, where each waited out its own: gates.py 9, daemon.py 6, words.py 3, engine.py 1, hooks.py 1. 65,881.
+
+- `lines = 65881`
 
 ## Uncapped
 

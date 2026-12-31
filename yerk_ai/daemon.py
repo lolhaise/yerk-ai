@@ -3857,18 +3857,18 @@ class Yerkd:
         if not isinstance(job, dict):
             return False
         day, n = str(job.get("day")), int(job.get("n") or 0)
-        # first its clean worktrees go, so the next worker can take the branch; its note names each that stays
-        kept, hit = await asyncio.to_thread(needs.tidy, Path(row["staging"])), await self.pipeline.rested(row, end)
+        # first its clean worktrees go, so the next worker can take the branch; its note names each that stays, and each branch of its own git that did not come
+        kept, hit = [*(end.get("git") or ()), *await asyncio.to_thread(needs.tidy, Path(row["staging"]))], await self.pipeline.rested(row, end)
         if job.get("role") in ("read", "fix", "fold"):
             done = await self.pipeline.ended(row, end, str(job["role"]), day, n, hit)
             if kept:                                     # after the note ended wrote
                 said = str((self.ledger.worker_get(str(row["id"])) or {}).get("relay_note") or "")
                 self.ledger.worker_set(str(row["id"]), relay_note="; ".join([said, *kept]))
             return done
-        how = workers.settled_state(row, workers.tasks_of(Path(row["tasks"])), end)[1]
+        how = "; ".join([workers.settled_state(row, workers.tasks_of(Path(row["tasks"])), end)[1], *(end.get("git") or ())])
         plugs = await self.pipeline.heads({"day": day, "n": n})                   # a plug-in branch the builder left
-        r = await asyncio.to_thread(needs.ended, self.memory, self.state, day, n, str(row["id"]), how,
-                                    workers.first_line(Path(row["report"])), end["exit"] == "done", plugs)
+        r = await asyncio.to_thread(needs.ended, self.memory, self.state, day, n, str(row["id"]), how,        # a branch that did not come is none built
+                                    workers.first_line(Path(row["report"])), end["exit"] == "done" and not end.get("git"), plugs)
         if needs.refused(r):                             # the store cannot be read: its end is not written, the note says why
             kept, r = [*kept, str(r["error"])], None
         if r is not None and r.get("state") == "filed" and self.pipeline.auto() and (workers.cut_off(end) or hit):   # no verdict: the next tick's
