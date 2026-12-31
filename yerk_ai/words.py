@@ -164,6 +164,9 @@ STEP_UNSAID = ("This command came with no `description`, so its row on the room'
 # what the model is told of a step on a browser's page that was not run, an earlier one of its message having failed there (daemon.page_step)
 STEP_NOT_RUN = ("not run: an earlier step of this message failed ({step}), so the page is not what this step expects. Look at the page, "
                 "then go on.")
+# and of any call on a browser's page after one of its message that ran into its time limit there
+PAGE_SILENT = ("not run: an earlier call of this message ({step}) ran into its time limit, so the page does not answer and this one would wait as "
+               "long. In your next message list the tabs or open a page, then go on.")
 # what the model is told beside the result of a call that writes a clock time later than now (daemon.pre_tool, gates.ahead)
 CLOCK_AHEAD = ("{clock}, read as this call came. The call writes a time later than that: a time set down as passed is one read "
                "from a clock, a length of time is two such reads apart, and a time planned ahead stands as it is. Nothing here "

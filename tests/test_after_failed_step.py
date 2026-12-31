@@ -1,6 +1,7 @@
 """When a step on a browser's page fails, the later steps of the same message that act on that page do not run. A room fills in a form with several
 browser calls in one message, and Claude Code runs them one after another whatever became of the one before: a resume's upload fails and the same
 message's click on the send runs all the same. The message is the batch, so the gate stops it at its first failure (Yerkd.page_step).
+A call of any kind that ran into its time limit there stops every later one of its message on that browser: a page that does not answer holds each for as long.
 Each case is a turn of the example room under the real daemon: its HTTP door, its stream reader, the hook commands its settings name, and the stand-in
 for Claude Code (fake_claude.py's CALLS), which runs a message's calls in the order the real one does. The page itself is made up: a call says how it ends."""
 import asyncio
@@ -27,6 +28,8 @@ from yerk_ai.room import Inbound
 FAKE, ROOM = Path(__file__).with_name("fake_claude.py"), "example-room"
 B, H = "mcp__browser__browser_", "mcp__hands__browser"
 LINE = ("not run: an earlier step of this message failed (%s), so the page is not what this step expects. Look at the page, then go on.")
+NONE = ("not run: an earlier call of this message (%s) ran into its time limit, so the page does not answer and this one would wait as long. "
+        "In your next message list the tabs or open a page, then go on.")
 UPLOAD = {"an-upload": {"tool": f"^{B}file_upload$", "what": "a file handed to a site"}}      # an install's own rule: it waits for the word
 
 
@@ -178,13 +181,14 @@ def test_a_hook_that_comes_before_the_room_has_read_its_calls_event_waits_for_it
         came.add(payload.get("tool_use_id"))
         return await hooked(event, name, payload, made)
 
-    def late(turn, t, ev):
+    def after(turn, t, ev):
         for c in ev["message"]["content"] if ev.get("type") == "assistant" else ():
             talk.until(lambda: c["type"] != "tool_use" or c["id"] in came)
         observe(turn, t, ev)
     monkeypatch.setattr(talk.y, "_hook", hook)
-    monkeypatch.setattr(Turn, "observe", late)
+    monkeypatch.setattr(Turn, "observe", after)
     assert talk.turn([b("click", "no such control"), b("type"), b("click")], [b("type")]) == [["no such control", *[LINE % "browser_click"] * 2], ["ran"]]
+    assert talk.turn([b("evaluate", late("browser_evaluate")), b("snapshot", input={})]) == [[late("browser_evaluate"), NONE % "browser_evaluate"]]    # a look waits too
 
 
 def test_a_call_whose_event_never_comes_runs_after_a_short_wait_and_is_said(talk, monkeypatch, caplog):
@@ -214,6 +218,50 @@ def test_t8_of_the_plug_ins_actions_click_type_set_upload_and_pay_act_and_the_ot
                    ["browser refused: no", "ran", "ran", "ran", "ran", LINE % "browser click", LINE % "browser click"]]
 
 
+def late(name, server="browser"):
+    """Claude Code's own words for a call that ran into its time limit (140 of them on record by 2026-12-31, all in this shape)."""
+    return f'MCP server "{server}" tool "{name}" timed out after 120s'
+
+
+def test_t9_after_a_call_that_ran_into_its_time_limit_no_call_of_its_message_runs_on_that_browser_and_the_next_message_does(talk):
+    """A room sent five calls to a page that had stopped answering and each waited its whole 120 s, a script first, then a click, an upload and a script;
+    in the next message the tab list. A look or a script that merely failed stops nothing (test_t5), nor does the limit of another server."""
+    got = talk.turn([b("evaluate", late("browser_evaluate")), b("click"), b("tabs", input={"action": "list"}), b("snapshot", input={}), b("close", input={}), h("read"),
+                     {"tool": "Bash", "input": {"command": "ls", "description": "the folder"}}],
+                    [b("tabs", input={"action": "list"}), b("click"), b("snapshot", input={})])
+    no = NONE % "browser_evaluate"
+    assert got == [[late("browser_evaluate"), no, no, no, no, "ran", "ran"], ["ran", "ran", "ran"]]
+    assert [(r["gate"], r["decision"], r["rule"], r["tool"], r["detail"]) for r in talk.rows()] == [
+        ("step", "deny", "after-time-limit", B + x, f"browser_{x}, after browser_evaluate ran into its time limit") for x in ("click", "tabs", "snapshot", "close")]
+    assert talk.ch.notes == []
+
+
+def test_t10_a_click_that_ran_into_its_limit_stops_the_looks_too_and_a_limit_after_a_failed_step_stops_what_was_still_let_run(talk):
+    got = talk.turn([b("click", late("browser_click")), b("snapshot", input={}), b("type")],
+                    [b("click", "no such control"), b("snapshot", late("browser_snapshot"), input={}), b("type"), b("find", input={})],
+                    [h("read", late("browser", "hands")), h("tabs"), h("click"), b("click")])
+    assert got == [[late("browser_click"), *[NONE % "browser_click"] * 2],
+                   ["no such control", late("browser_snapshot"), *[NONE % "browser_snapshot"] * 2],
+                   [late("browser", "hands"), *[NONE % "browser read"] * 2, "ran"]]
+    assert {r["rule"] for r in talk.rows()} == {"after-time-limit"}
+
+
+def test_t11_only_claude_codes_own_words_for_a_limit_count_never_a_pages_or_a_tools(talk):
+    near = ("TimeoutError: page.waitForSelector: Timeout 5000ms exceeded.", f"### Error\n{late('browser_evaluate')}", "timed out after 120s", 'MCP server "browser" is down')
+    assert talk.turn(*([b("evaluate", x), b("snapshot", input={}), b("click")] for x in near)) == [[x, "ran", "ran"] for x in near]
+    assert talk.rows() == []
+
+
+def test_what_asks_a_page_is_every_call_of_a_browser_and_no_other():
+    looks = ("snapshot", "find", "evaluate", "take_screenshot", "wait_for", "navigate", "navigate_back", "tabs", "close", "hover", "resize", "hand", "console_messages")
+    assert [gates.paged(B + x, {}) for x in (*looks, "click")] == [f"browser_{x}" for x in (*looks, "click")]
+    assert gates.paged(B + "mouse", {"action": "move"}) == "browser_mouse" and gates.paged(B + "mouse", {"action": "down"}) == "browser_mouse down"
+    assert [gates.paged(H, {"action": a}) for a in ("read", "pay", "tabs")] == ["browser read", "browser pay", "browser tabs"]
+    others = [("mcp__hands__desktop", {"action": "shot"}), (H, {}), (H, {"action": "Go\nnow"}), ("mcp__web-ladder__web_browser", {"action": "read"}), ("Bash", {}), ("browser_tabs", {})]
+    assert [t for t, ti in others if gates.paged(t, ti)] == []
+    assert {t for t in gates.ACTING if not gates.paged(t, {"action": "click"})} == set()             # what acts is always among them
+
+
 def test_what_acts_on_the_rooms_own_browser_is_an_exact_list_of_whole_names():
     """Yerk's own pointer (browser_mouse) presses unless it only moves, a click where the call names no action; the names with the pointer's action
     in them are the Playwright server's own, which it has with its vision tools on."""
@@ -232,7 +280,7 @@ def test_what_acts_on_the_rooms_own_browser_is_an_exact_list_of_whole_names():
 def test_the_line_the_model_reads_is_one_line_at_its_widest():
     names = [gates.acting(t, {"action": a}) for t, does in gates.ACTING.items() for a in does or ("",)]
     assert (widest := max(names, key=len)) == "browser_mouse_click_xy"
-    assert words.STEP_NOT_RUN.format(step=widest) == LINE % "browser_mouse_click_xy"
+    assert words.STEP_NOT_RUN.format(step=widest) == LINE % "browser_mouse_click_xy" and words.PAGE_SILENT.format(step=widest) == NONE % "browser_mouse_click_xy"
 
 
 def test_a_replay_checks_itself_against_no_step_refused_for_the_one_before_it(tmp_path):
