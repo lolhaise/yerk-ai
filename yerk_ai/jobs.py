@@ -161,7 +161,8 @@ KEYS: dict[str, str] = {        # every key of a [jobs.NAME] table, in plain wor
     "command": "script jobs: the shell line to run (/bin/sh -c), with an account-free environment, TZ set to the "
                "job's zone, YERK_JOB and YERK_JOB_DIR set (a watch's YERK_WATCH_STATE too: a folder of the job's own, "
                "0700, the same every run, where its script keeps what it has seen; Yerk never reads it), YERK_PRIVATE and "
-               "YERK_STATE as the unit has them and this install's `yerk` first on PATH, so a `yerk` line runs on this "
+               "YERK_STATE as the unit has them and, on PATH, the rooms' data-science Python first, as a room's shell has it, "
+               "so a `python3` line runs the python3 that shell runs, then this install's `yerk`, so a `yerk` line runs on this "
                "install's folders; exit 0 with output posts it (a watch: tells it), exit 0 with nothing posts nothing "
                "and leaves no folder of the run (YERK_JOB_DIR) where the script wrote no file there, anything else alerts",
     "message": "agent jobs: the brief the worker gets, written as the whole job; its last message is what the room "

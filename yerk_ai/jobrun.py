@@ -29,6 +29,7 @@ ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CT
 QUIET = "silent (no output)"       # the delivery of a run that ended well and said nothing (Jobs.result, light; the ledger's LOUD is every other)
 NOTE = "light"                     # state/jobs/NAME/: what the whole way last made of the job (leave), its fields parted by NUL
 YOUNG = 2.0                        # a file changed less than these seconds ago could change again and look the same (its time's own step)
+ROOMS = "science/bin"              # under the state folder: the rooms' data-science Python's own bin (science.folder; that import is a run's to pay)
 
 
 def mark(path: str | os.PathLike[str]) -> str:
@@ -52,13 +53,22 @@ def marks(private: str, state: str, name: str) -> list[str]:
                               f"{here}/jobs.py", f"{here}/jobrun.py")]
 
 
+def path_for(state: str, path: str) -> str:
+    """A script's PATH: the rooms' data-science bin first and once, as every shell room's process has it (science.path_for), so the
+    `python3` of a line a room booked is the one that line ran under in the room's shell, with the libraries it found there; then this
+    install's own bin, the first that holds a `yerk`; then `path`, the unit's. No state folder named: none to stand first."""
+    first = [f"{state}/{ROOMS}"] if state else []
+    rest = [p for p in path.split(os.pathsep) if p not in first] if path else []
+    return os.pathsep.join([*first, os.path.dirname(sys.executable), *rest])
+
+
 def run_script(job: Job | SimpleNamespace, folder: str | os.PathLike[str]) -> dict[str, Any]:
     """The command under /bin/sh with an account-free environment, the job's cap, stdout and stderr
     to files in the run folder. Returns exit, timed_out, output and the stderr tail. A `yerk` line in it is this install's
     on this install's folders (the unit's YERK_PRIVATE and YERK_STATE), never the fake example layer it falls back to."""
     env = {k: v for k, v in os.environ.items() if k in ENV_KEEP or k in ("YERK_PRIVATE", "YERK_STATE")}
     env.update(TZ=job.tz or "UTC", YERK_JOB=job.name, YERK_JOB_DIR=str(folder), YERK_ROOM=job.room,
-               PATH=os.pathsep.join([os.path.dirname(sys.executable), *filter(None, [env.get("PATH")])]))
+               PATH=path_for(env.get("YERK_STATE", ""), env.get("PATH", "")))      # its `python3` the one a room's shell runs
     if job.deliver == "tell":                   # a watch's own memory, the same folder every run: Yerk never reads it
         os.makedirs(watch := os.path.join(os.path.dirname(folder), "watch"), 0o700, exist_ok=True)
         os.chmod(watch, 0o700)
