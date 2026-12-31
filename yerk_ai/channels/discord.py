@@ -78,6 +78,7 @@ CARD_STEPS = re.compile(re.escape(words.SUB + words.STEP_N.format(n="")) + r"\d+
 ANSWER_MAX = 2500     # characters of the answer the room reads, its whitespace folded
 ASK_WAIT = 600.0      # the least seconds a room's own ask (`ask`) waits for the answer there, a step's while; its card's patience too
 ASK_LOOK = 50         # messages read back for the assistant `ask` mentions, when [watch] assistants lists more than one
+ASK_MEMBERS = 1000    # a server's members read in one call for who views a channel (alone), Discord's most: a larger server's is not told
 ASK_MENTION = re.compile(r"^<@!?\d+>\s*")   # the mention an ask's post opens with (words.ASK_POST)
 # a channel an ask's `channel` names by its id (need 204): a channel's or a message's link, a mention as Discord writes one, the id
 CHANNEL_BY_ID = re.compile(r"https://(?:(?:www|ptb|canary)\.)?discord(?:app)?\.com/channels/\d+/(\d{1,20})(?:/\d{1,20})?/?|<#(\d{1,20})>|(\d{1,20})")
@@ -1810,6 +1811,41 @@ class DiscordChannel:
             log.warning("room %s: the channel its ask names not read: %s", room, fault(e))
             raise watch.Failed(words.ASK_NOT_POSTED.format(channel=name, why=asked_why(e))) from None
         raise watch.Failed(words.ASK_THERE_NOT_THEIRS.format(channel=name, who=self._who(room), n=ASK_LOOK))
+
+    async def alone(self, ch: Any) -> bool | None:
+        """Whether the owner alone, of the server's people, views `ch`, by Discord's rules: each member that is neither the owner nor a bot, read
+        now, by the roles they hold and the channel's permission overwrites as the bot last heard them. None for what it cannot tell: a note
+        there waits for the word as one others view does, and its hold says which (Yerkd.ask_refusal)."""
+        ch = getattr(ch, "parent", None) if getattr(ch, "parent_id", None) is not None else ch     # a thread: whoever opens it views its channel
+        g = getattr(ch, "guild", None)
+        if self.owner is None or g is None:                # no owner named, or a thread whose channel is not known
+            return None
+        try:                                               # one call, which Discord answers only with the bot's Server Members intent on in its portal
+            members = await self.client.http.get_members(g.id, ASK_MEMBERS, None)
+        except (discord.HTTPException, *LOST) as e:
+            log.warning("who views #%s is not told, so a note there waits for the word: its server's members not read (the bot's Server Members intent, "
+                        "off in Discord's Developer Portal?): %s", getattr(ch, "name", None) or ch.id, fault(e))
+            return None
+        view, admin = discord.Permissions.view_channel.flag, discord.Permissions.administrator.flag
+        roles = {int(r.id): int(r.permissions.value) for r in g.roles}
+
+        def views(uid: int, has: set[int]) -> bool:
+            can = 0
+            for r in has:
+                can |= roles[r]
+            if uid == g.owner_id or can & admin:
+                return True
+            for ids in ((int(g.id),), has - {int(g.id)}, (uid,)):       # as Discord lays them on: everyone's, their roles' as one, their own
+                allow = deny = 0
+                for a, d in (ch.overwrites_for(discord.Object(id=i)).pair() for i in ids):     # by id: one for a member the bot never met counts too
+                    allow, deny = allow | a.value, deny | d.value
+                can = can & ~deny | allow
+            return bool(can & view)
+        people = [(int(m["user"]["id"]), {int(g.id), *map(int, m.get("roles") or ())}) for m in members if not m["user"].get("bot")]
+        people += [(0, {int(g.id)})] * bool({"DISCOVERABLE", "PREVIEW_ENABLED"} & set(getattr(g, "features", ())))     # a server whoever is no member looks into: one such, with what everyone has
+        if self._me() not in {int(m["user"]["id"]) for m in members} or len(members) >= ASK_MEMBERS or not all(r in roles for _, has in people for r in has):
+            return None                                    # a list without the bot itself, a full call (more may follow), a role not known: not told
+        return not any(views(uid, has) for uid, has in people if uid != self.owner)
 
     async def note(self, room: str, text: str, given: str) -> dict[str, str]:
         """`ask` with a `channel`: `text` as a note in another of the other assistant's own channels (elsewhere), under a mention of

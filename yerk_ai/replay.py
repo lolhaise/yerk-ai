@@ -52,7 +52,7 @@ FOLDER, KEPT_DAYS = "replay", 7                            # under the state fol
 LIMIT, CAP = 900.0, 900.0                                  # seconds: a deploy's whole replay; one version's asking, by the command
 SAYS = 250                                                 # calls between two lines of an asker's that say how far it is
 FEWEST, ON_RECORD, AGREE = 20, 0.9, 0.99                   # calls below which a share says nothing; the share of a room's calls, of the known answers
-GOES = ("go", "rewrite", "release", "standing")            # the decisions that let a call run; any other stops it
+GOES = ("go", "rewrite", "release", "standing", "alone")   # the decisions that let a call run; any other stops it
 PASS = {"gate": "", "decision": "go", "rule": "", "say": "", "line": "", "runs": ""}
 NO_ANSWER = ("BLIND", "ERROR")                             # an answer's `gate` where the version gave none
 NOW_GOES, NOW_STOPS = "asked or refused before, goes now", "went before, asked or refused now"
@@ -835,9 +835,10 @@ def known(state: Path, record: Path, old: Asked, since: float, until: float, apa
     with contextlib.closing(sqlite3.connect(f"file:{state / 'ledger.sqlite'}?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         rows = [dict(r) for r in db.execute("SELECT * FROM gates WHERE t >= ? AND COALESCE(tool, '') != '' AND COALESCE(session_id, '') != '' AND decision IN "
-                                            "('deny', 'hold', 'rewrite', 'release', 'standing') ORDER BY t, id", (since,))]
+                                            "('deny', 'hold', 'rewrite', 'release', 'standing', 'alone') ORDER BY t, id", (since,))]
     for r in rows:
-        live = ("approval", "hold", r["rule"] or "") if r["decision"] == "release" else (r["gate"], r["decision"], r["rule"] or "")
+        # a hold the owner's word released, or one the look at who views a note's channel lifted: neither is the replay's to see, which says hold
+        live = ("approval", "hold", r["rule"] or "") if r["decision"] in ("release", "alone") else (r["gate"], r["decision"], r["rule"] or "")
         if use := r.get("tool_use_id"):
             if use in ids:
                 ids[use]["live"] = live
