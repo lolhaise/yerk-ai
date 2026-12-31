@@ -1885,9 +1885,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-30, need-2026-12-30-227: a note in a channel the owner alone views goes with no hold: who views it read from Discord at the gate (a server's members against its roles and the channel's overwrites), the one rule that gives way to it, its verdict and its row in a replay's record; the rules asked again where that rule or the standing word's gives way, so another that names the call holds it, and a hold's words to the room where the look could not tell: channels/discord.py 36, daemon.py 16, gates.py 15, replay.py 1, words.py 3. 65,154.
 
-2026-12-30, need-2026-12-30-228: a note marked `now` is written into the turn running in its room, where every note was a turn of its own and waited for that turn's end: the room's join 20, the job key and its run's 11, the line ahead of it 8, the line's offer 4, the tool's and the command's words 3, the run's column 1. 65,201.
+2026-12-30, need-2026-12-30-229: a script job's PATH starts with the bin of the rooms' Python, as a shell room's does, so a booked line's python3 is the shell's: jobrun.py 10 (path_for, its words and the folder's name), jobs.py 1 (the command key's words). 65,165.
 
-- `lines = 65201`
+2026-12-30, need-2026-12-30-228: a note marked `now` is written into the turn running in its room, where every note was a turn of its own and waited for that turn's end: the room's join 20, the job key and its run's 11, the line ahead of it 8, the line's offer 4, the tool's and the command's words 3, the run's column 1. 65,212.
+
+- `lines = 65212`
 
 ## Uncapped
 

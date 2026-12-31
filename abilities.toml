@@ -3394,6 +3394,26 @@ free_path = "this is the free path"
 asked_as = ["job waits in line", "job waited in line", "job starts at once", "job past the line", "job with a deadline",
             "start the job's worker now", "timed job that never waits"]
 
+# need-2026-12-30-229: a room's own checks, green as a line in its shell, were red as the same line in a script job: the
+# job's PATH put the folder of Yerk's own interpreter first, a python3 without the libraries the shell's python3 imports,
+# so each line the room booked had to name another interpreter by its path.
+[abilities.job-python]
+state = "built"
+what = "A script job's `python3` is the one its room's shell runs: a `python3` line that passes when a room runs it in its shell finds the same interpreter, with the same libraries, when the room books it as a script job, so a check that imports a library is booked as it was tried."
+how = [
+  "The PATH: a script job's starts with the bin of the rooms' data-science Python, as every shell room's process does, so `python3` and `python` in its line are that environment's, with the libraries science.txt pins and those of the python3 it is built over.",
+  "`yerk` as before: this install's own bin stands next, the first folder on the PATH that holds a `yerk`, so a `yerk` line still runs on this install's folders; the unit's PATH follows as it is. Another command that bin holds (a `pytest` installed with Yerk, say) is still Yerk's own in a job, so a check is booked as `python3 -m pytest` to run under the shell's python3.",
+  "Every script job, whatever its room and whoever booked it, from its next run: nothing is booked again, and a line that names an interpreter by its path keeps that one.",
+  "Yerk's own interpreter is no longer the `python3` of a line: a line that imported Yerk's own package through it names `yerk` instead, or that interpreter by its path.",
+  "Where no environment is built (`[science] build = false`, or no uv), that first folder holds nothing and a line finds what it found before: Yerk's own interpreter, which is not the shell's there.",
+]
+tier = "free"
+needs = "the jobs ability, and the data-science ability's environment built; nothing to set"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["python3 in a script job", "script job's python3", "python of a script job", "job cannot import a library", "import fails in a script job",
+            "modulenotfounderror in a job", "passes in my shell and fails as a job", "green by hand and red as a job"]
+
 # need-2026-12-30-228: a note was always a turn of its own, so one due while its room worked through a long turn waited in
 # that room's line until the turn had ended, and what one room had to tell another about the work in hand reached it
 # after the work: no key let a note join the turn that runs, as a message typed in the room does.
@@ -3658,6 +3678,7 @@ abilities = [
   "job-fires",
   "job-look",
   "job-now",
+  "job-python",
   "jobs",
   "late-word",
   "lesson-keeps",

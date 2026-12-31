@@ -1846,15 +1846,17 @@ def test_the_schedule_tool_hands_a_watchs_wakes_through_the_server(tmp_path, mon
 
 def test_a_script_job_runs_this_installs_yerk_on_this_installs_folders_and_never_an_account(tmp_path, monkeypatch):
     """A `yerk` line in a script job (the nightly `yerk curate --rules`): the unit's YERK_PRIVATE and YERK_STATE reach it and this
-    install's bin is first on PATH, so it never falls back to the fake example layer; an account token still stays out."""
+    install's bin is on PATH ahead of every folder but the rooms' Python's own (test_science.py), which holds no `yerk`, so it never
+    falls back to the fake example layer; an account token still stays out."""
     monkeypatch.setenv("YERK_PRIVATE", str(tmp_path / "private"))
     monkeypatch.setenv("YERK_STATE", str(tmp_path / "state"))
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-example")
     job = make_job("probe", {"kind": "script", "schedule": "*:00", "tz": "UTC", "room": "r", "command":
-                             'printf "%s|%s|%s|%s" "$YERK_PRIVATE" "$YERK_STATE" "${PATH%%:*}" "$CLAUDE_CODE_OAUTH_TOKEN"'})
+                             'IFS=:; set -- $PATH; printf "%s|%s|%s|%s|%s" "$YERK_PRIVATE" "$YERK_STATE" "$1" "$2" "$CLAUDE_CODE_OAUTH_TOKEN"'})
     (folder := tmp_path / "run").mkdir()
     out = jobs.run_script(job, folder)
-    assert out["exit"] == 0 and out["output"] == f"{tmp_path / 'private'}|{tmp_path / 'state'}|{Path(sys.executable).parent}|"
+    assert out["exit"] == 0 and out["output"] == (f"{tmp_path / 'private'}|{tmp_path / 'state'}|{tmp_path / 'state' / 'science' / 'bin'}|"
+                                                  f"{Path(sys.executable).parent}|")
 
 
 def test_the_example_nightly_rules_job_reads_exit_1_as_proposals_to_read_and_2_as_a_failure(tmp_path):
