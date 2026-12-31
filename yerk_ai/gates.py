@@ -7,7 +7,8 @@ judge-model gate never blocks until it has proven itself in shadow. First answer
 - restart: a write to a file yerkd reads at its start, or a restart of it, is refused while the memory index rebuilds or a person's turn runs.
 - people files: a write into a room with people's own files (people_hit), refused to another such room, held as an approval from an owner room.
 - approval: an action named external (EXTERNAL, yerkd.toml [gates.external]) is held, its exact call shown to the room, until an approver says the
-  word in the room's running turn; then that same call runs once (Ledger.approve, and go_ahead for a plain "send it").
+  word in the room's running turn; then that same call runs once (Ledger.approve, and go_ahead for a plain "send it"). A text or an email the
+  owner was just shown and said "send it" to runs once with no card (Yerkd.said_first: the words, who gets them and the go compared, offer.py).
 Every hold, release, refusal and rewrite is a row in the ledger's `gates` table."""
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator
+from typing import Any, Callable, Iterable, Iterator, NamedTuple
 
 from . import unwrap, words
 from .lifted import shellguard
@@ -117,6 +118,7 @@ ACTING: dict[str, tuple[str, ...]] = {
     "mcp__browser__browser_mouse": ("", "click", "drag", "down", "up"),     # the web plug-in's pointer (pwhand.mjs): a click by default
     "mcp__hands__browser": ("click", "type", "set", "upload", "pay"),       # the owner's browser plug-in
 }
+IN_YOUR_NAME = ("text-out", "email-out")     # one text or one email in the owner's name: what a plain go-ahead is enough for, unless [gates] says otherwise
 STEP_RULE = "after-failed-step"        # the gates row's rule of a step refused for the one that failed before it in its message
 # need 192: the one rule the owner's standing word lifts, for a job an owner room books in a room it names (Yerkd.standing); a
 # worker started there and a send there wait for the word as before
@@ -125,11 +127,18 @@ STANDING = "schedule-elsewhere"
 # the owner alone views goes as an ask where the room watches does; one others view, or one it could not tell, waits for the word
 NOTE = "ask-elsewhere"
 # need 60: a plain go-ahead, the whole message as its words: a go verb with only yes-words before it and only now, please or
-# thanks after it, so a remark ("send it but fix the date"), a condition, a "don't" ("don't send'em yet") or another thing is none
+# thanks after it, so a remark ("send it but fix the date"), a condition, a "don't" ("don't send'em yet") or another thing is none.
+# It may say whom it is for, him, her, them or one word that is a name ("send it to dana", "text her that"): go() hands that on, to
+# be compared with the call's own person (offer.py). A word that is nobody's name (NO_NAME: "send it to me", "send not that") makes it none
+NO_NAME = (r"(?!(?:me|myself|us|you|yourself|it|that|this|not|no|never|nobody|none|nothing|anyone|anybody|everyone|everybody|someone|somebody"
+           r"|all|both|whoever|now|later|soon|today|tonight|tomorrow|only|just|the|a|an|my|your|his|their|our|one|other|another)\b)")
 GO_AHEAD = re.compile(r"(?:(?:yes|yeah|yep|yup|ok|okay|sure|alright|great|perfect|good|fine|cool|nice|thanks|thank you|just"
                       r"|please|then|lgtm|all good|looks (?:good|great|fine|right)|sounds good|go ahead(?: and)?) )*"
-                      r"(?:go(?: ahead| for it)?|send(?: it| that| this| the e?mail)?(?: off| out| over)?|do it|ship it)"
+                      r"(?:go(?: ahead| for it)?|send(?: it| that| this| the (?P<mail>e?mail))?(?: off| out| over)?|do it|ship it"
+                      r"|(?P<way>send|text|e?mail) (?:(?:it|that|this)(?: off| out| over)? to " + NO_NAME + r"(?P<to>[\w']+)"
+                      r"|" + NO_NAME + r"(?P<whom>[\w']+) (?:it|that|this)))"
                       r"(?: (?:now|please|pls|thanks|thank you|ty|thx))*")
+HIM = ("him", "her", "them")           # whom a go is for and no name: who that is stands in what it answers, never in the go
 # its only marks: . , ! … and an affirming emoji (👍 👌 ✅ ✔ ✓ 🙏 🚀, any skin tone); any other ("?" in any form, 🤔, 👎, ":(") is no go
 GO_MARKS = re.compile(r"[\w'\s.,!…👍👌✅✔✓🙏🚀\U0001F3FB-\U0001F3FF︎️]*")
 
@@ -142,14 +151,15 @@ class Settings:
     trash: tuple[str, ...] = ()                 # the trash command; () finds one
     external: dict[str, dict[str, str]] = field(default_factory=lambda: dict(EXTERNAL))
     retired: tuple[str, ...] = ()               # marks a final in a room without people may not hold (Room.retired_check)
-    go_ahead: tuple[str, ...] = ("email-out",)  # the rules whose one held call a plain go-ahead releases (is_go)
-    late_word: tuple[str, ...] = ("email-out",) # the rules whose held call the word said next releases past window_s; () for none
+    go_ahead: tuple[str, ...] = IN_YOUR_NAME    # the rules whose one held call a plain go-ahead releases (is_go)
+    late_word: tuple[str, ...] = IN_YOUR_NAME   # the rules whose held call the word said next releases past window_s; () for none
+    said_first: tuple[str, ...] = IN_YOUR_NAME  # the rules whose call needs no card where the go came first (offer.py); () for none
 
 
 def settings(conf: dict[str, Any] | None) -> Settings:
     """yerkd.toml [gates]: approvers, word, approve_minutes, trash (a command line), [gates.external.NAME] tool, command, action and what, retired_marks
-    (each without its emoji variation selector, so either way of writing a mark matches), go_ahead and late_word (rule names). `external` holds every
-    rule: what a room does without is its own (room_external). The old `off` is read no more, so every rule it names holds."""
+    (each without its emoji variation selector, so either way of writing a mark matches), go_ahead, late_word and said_first (rule names). `external`
+    holds every rule: what a room does without is its own (room_external). The old `off` is read no more, so every rule it names holds."""
     c = dict(conf or {})
     if not isinstance(marks := c.get("retired_marks", []), list) or not all(isinstance(m, str) for m in marks):
         raise SystemExit('yerkd.toml: [gates] retired_marks must be a list of marks, like retired_marks = ["☐", "🟦"]')
@@ -160,8 +170,7 @@ def settings(conf: dict[str, Any] | None) -> Settings:
     return Settings(approvers=tuple(c.get("approvers", ["owner"])), word=str(c.get("word", "approve")).lower(),
                     window_s=float(c.get("approve_minutes", 30)) * 60, trash=trash, external=ext,
                     retired=tuple(x for x in (m.replace("\ufe0f", "").strip() for m in marks) if x),
-                    go_ahead=tuple(str(x) for x in c.get("go_ahead", ["email-out"])),
-                    late_word=tuple(str(x) for x in c.get("late_word", ["email-out"])))
+                    **{k: tuple(str(x) for x in c.get(k, IN_YOUR_NAME)) for k in ("go_ahead", "late_word", "said_first")})
 
 
 def room_external(external: dict[str, dict[str, str]], conf: dict[str, Any]) -> dict[str, dict[str, str]]:
@@ -203,7 +212,7 @@ def find_trash() -> tuple[str, ...]:
 @dataclass
 class Verdict:
     gate: str
-    decision: str                      # rewrite, deny, hold, release
+    decision: str                      # rewrite, deny, hold, release, said-first
     reason: str = ""                   # what the model is told
     line: str = ""                     # what the room is told ("": nothing)
     detail: str = ""                   # the ledger's words
@@ -874,13 +883,28 @@ def is_word(prompt: str, sender: str, s: Settings) -> bool:
     return sender in s.approvers and bool(opens(prompt, s.word))
 
 
-def is_go(prompt: str, sender: str, s: Settings) -> bool:
-    """An approver's plain go-ahead, the whole message ("send it", "Yes, send.", "ok go ahead", "send it 👍"), no mark but
+class Go(NamedTuple):
+    """What a plain go-ahead says beside its yes: the `kind` it names ("text", "email", "" for neither) and whom it is for, one of HIM, a word
+    that is to be the name of the call's own person, or "" for nobody named."""
+    kind: str
+    whom: str
+
+
+def go(prompt: str) -> Go | None:
+    """A plain go-ahead, the whole message ("send it", "Yes, send.", "ok go ahead", "send it 👍", "send it to dana"), no mark but
     GO_MARKS': never a question ("send it?!"), a doubt ("send it 🤔"), a remark, a condition or a no in any spelling ("don't
     send it", "do not send", "don’t send'em yet": an apostrophe stays inside its word, so no word but GO_AHEAD's is read)."""
     text = prompt.strip().lower().replace("’", "'")
-    said = " ".join(re.findall(r"[\w']+", text))
-    return sender in s.approvers and bool(s.go_ahead) and bool(GO_MARKS.fullmatch(text)) and bool(GO_AHEAD.fullmatch(said))
+    m = GO_AHEAD.fullmatch(" ".join(re.findall(r"[\w']+", text))) if GO_MARKS.fullmatch(text) else None
+    if m is None:
+        return None
+    way = m["mail"] or m["way"] or ""
+    return Go("email" if way.endswith("mail") else "text" if way == "text" else "", m["to"] or m["whom"] or "")
+
+
+def is_go(prompt: str, sender: str, s: Settings) -> bool:
+    """An approver's plain go-ahead (go) where [gates] go_ahead names a rule it may release."""
+    return sender in s.approvers and bool(s.go_ahead) and go(prompt) is not None
 
 
 @one_call()
