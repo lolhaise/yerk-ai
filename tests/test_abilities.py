@@ -1414,6 +1414,42 @@ def test_a_room_whose_sites_json_page_met_page_not_found_hears_the_site_data_way
     assert not abilities.asked("the page took a while to load on my phone", y.memory, TAB)
 
 
+def test_a_room_whose_click_on_a_link_was_refused_for_a_word_in_it_hears_the_page_links_way(tmp_path):
+    """need-2026-12-31-231: a room asked to read a forum's threads could not reach one from the topic list, since a click on
+    a thread's link waited for the owner's word for a word in the link's own words, and nothing gave the link's address to
+    open instead. Asked that way, a room gets page-links whole under the recall cap (it rides on the hands browser plug-in,
+    whose test/run.mjs has the list, the wall's case and the look in a real engine): the browser's links on one of the
+    room's tabs, each link's words beside its address, followed by its address and never pressed, the click's gate as it
+    was, what is not listed and the untrusted wrap. It is built, beside site-data in the desktop browser's menu entry; an
+    everyday line gets none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the click on the link was refused, is there another way to the thread?",
+                "can you get the link's address off the page?",
+                "list the links on that page, i want to see where each goes"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["page-links"], (ask, [e["key"] for e in found])
+    ab = TAB["page-links"]
+    assert ab["state"] == "built" and "why_not" not in ab and ab["tier"] == "free"
+    text = found[0]["text"]
+    assert text.startswith(f"page-links, a Yerk AI ability ({abilities.state('page-links', ab, TAB, y.memory)[1]}): Lists the "
+                           "links of a page open in the browser ability's browser, each with its words and its address")
+    assert ("One browser action, links, on one of the room's tabs; Kept by words; Followed by its address, never pressed; "
+            "A click keeps its gate; Only for what the owner asked where a link acts; Not listed; Inside the untrusted wrap") in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = abilities.explain("page-links", ab, TAB, y.memory)
+    way = next(x for x in told if x.startswith("- Followed by its address, never pressed"))
+    assert all(w in way for w in ("the browser's open", "in a tab of its own", "nothing on the listed page is clicked")), way
+    gate = next(x for x in told if x.startswith("- A click keeps its gate"))
+    assert all(w in gate for w in ("still waits for the owner's word", "a link included", "its refusal names this way")), gate
+    out = next(x for x in told if x.startswith("- Not listed"))
+    assert all(w in out for w in ("a jump inside the page", "no web address", "Discord's own app", "a tab the owner holds")), out
+    assert "only on the owner's ask" in next(x for x in told if x.startswith("- Only for what the owner asked"))
+    assert not life(text_of(ab)) and not [w for w in DEV if w in text_of(ab)]
+    menu = tomllib.loads(table("abilities.toml").read_text())["menu"]
+    assert [n for n, e in menu.items() if "page-links" in e["abilities"]] == ["desktop-browser"]
+    assert not abilities.asked("the garden gate has a broken link in its chain", y.memory, TAB)
+
+
 def test_a_room_asked_whether_the_own_browser_list_names_a_site_hears_the_own_browser_list_way(tmp_path):
     """need-2026-12-20-207: a room asked whether the web settings' own-browser list names the sites read only in the owner's own
     browser had its look for web.json refused, since the file sits in the private folder. Asked that way, a room gets

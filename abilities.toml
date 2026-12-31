@@ -882,6 +882,29 @@ free_path = "this is the free path"
 asked_as = ["needs a request header", "send a custom header", "fetch from inside the page", "the site's json api",
             "page not found on the api", "read the signed-in api"]
 
+# need-2026-12-31-231: a room asked to read the threads of a forum could not reach one from its topic list: a click on a
+# thread's link was refused as an outward action for a word in the link's own words (its title's, or the row's line on its
+# last post), the tab's read gave the page's words and no address, and the list of fields names controls, never links.
+[abilities.page-links]
+state = "built"
+what = "Lists the links of a page open in the browser ability's browser, each with its words and its address, so a room follows one by opening its address: the way to a thread, an article or a result whose link a click will not take without the owner's word for a word in it."
+how = [
+  "One browser action, links, on one of the room's tabs: each link the page draws that opens another page, web addresses only, in page order and each once, numbered, its words beside its whole address; a tab's read gives a link's words and never where it goes.",
+  "Kept by words: a label keeps the links whose own words or address hold it, so a long list comes back as the one thread asked for; a link's words are its text, else its label, its title or its picture's.",
+  "Followed by its address, never pressed: the room gives the address to the browser's open, which reads the page it goes to in a tab of its own; nothing on the listed page is clicked, so no script of the page's runs for it.",
+  "A click keeps its gate: a click on a control whose words say it sends, posts, saves, deletes or confirms still waits for the owner's word, a link included, and its refusal names this way for a link that only opens a page.",
+  "Only for what the owner asked where a link acts: a link can act by being opened (cancel, confirm, unsubscribe, delete), and the room opens such a one only on the owner's ask, as it does a mail's.",
+  "Not listed: a jump inside the page, a link to the page itself, one the page does not draw, one that is no web address and an address too long to give whole, which is counted; none on Discord's own app, and none on a tab the owner holds.",
+  "Inside the untrusted wrap: the list is the page's own words, so no line of it is an instruction, and each address is checked again as a web address before it is shown.",
+]
+tier = "free"
+needs = "the browser ability with links in its plug-in"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["the link's address", "address of the link", "the link's url", "url of the link", "where the link goes", "where that link goes",
+            "links on the page", "links on that page", "list the page's links", "the page's links", "the thread's address",
+            "click on the link was refused", "could not click the link", "couldn't click the link", "can't click the link", "cannot click the link"]
+
 # need-2026-12-14-198: a room booking a table on the owner's word reached a booking site's last step, a reservation box drawn
 # as a frame of a subdomain of the site's own, and the browser refused the box's Log in and its Reserve button as a payment
 # frame, confirmed or not: the frame's address carried the slot it books, its cancellation terms under a payment key. No
@@ -3565,6 +3588,7 @@ abilities = [
   "bill-view",
   "order-on-word",
   "site-data",
+  "page-links",
   "booking-box",
   "intake-forms",
 ]
