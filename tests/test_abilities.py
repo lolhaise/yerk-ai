@@ -1370,7 +1370,7 @@ def test_a_room_whose_pickup_order_was_refused_as_a_payment_page_hears_the_in_pe
     told = abilities.explain("in-person-orders", ab, TAB, y.memory)
     whole = next(x for x in told if x.startswith("- The page says it, whole"))
     assert all(w in whole for w in ("a payment method's value such as Pay in store", "a line or one sentence of the page whose every word says",
-                                    "Payment will be collected in store", "a negation, a question, a condition or a longer sentence is none",
+                                    "Payment is due at pickup", "a negation, a question, a condition or a longer sentence is none",
                                     "neither is payment taken on delivery")), whole
     force = next(x for x in told if x.startswith("- In force, or it is a payment page"))
     assert all(w in force for w in ("count only when the page marks it chosen", "a line that names another way to pay beside them",
