@@ -102,10 +102,9 @@ def make(folder: Path, repo: Path) -> Path:
 
 
 def pack(folder: Path, names: Sequence[str] = ()) -> list[str]:
-    """The stop step's, in the unit: for each repository the branch its job is to hand back (`names`), against all it started from, in one bundle, BACK, under a
-    temporary name first: that one alone, so a branch it made or moved on the way costs it nothing. Where none of `names` has a commit the start had not, all
-    its branches that have, for the daemon to refuse by name. The git folders whose bundle could not be made, all of them in PACK_MOST seconds. Never
-    raises: the exit is written after it."""
+    """The stop step's, in the unit: for each repository the branch its job is to hand back (`names`), or where that has no commit the start had not, every one
+    that has, against all it started from, in one bundle, BACK, under a temporary name first. The git folders whose bundle could not be made, all of them in
+    PACK_MOST seconds. Never raises: the exit is written after it."""
     lost, end = [], time.monotonic() + PACK_MOST
     for f in sorted((folder / GITS).glob("*.json")):
         try:
@@ -113,6 +112,7 @@ def pack(folder: Path, names: Sequence[str] = ()) -> list[str]:
             part = (dot := repo / ".git") / f"{BACK}.part"
             for old in (part, dot / BACK):
                 old.unlink(missing_ok=True)
+            # its own alone first, so that one it made or moved on the way costs it nothing; every one only for the daemon to refuse by name
             for what in ([f"refs/heads/{n}" for n in names], ["--branches"]):
                 # what the worker left in its config runs in here alone; git's words to a file, since a program of it that lives on would hold a pipe open
                 with tempfile.TemporaryFile() as said:
