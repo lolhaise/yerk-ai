@@ -1197,7 +1197,7 @@ def filled(b, room, who, n):
     y.timing.append(("hook_calls", {"t": 1.0, "room": room, "session_id": sid, "turn": "", "event": "Stop", "ms": 1.0, "outcome": f"{w} waits to be written"}))
     y.rewrites[f"use-{n}"] = (room, f"trash {w}-plan.txt", f"{w}-plan.txt")
     y.released.add((room, f"{w} released"))
-    y.workers.waiting[room] = [NS(id="1", text=f"the {w} report is in")]
+    y.workers.waiting[room] = [NS(id="1", text=f"the {w} report is in", now=False)]
     y.workers.unread[wid] = dict(y.ledger.worker_get(wid))
     y.link.known[who] = f"{w}-name"
     y.link.want[room], y.link.shown[room], y.link.checks[(room, f"{w}-key")] = f"the {w} card", f"the {w} card", y.rooms[room].fits_kept

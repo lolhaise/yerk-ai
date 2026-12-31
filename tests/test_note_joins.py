@@ -15,7 +15,7 @@ from test_line_together import ids_of, text, waits
 from test_long_turns import ROOM, Talk, pumping, room_in, say, y  # noqa: F401  (y: the daemon fixture)
 from test_room import Chan, env, sent_by, until, wait_idle  # noqa: F401  (env: the room fixture)
 
-from yerk_ai import jobs, words
+from yerk_ai import jobs, words, workers
 from yerk_ai.config import OWNER_AUDIENCE, audience
 from yerk_ai.jobs import JobError, make_job
 from yerk_ai.room import HARNESS, Inbound
@@ -110,9 +110,11 @@ def test_in_a_room_that_answers_others_the_owners_own_turn_takes_no_note_in_and_
     assert offered(make(Marked()), OWNER_AUDIENCE, ["owner"]) == (True, True)   # a room that answers the owner alone: every word in it is theirs
 
 
-def test_from_the_jobs_file_a_marked_note_reaches_the_running_turn_and_an_unmarked_one_waits_for_its_end(setup, tmp_path, end_turn):  # noqa: F811
+def test_from_the_jobs_file_a_marked_note_reaches_the_running_turn_and_an_unmarked_one_waits_for_its_end(  # noqa: F811
+        setup, tmp_path, end_turn, monkeypatch):  # noqa: F811
     """The wall: two notes fire while their room's turn runs. The one without the mark, first in line, waits for the turn's end as
     every note did; the marked one, behind it, is in that turn the moment it fires, and its run ends with that turn's reply."""
+    monkeypatch.setattr(workers, "PUMP_EVERY", 0.05)      # the line's own look at the test's pace: nobody waits out its five seconds
     s = setup
     j, w, sd, priv, state = manager(setup, tmp_path, {"r": (room := s.room())}, {"r": s.chan})
     s.ledger.__init__(state / "ledger.sqlite")
