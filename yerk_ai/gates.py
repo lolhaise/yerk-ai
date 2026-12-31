@@ -81,8 +81,9 @@ EXTERNAL: dict[str, dict[str, str]] = {
                          r"\s+login|az\s+login|aws\s+configure|claude\s+(?:login|setup-token))\b"},
     "money": {"tool": r"(?i)(?:^|_)(?:pay|payment|purchase|checkout|buy|e?transfer|invoice|send_money|interac)(?:_|$)", "what": "money"},
     "money-cli": {"tool": r"^Bash$", "command": r"^stripe\b", "what": "money"},
-    # need 140: an add-on's purchase is one action of its tool (the browser plug-in's pay), so its `action` is read as a name is
-    "money-action": {"tool": r"^mcp__(?!yerk__)", "action": r"(?i)^(?:pay|payment|purchase|checkout|buy|transfer)$", "what": "money"},
+    # need 140: an add-on's purchase is one action of its tool (the browser plug-in's pay), so its `action` is read as a name is; so is an
+    # order whose page does not say how it is paid (its `order`), which nothing but this hold keeps: no room does without it (room_external)
+    "money-action": {"tool": r"^mcp__(?!yerk__)", "action": r"(?i)^(?:pay|payment|purchase|checkout|buy|transfer|order)$", "what": "money"},
     # mail through an add-on's mail tool, by its own name or by its action, apart from the other messages (the first rule that hits
     # names the hold), and mail or a text by the shell's own roads (a mail program, SMTP code in a one-liner, Messages driven by a
     # script; on another machine by ssh too): these four hold in the owner's rooms too, never named in gates_off. No script file, heredoc
@@ -116,7 +117,7 @@ ACTING: dict[str, tuple[str, ...]] = {
     **{f"mcp__browser__browser_{x}": () for x in ("click", "type", "fill_form", "select_option", "press_key", "file_upload", "drag",
                                                   "mouse_click_xy", "mouse_drag_xy", "mouse_down", "mouse_up")},
     "mcp__browser__browser_mouse": ("", "click", "drag", "down", "up"),     # the web plug-in's pointer (pwhand.mjs): a click by default
-    "mcp__hands__browser": ("click", "type", "set", "upload", "pay"),       # the owner's browser plug-in
+    "mcp__hands__browser": ("click", "type", "set", "upload", "pay", "order"),       # the owner's browser plug-in
 }
 IN_YOUR_NAME = ("text-out", "email-out")     # one text or one email in the owner's name: what a plain go-ahead is enough for, unless [gates] says otherwise
 STEP_RULE = "after-failed-step"        # the gates row's rule of a step refused for the one that failed before it in its message
@@ -177,8 +178,8 @@ def settings(conf: dict[str, Any] | None) -> Settings:
 
 def room_external(external: dict[str, dict[str, str]], conf: dict[str, Any]) -> dict[str, dict[str, str]]:
     """One room's approval rules, cut from the install's whole list (`external`) by its rooms.toml table (`conf`, [defaults] inherited). A room with
-    people keeps every rule, whatever `conf` holds. An owner room does without the built-in rules its gates_off names: a named rule for another room
-    ("other") is kept as "people", still held toward a room with people or one it cannot name; an install's own rule is never dropped."""
+    people keeps every rule, whatever `conf` holds. An owner room does without the built-in rules its gates_off names, but for a send, a job or a worker
+    toward a room with people or one it cannot name ("other", kept as "people") and an add-on's order; an install's own rule is never dropped."""
     if str(conf.get("privacy", "owner")) != "owner":
         return external
     off = set(conf.get("gates_off", ()))
@@ -188,7 +189,15 @@ def room_external(external: dict[str, dict[str, str]], conf: dict[str, Any]) -> 
             out[name] = rule                                # not named, or the install's own: kept as it is
         elif rule.get("room") == "other":
             out[name] = {**rule, "room": "people"}          # dropped toward the owner's own rooms alone
+        elif name == "money-action":
+            out[name] = {**rule, "action": r"(?i)^order$"}  # a pay still asks its own yes in the plug-in; an order has this hold alone
     return out
+
+
+def holds_order(s: Settings) -> bool:
+    """Whether a room under `s` holds an add-on's order for the word. Its add-ons are told at each start (config.HOLDS_ORDER): the browser plug-in
+    has no yes of its own for one, so under a Yerk AI, or an install's own rule, that holds none it presses none."""
+    return external_hit("mcp__add-on__browser", {"action": "order"}, "", s) is not None
 
 
 def looks(s: Settings) -> bool:

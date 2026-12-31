@@ -1303,6 +1303,41 @@ def test_a_room_whose_checkout_shows_the_card_the_store_keeps_hears_the_another_
     assert not abilities.asked("my library card expired last week", y.memory, TAB)
 
 
+def test_a_room_whose_order_page_says_nothing_of_paying_hears_the_order_on_word_way(tmp_path):
+    """order-on-word-2026-12-31: a room asked to send an order in a shop's own dialog met a page that said nothing of paying, and
+    the browser refused every click on it as on a payment page, the owner's word or not. Asked that way, a room gets
+    order-on-word whole under the recall cap (it rides on the hands browser plug-in, whose test/run.mjs has the press and what
+    stops it, in a real engine too): asked and never guessed, the card with its last line, the page read again at the press,
+    never where a card is taken, one yes for one press. It is built, in the desktop browser's menu entry; order-forms says
+    where it ends; an invoiced order still gets order-forms alone, a purchase buy, and an everyday line about an order none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the shop's page says nothing about paying, can you still send it?", "the browser won't press the order button on the seed shop",
+                "that page doesn't say how it's paid, put it through for me"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["order-on-word"], (ask, [e["key"] for e in found])
+    ab = TAB["order-on-word"]
+    assert ab["state"] == "built" and "why_not" not in ab and ab["tier"] == "free"
+    text = found[0]["text"]
+    assert text.startswith(f"order-on-word, a Yerk AI ability ({abilities.state('order-on-word', ab, TAB, y.memory)[1]}): Places an order whose "
+                           "page does not say how it is paid, in the browser ability's browser, on the owner's yes to a card")
+    assert "Asked, never guessed; The card; Read again at the press; Never where a card is taken; One yes, one press" in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = abilities.explain("order-on-word", ab, TAB, y.memory)
+    card = next(x for x in told if x.startswith("- The card:"))
+    assert all(w in card for w in ("last, always, that a card kept with that shop could still be charged", "confirmed flag never stands for the owner's yes",
+                                   "a worker never places one")), card
+    again = next(x for x in told if x.startswith("- Read again at the press:"))
+    assert all(w in again for w in ("in one page call", "a line of the card the page holds no more", "a second button of the same words", "press nothing")), again
+    assert "a saved card" in next(x for x in told if x.startswith("- Never where a card is taken"))
+    assert not life(text_of(ab)) and not [w for w in DEV if w in text_of(ab)]
+    menu = tomllib.loads(table("abilities.toml").read_text())["menu"]
+    assert [n for n, e in menu.items() if "order-on-word" in e["abilities"]] == ["desktop-browser"]
+    assert "(order-on-word)" in TAB["order-forms"]["what"] and "(order-on-word)" in " ".join(TAB["order-forms"]["how"])      # where it ends
+    assert [e["key"] for e in abilities.asked("the payment method says bill me, so place the order", y.memory, TAB)] == ["order-forms"]
+    assert [e["key"] for e in abilities.asked("buy it for me with the card i saved", y.memory, TAB)] == ["buy"]
+    assert not abilities.asked("the order came yesterday, thanks", y.memory, TAB)
+
+
 def test_a_room_asked_to_read_a_bill_behind_a_payment_pages_own_button_hears_the_bill_view_way(tmp_path):
     """need-2026-12-29-226: a room asked to check a bill before it was paid opened the pay page the bill came on and read its
     total; the bill itself sat behind the page's own button, and the browser pressed nothing on a payment page without the

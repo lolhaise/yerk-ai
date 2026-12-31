@@ -203,7 +203,7 @@ def test_a_call_whose_event_never_comes_runs_after_a_short_wait_and_is_said(talk
 def test_t8_of_the_plug_ins_actions_click_type_set_upload_and_pay_act_and_the_others_do_not(talk):
     """The actions are its tool's own (hands-mcp, tools.mjs: the enum of `action`). A payment after a failed step is refused ahead of its own gate, so it
     asks nobody for a word."""
-    acts, rest = ("click", "type", "set", "upload", "pay"), ("open", "read", "fields", "close", "tabs", "shot", "keep", "video", "reels", "scroll", "hold", "release",
+    acts, rest = ("click", "type", "set", "upload", "pay", "order"), ("open", "read", "fields", "close", "tabs", "shot", "keep", "video", "reels", "scroll", "hold", "release",
                                                              "download", "fetch")
     assert [gates.acting(H, {"action": a}) for a in acts] == [f"browser {a}" for a in acts]
     assert [a for a in (*rest, "", "Click", None) if gates.acting(H, {"action": a})] == [] and gates.acting(H, {}) == ""

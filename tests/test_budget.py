@@ -370,7 +370,7 @@ def test_the_rules_file_is_a_part_of_its_own_so_a_full_rulebook_never_pushes_a_r
 LIVE_PROMPT = 10889
 LIVE_TOOLS = {"Bash": 4248, "Edit": 1037, "Glob": 785, "Grep": 3362, "Read": 2006, "Write": 694, "mcp__web-ladder__web_fetch": 1494,
               "mcp__web-ladder__web_search": 1060, "mcp__web-ladder__web_research": 1356, "mcp__web-ladder__web_research_result": 522,
-              "mcp__web-ladder__web_image": 1028, "mcp__web-ladder__web_browser": 1800, "mcp__hands__browser": 8610, "mcp__hands__desktop": 2534, "mcp__hands__discord": 1168,
+              "mcp__web-ladder__web_image": 1028, "mcp__web-ladder__web_browser": 1800, "mcp__hands__browser": 9091, "mcp__hands__desktop": 2534, "mcp__hands__discord": 1168,
               "mcp__hands__mac": 1345, "mcp__hands__mail": 1525, "mcp__hands__applied": 1102, "mcp__yerk__hold": 481, "mcp__yerk__read_memory": 551, "mcp__yerk__recall": 656,
               "mcp__yerk__remember": 1656, "mcp__yerk__schedule": 2180, "mcp__yerk__send": 604, "mcp__yerk__settings": 878,
               "mcp__yerk__transcribe": 840, "mcp__yerk__voice_note": 911, "mcp__yerk__seen": 861, "mcp__yerk__need": 824,
@@ -397,7 +397,7 @@ def test_claude_codes_parts_as_the_rooms_send_them_fit_their_lines_and_what_is_l
     cc = b["session_start"]["claude_code"]
     assert rows == {"system prompt: Claude Code's own": (LIVE_PROMPT, cc["claude_code_prompt"]), "built-in tools": (12132, cc["builtin_tools"]),
                     "Yerk AI's tools": (11734, cc["yerk_tools"]), "other tool entries": (6446, cc["deferred_tool_names"]),
-                    "mcp__hands__": (16284, cc["mcp__hands__"]), "mcp__web-ladder__web_image": (1028, cc["mcp__web-ladder__web_image"])}
+                    "mcp__hands__": (16765, cc["mcp__hands__"]), "mcp__web-ladder__web_image": (1028, cc["mcp__web-ladder__web_image"])}
     builtin, other = (next(x for x in out.splitlines() if x.startswith(f"  {k} (")) for k in ("built-in tools", "other tool entries"))
     assert "DeferredToolPlaceholder" in other and "DeferredToolPlaceholder" not in builtin and "hands" not in other and "web_image" not in other
     assert all(sent <= line for sent, line in rows.values()), out
@@ -438,7 +438,7 @@ def test_the_map_counts_claude_codes_parts_as_the_room_last_sent_them(tmp_path, 
     assert cli.main(["map", "example-room", "--private", str(private), "--state", str(state)]) == 0
     out = capsys.readouterr().out
     assert f"Claude Code's parts as the room last sent them: {t}" in out
-    assert re.search(r"^  mcp__hands__ +3,000 +16,284  ok, as sent$", out, re.M) and re.search(r"^  builtin_tools +6,000 +12,132  ok, as sent$", out, re.M)
+    assert re.search(r"^  mcp__hands__ +3,000 +16,765  ok, as sent$", out, re.M) and re.search(r"^  builtin_tools +6,000 +12,132  ok, as sent$", out, re.M)
     start = context.session_start(private, rooms(private)["example-room"], b, memory.settings(private, state).root / memory.RULES)
     total = context.session_total(start, b) - sum(b["session_start"]["claude_code"].values()) + sum(sent.values())
     assert re.search(rf"^  total +{total:,} +{b['session_start']['total']:,}  ok$", out, re.M)
@@ -473,7 +473,7 @@ def test_a_room_with_no_transcript_is_counted_at_its_lines_and_the_map_says_so(t
     assert cli.main(["map", "example-room", "--private", str(private), "--state", str(state)]) == 0
     out = capsys.readouterr().out
     assert "Claude Code's parts at their line: no transcript of this room yet" in out and "As sent at" not in out
-    assert re.search(r"^  mcp__hands__ +0 +16,284  no such server in this room$", out, re.M)
+    assert re.search(r"^  mcp__hands__ +0 +16,765  no such server in this room$", out, re.M)
     assert re.search(r"^  builtin_tools +- +12,132  counted at its line$", out, re.M)
     assert cli.main(["map", "example-room", "--wire", "--private", str(private), "--state", str(state)]) == 2
     assert "no transcript for room example-room" in capsys.readouterr().err

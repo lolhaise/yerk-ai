@@ -2737,6 +2737,11 @@ CARD_LONG = "not saved: the name and the postal code\neach take one short line"
 CARD_LINK = "not saved: {name} in the secrets folder\nis no plain file"
 # a held purchase as the owner reads it before the word, the total first (paycards.preview): the brand and last four only
 PAY_HELD, PAY_NO_CARD = 'pay {total} at {site}\nwith card {card} ({said})\nby pressing "{label}"', "no such card is saved"
+# a held order whose page does not say how it is paid (paycards.order): Yerk cannot see that page, so its lines are the room's call's; the last line
+# is always there, since no words of a page prove that nothing is charged
+ORDER_HELD = ('an order on {site}, {money}\nby pressing "{label}"\nthe page, by the room\'s call:\n{lines}\n'
+              "A card you have on file with them could still be charged.")
+ORDER_SAYS, ORDER_SILENT = "the page says: {lines}", "no way of paying shown"
 # /fast (Yerkd.fast_command): never "on" unless Claude Code itself said so; a later process's refusal is said once (Room._start)
 FAST_ON_NEXT, FAST_OFF = "fast mode on from the next reply\nbilled to usage credits, not the plan", "fast mode off"
 FAST_NOT_ON, FAST_ONLY = "fast mode did not turn on\n{why}", "fast mode is for Fable 5.2 rooms\nthis room is on {model}"

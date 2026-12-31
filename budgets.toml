@@ -711,12 +711,17 @@
 # characters more as built: web_image 913 to 1,028 as a room sends it, so its line 1,040; web_fetch 1,228 to 1,494 among the
 # other tool entries, 6,180 to 6,446, so that line 6,450 (tests/test_budget.py's room sends both). Each rose by what moved out
 # of the start (mechanics, 9,300 to 7,800 below).
+# 2026-12-31, order-on-word-2026-12-31: the hands plug-in's browser gains `order` (an order whose page does not say how it is paid, placed on the
+# owner's yes to a card that holds the page's own lines), since every click on such a page was refused for good. Measured the hands-line way: the
+# plug-in's own count of its entries 16,100 to 16,566 bytes (its branch order-on-word-2026-12-31), the browser entry as a room's JSON spaces it
+# 8,563 to 9,044 before Claude Code's own key, 481 more (the clause, the enum's value, `shows`, and tab's, label's and site's words), so 16,284 to
+# 16,765. No other line was lowered to pay for it, the total rose by the 481.
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
 yerk_tools = 52000
 deferred_tool_names = 6450
-mcp__hands__ = 16284
+mcp__hands__ = 16765
 mcp__web-ladder__web_image = 1040
 skills = 0
 
@@ -4195,4 +4200,7 @@ secs = 60
 # one row), gates.py 24 (whom a go is for), config.py 4, mcp_server.py 4 (how a room offers words), channels/discord.py 3, replay.py 1. 65,454.
 # 2026-12-31, the same branch, its judge: offer.py 12 (one person by two names, a short draft alone on its line, the name that was all it lacked),
 # texting/people.py 8 (the list of names beside the reply list), gates.py 4 (the owner's fillers, the word alone), words.py 3, config.py 2, daemon.py 1. 65,484.
-lines = 65484
+# 2026-12-31, order-on-word-2026-12-31: an order whose page does not say how it is paid, held as money with the page's own lines on its card, held
+# in a room that does without the money rule too, and an owner room's add-ons told at each start that its gate holds one, so the browser plug-in
+# presses none under a gate that does not: paycards.py 36, gates.py 9, words.py 5, config.py 1, daemon.py 1. 65,536.
+lines = 65536

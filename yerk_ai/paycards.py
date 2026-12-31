@@ -28,6 +28,25 @@ BRANDS = ((re.compile(r"3[47]"), "Amex"), (re.compile(r"4"), "Visa"), (re.compil
           (re.compile(r"6(?:011|5)"), "Discover"))     # hands' BRANDS, so both say a card the same way
 MOST = 80                                            # characters of a name on the card or a postal code
 PAY_KEYS = frozenset({"action", "where", "tab", "card", "total", "site", "label", "spots", "confirmed"})   # what hands' pay takes
+ORDER_KEYS = frozenset({"action", "where", "tab", "site", "label", "shows"})   # what its order takes, and nothing more: never `confirmed`
+ORDER_MOST, ORDER_CHARS, ORDER_HEAD = 14, 200, 100   # the lines one order's card takes, the characters of each as the plug-in counts them, and in its first line
+# a line of an order's page that says money or a way of paying, for the card's first line alone, by the plug-in's own list (hands, MONEY_SIGN and
+# MONEY_WORD: the press goes by that one), so no card says that none is shown over a line that holds one; every line of the call stands below it
+MONEY = re.compile(
+    r"\d[.,]\d{2}(?![\d%])|\d\s?(?:/|per )\s?(?:mo|month|yr|year|wk|week|day|ea|each|item|unit|order)\b|\d\s?% off|sav(?:e|es|ed) \d|(?<![^\W_])(?:(?:usd|cad|eur|gbp|aud|chf|kr)\s?\d+"
+    r"|\d+\s?(?:usd|cad|eur|gbp|aud|chf|kr)|(?:pre|pr\u00e9|re|un|over|under|co|auto)?-?pa(?:y(?:s|ing|able|ees?|ers?|ments?|outs?|back|day|wall|ez)?|y\u00e9e?s?|id|ie\w*)"
+    r"|(?:sur|re|over|up|un)?-?charg\w*|(?:re|e)?-?bill(?:s|ed|ers?|ings?|able)?|invoic\w*|factur\w*|(?:gift|debit|credit|bank|e|i)?-?cards?"
+    r"|cardholders?|cartes?|cost(?:s|ed|ings?|ly)?|co[u\u00fb]t(?:s|e|ent|er)?|pric(?:es?|ed|ey|ings?|y)|prix|frais|(?:sub|grand)?-?total(?:s|l?ed|l?ing)?"
+    r"|fees?|d[e\u00e9]p[o\u00f4](?:sit|t)\w*|(?:over|past-)?dues?|(?:im)?balances?|soldes?|cr[e\u00e9]dit\w*|d[e\u00e9]bit\w*|(?:non)?refund\w*"
+    r"|reimburs\w*|rembours\w*|free|gratuit\w*|complimentary|gratis|on the house|tax\w*|[ghpqt][sv]t|vat|tips?|discount\w*|coupons?|vouchers?"
+    r"|rebates?|rabais|promo(?:s|tions?|tional)?|amounts?|montants?|ow(?:e|es|ed|ing)|cash|argent|cheques?|mon(?:ey|ies)|dollars?|cents?"
+    r"|bucks?|euros?|sterling|wallets?|fund(?:s|ed)?|financ\w*|instal?lments?|loans?|leas(?:e|es|ed|ing)|rent(?:s|al|als|ed)?|interest|apr"
+    r"|layaway|savings?|points?|rewards?|redeem\w*|donat\w*|shipping|purchas\w*|buy(?:s|ing|er)?|bought|sales?|sold|spen(?:d|ds|t|ding)"
+    r"|ach(?:at|ats|eter|etez)|quot(?:e|es|ed|ations?)|expens\w*|subscri\w*|abonnements?|auto-?renew\w*|recurring|trials?|check-?out|insur\w*"
+    r"|co-?insurance|deductibles?|out[- ]of[- ]pocket|settl\w*|remi(?:ts?|tted|ttance|ses?)|tariffs?|dut(?:y|ies)|postage|deduct\w*|withdr\w*"
+    r"|penalt\w*|per month|monthly|yearly|annually|on file|in-?store|in (?:the |our |your |a )?(?:store|shop|person|branch)|on (?:delivery|pick-?up|collection|receipt)"
+    r"|(?:at|upon|by|when you|before|after) (?:the )?(?:time of )?(?:pick[- ]?up|delivery|collection)|en magasin|at (?:the |our )?(?:counter|till|register|cash|front desk)"
+    r"|c\.?o\.?d|\u00e0 la livraison|au comptoir|au ramassage|(?:on|to|from|against) (?:your |my |the |a )?(?:\w+ )?(?:account|tab))(?![^\W_])", re.I)
 ADDON = re.compile(r"^mcp__(?!yerk__)")              # an add-on's tool, as the money-action rule reads it (gates.EXTERNAL)
 UNPLAIN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})   # a line break, a tab, a bidi override: no plain line
 PARTS = ("number", "expiry", "cvc", "holder", "postal")   # a card's parts, in the order save writes them
@@ -113,6 +132,8 @@ def preview(private: Path, tool: str, ti: dict[str, Any]) -> str:
     """A held purchase as the owner reads it before the word, the total first. Only an add-on's call whose action is pay and that holds
     nothing but the keys pay takes, with its total, site, card and label plain lines; "" for any other, shown as it was, so no part of a call
     is ever hidden behind words that do not say it. The word still releases the whole call (gates.call_key), and the ledger keeps it."""
+    if ADDON.match(tool) and ti.get("action") == "order":       # one whose page does not say how it is paid: shown the same way
+        return order(ti)
     if not ADDON.match(tool) or ti.get("action") != "pay" or not set(ti) <= PAY_KEYS:
         return ""
     if not all(plain(ti.get(k)) for k in ("total", "site", "card", "label")):
@@ -120,6 +141,21 @@ def preview(private: Path, tool: str, ti: dict[str, Any]) -> str:
     card = str(ti["card"])
     return words.PAY_HELD.format(total=ti["total"], site=ti["site"], card=card, said=said(private, card) or words.PAY_NO_CARD,
                                  label=ti["label"])
+
+
+def order(ti: dict[str, Any]) -> str:
+    """A held order as the owner reads it before the word: the site and what its page says of money, the button, every line of the page the call
+    holds, said to be the room's since Yerk AI cannot see that page, and last, always, that a card kept there could still be charged. "" for a
+    call with another key or a value that is no plain line (a break, a mark that turns text round, a fence), shown as it was."""
+    lines = ti.get("shows")
+    if not set(ti) <= ORDER_KEYS or not isinstance(lines, list) or not 0 < len(lines) <= ORDER_MOST:
+        return ""
+    if not all(plain(v) and "```" not in v for v in [*(v for k, v in ti.items() if k != "shows"), ti.get("tab"), ti.get("site"), ti.get("label"), *lines]) \
+            or any(len(v) > ORDER_CHARS for v in lines):
+        return ""
+    money = " / ".join(words.line(v, ORDER_HEAD) for v in lines if MONEY.search(v) or any(unicodedata.category(c) == "Sc" for c in v))   # each whole below
+    return words.ORDER_HELD.format(site=ti["site"], money=words.ORDER_SAYS.format(lines=money) if money else words.ORDER_SILENT, label=ti["label"],
+                                   lines="\n".join(lines))
 
 
 def digits(s: str) -> bool:

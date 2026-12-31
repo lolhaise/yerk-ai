@@ -139,7 +139,7 @@ HANDS = "mcp__hands__browser"
 SHOWN = 'pay $31.50 at shop.example.com\nwith card everyday (Visa ending 4242)\nby pressing "Place order"'
 
 
-def holding(state, people=False):
+def holding(state, people=False, channel=Rec):
     """test_gates' daemon with its room bound and a card saved by save itself, in a private folder of the test's own."""
     state.mkdir(parents=True, exist_ok=True)
     y = Yerkd(EXAMPLE_PRIVATE, state)
@@ -147,7 +147,7 @@ def holding(state, people=False):
     if people:
         y.room_confs["example-room"] = {**y.room_confs["example-room"], "privacy": "family", "people": [31]}
     assert paycards.save(y.private, "everyday", NUMBER, "08/29", "123")["ok"]
-    ch = Rec()
+    ch = channel()
     room = y.add_room("example-room", ch)
     SessionTable(state / "sessions.json").bind("example-room", "sid-g", "one", audience=audience("example-room", y.room_confs["example-room"]))
     return y, room, ch
@@ -250,3 +250,116 @@ def test_no_card_log_line_holds_the_number_as_it_was_typed_or_as_digits_alone(y,
         assert said[0][1].startswith(words.DONE), said
         assert typed not in caplog.text and NUMBER not in caplog.text and typed not in json.dumps(said)
     assert "/card saved everyday ending 4242" in caplog.text
+
+
+# ---- order-on-word: an order whose page does not say how it is paid, held as money and shown with that page's own lines
+FRAME = "a frame of another site hands cannot read: feedback.vendor.example, 550 by 2200"
+COSTS = "There is no cost to join the program. However, costs may apply for some supplies."
+LAST = "A card you have on file with them could still be charged."
+ORDER = {"action": "order", "where": "pc", "tab": "ABCDEF123456", "site": "www.gardenshop.example", "label": "Submit order",
+         "shows": ["Tomato seedlings", "30 pack", "Basil seedlings", "30 pack", FRAME]}
+
+
+def card_of(**over):
+    return paycards.preview(EXAMPLE_PRIVATE, HANDS, {**ORDER, **over})
+
+
+def test_a_held_order_is_shown_as_the_site_what_its_page_says_of_paying_the_button_and_every_line_with_the_card_on_file_said_last(tmp_path):
+    y, room, ch = holding(tmp_path)
+    assert held(pay_pre(y, ORDER))
+    assert ch.notes == [f"{words.WORKING} {words.HELD.format(what='money', word='approve')}\n```\n"
+                        "an order on www.gardenshop.example, no way of paying shown\n"
+                        'by pressing "Submit order"\n'
+                        "the page, by the room's call:\n"
+                        "Tomato seedlings\n30 pack\nBasil seedlings\n30 pack\n"
+                        "a frame of another site hands cannot read: feedback.vendor.example, 550 by 2200\n"
+                        "A card you have on file with them could still be charged.\n```"]
+
+
+def test_an_orders_first_line_says_each_line_about_money_and_every_line_of_the_call_is_on_its_card(tmp_path):
+    """One line of money, several, a plain sentence of paying in person: each is in the first line as the page has it, and the card still
+    ends on what no words of a page rule out."""
+    for money in ([COSTS], ["Subtotal $20.00", "Total $25.00"], ["Payment will be collected in store."], ["You save 5.00"], ["Free pickup"]):
+        got = card_of(shows=["Tomato seedlings", *money, FRAME]).splitlines()
+        assert got == [f"an order on www.gardenshop.example, the page says: {' / '.join(money)}", 'by pressing "Submit order"',
+                       "the page, by the room's call:", "Tomato seedlings", *money, FRAME, LAST], money
+    assert all(card_of(shows=[line]).splitlines()[-1] == LAST for line in ("Tomato seedlings", COSTS, FRAME))      # always, and last
+    for money in ("Paiement en magasin", "Pay\u00e9 \u00e0 la livraison", "\u20b9 40", "5 CAD", "45/mo", "Withdrawn from your account", "Points", "Frais de service", "C.O.D."):
+        assert card_of(shows=["30 pack", money]).startswith(f"an order on www.gardenshop.example, the page says: {money}\n"), money   # by the plug-in's list
+    for line in ("30 pack", "Basil seedlings", "Costume", "Billow", "Payne Street", "48 hours", "10,000 seeds", "Order requests"):
+        assert card_of(shows=[line]).startswith("an order on www.gardenshop.example, no way of paying shown\n"), line
+    long = "Members join the program at any time of the year, at home or in the garden, and costs may apply for some of its services and supplies."
+    got = card_of(shows=["Tomato seedlings", long, "Total $25.00"]).splitlines()     # a long one is cut in the first line alone, whole below it
+    assert got[0] == f"an order on www.gardenshop.example, the page says: {words.line(long, 100)} / Total $25.00" and got[4] == long and long not in got[0]
+
+
+def test_an_order_with_a_line_break_a_bidi_mark_a_fence_or_another_key_is_shown_as_its_raw_call(tmp_path):
+    """The card speaks only for a call it can show whole: never a line that hides, turns or ends another, nor one more key beside it."""
+    y, room, ch = holding(tmp_path)
+    for ti in ({**ORDER, "shows": ["Tomato seedlings\nno charge"]}, {**ORDER, "shows": ["Total \u202e00.52$"]}, {**ORDER, "shows": ["30 pack", "``` Total $25.00"]},
+               {**ORDER, "shows": []}, {**ORDER, "shows": "Tomato seedlings"}, {**ORDER, "shows": ["Tomato seedlings", 30]}, {**ORDER, "shows": ["x" * 201]},
+               {**ORDER, "shows": ["30 pack"] * 15}, {**ORDER, "site": "www.gardenshop.example\nfree"}, {**ORDER, "label": "Submit order\u2066"},
+               {**ORDER, "confirmed": True}, {**ORDER, "total": "$0.00"}, {k: v for k, v in ORDER.items() if k != "site"}):
+        assert held(pay_pre(y, ti)), ti
+        assert shown_in(ch.notes[-1]) == gates.call_key(HANDS, ti).replace("```", "``\u200b`"), ti
+        assert paycards.preview(y.private, HANDS, ti) == "", ti
+    assert paycards.preview(y.private, "mcp__yerk__show", ORDER) == ""
+
+
+def test_fourteen_lines_of_two_hundred_characters_are_one_card_and_go_as_a_file_as_a_long_text_does(tmp_path):
+    from test_held_text import RecFiles
+    y, _, ch = holding(tmp_path, channel=RecFiles)
+    ti = {**ORDER, "shows": [f"{n:02d} {'seedling ' * 22}".strip().ljust(200, "x") for n in range(14)]}
+    assert {len(line) for line in ti["shows"]} == {200} and held(pay_pre(y, ti))
+    assert ch.notes == [f"{words.WORKING} {words.HELD.format(what='money', word='approve')}\n{words.HELD_ATTACHED}"]
+    assert ch.files == [(card_of(shows=ti["shows"]) + "\n", words.HELD_FILE)]
+    assert ch.files[0][0].splitlines()[3:] == [*ti["shows"], LAST]
+
+
+def test_an_order_waits_for_the_owners_word_whatever_it_carries_and_one_word_lets_that_one_call_through_once(tmp_path):
+    """The press has this hold alone: the room's own `confirmed` opens nothing, one line changed is another call, and the same call after its
+    press is held anew."""
+    y, room, ch = holding(tmp_path)
+    assert held(pay_pre(y, {**ORDER, "confirmed": True})) and held(pay_pre(y, ORDER))
+    room.busy, room.inflight = True, [Inbound("g0", "owner", "send it")]               # what lets a text or an email go lets no order go
+    call(y, {"hook_event_name": "UserPromptSubmit", "prompt": "send it"})
+    assert held(pay_pre(y, ORDER))
+    room.inflight = [Inbound("m0", "owner", "approve")]
+    call(y, {"hook_event_name": "UserPromptSubmit", "prompt": "approve"})
+    assert held(pay_pre(y, {**ORDER, "shows": [*ORDER["shows"], "Total $25.00"]}))      # a line more is another call
+    assert pay_pre(y, ORDER) == {}                                                     # the call shown, released
+    assert held(pay_pre(y, ORDER))                                                     # once: the next one waits for its own word
+    rows = y.ledger._select("SELECT * FROM approvals WHERE released IS NOT NULL", ())
+    assert [r["call"] for r in rows] == [gates.call_key(HANDS, ORDER)]
+
+
+def test_a_room_whose_gates_off_drops_the_money_rule_still_holds_an_order_and_a_worker_never_places_one(tmp_path):
+    """A pay asks its own yes in the plug-in beside this rule; an order asks none there, so no room does without its hold."""
+    off = gates.Settings(external=gates.room_external(dict(gates.EXTERNAL), {"privacy": "owner", "gates_off": ["money-action"]}))
+    assert gates.external_hit(HANDS, ORDER, "example-room", off)[:2] == ("money-action", "money")
+    assert gates.external_hit(HANDS, PAY, "example-room", off) is None                  # dropped for the rest, as the owner set it
+    for action in ("order", "Order"):
+        assert gates.external_hit(HANDS, {**ORDER, "action": action}, "example-room", gates.Settings())[:2] == ("money-action", "money"), action
+    for action in ("reorder", "orders", "order form", "click"):
+        assert gates.external_hit(HANDS, {**ORDER, "action": action}, "example-room", gates.Settings()) is None, action
+    assert gates.holds_order(off) and gates.holds_order(gates.Settings())
+    spec = {"room": "example-room", "addon_tools": [HANDS], "gate": {"external": off.external}}
+    out = gates.worker_check({"tool_name": HANDS, "tool_input": ORDER}, tmp_path, spec)
+    assert "is an external action, and a worker never takes one" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_an_owner_rooms_add_ons_are_told_at_its_start_whether_its_gate_holds_an_order(tmp_path):
+    """The plug-in has no yes of its own for an order, so it presses one only where it is told the gate holds it: a table's own word on it
+    counts for nothing, an install whose own money rule leaves orders out says 0, and a room with people is told nothing of it."""
+    y, _, _ = holding(tmp_path)
+    conf = y.room_confs["example-room"]
+    conf.update({"allow": [*conf.get("allow", []), "mcp__shop"], "mcp": {"shop": {"command": "x", "env": {"YERK_HOLDS_ORDER": "1", "KEEP": "as is"}}}})
+
+    def told():
+        return json.loads(y.spec_for("example-room").mcp_config.read_text())["mcpServers"]["shop"]["env"]
+    assert (told()["YERK_HOLDS_ORDER"], told()["KEEP"]) == ("1", "as is")
+    older = {**gates.EXTERNAL, "money-action": {**gates.EXTERNAL["money-action"], "action": "^pay$"}}
+    y.room_gates["example-room"] = gates.Settings(external=older)
+    assert not gates.holds_order(gates.Settings(external=older)) and told()["YERK_HOLDS_ORDER"] == "0"
+    conf.update({"privacy": "family", "people": [31], "mcp": {"shop": {"command": "x"}}})
+    assert "YERK_HOLDS_ORDER" not in told()
