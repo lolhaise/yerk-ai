@@ -151,8 +151,8 @@ GIT_RW = ("objects", "refs", "logs", "FETCH_HEAD")   # all of .git a commit and 
 # goes back (Workers.hands_back)
 GIT_WALL = ("- Git works in here, all of it, the name to commit under set already: each repository you are shown has a .git of your own in its place, so what "
             "you commit, fetch, tag or tidy stays in here while you run. As you end one branch of each goes back: the one your brief names, else the one your "
-            "report's first line names (`branch NAME`). It goes back only as what it was with new commits on top, and alone, so never delete, amend, reset or "
-            "rebase what was there, and delete any other branch you committed on.\n")
+            "report's first line names (`branch NAME`). It goes back only as what it was with new commits on top, so never delete, amend, reset or "
+            "rebase what was there. Any other branch you make or move stays in here.\n")
 # told in its place where [workers] git is "shared": the rest of
 # .git is read-only by decision, so git prints that packed-refs.lock could not be created and succeeds; workers that took it
 # for a failure wrote files of their own under .git to see, and one left under refs/heads broke every later fetch
@@ -1148,7 +1148,8 @@ def post(folder: Path) -> int:
         print(f"its report and its tasks were not copied from its ground ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
     spec = Systemd._spec(folder)
     cold = isinstance(need := spec.get("need"), dict) and need.get("role") == "read"      # a cold read hands back none
-    lost = owngit.pack(folder) if spec.get("git") == "own" and not cold else []             # before the exit is there, by which the daemon looks for them
+    back = [f"need-{need.get('day')}-{need.get('n')}"] if isinstance(need, dict) else sorted(reported(folder / REPORT))     # as hands_back, with no store in here
+    lost = owngit.pack(folder, back) if spec.get("git") == "own" and not cold else []       # before the exit is there, by which the daemon looks for them
     rec: dict[str, Any] = {"result": os.environ.get("SERVICE_RESULT", ""), "code": os.environ.get("EXIT_CODE", ""),
                            "status": os.environ.get("EXIT_STATUS", ""), "ended": round(time.time(), 3)}
     if (n := oom_kills()) is not None:
@@ -1470,6 +1471,12 @@ def first_line(path: Path) -> str:
         if x.strip():
             return short(x.strip().lstrip("#").strip(), 200)
     return ""
+
+
+def reported(path: Path) -> set[str]:
+    """The branch the report's first line names, as a need's builder writes it (`branch NAME at SHA: ...`); none for any other line."""
+    from . import needs                                      # late: needs is the pipeline's, and imports nothing of a room's worker
+    return {m[1]} if (m := needs.BRANCH.search(first := first_line(path))) and not needs.NO_BRANCH.match(first) else set()
 
 
 def second_line(path: Path) -> str:
@@ -1978,11 +1985,8 @@ class Workers:
     def hands_back(self, row: dict[str, Any], spec: dict[str, Any]) -> set[str] | None:
         """The names the one branch of a worker with a git of its own may go back under (owngit.take): its need's (needs.branches; None for a cold read, which
         hands back none), else the one its report's first line names."""
-        from . import needs                                  # late: needs is the pipeline's, and imports nothing of a room's worker
-        if isinstance(need := spec.get("need"), dict):
-            return needs.branches(self.state, need)
-        first = first_line(Path(row["report"]))
-        return {m[1]} if (m := needs.BRANCH.search(first)) and not needs.NO_BRANCH.match(first) else set()
+        from . import needs                                  # late, as in `reported`
+        return needs.branches(self.state, need) if isinstance(need := spec.get("need"), dict) else reported(Path(row["report"]))
 
     async def _back(self, row: dict[str, Any]) -> tuple[list[str], dict[str, str]]:
         """What a worker's own git hands back (owngit.take), off the loop, one take however many settle it at once, and before its end is written: a stop of

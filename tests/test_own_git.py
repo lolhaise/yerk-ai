@@ -497,13 +497,13 @@ def test_a_cold_read_hands_back_nothing_whatever_it_committed_and_a_worker_with_
     repo, d, head = built(tmp_path, made)
     assert left(d, repo).is_file() and owngit.take(d, None, []) == ([], {})                    # one it made itself is not looked at
     assert git(repo, "branch", "--list", BRANCH) == "" and needs.branches(tmp_path, {**NEED, "role": "read"}) is None
-    calls: list[Path] = []
-    monkeypatch.setattr(owngit, "pack", lambda folder: calls.append(folder) or [])
+    calls: list[list[str]] = []
+    monkeypatch.setattr(owngit, "pack", lambda folder, names: calls.append(names) or [])
     for spec, packs in (({"git": "own", "need": {**NEED, "role": "read"}}, 0), ({"git": "own", "need": NEED}, 1), ({"git": "own", "need": {**NEED, "role": "fix"}}, 1),
                         ({"git": "own"}, 1), ({"need": NEED}, 0), ({}, 0)):
         calls.clear()
         (d / "worker.json").write_text(json.dumps({"room": "r", **spec}))
-        assert "git" not in ending(d, monkeypatch) and len(calls) == packs, spec
+        assert "git" not in ending(d, monkeypatch) and calls == [[BRANCH] if "need" in spec else []] * packs, spec
 
 
 # the daemon
@@ -607,6 +607,29 @@ def test_a_need_from_its_build_to_its_merge_with_its_workers_git_their_own_and_w
     assert row(y, day)["state"] == "merged" and git(plug, "rev-parse", "main") == git(plug, "rev-parse", branch)
 
 
+@pytest.mark.parametrize("result", ["success", "timeout", "oom-kill"])
+def test_a_builders_branch_comes_back_alone_however_it_ended_and_whatever_else_it_made_or_moved(road, monkeypatch, result):
+    y, rec, hub, repo, plug = road
+    y.conf["needs"]["auto"] = False
+    day = need(y, "example-room", *ASK)["day"]
+    asyncio.run(y.need_build({"day": day, "n": 1}))
+    branch, builder, was, real = f"need-{day}-1", row(y, day)["worker"], reading(repo), owngit.pack
+
+    def packs(folder: Path, names: list[str]) -> list[str]:
+        assert not (folder / workers.EXIT).exists()                   # the daemon looks for the pack from the moment the exit is there
+        return real(folder, names)
+    monkeypatch.setattr(owngit, "pack", packs)
+
+    def builds(d: Path) -> str:
+        on(repo, "stray", "s.txt", "stray-wt")(d)
+        sha = on(repo, branch, "b.txt")(d)
+        git(repo, "update-ref", "refs/heads/main", git(repo, "rev-parse", "stray"))      # its own main, with a commit the start had not
+        return sha
+    sha = works(y, builder, (repo, plug), builds, f"branch {branch} at {{sha}}: it reads pictures", monkeypatch, result)
+    assert git(repo, "rev-parse", branch) == sha and moved(was, repo) == {f"refs/heads/{branch}", f"logs/refs/heads/{branch}", "a pack"}
+    assert "did not come back" not in y.ledger.worker_get(builder)["exit_detail"] and owngit.PACK_MOST < 20       # the unit's TimeoutStopSec
+
+
 def test_a_fix_whose_head_never_reaches_github_is_waited_for_twenty_minutes_and_no_longer(road, monkeypatch):
     y, rec, hub, repo, plug = road
     day = need(y, "example-room", *ASK)["day"]
@@ -630,12 +653,9 @@ def test_a_builder_whose_branch_does_not_come_back_built_nothing_and_a_fix_whose
     asyncio.run(y.need_build({"day": day, "n": 1}))
     branch, builder = f"need-{day}-1", row(y, day)["worker"]
 
-    def two(d: Path) -> str:
-        on(repo, "stray", "s.txt", "stray-wt")(d)
-        return on(repo, branch, "b.txt")(d)
     was = reading(repo)
-    works(y, builder, (repo, plug), two, f"branch {branch} at {{sha}}: it reads pictures", monkeypatch)
-    why = words.GIT_REFUSED.format(repo="yerk-ai", why=words.GIT_HEADS.format(heads=f"{branch} and stray", want=branch))
+    works(y, builder, (repo, plug), on(repo, "stray", "s.txt"), f"branch {branch} at {{sha}}: it reads pictures", monkeypatch)
+    why = words.GIT_REFUSED.format(repo="yerk-ai", why=words.GIT_HEADS.format(heads="stray", want=branch))
     note = y.ledger.worker_get(builder)
     assert note["relay_note"].endswith(f"; {why}") and note["exit_detail"].endswith(f"; {why}") and moved(was, repo) == set()
     how = row(y, day)["last"].removeprefix(f"{builder}: ")

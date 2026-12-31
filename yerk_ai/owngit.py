@@ -2,7 +2,7 @@
 
 - `make`, before its unit starts: a git folder for each repository the unit is shown, in its record: the refs as they stand, HEAD, an index and a config of
   a few lines; no object (the repository's are read through an alternate, shown read-only beside it) and no hook. The unit has it over the .git.
-- `pack`, its unit's own stop step, behind its wall: the branches with commits its start had not, in one bundle a repository.
+- `pack`, its unit's own stop step, behind its wall: the branch its job is to hand back, or every one with commits its start had not, in one bundle a repository.
 - `take`, the daemon at its end: one branch, the one its job is to hand back, from a copy of that bundle; else one line that says why not.
 Git out here never runs in a folder the unit wrote, nor by a config or a hook of one: it reads the copy, and writes the repository only once a dry run of the
 very same fetch, its objects set aside, went through."""
@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 from . import nolink, words
@@ -100,9 +101,11 @@ def make(folder: Path, repo: Path) -> Path:
     return own
 
 
-def pack(folder: Path) -> list[str]:
-    """The stop step's, in the unit: for each repository its branches with commits the start had not, against all it started from, in one bundle, BACK, under a
-    temporary name first. The git folders whose bundle could not be made, all of them in PACK_MOST seconds. Never raises: the exit is written after it."""
+def pack(folder: Path, names: Sequence[str] = ()) -> list[str]:
+    """The stop step's, in the unit: for each repository the branch its job is to hand back (`names`), against all it started from, in one bundle, BACK, under a
+    temporary name first: that one alone, so a branch it made or moved on the way costs it nothing. Where none of `names` has a commit the start had not, all
+    its branches that have, for the daemon to refuse by name. The git folders whose bundle could not be made, all of them in PACK_MOST seconds. Never
+    raises: the exit is written after it."""
     lost, end = [], time.monotonic() + PACK_MOST
     for f in sorted((folder / GITS).glob("*.json")):
         try:
@@ -110,17 +113,19 @@ def pack(folder: Path) -> list[str]:
             part = (dot := repo / ".git") / f"{BACK}.part"
             for old in (part, dot / BACK):
                 old.unlink(missing_ok=True)
-            # what the worker left in its config runs in here alone; git's words to a file, since a program of it that lives on would hold a pipe open
-            with tempfile.TemporaryFile() as said:
-                # --ignore-missing: a file it left under refs/heads that is no ref, or a start the repository has lost since, would end it
-                p = subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "bundle", "create", "--quiet", str(part), "--ignore-missing",
-                                    "--branches", "--not", *made["from"]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=said,
-                                   env={**os.environ, "LC_ALL": "C"}, timeout=max(0.1, end - time.monotonic()))
-                why = os.pread(said.fileno(), 1 << 16, 0).decode(errors="replace")
-            if p.returncode == 0:
-                part.rename(dot / BACK)
-            elif "empty bundle" not in why:              # git's words for branches with no commit the start had not: nothing to hand back
-                raise OSError(why)
+            for what in ([f"refs/heads/{n}" for n in names], ["--branches"]):
+                # what the worker left in its config runs in here alone; git's words to a file, since a program of it that lives on would hold a pipe open
+                with tempfile.TemporaryFile() as said:
+                    # --ignore-missing: a name it never made, a file it left under refs/heads that is no ref, or a start the repository has lost since, would end it
+                    p = subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "bundle", "create", "--quiet", str(part), "--ignore-missing",
+                                        *what, "--not", *made["from"]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=said,
+                                       env={**os.environ, "LC_ALL": "C"}, timeout=max(0.1, end - time.monotonic()))
+                    why = os.pread(said.fileno(), 1 << 16, 0).decode(errors="replace")
+                if p.returncode == 0:
+                    part.rename(dot / BACK)
+                    break
+                if "empty bundle" not in why:            # git's words for branches with no commit the start had not: nothing to hand back
+                    raise OSError(why)
         except Exception as e:
             print(f"what it committed could not be packed up, {f.stem}: {type(e).__name__}: {words.line(str(e), 300)}", file=sys.stderr, flush=True)
             lost.append(f.stem)

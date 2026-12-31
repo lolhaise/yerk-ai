@@ -1895,7 +1895,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-31, own-git-2026-12-31: a hidden worker's git is a folder of its own, made for it, packed up by its unit's stop step, and one branch of it is fetched in by the daemon once it is checked: owngit.py 209 (the folder, the pack, the take), workers.py 66 (the setting, the unit's lines, the take at its end, what it is told), needs.py 12 (which branch a need's worker hands back), pipeline.py 6 (the head that came back waited for), config.py 5, words.py 5. 65,787.
 
-- `lines = 65787`
+2026-12-31, the same branch, its judge: a branch a worker made or moved on the way keeps its own out no more, its unit packs up the one it hands back: owngit.py 5, workers.py 4 (the branch its report names read in the unit too). 65,796.
+
+- `lines = 65796`
 
 ## Uncapped
 
