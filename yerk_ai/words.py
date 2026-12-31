@@ -164,6 +164,9 @@ STEP_UNSAID = ("This command came with no `description`, so its row on the room'
 # what the model is told of a step on a browser's page that was not run, an earlier one of its message having failed there (daemon.page_step)
 STEP_NOT_RUN = ("not run: an earlier step of this message failed ({step}), so the page is not what this step expects. Look at the page, "
                 "then go on.")
+# and of any call on a browser's page after one of its message that ran into its time limit there
+PAGE_SILENT = ("not run: an earlier call of this message ({step}) ran into its time limit, so the page does not answer and this one would wait as "
+               "long. In your next message list the tabs or open a page, then go on.")
 # what the model is told beside the result of a call that writes a clock time later than now (daemon.pre_tool, gates.ahead)
 CLOCK_AHEAD = ("{clock}, read as this call came. The call writes a time later than that: a time set down as passed is one read "
                "from a clock, a length of time is two such reads apart, and a time planned ahead stands as it is. Nothing here "
@@ -2742,6 +2745,11 @@ CARD_LONG = "not saved: the name and the postal code\neach take one short line"
 CARD_LINK = "not saved: {name} in the secrets folder\nis no plain file"
 # a held purchase as the owner reads it before the word, the total first (paycards.preview): the brand and last four only
 PAY_HELD, PAY_NO_CARD = 'pay {total} at {site}\nwith card {card} ({said})\nby pressing "{label}"', "no such card is saved"
+# a held order whose page does not say how it is paid (paycards.order): Yerk cannot see that page, so its lines are the room's call's; the last line
+# is always there, since no words of a page prove that nothing is charged
+ORDER_HELD = ('an order on {site}, {money}\nby pressing "{label}"\nthe page, by the room\'s call:\n{lines}\n'
+              "A card you have on file with them could still be charged.")
+ORDER_SAYS, ORDER_SILENT = "the page says: {lines}", "no way of paying shown"
 # /fast (Yerkd.fast_command): never "on" unless Claude Code itself said so; a later process's refusal is said once (Room._start)
 FAST_ON_NEXT, FAST_OFF = "fast mode on from the next reply\nbilled to usage credits, not the plan", "fast mode off"
 FAST_NOT_ON, FAST_ONLY = "fast mode did not turn on\n{why}", "fast mode is for Fable 5.2 rooms\nthis room is on {model}"

@@ -244,14 +244,14 @@ def test_only_the_built_in_rule_gives_way_to_the_look(tmp_path):
     assert not gates.looks(y.room_gates["example-room"]) and gates.looks(gates.Settings())
     out = call(y, note())["hookSpecificOutput"]
     assert out["permissionDecisionReason"].startswith("Held: a note in a club's channel (#Garden Club)") and ch.asked == []
-    told = y.pre_tool("example-room", NS(turn_key="tk-1"), "sid-1", {**note(), "cwd": str(y.state)}, "", "", "Garden Club")[0]
+    told = y.pre_tool("example-room", NS(turn_key="tk-1"), "sid-1", {**note(), "cwd": str(y.state)}, "", None, "Garden Club")[0]
     assert told["hookSpecificOutput"]["permissionDecisionReason"].startswith("Held: a note in a club's channel")
     y, room, ch = viewed(tmp_path / "dropped", conf={"gates_off": ["ask-elsewhere"]})
     assert not gates.looks(y.room_gates["example-room"])
     assert call(y, note()) == {} and ch.asked == [] and rows(y) == []
     y, room, ch = viewed(tmp_path / "send")
     send = {**pre("mcp__yerk__send", {"room": "example-quiet", "text": NOTE}), "cwd": str(y.state)}
-    told = y.pre_tool("example-room", NS(turn_key="tk-1"), "sid-1", send, "", "", "Garden Club")[0]
+    told = y.pre_tool("example-room", NS(turn_key="tk-1"), "sid-1", send, "", None, "Garden Club")[0]
     assert told["hookSpecificOutput"]["permissionDecisionReason"].startswith("Held: a send to another room")
 
 

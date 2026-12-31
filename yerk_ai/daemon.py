@@ -818,7 +818,8 @@ class Yerkd:
         env.update({"TMPDIR": tmp, "CLAUDE_CODE_TMPDIR": tmp} if tmp else {})     # Claude Code's temp root and bridge: the room's own
         return RoomSpec(room=name, model=now["model"][0], cwd=work, tools=room_tools(name, conf), settings=settings,
                         context_file=ctx, mcp_config=mcp_server.room_config(f"{self.url}/mcp", name, rdir / "mcp.json", token, conf.get("mcp"), self.private,
-                                                                       self.told_cost(name), self.state),     # its add-ons told it, at every start
+                                                                       self.told_cost(name), self.state,      # its add-ons told both, at every start
+                                                                       gates.holds_order(self.room_gates.get(name, self.gates)) if self.owner(name) else None),
                         extra_args=extra, token=token, add_dirs=dirs, fast=fast_on(self.state, name),   # engine.fast_reaches decides
                         sizes={p.name: p.size for p in parts}, audience=audience(name, conf),   # the conf its Room reads (join_added)
                         env=env)     # its shell's python3 the data-science one (science.py)
@@ -4647,7 +4648,7 @@ class Yerkd:
             if not room or not name:
                 return {}
             await self.named(room, payload)
-            broke = self.page_step(name, room, payload)         # a step after one that failed in its message: refused ahead of every gate
+            broke = self.page_step(name, room, payload)         # a call after one that failed in its message: refused ahead of every gate
             alone: list[str | None] = []
             looked = await self.ask_refusal(name, payload, alone)   # an ask in a channel it could not post in: refused, never held
             out, line, in_place, hold, held = await asyncio.to_thread(self.pre_tool, name, room, sid, payload, looked, broke, alone[0] if alone else "")
@@ -4778,43 +4779,49 @@ class Yerkd:
         return datetime.now(ZoneInfo(str(self.room_confs.get(name, {}).get("timezone") or "UTC")))
 
     async def named(self, room: Room, payload: dict[str, Any]) -> None:
-        """For a step on a browser's page: until the running turn has read the event that names the call, NAMED_WAIT at most. Claude Code writes that
+        """For a call on a browser's page: until the running turn has read the event that names the call, NAMED_WAIT at most. Claude Code writes that
         event and asks about the call as good as at once, so the hook can be here before the room's thread has come to it (page_step reads it)."""
         use, end = str(payload.get("tool_use_id") or ""), time.monotonic() + NAMED_WAIT
-        if gates.acting(str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})):
+        if gates.paged(str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})):
             while (rp := room.rp) and rp.turn and use not in rp.turn.messages and time.monotonic() < end:
                 await asyncio.sleep(0.005)
 
-    def page_step(self, name: str, room: Room, payload: dict[str, Any], broke: bool = False) -> str:
-        """Of a call that acts on a browser's page (gates.acting), the first step of its message that failed on that server, by its short name, else "".
-        With `broke` this call failed or was refused: it is that step where none was before it. The running turn keeps both (engine.Turn), so a new
-        message and a new turn start clean, and a call of no known message runs on, one line in the journal."""
-        tool = str(payload.get("tool_name") or "")
-        if not (short := gates.acting(tool, dict(payload.get("tool_input") or {}))):
-            return ""
-        turn = rp.turn if (rp := room.rp) else None
+    def page_step(self, name: str, room: Room, payload: dict[str, Any], broke: bool = False) -> gates.Verdict | None:
+        """What stops a call on a browser's page for one before it in its message on that server: any call after one that ran into its time limit there, one
+        that acts (gates.acting) after the first that failed. With `broke` this call is that one. The running turn keeps them (engine.Turn), so a new
+        message starts clean, and a step of no known message runs on, one line in the journal."""
+        tool, ti = str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})
+        if not (short := gates.paged(tool, ti)):
+            return None
+        acts, turn = gates.acting(tool, ti), rp.turn if (rp := room.rp) else None
         if not turn or not (message := turn.messages.get(str(payload.get("tool_use_id") or ""))):
-            if not broke:
+            if acts and not broke:
                 log.warning("room %s: %s: the message it came in is not known, so a failed step before it does not stop it", name, short)
-            return ""
+            return None
         page = (message, tool.split("__")[1])
-        return turn.broke.setdefault(page, short) if broke else turn.broke.get(page, "")
+        if broke:
+            if acts:
+                turn.broke.setdefault(page, short)
+            if gates.TIME_LIMIT.match(str(payload.get("error") or "")):
+                turn.silent.setdefault(page, short)
+        elif step := turn.silent.get(page):
+            return gates.Verdict("step", "deny", words.PAGE_SILENT.format(step=step), detail=f"{short}, after {step} ran into its time limit", rule=gates.SILENT_RULE)
+        elif acts and (step := turn.broke.get(page)):
+            return gates.Verdict("step", "deny", words.STEP_NOT_RUN.format(step=step), detail=f"{short}, after {step} failed", rule=gates.STEP_RULE)
+        return None
 
     @gates.one_call()
     def pre_tool(self, name: str, room: Room, sid: str, payload: dict[str, Any],
-                 looked: str = "", broke: str = "", alone: str | None = "") -> tuple[dict[str, Any], str, str, int, Path | None]:
+                 looked: str = "", broke: gates.Verdict | None = None, alone: str | None = "") -> tuple[dict[str, Any], str, str, int, Path | None]:
         """The PreToolUse gates in order: hardline, trash, restart, people-files, approval. (answer, line for the room, the line in its place
         where the room's comparison fails: HELD_OTHERS for a hold, "" for the channel's own, the hold's id, 0 for none, and the
         held call's exact text as a file when too long to show, None for none: it rides with its own hold, never by the room's
-        name). `looked`: why an ask in another channel could not go, read on the loop before (ask_refusal), "" for none. `broke`: the step of this
-        call's message that failed on its page before it (page_step), "" for none: refused ahead of them all, so nothing is held, posted or asked.
+        name). `looked`: why an ask in another channel could not go, read on the loop before (ask_refusal), "" for none. `broke`: its refusal for a
+        call before it in its message that failed on its page (page_step), None for none: ahead of them all, so nothing is held, posted or asked.
         `alone`: the channel a note names when the owner alone views it (ask_refusal: no look-lifted rule holds it), None when the look could not tell."""
         tool, ti = str(payload.get("tool_name") or ""), dict(payload.get("tool_input") or {})
         tool = "Bash" if tool in ("Monitor", "PowerShell") else tool             # each runs its `command` in a shell
-        v, work = None, str(self.state / "rooms" / name / "work")
-        if broke:
-            v = gates.Verdict("step", "deny", words.STEP_NOT_RUN.format(step=broke), detail=f"{gates.acting(tool, ti)}, after {broke} failed",
-                              rule=gates.STEP_RULE)
+        v, work = broke, str(self.state / "rooms" / name / "work")
         s, cwd = self.room_gates.get(name, self.gates), str(payload.get("cwd") or work)     # the room's own approval rules (gates.room_external)
         if tool == "Bash":
             free = self.owner(name) and "delete-outside" not in s.external       # his list drops it: a delete out there goes unasked

@@ -373,6 +373,7 @@ class Turn:
     tools: list[str] = field(default_factory=list)
     messages: dict[str, str] = field(default_factory=dict)    # each tool call's message, by the call's id, as its event said ("": it said none)
     broke: dict[tuple[str, str], str] = field(default_factory=dict)   # (message, MCP server) -> its first step on a page that failed there
+    silent: dict[tuple[str, str], str] = field(default_factory=dict)  # the same -> its first call on a page there that ran into its time limit
     errors: list[str] = field(default_factory=list)
     result: dict[str, Any] | None = None
     failure: Failure | None = None

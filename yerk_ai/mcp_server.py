@@ -51,7 +51,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 
 from . import hidden, words
-from .config import SECRET_HEADER as HEADER, TOLD_COST
+from .config import HOLDS_ORDER, SECRET_HEADER as HEADER, TOLD_COST
 from .mailcodes import MINUTES as CODE_MINUTES
 from .memory import HEARD_BY, NOBODY, READ_LINES, RECALL_K
 from .shape import PINS
@@ -772,17 +772,17 @@ def pages(mcp: FastMCP, page: Any) -> None:
 
 
 def room_config(url: str, room: str, path: Path, token: str = "", servers: dict[str, Any] | None = None,
-                private: Path | None = None, told: bool | None = None, state: Path | None = None) -> Path:
+                private: Path | None = None, told: bool | None = None, state: Path | None = None, holds: bool | None = None) -> Path:
     """The per-room --mcp-config file (0600): this server, preloaded, its token as its secret header (the daemon knows the room by
     the token's binding), its `timeout` (10 min) letting a call that answers when done, as transcribe, past Claude Code's 60 s for HTTP;
     and the room's `mcp` servers from rooms.toml, never as yerk, each stdio one told its own `timeout` in YERK_TOOL_TIMEOUT (need 49)
     and, in TOLD_COST, whether its room is told what a call cost (`told`, the daemon's told_cost; None says nothing, which the web
-    plug-in reads as a room with people), and one whose table says `hand = true` or `tick = true` run behind the hand proxy (handed),
+    plug-in reads as a room with people), in HOLDS_ORDER whether its room's gate holds an order (`holds`), and one whose table says `hand = true` or `tick = true` run behind the hand proxy (handed),
     its settings from `private`'s web.json and its waits' lines, where the table says settle = "log", in the room's file under `state`
     (waits.file)."""
     from .config import write_private
     from .waits import file
-    write_private(path, json.dumps({"mcpServers": room_servers(url, token, servers, private, told, file(state, room) if state else None)}, indent=1))
+    write_private(path, json.dumps({"mcpServers": room_servers(url, token, servers, private, told, file(state, room) if state else None, holds)}, indent=1))
     return path
 
 
@@ -806,12 +806,12 @@ def handed(table: dict[str, Any], private: Path | None = None, waits: Path | Non
 
 
 def room_servers(url: str, token: str = "", servers: dict[str, Any] | None = None, private: Path | None = None,
-                 told: bool | None = None, waits: Path | None = None) -> dict[str, Any]:
+                 told: bool | None = None, waits: Path | None = None, holds: bool | None = None) -> dict[str, Any]:
     """A room's MCP servers by name, as its --mcp-config names them (room_config): its `mcp` table's, then this server as yerk.
     What Yerk tells an add-on goes in its env after the table's own, so no table answers for the daemon."""
     yerk = {"type": "http", "url": url, "headers": {HEADER: token}, "alwaysLoad": True, "timeout": 600_000}
     tables = {s: handed(v, private, waits) if isinstance(v, dict) else v for s, v in dict(servers or {}).items()}
-    cost = {} if told is None else {TOLD_COST: str(int(told))}
+    cost = {k: str(int(v)) for k, v in ((TOLD_COST, told), (HOLDS_ORDER, holds)) if v is not None}
     own = {s: {**v, "env": {**v.get("env", {}), **more}} if v.get("type", "stdio") == "stdio" and isinstance(v.get("env", {}), dict)
            and (more := ({"YERK_TOOL_TIMEOUT": str(v["timeout"])} if isinstance(v.get("timeout"), int) else {}) | cost) else v
            for s, v in tables.items()}

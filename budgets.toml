@@ -711,12 +711,23 @@
 # characters more as built: web_image 913 to 1,028 as a room sends it, so its line 1,040; web_fetch 1,228 to 1,494 among the
 # other tool entries, 6,180 to 6,446, so that line 6,450 (tests/test_budget.py's room sends both). Each rose by what moved out
 # of the start (mechanics, 9,300 to 7,800 below).
+# 2026-12-31, need-2026-12-31-231: the hands plug-in's browser gains `links` (a tab's links, each with its words and its
+# address, for `open` to take one by its address), since a tab's read gives a link's words and never where it goes, and a
+# click on a link whose own words hold an outward word waits for the owner's word. Measured the hands-line way: the browser
+# entry as a room's JSON spaces it 8,563 to 8,842 on the plug-in's branch before Claude Code's own key, 279 more (the
+# clause, the enum's value, and tab's and label's words), so 16,284 to 16,563. No other line was lowered to pay for it, so
+# the total rose by the 279.
+# 2026-12-31, order-on-word-2026-12-31: the hands plug-in's browser gains `order` (an order whose page does not say how it is paid, placed on the
+# owner's yes to a card that holds the page's own lines), since every click on such a page was refused for good. Measured the hands-line way: the
+# plug-in's own count of its entries 16,100 to 16,566 bytes (its branch order-on-word-2026-12-31), the browser entry as a room's JSON spaces it
+# 8,563 to 9,044 before Claude Code's own key, 481 more (the clause, the enum's value, `shows`, and tab's, label's and site's words), so, with
+# `links` above, 16,563 to 17,044. No other line was lowered to pay for it, the total rose by the 481.
 [session_start.claude_code]
 claude_code_prompt = 10966
 builtin_tools = 12132
 yerk_tools = 52000
 deferred_tool_names = 6450
-mcp__hands__ = 16284
+mcp__hands__ = 17044
 mcp__web-ladder__web_image = 1040
 skills = 0
 
@@ -4201,4 +4212,9 @@ secs = 60
 # 65,787.
 # 2026-12-31, the same branch, its judge: a branch a worker made or moved on the way keeps its own out no more, its unit packs up the one it hands back:
 # owngit.py 5, workers.py 4 (the branch its report names read in the unit too). 65,796.
-lines = 65796
+# 2026-12-31, order-on-word-2026-12-31: an order whose page does not say how it is paid, held as money with the page's own lines on its card, held
+# in a room that does without the money rule too, and an owner room's add-ons told at each start that its gate holds one, so the browser plug-in
+# presses none under a gate that does not: paycards.py 49, gates.py 9, words.py 5, config.py 1, daemon.py 1. 65,861.
+# 2026-12-31, stuck-page-2026-12-31: after a browser call that ran into its time limit no later one of its message runs on that browser, where each
+# waited out its own: gates.py 9, daemon.py 6, words.py 3, engine.py 1, hooks.py 1. 65,881.
+lines = 65881

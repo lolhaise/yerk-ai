@@ -232,7 +232,7 @@ ROOM_WORDS = {
     "freshen": "false: a compaction never puts the room on today's start by itself, however many changed lessons it is owed; `yerk room "
     "freshen ROOM` does when you say so (default true: one that is owed more than a message carries goes on, on the start built that day)",
     "gates_off": "the approval rules this owner room does without, by name (gates.py EXTERNAL); an owner room carries [defaults] "
-    "gates_off unless it sets its own; a room with people refuses the key and keeps every rule",
+    "gates_off unless it sets its own; an add-on's order is held whatever it names; a room with people refuses the key and keeps every rule",
     "handover_at": "the share of compact_window past which a turn that Yerk AI's own messages started is asked once, at its next tool step, to "
     "finish that step and end (one that starts past it, since no copy came, once it has grown by a tenth of the window); what it left goes on "
     "by itself as the room's next turn, or, where that turn itself went on so, after those that waited by then, on a small session where "
@@ -871,6 +871,7 @@ def owner_alone(name: str, conf: dict[str, Any]) -> bool:
 
 
 TOLD_COST = "YERK_TOLD_COST"      # owner_alone's answer, 1 or 0, in each stdio add-on's env (mcp_server.room_servers, workers.room_addons)
+HOLDS_ORDER = "YERK_HOLDS_ORDER"  # gates.holds_order's, the same way, in an owner room's alone: on anything but 1 the browser plug-in presses no order
 
 
 def assistants(conf: dict[str, Any], humans: frozenset[int | None] = frozenset()) -> frozenset[int]:
