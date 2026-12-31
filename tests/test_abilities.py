@@ -1343,6 +1343,58 @@ def test_a_room_asked_to_read_a_bill_behind_a_payment_pages_own_button_hears_the
     assert not abilities.asked("the power bill came in the post this morning", y.memory, TAB)
 
 
+def test_a_room_whose_pickup_order_was_refused_as_a_payment_page_hears_the_in_person_orders_way(tmp_path):
+    """need-2026-12-31-230: a room asked to send a pickup order opened its page, which showed no price and no card field and
+    said the order is paid in the shop, and the browser refused every click on it as on a payment page, the owner's word or
+    not: its button says Submit order, a pay button's words, and a feedback form another site drew over the page was a frame
+    the browser could not read. Asked that way, a room gets in-person-orders whole under the recall cap (it rides on the
+    hands browser plug-in, whose test/run.mjs has the rule and the wall's case, one in a real engine): the page says it
+    whole, in force or it is a payment page, a frame of another site is read through its own target, and the owner's word
+    sends the order. It is built, in the desktop browser's menu entry; order-forms says where its own sentences no longer
+    hold alone; an invoiced order still gets order-forms, a booking free-bookings, and an everyday line about a pickup none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("the page says i pay in store, so go ahead and send it",
+                "it takes no payment online, you just pay when you pick it up",
+                "there is a survey over the page and the browser will not press the button"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["in-person-orders"], (ask, [e["key"] for e in found])
+    ab = TAB["in-person-orders"]
+    assert ab["state"] == "built" and "why_not" not in ab and ab["tier"] == "free"
+    text = found[0]["text"]
+    assert text.startswith(f"in-person-orders, a Yerk AI ability ({abilities.state('in-person-orders', ab, TAB, y.memory)[1]}): Sends an "
+                           "order the owner ordered in the browser ability's browser when its page says the order is paid in person")
+    assert ("The page says it, whole; In force, or it is a payment page; A frame of another site is read, not refused unread; "
+            "The owner's word for the order") in text
+    assert "a page that takes money still never touched" in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = abilities.explain("in-person-orders", ab, TAB, y.memory)
+    whole = next(x for x in told if x.startswith("- The page says it, whole"))
+    assert all(w in whole for w in ("a payment method's value such as Pay in store", "a line or one sentence of the page whose every word says",
+                                    "Payment will be collected in store", "a negation, a question, a condition or a longer sentence is none",
+                                    "neither is payment taken on delivery")), whole
+    force = next(x for x in told if x.startswith("- In force, or it is a payment page"))
+    assert all(w in force for w in ("count only when the page marks it chosen", "a line that names another way to pay beside them",
+                                    "a payment method that names anything else refuses", "so does every payment mark")), force
+    frame = next(x for x in told if x.startswith("- A frame of another site is read, not refused unread"))
+    assert all(w in frame for w in ("finds the frame in its own list, by the place the page draws it", "through the frame's own target",
+                                    "holds nothing it cannot read", "one that shows any is named with it",
+                                    "one it could not read refuses as before")), frame
+    word = next(x for x in told if x.startswith("- The owner's word for the order"))
+    assert all(w in word for w in ("only with the browser's confirmed flag", "the order button's included",
+                                   "never that nothing is charged", "how it is paid")), word
+    assert not life(text_of(ab)) and not [w for w in DEV if w in text_of(ab)]
+    menu = tomllib.loads(table("abilities.toml").read_text())["menu"]
+    assert [n for n, e in menu.items() if "in-person-orders" in e["abilities"]] == ["desktop-browser"]
+    # order-forms, where its own sentences no longer hold alone, names this one
+    forms = TAB["order-forms"]
+    assert "as it always was, unless it says the order is paid in person (in-person-orders)" in forms["what"]
+    assert "payment in person aside" in forms["how"][0] and "with nothing that pays in it (in-person-orders)" in forms["how"][0]
+    assert [e["key"] for e in abilities.asked("the payment method says bill me, so place the order", y.memory, TAB)] == ["order-forms"]
+    assert [e["key"] for e in abilities.asked("ok book a table for two at the place on the corner, thursday at seven",
+                                              y.memory, TAB)] == ["free-bookings"]
+    assert not abilities.asked("the parcel is ready, i will get it on the way home", y.memory, TAB)
+
+
 def test_a_room_whose_sites_json_page_met_page_not_found_hears_the_site_data_way(tmp_path):
     """need-2026-12-13-193: a room asked for a signed-in site's own data, a list its page shows a screen at a time, opened the
     site's JSON API address in the browser, and the site answered Page Not Found, since a page load sends no header and that

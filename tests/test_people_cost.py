@@ -41,6 +41,7 @@ SUBJECT = {
     "pay-filters": "a job board's Pay filter is where it works",
     "order-forms": "an order on an invoice is what it sends",
     "bill-view": "a bill read before it is paid is what it shows",
+    "in-person-orders": "an order paid in person is what it sends",
     "page-watch": "a page watched for a price",
     "marketplace-watch": "listings under a price the person sets",
 }
