@@ -270,7 +270,14 @@ export async function tickLook(page, frame, shown, round, scroll = false) {
   const nothing = () => ({ key: page.url() || "-", box: null, passed: false, round: false, away: false });
   if (load.lost.has(main)) return nothing();
   const second = late();
-  const others = page.frames().filter((f) => f !== main && !load.lost.has(f));
+  // Cloudflare's check, its frame and every frame in it, is asked nothing: no box of tickFrame's stands there, and a script of
+  // ours run in it is what the check then takes for a bot (Turnstile error 600010; 2026-12-30: 3 of 3 failed with this look
+  // in its frame, 36 of 36 passed without)
+  const cloudflares = (f) => {
+    for (let g = f; g; g = g.parentFrame?.()) if (/^https:\/\/challenges\.cloudflare\.com\//.test(g.url?.() ?? "")) return true;
+    return false;
+  };
+  const others = page.frames().filter((f) => f !== main && !load.lost.has(f) && !cloudflares(f));
   const [top, ...words] = await Promise.all([word(main, main.evaluate(frame), second), ...others.map((f) => word(f, f.evaluate(frame).catch(() => null), second))]);
   if (!top) return nothing();
   let box = null;
