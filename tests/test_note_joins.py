@@ -7,6 +7,7 @@ Claude Code (tests/test_room.py's), from the jobs file through the timer's step 
 import asyncio
 import dataclasses
 import re
+from types import SimpleNamespace
 
 import pytest
 from test_jobs import ENV, FakeSystemd, manager, settled, setup, write_jobs  # noqa: F401  (setup: the worker fixture)
@@ -15,6 +16,7 @@ from test_long_turns import ROOM, Talk, pumping, room_in, say, y  # noqa: F401  
 from test_room import Chan, env, sent_by, until, wait_idle  # noqa: F401  (env: the room fixture)
 
 from yerk_ai import jobs, words
+from yerk_ai.config import OWNER_AUDIENCE, audience
 from yerk_ai.jobs import JobError, make_job
 from yerk_ai.room import HARNESS, Inbound
 
@@ -85,6 +87,27 @@ def test_with_no_turn_read_one_of_yerk_ais_own_waiting_a_stop_or_a_session_made_
     assert room.stop() and room.join(note(ledger, "note-5")) is False             # a turn /stop ends takes nothing in
     wait_idle(room)
     assert not ledger.inbound_get("note-5")["folded"] and [ids for _, ids in chan.replies] == [["1"], ["9"]]
+
+
+def test_in_a_room_that_answers_others_the_owners_own_turn_takes_no_note_in_and_every_other_turn_does(env):  # noqa: F811
+    """What only the owner may do runs in a turn that holds the owner's messages alone (Room.owner_turn). A note is words set in its room, so
+    where the room answers others it never rides in such a turn, whichever came first; a turn it joins is never the owner's own after."""
+    make, ledger, _ = env
+
+    def offered(room, made, turn):
+        """Whether a marked note joins a turn being read that holds a message of each sender in `turn`; played on the room's own state."""
+        room.pending.clear()
+        room.busy, room.reading, room.turn_key, room.folds = True, True, "tk-1", []
+        room.inflight = [Inbound(f"m{i}", who, "count the jars") for i, who in enumerate(turn)]
+        room.rp = SimpleNamespace(send=lambda text: 0.0, alive=lambda: True, spec=SimpleNamespace(audience=made), session_id="s1")
+        try:
+            return room.join(note(ledger, f"note-{room.conf.get('privacy', 'owner')}-{'-'.join(turn)}", made=made)), bool(room.owner_turn())
+        finally:
+            room.rp, room.busy, room.reading, room.inflight = None, False, False, []
+    family = make(Marked(), conf={"privacy": "family"})
+    for turn, joined in ((["owner"], False), (["owner", HARNESS], False), (["person"], True), (["person", "owner"], True), ([HARNESS], True)):
+        assert offered(family, audience("r", family.conf), turn) == (joined, not joined), turn
+    assert offered(make(Marked()), OWNER_AUDIENCE, ["owner"]) == (True, True)   # a room that answers the owner alone: every word in it is theirs
 
 
 def test_from_the_jobs_file_a_marked_note_reaches_the_running_turn_and_an_unmarked_one_waits_for_its_end(setup, tmp_path, end_turn):  # noqa: F811

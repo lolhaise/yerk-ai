@@ -981,6 +981,9 @@ class Room:
                 return False
             if not answers(made := self.rp.spec.audience, audience(self.name, self.conf)) or msg.made and not answers(made, msg.made):
                 return False
+            theirs = [m.sender == "owner" for m in self.inflight if m.sender != HARNESS]
+            if theirs and all(theirs) and not owner_alone(self.name, self.conf):   # the owner's own turn in a room that answers others (owner_turn):
+                return False                      # what only the owner may do runs in it, so no words set in that room ride in it
             msg.prev_human = self.last_human      # as submit keeps it: the hook's line on the message (meta_for)
             self._write(msg, folded=True)
             self.ledger.inbound_set(msg.id, state="running", folded=1, attempts=msg.attempt + 1, cut_turn=None)

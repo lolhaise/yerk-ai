@@ -161,7 +161,7 @@ def test_n6_yerk_schedule_add_takes_the_mark_and_the_add_and_the_list_say_it(tmp
     assert "poll" not in path.read_text() and sd.ours() == ["plain", "tally"]
 
 
-def test_n7_the_schedule_tool_takes_the_mark_in_an_owner_room_and_a_room_with_people_sets_none(tmp_path, monkeypatch):
+def test_n7_the_schedule_tool_takes_the_mark_in_an_owner_room_and_a_room_with_people_sets_its_own_notes_alone(tmp_path, monkeypatch):
     p, ops, fam = owners(tmp_path, monkeypatch)
     tool = next(t for t in asyncio.run(mcp_server.build(p.y, p.y.port, p.y.hook).list_tools()) if t.name == "schedule")
     said = " ".join(str(tool.description).split())
