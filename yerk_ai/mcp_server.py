@@ -348,7 +348,9 @@ def build(daemon: "Yerkd", port: int, hook: Handler, control: Handler | None = N
         "*:0/30" every half hour; never cron); `tz` an IANA zone (default: this room's); `what`, by `kind` (default "agent" in the
         owner's rooms, "note" in any other): "note", a reminder
         (when it is due this room is told the text and says it in its own voice; no worker, shell or
-        account); "agent", the brief a worker gets (a headless run with a card here, its last message told
+        account; `now` true for one that must reach a turn while it runs, a correction to work its room is in the middle
+        of: it is written into that turn as a message typed there is and the session turns to it before its next step,
+        where another waits for the turn's end, so a note is how one room reaches another's long turn); "agent", the brief a worker gets (a headless run with a card here, its last message told
         by this room, exactly NO_REPLY for silence; `effort` its thinking level, low, medium, high, xhigh or max, and
         `model` one from the install's list, default this room's live ones; it has a shell, files and the web, of your tools
         only the add-ons this room gives every worker, those `addons` names and recall and read_memory where the install gives

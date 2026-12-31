@@ -155,8 +155,8 @@ def light(argv: list[str]) -> bool:
         for own in ("synchronous=NORMAL", "secure_delete=ON", "wal_autocheckpoint=500"):     # Ledger's, but for the last, half the daemon's:
             db.execute(f"PRAGMA {own}")                  # these runs carry the log into the file, never its event loop
         os.makedirs(folder, exist_ok=True)
-        run_id = db.execute("INSERT INTO job_runs (job, kind, room, unit, planned, fired, folder, made, deliver, generation, cap, tz, week_under, card) "
-                            "VALUES (?, 'script', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.0, ?)",
+        run_id = db.execute("INSERT INTO job_runs (job, kind, room, unit, planned, fired, folder, made, deliver, generation, cap, tz, week_under, card, now) "
+                            "VALUES (?, 'script', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0.0, ?, 0)",
                             (name, room, f"yerk-job-{name}", fired, fired, folder, made, deliver, gen, job.cap, tz, int(card))).lastrowid
     except (OSError, ValueError, LookupError, TypeError, AttributeError, sqlite3.Error):     # no note, or a file or a ledger it cannot read
         return False

@@ -160,13 +160,14 @@ WORKERS = ("room", "account", "unit", "model", "session_id", "brief", "staging",
            "started", "finished", "exit", "exit_detail", "result", "stop_requested", "relay", "relay_note",
            "relay_chars", "job", "queued", "waiting", "past", "tokens_in", "tokens_written", "tokens_cached", "tokens_out", "usd", "moved")
 JOB_RUNS = ("job", "kind", "room", "unit", "planned", "fired", "ended", "exit", "result", "delivery", "message_ids",
-            "worker", "chars", "folder", "note", "told", "made", "deliver", "generation", "cap", "tz", "week_under", "card")
+            "worker", "chars", "folder", "note", "told", "made", "deliver", "generation", "cap", "tz", "week_under", "card", "now")
 ADDED["job_runs"] = {"told": "REAL"}     # when the run's room was asked its told turn (a note, a watch's finding: its wakes)
 ADDED["job_runs"] = {**ADDED["job_runs"], "made": "TEXT", "deliver": "TEXT"}   # who and how the run was made for (jobs.run)
 ADDED["job_runs"] = {**ADDED["job_runs"], "generation": "TEXT", "cap": "REAL", "tz": "TEXT"}   # the taking of its job's name, its minutes and clock
 ADDED["job_runs"] = {**ADDED["job_runs"], "week_under": "REAL"}   # the line on its account's week it fired under (0 or NULL: none)
 ADDED["job_runs"] = {**ADDED["job_runs"], "card": "INTEGER"}   # 1: its told turn, when it ends silent, keeps its card (jobs.card_of)
-MADE_WITH = ("room", "made", "deliver", "generation", "cap", "tz", "week_under", "card")  # a run's own record: written at its making, never again
+ADDED["job_runs"] = {**ADDED["job_runs"], "now": "INTEGER"}   # 1: a note that joins the turn running in its room (jobs.now_of)
+MADE_WITH = ("room", "made", "deliver", "generation", "cap", "tz", "week_under", "card", "now")  # a run's own record: written at its making, never again
 TEXTING = ("person", "handle", "inbound", "decision", "parts", "react", "reply_to", "statements", "verdict", "delay",
            "fire_at", "state", "reason", "approval_id", "card", "handed", "claimed", "account", "seconds", "tokens", "mode",
            "shown", "why", "shown_at")

@@ -129,7 +129,9 @@ KEYS: dict[str, str] = {        # every key of a [jobs.NAME] table, in plain wor
            "with none, beside the workers running on the one with the fewest (with `week_under`, on the account its line read, "
            "and a week at or past that line still holds the run). Nothing more is posted for it: its card says where it "
            "started and why, and a room with people still runs one worker of its own at a time. false (default): a run "
-           "waits its turn in line as any worker does",
+           "waits its turn in line as any worker does. notes: true, and a note due while a turn runs in its room is written "
+           "into that turn, as a message typed there is, the session told to turn to it before its next step; with no turn "
+           "running, and by default, it is told in a turn of its own once the room is idle",
     "model": "agent jobs: the worker's model, an alias or a full id on the install's list (models.toml, or [models] in "
              "yerkd.toml); unset, [workers] model, else the room's live one",
     "effort": "agent jobs: the worker's thinking level, one of low, medium, high, xhigh, max; unset, [workers] effort, "
@@ -309,7 +311,7 @@ def make_job(name: str, raw: dict[str, Any], now: float | None = None) -> Job:
         raise JobError(f"unknown key{'s' if len(bad) > 1 else ''} {', '.join(bad)}; the keys are {', '.join(KEYS)}")
     if (kind := str(raw.get("kind", ""))) not in KINDS:
         raise JobError('`kind` must be "script", "agent" or "note"' + (f", not {kind!r}" if kind else ""))
-    if kind == "note" and (extra := [k for k in ("command", "account", "cap", "model", "effort", "addons", "week_under", "now") if k in raw]):
+    if kind == "note" and (extra := [k for k in ("command", "account", "cap", "model", "effort", "addons", "week_under") if k in raw]):
         raise JobError(f"a note runs nothing, so it takes no `{extra[0]}`: its `message` is what its room is told")
     whens = [k for k in ("schedule", "at") if k in raw]
     if len(whens) != 1:
@@ -351,7 +353,8 @@ def make_job(name: str, raw: dict[str, Any], now: float | None = None) -> Job:
     if isinstance(under := raw.get("week_under", 0), bool) or not isinstance(under, int) or "week_under" in raw and not 1 <= under <= 99:
         raise JobError("`week_under` must be a whole number from 1 to 99: the percent of its account's week a run starts under")
     if not isinstance(at_once := raw.get("now", False), bool):
-        raise JobError("`now` must be true or false: true, and each run's worker starts at once, past the PC's hold and its account's line")
+        raise JobError("`now` must be true or false: true, and " + ("a note joins the turn running in its room as it is due" if kind == "note" else
+                       "each run's worker starts at once, past the PC's hold and its account's line"))
     if not isinstance(repair := raw.get("repair", True), bool):
         raise JobError("`repair` must be true or false: false, and its room is not asked when it fails")
     said = [v.isoformat() if isinstance(v := raw.get(k, ""), date) else v.strip() if isinstance(v, str) else None for k in ("why", "ends")]
@@ -888,9 +891,9 @@ def read_lines(back: dict[str, dict[str, Any]], jobs: dict[str, Job], now: float
 
 def kind_text(job: Job) -> str:
     """The job's kind as its list line says it: a watch is a script that tells, with its bound; a job that asks for its card says so,
-    and so do one whose runs start at once (`now`) and one whose room is not asked when it fails (`repair`)."""
+    and so do one whose runs start at once (`now`) and one whose room is not asked when it fails (`repair`). A note's `now`: it joins the turn running in its room."""
     return ((words.WATCH_KIND.format(wakes=job.wakes) if job.deliver == "tell" else job.kind) + (f", {words.JOB_CARD}" if job.card else "")
-            + (f", {words.JOB_NOW}" if job.now else "") + (f", {words.JOB_UNASKED}" if not job.repair else ""))
+            + (f", {words.NOTE_NOW if job.kind == 'note' else words.JOB_NOW}" if job.now else "") + (f", {words.JOB_UNASKED}" if not job.repair else ""))
 
 
 def phone(text: str) -> str:
@@ -1076,6 +1079,12 @@ def card_of(run: dict[str, Any]) -> bool:
     return bool(run.get("card"))
 
 
+def now_of(run: dict[str, Any]) -> bool:
+    """Whether a note's run joins the turn running in its room, as its job said at the run's making (`now`); a run that never
+    kept one, from before the key, waits for a turn of its own. An agent job's `now` is its worker's and is read from its job."""
+    return run.get("kind") == "note" and bool(run.get("now"))
+
+
 def post_control(state: Path, payload: dict[str, Any], timeout: float = 120, worker: bool = False, path: str = "control",
                  token_file: str = "") -> dict[str, Any]:
     """One POST to the running daemon's /control (or /status) under the install's secret (a worker's own server: the worker
@@ -1153,7 +1162,7 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
         why = lost or errors.get(name, "not in the jobs file")
         run_id = ledger.job_run_add(job=name, kind="", room="", unit=f"{UNIT}{name}", planned=fired, fired=fired, ended=fired,
                                     exit="not run", result=lost or f"no such job: {why}", delivery="none", made="", deliver="", generation="",
-                                    cap=0.0, tz="", week_under=0.0, card=0)
+                                    cap=0.0, tz="", week_under=0.0, card=0, now=0)
         print(f"job {name}: {why}" + ("" if lost else "; `yerk jobs sync` removes its timer"), file=sys.stderr)
         if lost:                                    # said in the machine room, once (Jobs.no_jobs); with no daemon up the row alone has it
             with suppress(OSError, ValueError):
@@ -1176,7 +1185,8 @@ def run(name: str, private: Path, state: Path, units: Systemd | None = None,
     run_id = ledger.job_run_add(job=name, kind=job.kind, room=job.room, unit=job.unit, planned=planned, fired=fired, folder=str(folder),
                                 made=made, deliver=job.deliver, generation=gen, cap=job.cap, tz=job.tz,   # kept, never read again
                                 week_under=float(job.week_under),   # its line: its launch reads it, and the file's job's then (launch_line)
-                                card=int(job.card))                 # and whether its told turn keeps its card when it ends silent (tell)
+                                card=int(job.card),                 # and whether its told turn keeps its card when it ends silent (tell)
+                                now=int(job.now))                   # ... and whether a note joins the turn running in its room (tell)
     log.info("job %s: run %d fired %.1f s after its time", name, run_id, fired - planned)
     rc, kept = 0, True
     if job.kind == "script":
@@ -1944,7 +1954,8 @@ class Jobs:
                                     delivery=words.JOB_HELD if not msg.made else "delivered" if state == "answered" else "failed")
         msg = Inbound(mid, HARNESS, text, cap=self.workers.conf.relay_reply, then=then, alone=True, held=line, cut=cut,
                       made="" if held else had or OWNER_AUDIENCE, card=held or card_of(run),     # made cleared: the room's write held it
-                      due=0.0 if held else float(run["planned"]))       # it may go in one turn with the others that wait (Workers.together)
+                      due=0.0 if held else float(run["planned"]),       # it may go in one turn with the others that wait (Workers.together)
+                      now=not held and now_of(run))                     # a note marked `now` joins the turn that runs (Room.join); the held line never
         self.workers.ask(room, msg)
         log.info("%s %s: run %d %s in %s", "note" if note else "watch", run["job"], rid, "held" if held else "asked a turn", room)
         return {"ok": True, "run": rid, "inbound": mid, **({"held": True} if held else {})}
