@@ -303,6 +303,18 @@ def ended(s: Settings, state: Path, day: str, n: int, wid: str, how: str, first:
     return update(s, state, day, n, changes, lambda r: r.get("state") == "building" and r.get("worker") == wid)
 
 
+def branches(state: Path, job: dict[str, Any]) -> set[str] | None:
+    """The names a need's worker may hand its branch back under (`job`, its worker.json's need): need-DAY-N, as its brief names it, a fix's and a fold's also
+    the one its pull request is from; None for a cold read, which hands back none."""
+    if job.get("role") == "read":
+        return None
+    own = f"need-{job.get('day')}-{job.get('n')}"
+    with contextlib.suppress(Unreadable):
+        if job.get("role") and (r := find(load(state), str(job.get("day")), int(job.get("n") or 0))):
+            return {own, str(r.get("branch") or own)}
+    return {own}
+
+
 def turn_down(s: Settings, state: Path, day: str, n: int, changes: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """A need declined on the owner's word, any state but CLOSED and DOWN, its worker field cleared so no worker's end acts
     for it: (the need as it is now or None, the need as it stood under the lock, {} when there is none); a refused store's
@@ -490,7 +502,7 @@ def brief(r: dict[str, Any], repo: Path, check: str = "", offered: dict[str, dic
         "counts, with no tool call after it.\n" + RULES.format(check=check, wait=waits(wait)))
 
 
-RULES = ("\n## Every commit\n- {check}\n{wait}- Never amend, squash or rebase a commit once it is made: every commit is pushed within seconds.\n- No Agent tool "
+RULES = ("\n## Every commit\n- {check}\n{wait}- Never amend, squash or rebase a commit once it is made: it may be pushed already, and a branch goes on only by new commits on top.\n- No Agent tool "
          "and no subagents: read with grep and sed yourself.\n- A commit message is public the second it is pushed: say what changed and why in the code's "
          "terms, never who asked, when, where or in which words; when a hook refuses a message, reword it, never --no-verify.\n")
 
@@ -603,7 +615,7 @@ def fix_brief(r: dict[str, Any], repo: Path, check: str, what: str, offered: dic
             plugged(offered or {}, dict(r.get("plugins") or {}), f"need-{r['day']}-{r['n']}") +
             f"What to fix:\n{what}\n\nReproduce it first (the suite in parts, on that Python through `uv run --python X python tests/suite.py` "
             "when uv has it). Fold origin/main in first when the branch is behind it. Fix it with a NEW commit on the branch, never an amend, "
-            "a squash or a rebase: every commit on the branch is pushed within seconds. Never push, open a PR, merge or deploy.\n"
+            "a squash or a rebase: what is on the branch is pushed already. Never push, open a PR, merge or deploy.\n"
             + RULES.format(check=checked(check), wait=waits(wait)) + "\nYour REPORT.md's first line is `fixed: <short sha>` or `cannot: <why>`.\n")
 
 
@@ -620,6 +632,6 @@ def fold_brief(r: dict[str, Any], repo: Path, check: str, offered: dict[str, dic
             "line measured outside the package measured again only where both sides moved it; CHANGELOG.md and changes/ are "
             f"main's, and the branch's own record is its one file, changes/{own}.md (a block it still has in CHANGELOG.md moves "
             "there); then `uv run yerk docs own` writes the pages it owns again, never merged by hand. Change "
-            "nothing in the need's own code but what a conflict asks. A new commit, never an amend, a squash or a rebase: every "
-            "commit on the branch is pushed within seconds. Never push, open a PR, merge or deploy.\n"
+            "nothing in the need's own code but what a conflict asks. A new commit, never an amend, a squash or a rebase: what "
+            "is on the branch is pushed already. Never push, open a PR, merge or deploy.\n"
             + RULES.format(check=checked(check), wait=waits(wait)) + "\nYour REPORT.md's first line is `fixed: <short sha>` or `cannot: <why>`.\n")

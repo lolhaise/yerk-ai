@@ -4190,4 +4190,8 @@ secs = 60
 # 2026-12-30, need-2026-12-30-228: a note marked `now` is written into the turn running in its room, where every note was a turn of its own and waited
 # for that turn's end: the room's join 20, the job key and its run's 11, the line ahead of it 8, the line's offer 4, the tool's and the command's words 3,
 # the run's column 1. 65,212.
-lines = 65212
+# 2026-12-31, own-git-2026-12-31: a hidden worker's git is a folder of its own, made for it, packed up by its unit's stop step, and one branch of it is fetched
+# in by the daemon once it is checked: owngit.py 209 (the folder, the pack, the take), workers.py 66 (the setting, the unit's lines, the take at its end,
+# what it is told), needs.py 12 (which branch a need's worker hands back), pipeline.py 6 (the head that came back waited for), config.py 5, words.py 5.
+# 65,515.
+lines = 65515

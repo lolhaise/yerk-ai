@@ -212,10 +212,12 @@ def test_a_worker_s_own_walled_unit_is_as_it_was(tmp_path, monkeypatch):
     folder.mkdir(parents=True)
     (state / "docs").mkdir()
     shut = {"own": "TemporaryFileSystem={}:mode=0700", "gone": "InaccessiblePaths={}", "empty": "TemporaryFileSystem={}:ro"}
-    assert workers.Systemd(state, home="hidden").walled({}, folder, {}) == [
-        "PrivateUsers=yes", f"TemporaryFileSystem={home}:ro", f"BindPaths={folder}", f"BindReadOnlyPaths={state / 'docs'}",
-        *(shut[how].format(p) for p, how in workers.DOORS if p.exists()), *(f"BindReadOnlyPaths={p}" for p in workers.resolver()),
-        f"BindReadOnlyPaths=-{own_folder('abc123')}", *workers.WALLS]
+    first = ["PrivateUsers=yes", f"TemporaryFileSystem={home}:ro", f"BindPaths={folder}", f"BindReadOnlyPaths={state / 'docs'}"]
+    then = [*(shut[how].format(p) for p, how in workers.DOORS if p.exists()), *(f"BindReadOnlyPaths={p}" for p in workers.resolver()),
+            f"BindReadOnlyPaths=-{own_folder('abc123')}", *workers.WALLS]
+    assert workers.Systemd(state, home="hidden", git="shared").walled({}, folder, {}) == [*first, *then]
+    # with a git of its own, one line more: the folder its git folders stand in, which it never writes
+    assert workers.Systemd(state, home="hidden").walled({}, folder, {}) == [*first, f"ReadOnlyPaths={folder / 'git'}", *then]
     assert f"TemporaryFileSystem={workers.CGROUP}:ro" in workers.doors() or not workers.CGROUP.exists()
 
 
