@@ -901,9 +901,9 @@ tier = "free"
 needs = "the browser ability with links in its plug-in"
 price = "none"
 free_path = "this is the free path"
-asked_as = ["the link's address", "address of the link", "where the link goes", "where that link goes", "links on the page", "links on that page",
-            "list the links", "list the page's links", "the page's links", "follow the link", "follow that link", "the thread's address",
-            "click on the link was refused", "could not click the link", "couldn't click the link"]
+asked_as = ["the link's address", "address of the link", "the link's url", "url of the link", "where the link goes", "where that link goes",
+            "links on the page", "links on that page", "list the page's links", "the page's links", "the thread's address",
+            "click on the link was refused", "could not click the link", "couldn't click the link", "can't click the link", "cannot click the link"]
 
 # need-2026-12-14-198: a room booking a table on the owner's word reached a booking site's last step, a reservation box drawn
 # as a frame of a subdomain of the site's own, and the browser refused the box's Log in and its Reserve button as a payment
