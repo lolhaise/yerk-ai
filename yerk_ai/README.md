@@ -52,6 +52,7 @@ The program itself: the Python package behind the `yerk`, `yerkd`, `yerk-index` 
 - `deletes.py`: The delete tool: on your approval, deletes paths outside a room's work folder, for good.
 - `emails.py`: The email tool: sends one email in your name from your own Gmail, once you approve it.
 - `gates.py`: The gates: rules in code that check each tool call before it runs and hold, rewrite or refuse risky ones.
+- `offer.py`: Compares a text or an email a room just showed you with the call that sends it, so your "send it" needs no second yes.
 - `handoff.py`: Hands an owner room's ask to the other assistant on the box by the box's own command, when the room watches no channel.
 - `inbox.py`: Keeps a copy of your recent texts from your Mac, so a room can answer about them while the Mac sleeps.
 - `logins.py`: Saves a site login you hand over with /login as a secret file (a person's, in their own room, as that room's own), and one a room makes for a new account with the logins tool, so no room ever sees the password.

@@ -428,11 +428,11 @@ class Ledger:
         nothing more, whichever branch reads it and however many times a restart runs it again."""
         return bool(message_id) and self._first("SELECT 1 AS used FROM approvals WHERE word_id = ? LIMIT 1", (message_id,)) is not None
 
-    def go_ahead(self, room: str, by: str, window_s: float, rules: tuple[str, ...], said: str, at: float,
-                 prev: float | None, late: tuple[str, ...] = ()) -> tuple[dict[str, Any] | None, int]:
-        """A plain go-ahead, new message `said` reaching the room `at`, the previous human one `prev`: the room's one hold waiting for a word, under one
-        of `rules`, is approved as the word approves it when it was shown before the go-ahead was typed, nothing reached the room since and `said` was
-        never edited; past the window only under a `late` rule with nothing else posted since. (it, the holds a word could still release in time)."""
+    def go_ahead(self, room: str, by: str, window_s: float, rules: tuple[str, ...], said: str, at: float, prev: float | None,
+                 late: tuple[str, ...] = (), fits: Callable[[dict[str, Any]], bool] = lambda hold: True) -> tuple[dict[str, Any] | None, int]:
+        """A plain go-ahead, new message `said` reaching the room `at`, the previous human one `prev`: the room's one hold waiting for a word, under one of
+        `rules`, is approved as the word approves it when it was shown before the go-ahead was typed, nothing reached the room since, `said` was never edited
+        and what it names `fits` the hold; past the window only under a `late` rule with nothing else posted since. (it, the holds still open in time)."""
         r = self._select("SELECT * FROM approvals WHERE room = ? AND approved IS NULL AND held > ? ORDER BY id DESC",
                          (room, time.time() - window_s))
         if old := not r:                                  # none inside it: the one it answers late
@@ -442,12 +442,40 @@ class Ledger:
                 return None, 0
         own = self._first("SELECT received, created, note FROM inbound WHERE message_id = ?", (said,)) or {}
         at = min([at, *(t for t in (own.get("received"), own.get("created")) if t is not None)])
-        if len(r) != 1 or r[0]["rule"] not in rules or r[0]["held"] >= at or (prev or 0) > r[0]["held"] or "edited" in str(
+        if len(r) != 1 or r[0]["rule"] not in rules or r[0]["held"] >= at or (prev or 0) > r[0]["held"] or not fits(r[0]) or "edited" in str(
                 own.get("note") or "") or self._first("SELECT 1 FROM inbound WHERE room = ? AND received > ? AND message_id != ?",
                                                        (room, r[0]["held"], said)):
             return None, 0 if old else len(r)
         self._update("approvals", "id", r[0]["id"], {"approved": time.time(), "approved_by": by, "word_id": said or None})
         return r[0], 1
+
+    def offered(self, room: str, said: str, since: float) -> list[str] | None:
+        """The posts of the reply that message `said` (its Discord id) answers, in order and as they went out, else None: the last thing posted in `room`, up
+        since `since` and before the message was written, with nothing posted or heard there after it but that message and its own turn's card. Any other
+        last thing (a job's post, a card, a notice, a file, an edit) is none, and so is one answered by a message edited, deleted or run before."""
+        # before is by both clocks, Yerk's and that of Discord's ids: what crossed the message on its way came between. A card's edits as a worker goes on
+        # are no post, and a message with any note on its row (edited, deleted, one turn with others) is not as it was first written
+        own, last = self.inbound_get(said), self._first("SELECT * FROM outbound WHERE room = ? AND kind NOT IN ('progress', 'progress-edit') "
+                                                        "ORDER BY id DESC LIMIT 1", (room,))
+        if not last or not own or not said.isdigit() or own["room"] != room or own["note"] or own["created"] is None or int(own["attempts"] or 0) > 1:
+            return None
+        at, parts, end = min(float(own["received"]), float(own["created"])), self.reply_parts(room), str(last["message_id"])
+        if last["kind"] != "reply" or last["channel"] != own["channel"] or not since < last["sent"] <= at or not parts or str(
+                parts[-1]["message_id"]) != end or not end.isdigit() or int(end) >= int(said) or self._first(
+                "SELECT 1 FROM outbound WHERE id > ? AND room = ? AND kind = 'progress' AND (sent <= ? OR CAST(message_id AS INTEGER) < ?) LIMIT 1",
+                (last["id"], room, at, int(said))) or self._first(
+                "SELECT 1 FROM inbound WHERE room = ? AND received > ? AND message_id != ? LIMIT 1", (room, parts[0]["sent"], said)):
+            return None
+        return [str(p["body"]) for p in parts]
+
+    def said_first(self, room: str, rule: str, what: str, call: str, cwd: str, by: str, said: str, use: str) -> bool:
+        """A call let through on the owner's go `said`, which stood before it (Yerkd.said_first): its one row, held, approved and released in one step and
+        kept with that message's id. False, and nothing written, where that message approved something already: of two calls at one moment, one."""
+        with self.lock:
+            now = time.time()
+            return self.db.execute("INSERT INTO approvals (room, rule, what, held, approved, approved_by, released, call, cwd, word_id, use) SELECT ?, ?, ?, ?, "
+                                   "?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM approvals WHERE word_id = ?)",
+                                   (room, rule, what, now, now, by, now, call, cwd, said, use or None, said)).rowcount == 1
 
     def release(self, room: str, rule: str, call: str, cwd: str | None, window_s: float, use: str = "") -> dict[str, Any] | None:
         """The approved hold of exactly this call (its normalised text, and its working folder unless `cwd` is None:
@@ -1157,14 +1185,19 @@ class Ledger:
     def last_reply(self, room: str) -> dict[str, Any] | None:
         """The room's newest reply as it went out (taste.py): its parts in order, its first part's message id and time. Of two sent at one moment, the one
         planned first."""
+        if not (parts := self.reply_parts(room)):
+            return None
+        return {"id": str(parts[0]["message_id"]), "sent": float(parts[0]["sent"]), "text": "\n".join(str(p["body"]) for p in parts)}
+
+    def reply_parts(self, room: str) -> list[dict[str, Any]]:
+        """last_reply's parts, each its key, message id, words and time, in order; [] for a room that never replied."""
         if (r := self._first("SELECT key FROM deliveries WHERE room = ? AND kind = 'reply' AND state = 'sent' "
                              "ORDER BY sent DESC, created, rowid LIMIT 1", (room,))) is None:
-            return None
+            return []
         base = str(r["key"]).rsplit(":", 1)[0]
-        parts = sorted((p for p in self._select("SELECT key, message_id, body, sent FROM deliveries WHERE key >= ? AND key < ? "
+        return sorted((p for p in self._select("SELECT key, message_id, body, sent FROM deliveries WHERE key >= ? AND key < ? "
                                                  "AND +state = 'sent'", (f"{base}:", f"{base};")) if p["key"].rsplit(":", 1)[0] == base),
                        key=lambda p: int(p["key"].rsplit(":", 1)[1]))
-        return {"id": str(parts[0]["message_id"]), "sent": float(parts[0]["sent"]), "text": "\n".join(str(p["body"]) for p in parts)}
 
     def last_outbound(self, room: str, besides: str) -> dict[str, Any] | None:
         """What the room last said, message `besides` left out: its newest outbound row that is not a card's own

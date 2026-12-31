@@ -542,6 +542,9 @@ STANDING_HINT = (" The owner's standing word for that room, `schedule` action \"
 # need 227: a held note whose look at who views its channel could not tell (Yerkd.ask_refusal), so the owner learns what to switch on
 ASK_UNSEEN = (" Who views that channel the look at Discord could not tell, most often because the bot's Server Members intent is off in "
               "Discord's Developer Portal; with it told, a note in a channel the owner alone views goes with no {word}. Say so in your line.")
+# a held text or email the owner had just said to send, its words shown, where only who gets them was not said there (Yerkd.said_first)
+WHO_UNSAID = (" The owner had just said to send these very words; it was held only because the reply that offered them did not say who gets "
+              "them. From now on put a line with only that right above the words you offer (\"To {name}:\"), and \"send it\" is enough.")
 WORKER_THERE_ADDON = "{room} gives its workers only these add-ons: {addons}; {name} is not one of them"     # its worker's or agent job's
 WORKER_THERE_ONE = "{room} has worker {id} running or waiting already: one at a time, so wait for it or stop it first"
 WORKER_THERE_BROWSER = "no worker for {room}: its form browser folder is not a plain folder, so the owner has to put that right first"
