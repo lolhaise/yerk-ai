@@ -477,6 +477,26 @@ class Ledger:
                                    "?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM approvals WHERE word_id = ?)",
                                    (room, rule, what, now, now, by, now, call, cwd, said, use or None, said)).rowcount == 1
 
+    def orders_released(self, room: str) -> list[str]:
+        """Each order of an add-on's (its call, paycards.ordered) that the owner's word on a card let through in `room`, the newest first; one that went on
+        a standing word is none of them."""
+        return [str(r["call"]) for r in self._select("SELECT call FROM approvals WHERE room = ? AND released IS NOT NULL AND approved_by IS NOT 'standing' "
+                                                     "AND call LIKE '%\"action\": \"order\"%' ORDER BY released DESC, id DESC", (room,))]
+
+    def order_again(self, room: str, rule: str, what: str, call: str, cwd: str, use: str, every: float, window_s: float,
+                    same: Callable[[str, str], bool]) -> bool:
+        """An order let through on the owner's standing word (Yerkd.order_goes), its one row written in one step. False, and nothing written, where one that
+        is the `same` (its call, its error) went in the last `every` seconds, or has its word on a card and has yet to go: of two at one moment, one."""
+        with self.lock:
+            now = time.time()
+            if any(same(str(c), str(e or "")) for c, e in self.db.execute(
+                    "SELECT a.call, t.error FROM approvals a LEFT JOIN tool_times t ON t.tool_use_id = a.use WHERE a.room = ? AND (a.released > ? OR "
+                    "a.released IS NULL AND a.approved > ?)", (room, now - every, now - window_s)).fetchall()):
+                return False
+            self.db.execute("INSERT INTO approvals (room, rule, what, held, approved, approved_by, released, call, cwd, use) VALUES (?, ?, ?, ?, ?, 'standing', "
+                            "?, ?, ?, ?)", (room, rule, what, now, now, now, call, cwd, use or None))
+        return True
+
     def release(self, room: str, rule: str, call: str, cwd: str | None, window_s: float, use: str = "") -> dict[str, Any] | None:
         """The approved hold of exactly this call (its normalised text, and its working folder unless `cwd` is None:
         gates.bound_to), not yet used, takes it through once; another call under the same rule is not released by it. `use`,

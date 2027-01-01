@@ -11,6 +11,7 @@ one by value beside logins.passwords() (doctor.kept: the seen refusal, the docto
 card's parts by name for the owner's own tap on a saved secret's offer or his /saved, to him alone (Yerkd.saved_parts)."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -30,8 +31,9 @@ MOST = 80                                            # characters of a name on t
 PAY_KEYS = frozenset({"action", "where", "tab", "card", "total", "site", "label", "spots", "confirmed"})   # what hands' pay takes
 ORDER_KEYS = frozenset({"action", "where", "tab", "site", "label", "shows"})   # what its order takes, and nothing more: never `confirmed`
 ORDER_MOST, ORDER_CHARS, ORDER_HEAD = 14, 200, 100   # the lines one order's card takes, the characters of each as the plug-in counts them, and in its first line
-# a line of an order's page that says money or a way of paying, for the card's first line alone, by the plug-in's own list (hands, MONEY_SIGN and
-# MONEY_WORD: the press goes by that one), so no card says that none is shown over a line that holds one; every line of the call stands below it
+# a line of an order's page that says money or a way of paying, for the card's first line and the owner's standing word (same), by the plug-in's own list
+# (hands, MONEY_SIGN and MONEY_WORD: the press goes by that one), so no card says that none is shown over a line that holds one; every line of the call
+# stands below it
 CURRENCY = "usd|cad|cdn|eur|gbp|aud|nzd|jpy|cny|chf|sek|nok|dkk|inr|mxn|brl|zar|sgd|hkd|krw|pln|czk|huf|ils|aed|kr|z\u0142"
 MONEY = re.compile(
     r"\d[.,]\d{2}(?![\d%])|\d\s?(?:/|per )\s?(?:mo|month|yr|year|wk|week|day|ea|each|item|unit|order)\b|\d\s?% off|sav(?:e|es|ed) \d|(?<![^\W_])(?:(?:" + CURRENCY + r")\s?\d+"
@@ -181,6 +183,27 @@ def order(ti: dict[str, Any]) -> str:
     money = " / ".join(words.line(v, ORDER_HEAD) for v in about_money(lines))   # each whole below
     return words.ORDER_HELD.format(site=ti["site"], money=words.ORDER_SAYS.format(lines=money) if money else words.ORDER_SILENT, label=ti["label"],
                                    lines="\n".join(lines))
+
+
+def same(tool: str, ti: dict[str, Any]) -> tuple[str, str, list[str]] | None:
+    """What makes an order the same order for the owner's standing word on one (Yerkd.orders): its site, its button's words and its page's lines about
+    money, each as it stands. None for a call that is no plain order: one `order` gives no card for was never shown in words."""
+    return (ti["site"], ti["label"], about_money(ti["shows"])) if ADDON.match(tool) and ti.get("action") == "order" and order(ti) else None
+
+
+def ordered(call: str) -> tuple[str, dict[str, Any]]:
+    """An add-on's order as its approval's row keeps it (gates.call_key), its tool and its input; ("", {}) for any other call."""
+    tool, _, rest = call.partition(" ")
+    with contextlib.suppress(ValueError):
+        if ADDON.match(tool) and isinstance(ti := json.loads(rest), dict) and str(ti.get("action")).lower() == "order":
+            return tool, ti
+    return "", {}
+
+
+def standing(row: object) -> TypeGuard[dict[str, Any]]:
+    """A standing order's row that reads whole: a site, a button's words and the message that gave it, each a text, and its lines about money a list of them."""
+    return isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in ("site", "label", "by")) and isinstance(
+        row.get("money"), list) and all(isinstance(v, str) for v in row["money"])
 
 
 def digits(s: str) -> bool:

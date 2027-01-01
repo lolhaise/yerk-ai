@@ -143,7 +143,7 @@ STEP = {"bash": "running a command", "read": "reading {what}", "read_memory": "r
 WORKER_STEP = {"start": "starting a worker", "list": "listing the workers", "stop": "stopping worker {id}",
                "report": "reading worker {id}'s report", "wait": "waiting for worker {id}"}
 JOB_STEP = {"add": "scheduling job {name}", "remove": "removing job {name}", "list": "listing the jobs",
-            "standing": "the owner's standing word on jobs", "keep": "keeping job {name}"}
+            "standing": "the owner's word on jobs and orders", "keep": "keeping job {name}"}
 # a config call's row, by its kind alone: no argument's text is ever on it (a `file` or a `name` can hold an address or a key)
 CONFIG_STEP = {"test-sender-add": "adding a test sender", "test-sender-remove": "taking out a test sender",
                "test-sender-make": "making a test sender's webhook", "key-put": "putting a key in the secrets folder",
@@ -536,12 +536,22 @@ STANDING_ON = "kept: a job booked from here in {room} needs no {word} from now o
 STANDING_OFF = "taken back: a job booked from here in {room} waits for {word} again"
 STANDING_SAME = "not changed: a job booked from here in {room} {needs} already"
 STANDING_NEEDS = {"on": "needs no {word}", "off": "waits for {word}"}
-STANDING_NOW, STANDING_ONE = "jobs booked from here with no {word}: {rooms}", "{room} (since {day})"
+STANDING_NOW, STANDING_ONE = "jobs booked from here with no {word}: {rooms}\norders placed from here with no {word}: {orders}", "{room} (since {day})"
 STANDING_OWN = "not changed: a job this room books for itself never waits for {word}"
 STANDING_ADMIN = "not changed: only an owner room that is not sealed books jobs in another room"
 STANDING_ON_OFF = "not changed: `what` is on or off"
 STANDING_HINT = (" The owner's standing word for that room, `schedule` action \"standing\", lets every job this room books there "
                  "run with no hold; offer it if they want no {word} each time.")
+# the owner's standing word that one order is placed again with no card each time (schedule's `standing` with `order`); {money}: ORDER_SAYS or ORDER_SILENT
+ORDERS_ON = ('kept: an order on {site} by "{label}" goes with no {word} from now on, once in 7 days at most, while its page says the same of money ({money}); '
+             "any other is shown on a card first")
+ORDERS_OFF, ORDERS_ONE = "taken back: an order on {site} waits for {word} again", '{site} by "{label}" (since {day})'
+ORDERS_SAME = 'not changed: an order on {site} by "{label}" goes with no {word} already'
+ORDERS_OFF_SAME = "not changed: no order on {site} goes with no {word}; those that do: {orders}"
+ORDERS_NONE = "not changed: no order on {site} has gone from this room on the owner's {word}: place it there once on their {word} first (orders that went: {sites})"
+ORDERS_ADMIN = "not changed: only an owner room that is not sealed places an order on the owner's standing word"
+ORDER_HINT = (' If the owner says to place this one each time, `schedule` action "standing" with `order` keeps that once it has gone: with no {word}, once in 7 '
+              "days at most, while its page says the same of money.")
 # need 227: a held note whose look at who views its channel could not tell (Yerkd.ask_refusal), so the owner learns what to switch on
 ASK_UNSEEN = (" Who views that channel the look at Discord could not tell, most often because the bot's Server Members intent is off in "
               "Discord's Developer Portal; with it told, a note in a channel the owner alone views goes with no {word}. Say so in your line.")

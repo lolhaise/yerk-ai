@@ -117,18 +117,19 @@ def test_only_an_owner_room_that_is_not_sealed_keeps_one_and_never_for_its_own_r
 
 
 def test_no_room_lists_the_rooms_held_and_none_holds_for_a_room_gone_from_rooms_toml_or_a_booker_sealed_since(tmp_path):
-    """The list names each room held, with the day it was given. A room rooms.toml no longer names is held no more, and a room
+    """The list names each room held, with the day it was given, and the orders beside them (tests/test_standing_order.py). A room rooms.toml no longer names is held no more, and a room
     sealed since holds none, so its next job there waits again; an entry of the override that is no room is never read as one."""
     y, room = admin(tmp_path)
     over = tmp_path / "state" / "rooms" / "example-room" / "override.json"
-    assert standing(y, room="") == {"ok": True, "line": W.STANDING_NOW.format(word="approve", rooms="none")}
+    assert standing(y, room="") == {"ok": True, "line": W.STANDING_NOW.format(word="approve", rooms="none", orders="none")}
     human_turn(room, WORD)
     assert standing(y)["ok"] and standing(y, "book the example jobs", room="live-room")["ok"]
     day = {s["room"]: s["day"] for s in json.loads(over.read_text())["standing"]}
     rooms = f"family-room (since {day['family-room']}), live-room (since {day['live-room']})"
-    assert standing(y, room="") == {"ok": True, "line": W.STANDING_NOW.format(word="approve", rooms=rooms)}
+    assert standing(y, room="") == {"ok": True, "line": W.STANDING_NOW.format(word="approve", rooms=rooms, orders="none")}
     live = y.room_confs.pop("live-room")
-    assert standing(y, room="") == {"ok": True, "line": W.STANDING_NOW.format(word="approve", rooms=f"family-room (since {day['family-room']})")}
+    assert standing(y, room="") == {"ok": True, "line": W.STANDING_NOW.format(
+        word="approve", rooms=f"family-room (since {day['family-room']})", orders="none")}
     y.room_confs["live-room"] = live
     y.room_confs["example-room"]["sealed"] = True
     assert y.standing("example-room") == {}
