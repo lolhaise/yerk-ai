@@ -167,7 +167,8 @@ def test_the_preloaded_tools_with_slim_schemas(tmp_path):
     assert list(tools["recall"].inputSchema["properties"]) == ["query", "k", "since", "until"]
     assert list(tools["read_memory"].inputSchema["properties"]) == ["path", "from_line", "lines"]
     assert list(tools["worker"].inputSchema["properties"]) == ["action", "brief", "id", "room", "tasks", "cap_minutes",
-                                                              "account", "model", "effort", "addons", "now", "stay", "card"]   # card: none (need 216)
+                                                              "account", "model", "effort", "addons", "now", "stay", "card",   # card: none (need 216)
+                                                              "paths"]     # paths: the parts of what its ended worker kept that go to the trash
     said = " ".join(str(tools["worker"].description).split())   # lines joined: Python 3.12 keeps a docstring's indent, 3.13 strips it
     assert ("`card` false: a short check of your own inside a turn, 5 minutes at most, with no card in the chat and no relay: nothing of it is "
             "posted, and its result is yours alone, from \"wait\"; it starts at once, 4 at a time at most. \"wait\": by `id`, the answer when that worker ends") in said

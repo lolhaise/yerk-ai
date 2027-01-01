@@ -93,12 +93,13 @@ def test_no_delete_takes_a_workers_folder_there_what_is_in_one_or_a_list_that_na
     assert "a worker's folder on the workers' disk" in words.DELETE_OWN
     for room in ("own", "own2"):
         for p in (f["worker"], f["worker"] / "copy", f["worker"] / "copy" / "menu.sqlite", named, named / "menu.sqlite", at, at.parent):
-            said = words.NOT_DELETED.format(why=words.DELETE_OWN.format(path=p))
+            way = words.KEPT_WAY * (at in p.parents)                                  # a worker's folder or what is in one: the way a part it kept goes
+            said = words.NOT_DELETED.format(why=words.DELETE_OWN.format(path=p) + way)
             got = gate(y, room, deletes.TOOL, {"paths": [str(p)]})
             assert (got.said, got.why, got.row) == ("deny", said, ("delete", "deny")), (room, p)      # before the owner is asked
             assert delete(y, room, p) == {"ok": False, "error": said} and p.exists(), (room, p)
         both = [f["top"], f["worker"] / "copy"]                                       # one of two is a worker's: neither goes
-        assert delete(y, room, *both)["error"] == words.NOT_DELETED.format(why=words.DELETE_OWN.format(path=both[1]))
+        assert delete(y, room, *both)["error"] == words.NOT_DELETED.format(why=words.DELETE_OWN.format(path=both[1]) + words.KEPT_WAY)
         assert all(p.exists() for p in both)
     y.released.add(("own2", gates.call_key(deletes.TOOL, {"paths": [str(f["worker"])]})))     # a word he never gave, past a failed hook: still none
     assert not delete(y, "own2", f["worker"])["ok"] and (f["worker"] / "copy" / "menu.sqlite").is_file()
@@ -146,8 +147,9 @@ def test_the_wall_a_plain_rm_there_is_refused_with_the_tool_named_and_never_move
     got = gate(y, "own", *bash(f"rm {f['top']} {f['second']}"), cwd=at)               # by a name alone, from a shell standing there
     assert got.why == "Refused: " + words.DELETE_DISK.format(path=f["top"])
     assert gate(y, "own", *bash("rm menu.sqlite"), cwd=f["folder"]).why == "Refused: " + words.DELETE_DISK.format(path=f["folder"] / "menu.sqlite")
-    for p in (f["worker"], f["worker"] / "copy" / "menu.sqlite", at):                 # a worker's is refused as Yerk AI's own, as before
-        assert gate(y, "own", *bash(f"rm -rf {p}")).why == "Refused: " + words.DELETE_OWN.format(path=p), p
+    for p in (f["worker"], f["worker"] / "copy" / "menu.sqlite", at):                 # a worker's is refused as Yerk AI's own, as before,
+        way = words.KEPT_WAY * (p != at)                                              # and with the way a part of what a worker kept goes
+        assert gate(y, "own", *bash(f"rm -rf {p}")).why == "Refused: " + words.DELETE_OWN.format(path=p) + way, p
     assert gate(y, "own", *bash(f"rm {at}/gone.sqlite")).why == "Refused: " + words.DELETE_NOT_THERE.format(path=at / "gone.sqlite")
     assert in_trash(y, "own") == {} and in_trash(y, "own2") == {} and all(p.exists() for p in f.values())
     beside = put(at.parent / "old" / "list.txt")                                      # beside that folder: moved into the trash, as before

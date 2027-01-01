@@ -3605,15 +3605,22 @@ class Yerkd:
         if not self.owner(room):
             return words.DELETE_OWNER_ROOMS
         mounted, own, disk = deletes.mounts(), self.own_paths(), self.workers_disk()
-        return next((w for p in paths if (w := deletes.why(p, own, Path.home(), mounted, self.keep, disk))), "" if paths else words.DELETE_NO_PATHS)
+        return next((self.kept_way(p, w) for p in paths if (w := deletes.why(p, own, Path.home(), mounted, self.keep, disk))), "" if paths else words.DELETE_NO_PATHS)
+
+    def kept_way(self, path: str, why: str) -> str:
+        """`why`, the refusal of a delete of `path`, ended with `worker` trash where the path is Yerk AI's own as a worker's folder or what is in one,
+        under the workers' root or on their disk, a worker's by its name (deletes.ground): the way a part of what that worker kept goes. Nothing else
+        there is told it, nor any other refusal."""
+        p, root = Path(path), Path(str(dict(self.conf.get("workers", {})).get("root", self.state / "workers"))).expanduser()     # as workers.settings
+        return why + words.KEPT_WAY * (why == words.DELETE_OWN.format(path=p) and any(d in p.parents and deletes.ground(p, d) for d in (root, self.workers_disk()) if d))
 
     def trash_refusal(self, path: str) -> str:
         """Why a plain delete of `path`, outside the work folder, is never moved into the trash of an owner room without the delete-outside rule,
         "" when it may be: what no delete takes (deletes.why), and whatever stands on the workers' disk, since that trash is on another, where
-        a move would copy what was kept off it. The line names the delete tool, which frees it where it stands."""
+        a move would copy what was kept off it. The line names the delete tool, which frees it where it stands; in a worker's folder, `worker` trash (kept_way)."""
         disk = self.workers_disk()
         if why := deletes.why(path, self.own_paths(), Path.home(), deletes.mounts(), self.keep, disk):
-            return why
+            return self.kept_way(path, why)
         return words.DELETE_DISK.format(path=path) if disk is not None and disk in Path(path).parents else ""
 
     async def tool_delete(self, room: str, paths: list[str]) -> dict[str, Any]:
@@ -4008,11 +4015,11 @@ class Yerkd:
 
     def owner_only(self, room: str, named: str, action: str = "") -> dict[str, Any] | None:
         """A room's own call that would start or read a worker: the owner's rooms (a worker runs as the owner's user) and a
-        people room's `worker` start, list, report, wait and stop of its own (`action`; people), for the calling room only, but an
+        people room's `worker` start, list, report, wait, stop and trash of its own (`action`; people), for the calling room only, but an
         admin room's for any room (need 184). None means go on; else the one line."""
         if not room:                                   # the install's own callers keep every form
             return None
-        if not self.owner(room) and not (action in ("start", "list", "report", "wait", "stop") and self.people(room)):
+        if not self.owner(room) and not (action in ("start", "list", "report", "wait", "stop", "trash") and self.people(room)):
             log.warning("workers: room %s is not an owner room; its worker call was refused", room)
             return {"ok": False, "line": words.WORKERS_OWNER_ONLY}
         if named and named != room and not self.admin(room):
