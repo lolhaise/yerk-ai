@@ -75,6 +75,7 @@ def test_the_wall_a_plain_rm_of_a_part_of_what_a_worker_kept_is_refused_and_the_
     assert kept.why.endswith(words.DELETE_WAY)                                        # it is sent to the `delete` tool, whose refusal names the way
     for p in (record / "proofs" / "loaves", ground / "proofs" / "crumbs" / "a.bin", record):
         assert y.delete_refusal("own2", [str(p)]) == y.delete_refusal("own", [str(p)]) == words.DELETE_OWN.format(path=p) + words.KEPT_WAY, p
+    assert y.delete_refusal("own2", [f"{record / 'proofs'}/"]).endswith(words.KEPT_WAY)      # named with a slash at its end: the same folder
     for p in (y.state / "ledger.sqlite", y.workers.conf.root, stray):
         assert y.delete_refusal("own2", [str(p)]) == words.DELETE_OWN.format(path=p), p
     assert in_trash(y, "own") == {} and tree(record / "proofs") == sorted(n.partition("/")[2] for n in KEPT)

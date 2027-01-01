@@ -3611,8 +3611,8 @@ class Yerkd:
         """`why`, the refusal of a delete of `path`, ended with `worker` trash where the path is Yerk AI's own as a worker's folder or what is in one,
         under the workers' root or on their disk, a worker's by its name (deletes.ground): the way a part of what that worker kept goes. Nothing else
         there is told it, nor any other refusal."""
-        mine = any(d in Path(path).parents and deletes.ground(Path(path), d) for d in (self.workers.conf.root, self.workers_disk()) if d)
-        return why + words.KEPT_WAY * (mine and why == words.DELETE_OWN.format(path=path))
+        p, root = Path(path), Path(str(dict(self.conf.get("workers", {})).get("root", self.state / "workers"))).expanduser()     # as workers.settings
+        return why + words.KEPT_WAY * (why == words.DELETE_OWN.format(path=p) and any(d in p.parents and deletes.ground(p, d) for d in (root, self.workers_disk()) if d))
 
     def trash_refusal(self, path: str) -> str:
         """Why a plain delete of `path`, outside the work folder, is never moved into the trash of an owner room without the delete-outside rule,
