@@ -1680,7 +1680,7 @@ def test_w13_a_watchs_batch_line_counts_and_dates_no_finding_made_for_another_au
     assert "newfinding-7782" in text, "the new watch's finding was not told into room r: the road was not driven"
     assert all(made == w13_names().get(now, now) for made, _ in written), f"written to a session made for another: {written}"
     if case == "control":
-        assert "2 more findings were held back" in text or (old_after["delivery"] == jobs.HELD and "held back" not in text), \
+        assert "2 findings held back" in text or (old_after["delivery"] == jobs.HELD and "held back" not in text), \
             "the control's batch line is missing and the old finding was not held as its own taking's: the road was not driven"
     else:
         assert "held back" not in text, (f"a session made for {w13_names().get(now)} was told a count and time of a finding made "
@@ -3524,7 +3524,7 @@ def test_a_batch_from_before_takings_across_two_rooms_is_counted_by_its_own_taki
     t.room.shutdown()
     text = "\n".join(x for _, x in asked if PAIR_WORD in x)
     assert PAIR_WORD in text, f"the waiting turn was not told again: {asked}"
-    assert "2 more findings" not in text, f"another room's run of the name counted in the told turn: {text!r}"
+    assert "2 findings" not in text, f"another room's run of the name counted in the told turn: {text!r}"
 
 
 def test_a_watchs_release_tells_each_takings_held_findings_as_its_own_never_batched_with_anothers(setup, tmp_path):  # noqa: F811
@@ -3554,7 +3554,7 @@ def test_a_watchs_release_tells_each_takings_held_findings_as_its_own_never_batc
     assert [r["delivery"] for r in rows if r["id"] in (rows[1]["id"], rows[3]["id"])] != [jobs.HELD] * 2, "nothing released"
     assert not any(str(r["delivery"]).startswith(jobs.BATCHED) for r in rows), [r["delivery"] for r in rows]
     assert {f"watch-{rows[1]['id']}", f"watch-{rows[3]['id']}"} <= {m.id for _, m in v.asked}
-    assert not [m.text for _, m in v.asked if "2 more findings" in m.text]
+    assert not [m.text for _, m in v.asked if "2 findings" in m.text]
 
 
 def test_no_road_of_jobs_py_reads_a_runs_job_or_its_other_runs_by_its_name_alone_after_its_making():

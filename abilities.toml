@@ -3545,6 +3545,25 @@ free_path = "this is the free path"
 asked_as = ["note that joins a running turn", "note into a running turn", "note joins the turn", "reach a room in the middle of a turn",
             "tell another room mid-turn", "tell a room while it works", "note waits until the turn has ended", "note waited for the turn to end"]
 
+# need-2027-01-01-233: past a watch's `wakes` in an hour its held findings were told as the newest one's output under a
+# count of the others, so what the earlier runs had printed never reached the room, though each was kept in its folder.
+[abilities.held-findings]
+state = "built"
+what = "A watch's findings held back past its `wakes` in an hour all reach its room: once the hour allows they are told together in one turn, each in its own words under the time its run started, the oldest first, so a line a watch printed once, while its room had been woken as often as it may be, is never dropped for a newer one."
+how = [
+  "Together: the held findings of a watch go in one turn, the oldest first, each as its run printed it and cut as any finding is, at 4,000 characters with the path of the whole of it, under one line that says how many are below.",
+  "As far as one turn holds: whole findings up to the 30,000 characters that the reminders and findings waiting for a room share in a turn; those past it stay held, the turn says how many, and each later turn the hour allows tells the oldest of them the same way.",
+  "Counted as before: each such turn is one of the watch's `wakes`, a finding that comes while others wait goes behind them, a start of yerkd releases what a stop left held, and a turn that waited at a stop is told again with the same findings.",
+  "A folder that is not read: a held finding whose run folder is gone is said so in its place, with where it was kept, and the others are told.",
+  "Never across people: a held finding made for others than the oldest one was waits for a turn of its own, and one set for others than its room answers now is kept for the owner as before, no word of it told.",
+]
+tier = "free"
+needs = "the jobs ability; nothing to set"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["findings held back", "held findings", "finding was held back", "watch lost a finding", "watch dropped a finding", "only the newest finding",
+            "past its wakes", "every line the watch finds", "watch's earlier findings"]
+
 [abilities.own-signals]
 state = "built"
 what = "A worker, a job's script and a room's shell can signal only the processes they started: a kill of anything else of yours (the system's own manager, Yerk's daemon, another room, another worker) is refused, so a mistaken one ends nothing but its own work."
@@ -3788,6 +3807,7 @@ abilities = [
   "gates",
   "harness-code",
   "harness-docs",
+  "held-findings",
   "job-cards",
   "job-fires",
   "job-look",

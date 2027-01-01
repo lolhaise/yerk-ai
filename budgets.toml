@@ -4236,10 +4236,15 @@ secs = 60
 # ledger.py 9, words.py 5. 66,100.
 # 2026-12-31, the same branch, its judge: a tip, a trial, a balance, an offer in store and the like on the page behind are a shop's talk too, off the
 # lines of 12,823 that real pages drew (527 with no amount in them counted as money, 406 now): paycards.py 3. 66,103.
+# 2027-01-01, need-2027-01-01-233: a watch's findings held back past its `wakes` are told together, each in its own words, the oldest first, as many as
+# one turn holds, the rest kept for the hour's next turn, where the newest alone was told under a count: jobs.py 35 (each finding read and measured, the
+# turn's findings chosen, the rest released, one not read said in its place), words.py 9. 66,147.
+# 2027-01-01, the same branch: held findings no word of which is told, kept for the owner or of a room this daemon has not, go as one line for all of
+# them as before, whatever their size: jobs.py 1. 66,148.
 # 2027-01-01, need-2027-01-01-234: a room puts parts of what its own ended worker kept in the trash (`worker` trash), where its shell's `rm` is refused
-# and no tool moved them: workers.py 76 (what a worker kept, each part's move through folders held open, the action), words.py 13, mcp_server.py 3, daemon.py 1. 66,196.
+# and no tool moved them: workers.py 76 (what a worker kept, each part's move through folders held open, the action), words.py 13, mcp_server.py 3, daemon.py 1. 66,241.
 # 2027-01-01, the same branch, its cold read: what went from a worker's record is counted apart from what stood on the workers' disk alone, which only
 # that disk's own trash holds and the sweep empties a day after the worker's end, so the answer promises the trash's days of the first alone; the days
 # are read before a part moves; and the `delete` tool's refusal of what is in a worker's folder names `worker` trash as the shell's does: workers.py 13,
-# daemon.py 6, words.py 5. 66,220.
-lines = 66220
+# daemon.py 6, words.py 5. 66,265.
+lines = 66265

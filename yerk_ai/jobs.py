@@ -54,7 +54,7 @@ from .ledger import Ledger, ids_of
 from .meters import Meters
 from .room import HARNESS, REPAIR, Fits, Inbound, OtherAudience, mends
 from .words import DONE, NOT_DONE, NOTHING, PHONE
-from .workers import YOUNG, Workers, for_memory, last_message, oom_note, retold, room_addons, systemctl, took, unit_line
+from .workers import TOGETHER_MOST, YOUNG, Workers, for_memory, last_message, oom_note, retold, room_addons, systemctl, took, unit_line
 
 log = logging.getLogger("yerk.jobs")
 FILE = "jobs.toml"
@@ -67,7 +67,7 @@ WAITING = "undelivered: waiting for the room's turn"       # a told note's run u
 OUTPUT_MAX = 4000                 # characters of a script's output posted; the rest stays in the run folder
 WAKES, WAKES_MOST, HOUR = 6, 60, 3600.0   # a watch's turns in any hour: its default and most (`wakes`)
 HELD, BATCHED = "held: past its wakes in the hour", "held: told with run "   # a watch's finding the bound kept (Jobs.release)
-HELD_BACK = "told for the findings held back before it"                     # the note of the run that told them
+HELD_BACK = "told for the findings held back before it"                     # the note of the run that told them, the newest of its turn
 REPAIRS, DAY = 3, 86400.0            # the turns failed runs of one job's name, and of those that count with it (counts_with), ask for in 24 hours at most
 GONE = ("cut", "lost")               # the results of a run whose runner, or its worker, went with no end written
 NOT_RETRIED = "not retried"          # the head of the note of an agent run no daemon took that no start fires again (Jobs.retry)
@@ -146,8 +146,9 @@ KEYS: dict[str, str] = {        # every key of a [jobs.NAME] table, in plain wor
                "output is told to the room's own session, which says it in its own voice as a due note is said, output "
                "cut at 4,000 characters with the path of the whole of it; no output tells nothing and costs no turn",
     "wakes": f"script jobs with deliver = \"tell\": the most turns the watch wakes its room in any hour, 1 to {WAKES_MOST} "
-             f"(default {WAKES}); past it each finding waits in its run's folder, and once the hour allows the newest is told "
-             "as one turn naming how many were held back, so none is lost and none is told twice",
+             f"(default {WAKES}); past it each finding waits in its run's folder, and once the hour allows they are told "
+             "together in one turn, each in its own words, the oldest first, as many as one turn holds, the rest at the hour's "
+             "next turn, so none is lost and none is told twice",
     "card": 'notes and script jobs with deliver = "tell": true, and the card of a turn the room is told in stays when it ends with '
             'nothing to say (exactly NO_REPLY), reading "read it, nothing to add"; false (default), that turn leaves nothing in the room, '
             "since nobody typed for it. A turn that says something, fails, or took in a message somebody typed as it ran ends as any "
@@ -942,6 +943,24 @@ def capped(text: str, where: str = "the run's folder", cut: str = words.OUTPUT_C
     if len(text := text.strip()) <= OUTPUT_MAX:
         return text
     return text[:OUTPUT_MAX].rstrip() + "\n" + cut.format(most=OUTPUT_MAX, where=where)
+
+
+def finding(run: dict[str, Any], held: bool = False) -> str:
+    """What a watch's run printed, as its room is told it: capped, the cut naming the file the whole of it is in. OSError: its folder cannot be read;
+    `held`, one of the findings told together: the line that says so in its place (WATCH_UNREAD), since the others are still to be told."""
+    at = Path(str(run["folder"])) / "stdout"
+    try:
+        with open(at, errors="replace") as f:                # a slice, never the whole: a script can print anything
+            return capped(f.read(4 * OUTPUT_MAX), str(at))
+    except OSError:
+        if not held:
+            raise
+        return words.WATCH_UNREAD.format(where=at.parent)
+
+
+def each(run: dict[str, Any]) -> str:
+    """One of a watch's findings told together (Jobs.told_text): under the time its run started, in its own words."""
+    return words.WATCH_EACH.format(at=words.clock(float(run["planned"])), output=finding(run, True))
 
 
 def told_id(run: dict[str, Any]) -> str:
@@ -1987,37 +2006,54 @@ class Jobs:
                 self.releases[name] = asyncio.get_running_loop().call_later(min(dues), self.release, name)
 
     def release_taking(self, name: str, gen: str | None) -> float | None:
-        """One taking's held findings (`gen`; None: its runs from before takings were kept): the newest told as ONE turn naming
-        how many were held back (words.WATCH_HELD), the others marked told with it, so none is lost and none is told twice.
-        Too soon: the seconds until the hour allows. Findings of no taking ("") are kept held for the owner, never told."""
+        """One taking's held findings (`gen`; None: its runs from before takings were kept) told as ONE turn, each in its own words, the oldest first, as
+        many as one turn holds (batch): the newest of them is the run told, the others marked told with it, the rest kept held for the hour's next turn, so
+        none is lost and none told twice. Too soon, for all or the rest: the seconds until the hour allows. Those of no taking ("") stay held, never told."""
         if gen == "" or not (held := self.ledger.job_runs(job=name, delivery=HELD, limit=10**6, generation=gen)):
             return None
         job, now = self.job_of(held[0]), time.time()
         wakes = job.wakes if job else WAKES
         if len(told := self.ledger.job_told(name, now - HOUR, **by_taking(gen))) >= wakes:
             return told[-wakes] + HOUR - now + 0.5
-        newest = held[0]
-        for r in held[1:]:
-            self.ledger.job_run_set(int(r["id"]), delivery=f"{BATCHED}{newest['id']}")
-        self.ledger.job_run_set(int(newest["id"]), note=HELD_BACK)
-        self.tell({**newest, "note": HELD_BACK})
-        return None
+        *others, last = self.batch(held[::-1])
+        for r in others:
+            self.ledger.job_run_set(int(r["id"]), delivery=f"{BATCHED}{last['id']}")
+        self.ledger.job_run_set(int(last["id"]), note=HELD_BACK)
+        if not self.tell({**last, "note": HELD_BACK}).get("ok") or len(others) + 1 == len(held):
+            return None
+        return self.release_taking(name, gen)               # the rest: a turn more while the hour allows one, else when it does
+
+    def batch(self, held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Of a taking's held findings, oldest first, those one turn tells: the oldest, then each next one whole while what they say together stays
+        within TOGETHER_MOST characters, as the turns that waited for a room are joined (Workers.together), and only those made for the room and
+        the people the oldest was made for, so no turn carries words set for others. Where no word of them is told (tell), all of those."""
+        turn, size, room = list[dict[str, Any]](), 0, str(held[0]["room"])
+        said = room in self.rooms and answers(made_of(held[0]), self.workers.answering(room))       # else one line for all of them, as for one
+        for r in held:
+            size += len(each(r)) + 2 if said else 0
+            if turn and (size > TOGETHER_MOST or (r["room"], made_of(r)) != (room, made_of(turn[0]))):
+                break
+            turn.append(r)
+        return turn
 
     def told_text(self, run: dict[str, Any]) -> str:
         """The told turn's text: words.NOTE_DUE with the note's message, or words.WATCH_FOUND with the script's output
-        (capped, the cut naming the file the whole of it is in). OSError: the run's folder cannot be read."""
+        (capped, the cut naming the file the whole of it is in). A run told for the findings the bound held back (HELD_BACK) carries each of
+        them, the oldest first under its own time, and says how many more still wait. OSError: the run's folder cannot be read."""
         folder, at = Path(str(run["folder"])), words.clock(float(run["planned"]))
         under = words.under(self.workers.conf.relay_reply)
         if run["kind"] == "note":
             return words.NOTE_DUE.format(name=run["job"], message=(folder / "message").read_text().strip(), at=at, under=under)
-        with open(folder / "stdout", errors="replace") as f:     # a slice, never the whole: a script can print anything
-            output, held = capped(f.read(4 * OUTPUT_MAX), str(folder / "stdout")), ""
-        if run.get("note") == HELD_BACK:            # the newest of the findings the bound held back: how many, and since when
-            batch = [run, *self.ledger.job_runs(job=str(run["job"]), delivery=f"{BATCHED}{run['id']}", limit=10**6,
-                                                **by_taking(generation_of(run)))]
+        if run.get("note") != HELD_BACK:
+            output, held = finding(run), ""
+        else:                                       # the newest of the findings one turn tells: each in its own words, and how many wait on
+            of = {"job": str(run["job"]), "limit": 10**6, **by_taking(generation_of(run))}
+            batch = [*(r for r in self.ledger.job_runs(delivery=f"{BATCHED}{run['id']}", **of)[::-1]
+                       if (r["room"], made_of(r)) == (run["room"], made_of(run))), run]
             oldest = min(float(r["fired"]) for r in batch)
-            held = words.WATCH_HELD.format(n=len(batch), findings="finding was" if len(batch) == 1 else "findings were",
-                                           since="in the last hour" if oldest >= time.time() - HOUR else f"since {words.clock(oldest)}")
+            held = words.watch_held(len(batch), sum(r["id"] != run["id"] for r in self.ledger.job_runs(delivery=HELD, **of)),     # itself held until told
+                                    "in the last hour" if oldest >= time.time() - HOUR else f"since {words.clock(oldest)}")
+            output = "\n\n".join(map(each, batch)) if len(batch) > 1 else finding(run, True)
         return (words.LOOK_TOLD if looks(self.job_of(run)) else words.WATCH_FOUND).format(name=run["job"], at=at, held=held, output=output, under=under)
 
     async def result(self, req: dict[str, Any]) -> dict[str, Any]:
