@@ -60,12 +60,12 @@ class Copies(NamedTuple):
     fresh: int         # how many began a moment ago (commands' `fresh`) and have outlived what started them already
 
     def runaway(self, struck: bool) -> bool:
-        """Whether they are a command that keeps starting itself: a line of LINE that is no lone one, since a fifth have started two, MANY / 4 ended
-        behind one they started, or the line is half of all. Or, `struck` (a start refused or one killed for memory a moment ago), LINE beside one they
-        started, and two in three are `fresh`, MANY / 4 ended so, or a line of LINE branches at four places or more."""
-        n = len(self.of)
-        return (self.line >= LINE and (5 * self.broods >= n or 4 * self.left >= MANY or 2 * self.line >= n)
-                or struck and self.starters >= LINE and (3 * self.fresh >= 2 * n or 4 * self.left >= MANY or self.line >= LINE and self.levels >= LINE - 2))
+        """Whether they are a command that keeps starting itself: a line of LINE that is half of all, or behind which MANY / 4 ended, or that branches at four
+        places or more where a fifth have started two (a pool whose workers have helpers, in a runner five deep, branches at two). Or, `struck` (a start
+        refused or one killed for memory a moment ago), LINE beside one they started, and two in three are `fresh`, MANY / 4 ended so, or such a line."""
+        n, deep = len(self.of), self.line >= LINE and self.levels >= LINE - 2
+        return (deep and 5 * self.broods >= n or self.line >= LINE and (4 * self.left >= MANY or 2 * self.line >= n)
+                or struck and self.starters >= LINE and (3 * self.fresh >= 2 * n or 4 * self.left >= MANY or deep))
 
 
 @dataclass
@@ -292,11 +292,11 @@ class Watcher:
 
     # the others' side
     def told(self, room: str, struck: bool = False) -> list[int]:
-        """How many copies each runaway ended in the room had, those not told yet, each told once. One that is being ended is waited for, so what the kernel
-        killed or refused of it meanwhile is counted by the time this answers; and, `struck` by a kill or a refusal just now, the look that would find one."""
+        """How many copies each runaway ended in the room had, those not told yet, each told once. One that is being ended is waited for, but for one the kernel
+        does not let go of (SAID), so what was killed or refused of it meanwhile is counted by now; and, `struck` just now, the look that would find one."""
         end, at, first = time.monotonic() + WAIT, f"{self.rooms}/{ROOM}{room}", self.looks
         struck = struck and self.many(at)
-        while time.monotonic() < end and (at in self.ends or struck and (self.looks < first + 2 or at in self.doubt)):
+        while time.monotonic() < end and ((f := self.ends.get(at)) and not f.said or struck and (self.looks < first + 2 or at in self.doubt)):
             time.sleep(SWEEP)
         return self.stopped.pop(room, [])
 

@@ -268,6 +268,8 @@ def test_w2_one_the_kernel_does_not_let_go_of_is_said_with_what_is_left_once_and
     looks(w, 3)
     assert box.said == [f"{words.WORKING} ended a command that kept starting copies of itself: room {ROOM}, 64 copies of python3, 1 s after the first; the "
                         "system has not let go of 65 of its processes yet"]
+    began = time.monotonic()
+    assert w.told(ROOM) == [64] and time.monotonic() - began < 2          # and no call of the room waits for it any more
 
 
 # W3: what is left alone
@@ -285,10 +287,17 @@ def lone(k, at, top, n, name="python3"):
         k.start(at, name, top, age=.4)
 
 
+def workers_of(k, at, top):
+    run = tree(k, at, top, 5, 1)[-1]
+    return [k.start(at, "python3", run) for _ in range(12)]
+
+
 ALONE = {
     "a pool of 200 under one parent": lambda k, at, sh: lone(k, at, k.start(at, "python3", sh), 200),
     "such a pool at the end of a line of five": lambda k, at, sh: lone(k, at, tree(k, at, sh, 5, 1)[-1], 200),
     "300 processes of ten programs": lambda k, at, sh: [tree(k, at, sh, 30, name=f"prog{i}") for i in range(10)],
+    "twelve workers with four helpers each, in a runner five deep": lambda k, at, sh: [lone(k, at, w, 4) for w in workers_of(k, at, sh)],
+    "such workers whose helpers have two of their own": lambda k, at, sh: [lone(k, at, k.start(at, "python3", w), 2) for w in workers_of(k, at, sh) for _ in "abc"],
     "a recursion five deep": lambda k, at, sh: tree(k, at, sh, 62, 3, name="make")[:0] or tree(k, at, sh, 31, name="make"),
     "a browser": lambda k, at, sh: lone(k, at, k.start(at, "chrome", k.start(at, "chrome", k.start(at, "chrome", sh))), 120, "chrome"),
     "a test run over ten packages": lambda k, at, sh: nested(k, at, sh, 10, 11),
