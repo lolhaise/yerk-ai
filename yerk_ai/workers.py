@@ -35,7 +35,7 @@ import uuid
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Sequence
+from typing import Any, Awaitable, Callable, Iterable, Sequence
 
 from . import cuts, hold, logins, memory, nolink, owngit, scope, words
 from .walls import WALL, room_browser  # noqa: F401  (moved: walls.py)
@@ -131,11 +131,13 @@ ADDON = re.compile(r"^mcp__([A-Za-z0-9_-]+?)(?:__([A-Za-z0-9_-]+))?$")   # a roo
 NAMED, NAMED_END, WILD = re.compile(r"(?<![^\s(\[{<'\"`=])~?/[^\s'\"`()\[\]{}<>]*"), ".,;:!?", re.compile(r"[*?]")
 CREDENTIAL = re.compile(r"key|token|secret|pass|auth|cookie|credential", re.I)   # an env name or header that hands one over
 TAIL_MOST, TAIL_BLOCK = 8 << 20, 1 << 20       # bytes: the most of a stdout.jsonl read back for its last result event, a read's size
+LAST_MOST = 200_000                            # characters of a last message that is a report (last_words): the masker's time on the loop, a fifth of a second
 # bytes the daemon reads of a file in a worker's own folder (own_file), each caller's: TASKS.md for the card's rows, the head of
 # REPORT.md for its first line, exit.json, a worktree's .git pointer; the report's text reads 4 bytes a character it shows
 ROWS_MOST, LINE_MOST, EXIT_MOST, POINTER_MOST = 256 << 10, 64 << 10, 64 << 10, 8 << 10
 PUMP_EVERY = 5.0                               # seconds between looks for an idle room with a relay waiting
-TOGETHER_MOST = 30000                          # characters of the reminders and findings told in one turn, at most (Workers.together)
+TOGETHER_MOST = 30000                          # characters of the reminders and findings, or of the reports, told in one turn, at most (Workers.together)
+REPLY_GROWS = 3                                # the one reply to several reports: as long as one's for each, and for this many at most (reply_cap)
 YOUNG = 120.0                                  # seconds after its start a worker missing from the unit list is not lost yet
 MEMORY_MAX = "4G"                              # a worker unit's memory ceiling (MemoryMax), no swap past it
 HOLD_MOST = 60.0                               # [workers] hold_most: minutes a worker waits in line while the PC is held
@@ -1467,10 +1469,12 @@ def tasks_of(path: Path) -> list[tuple[bool, str]]:
 
 def first_line(path: Path) -> str:
     """The report's first non-empty line, heading marks dropped; "" when there is no report (own_file: none at a link)."""
-    for x in io.TextIOWrapper(io.BytesIO(own_file(path.parent, path.name, most=LINE_MOST) or b""), errors="replace"):
-        if x.strip():
-            return short(x.strip().lstrip("#").strip(), 200)
-    return ""
+    return first_of(io.TextIOWrapper(io.BytesIO(own_file(path.parent, path.name, most=LINE_MOST) or b""), errors="replace"))
+
+
+def first_of(lines: Iterable[str]) -> str:
+    """The first of `lines` with a word in it, heading marks dropped (first_line); "" for none."""
+    return next((short(x.strip().lstrip("#").strip(), 200) for x in lines if x.strip()), "")
 
 
 def reported(path: Path) -> set[str]:
@@ -1489,6 +1493,23 @@ def second_line(path: Path) -> str:
 def last_message(folder: Path) -> str:
     """A worker's last message: the `result` of the last result event in its stdout.jsonl (last_result's)."""
     return str((last_result(folder / "stdout.jsonl") or {}).get("result") or "").strip()
+
+
+def shown(said: str) -> str:
+    """A worker's last message as its room reads it: its hidden characters out and each secret's shape withheld (sources.scrub), LAST_MOST characters of it at most."""
+    from . import hidden, sources                         # late, as in masked
+    return sources.scrub(hidden.out(cut(said, LAST_MOST))) + "\n..." * (len(said) > LAST_MOST)
+
+
+def last_words(row: dict[str, Any]) -> str:
+    """The report of a worker that wrote no REPORT.md, or an empty one: its last message (shown). "" for one whose REPORT.md has a word in it, for a last
+    message of exactly NO_REPLY, for none, and for a run that ended in an error, whose last message is Claude Code's own and may speak of the account."""
+    at = Path(str(row["report"]))
+    if (own_file(at.parent, at.name, most=LINE_MOST) or b"").strip():
+        return ""
+    ev = last_result(Path(str(row.get("staging") or at.parent)) / "stdout.jsonl") or {}
+    said = "" if ev.get("is_error") else str(ev.get("result") or "").strip()
+    return "" if said == words.NO_REPLY else shown(said)
 
 
 def last_result(path: Path, most: int = TAIL_MOST) -> dict[str, Any] | None:
@@ -1554,7 +1575,9 @@ def took(seconds: float) -> str:
 def settled_state(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str, Any]) -> tuple[str, str]:
     """(mark, words) of a worker that ended, from its exit and its rows."""
     state, ticked = str(end["exit"]), sum(1 for t, _ in items if t)
-    if state == "done" and not end.get("has_report"):
+    if end.get("unrun"):
+        state = "unrun"
+    elif state == "done" and not (end.get("has_report") or end.get("last")):
         state = "no report"
     elif state == "done" and items and ticked < len(items):
         state = "partly"
@@ -1665,7 +1688,7 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
                 else f"started {words.clock(started, now)}, cap {words.span(cap)}")
     else:
         mark, state = settled_state(row, items, end)
-        said = str(end.get("result") or "") if end.get("has_report") else ""
+        said = str(end.get("result") or "") if end.get("has_report") or end.get("last") else ""
         if end.get("quiet"):                             # its last message was exactly NO_REPLY: no token, no rows
             said = "" if said.strip() == words.NO_REPLY else said
             mark, state, items = words.DONE, words.outcome("done")[1] if said else words.QUIET_WORKER, []
@@ -1673,7 +1696,7 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
         when = ((f"done in {words.span(ran)}" if end["exit"] == "done" else f"ran {words.of_cap(ran, cap)}")
                 if look.times == "relative" else f"ended {words.clock(float(end['finished']), now)}, "
                                                   f"after {words.span(ran)}")
-    lines = [words.line(f"{mark} {words.WORKER_HEAD.format(state=state)}")]
+    lines = [words.line(f"{mark} {words.WORKER_HEAD.format(state=words.UNRUN[0] if (end or {}).get('unrun') else state)}")]
     if end is None and row.get("moved") and privacy == "owner":      # its account was full: where it started and why (Workers.move)
         lines += words.wrap(str(row["moved"]))
     if end is None and (note := past_note(row)):
@@ -1693,46 +1716,56 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
         and privacy == "owner" else []                   # an account is the owner's: never on a card in a room with people
     if end is not None and end["exit"] == "did not start":
         when = ""                                        # it never ran: no time to tell
+    elif (end or {}).get("unrun"):                       # nor for one stopped in its line, which says so here: its head has no room for both
+        when = words.UNRUN[1]
     lines += footer([job, *([who] if end is None else []), when, *extra])
     if look.footer == "full" and row.get("model"):
         lines.append(words.SUB + f"model {row['model']}")
     if end is not None:
-        lines.append(words.SUB + (words.REPORT_SAVED if end.get("has_report") else words.NO_REPORT).format(id=row["id"]))
+        lines.append(words.SUB + (words.REPORT_SAVED if end.get("has_report") or end.get("last") else words.NO_REPORT).format(id=row["id"]))
         if end.get("has_report") and look.paths == "owner" and privacy == "owner":
             lines.append(words.SUB + str(row["report"]))
     return "\n".join(lines)
 
 
 # the relay
-def relay_text(row: dict[str, Any], end: dict[str, Any], cap: int, tail: str = "") -> str:
-    """The one harness line the room's session gets: the outcome in plain words, the report's first line and start, and the line
-    the reply ends with; never the path, never the exit (STYLE.md). At most `cap` characters, 0 for the whole report. `tail` (a
-    telling a restart cut, told again: RELAY_AGAIN) ends it inside the cap: the report's part gives way to it."""
+class Told(str):
+    """A worker's report as its room is told it alone, and as it stands in a turn of several (`report`, Inbound.report): as one value, from one read."""
+    report: str = ""
+
+
+def relay_text(row: dict[str, Any], end: dict[str, Any], cap: int, tail: str = "") -> Told:
+    """The one harness line the room's session gets: the outcome in plain words, the report's first line and start (with no file the last message, end's `last`,
+    called that), and the line the reply ends with; never the path, never the exit (STYLE.md). At most `cap` characters, 0 for all of it; `tail` (a telling a
+    restart cut, told again: RELAY_AGAIN) ends it inside the cap. In a turn of several (Told.report) the same, its ask and `tail` left to that turn."""
     _, state = settled_state(row, tasks_of(Path(row["tasks"])), end)
-    ran = float(end["finished"]) - float(row["started"])
-    head = (f"[worker {row['id']} finished] {state}, {words.of_cap(ran, float(row['cap']))}"
-            + "".join(f"; {note}" for note in (oom_note(end), *(end.get("git") or ())) if note) + "\n" + (f"first line: \"{end['result']}\"\n" if end.get("result") else ""))
-    raw = own_file((at := Path(row["report"])).parent, at.name, most=(most := 4 * cap + 4 if cap else TAIL_MOST))
-    body = "(no report file)" if raw is None else raw.decode(errors="replace").strip()
-    saved = relay_line(row)
-    whole = ("the report, all of it:\n", words.RELAY_ASK.format(under=words.under(cap), saved=saved, where="it is all here, so "
-                                                                "there is no file to open"))
-    part = ("the report begins:\n", words.RELAY_ASK.format(under=words.under(cap), saved=saved, where="the rest is in the report"))
+    ran, last = float(end["finished"]) - float(row["started"]), str(end.get("last") or "")
+    head = (f"[worker {row['id']} finished] {state}" + f", {words.of_cap(ran, float(row['cap']))}" * (not end.get("unrun"))
+            + "".join(f"; {note}" for note in (oom_note(end), *(end.get("git") or ())) if note) + "\n"
+            + (f"first line: \"{end['result']}\"\n" if end.get("result") and not last else ""))
+    raw = None if last else own_file((at := Path(row["report"])).parent, at.name, most=(most := 4 * cap + 4 if cap else TAIL_MOST))
+    body = last or ("(no report file)" if raw is None else raw.decode(errors="replace").strip())
+    saved, it = relay_line(row, end), "its last message" if last else "the report"
+    whole = (f"{it}, all of it:\n", words.RELAY_ASK.format(under=words.under(cap), saved=saved, where="it is all here, so "
+                                                           "there is no file to open"))
+    part = (f"{it} begins:\n", words.RELAY_ASK.format(under=words.under(cap), saved=saved, where="the rest is in the report"))
     fits = (raw is None or len(raw) < most) and (not cap or len(head) + len(whole[0]) + len(body) + 1 + len(whole[1]) + len(tail) <= cap)
     label, ask = whole if fits else part                 # a read that filled `most` may have left more of it in the file
     room = cap - len(head) - len(label) - 1 - len(ask) - len(tail)
     if cap and len(body) > room:
         body = body[:max(room - 4, 0)]
         body = (body[:body.rfind("\n")] if "\n" in body else body).rstrip() + "\n..."
-    return f"{head}{label}{body}\n{ask}"[:max(cap - len(tail), 0) if cap else None] + tail
+    told = Told(f"{head}{label}{body}\n{ask}"[:max(cap - len(tail), 0) if cap else None] + tail)
+    told.report = f"{head}{label}{body}"
+    return told
 
 
-def relay_line(row: dict[str, Any]) -> str:
+def relay_line(row: dict[str, Any], end: dict[str, Any] | None = None) -> str:
     """The line a relay reply always carries: the report is saved, and the command that opens it, or,
-    when the worker left no report file, that there is none. The relay asks for it and names it as the
-    line its reply must carry (room.fit adds it when the reply lacks it)."""
-    saved = words.REPORT_SAVED if own_file((at := Path(str(row["report"]))).parent, at.name, most=0) is not None else words.NO_REPORT
-    return words.SUB + saved.format(id=row["id"])
+    when the worker left neither a report file nor a last message (`end`'s `last`), that there is none. The relay asks for it and
+    names it as the line its reply must carry (room.fit adds it when the reply lacks it)."""
+    there = (end or {}).get("last") or own_file((at := Path(str(row["report"]))).parent, at.name, most=0) is not None
+    return words.SUB + (words.REPORT_SAVED if there else words.NO_REPORT).format(id=row["id"])
 
 
 def spec_of(row: dict[str, Any]) -> dict[str, Any]:
@@ -1766,9 +1799,10 @@ def ending(row: dict[str, Any], x: dict[str, Any], state: str, detail: str, fini
     """`end`, a worker's end as its card, its hooks and its relay read it: how it settled and its exit record `x`. Built at
     the settle (Workers.complete) and again from the settled ledger row and the same record when a restart cut its relay
     (Workers.retell), so the second telling reads what the first did."""
-    report = Path(row["report"])
+    report, last = Path(row["report"]), last_words(row)     # with no report file, its last message is its report, here and in the relay
+    named = words.LAST_SAID.format(line=first_of(last.split("\n"))) if last else first_line(report) or ("no report file" if state == "done" else "")
     end: dict[str, Any] = {"exit": state, "detail": detail, "finished": float(x.get("ended") or finished or time.time()),
-           "result": (first_line(report) or ("no report file" if state == "done" else "")) if result is None else result,
+           "result": named if result is None else result, "last": last, "unrun": state == "stopped" and detail == words.UNRUN_SAID,
            "has_report": own_file(report.parent, report.name, most=0) is not None, "result_code": x.get("result") or "", "status": str(x.get("status") or ""),
            "oom_kill": x["oom_kill"] if isinstance(x.get("oom_kill"), int) else 0}
     # its last message read as jobs.py's worker_done reads it: exactly NO_REPLY settles the card quiet (card_text), no relay
@@ -1784,7 +1818,10 @@ def retold(end: dict[str, Any]) -> str:
 
 
 def bare(m: Inbound) -> str:
-    """A reminder's, a finding's or a failed job's text for a turn of several: without its reply's limit and the line on its cut reply, each said once there."""
+    """A reminder's, a finding's or a failed job's text for a turn of several: without its reply's limit and the line on its cut reply, each said once there.
+    A worker's report: what was kept for that as it was asked (Inbound.report)."""
+    if m.report:
+        return m.report
     text, limit = m.text.removesuffix(m.cut[0][1] if m.cut else ""), words.under(m.cap)
     return "".join(text.rsplit(limit, 1)) if limit else text
 
@@ -1797,6 +1834,25 @@ def one_turn(turn: list[Inbound]) -> None:
         m.text, m.cut = bare(m) + "\n", ()
     turn[-1].text, turn[-1].cut = turn[-1].text[:-1] + (cut[0][1] if cut else ""), cut
     turn[0].text = f"{words.together(len(turn), sum(map(mends, turn)), turn[0].cap)}\n\n{turn[0].text}"
+    turn[0].along = tuple(turn[1:])
+
+
+def reply_cap(turn: Sequence[Inbound]) -> int:
+    """The most the one reply to the reports of `turn` may be: one report's for each of them, REPLY_GROWS at most; 0, an uncapped install's: no limit."""
+    return turn[0].cap * min(len(turn), REPLY_GROWS)
+
+
+def reports_turn(turn: list[Inbound]) -> None:
+    """The workers' reports of `turn` (Workers.together) made one message (Inbound.along): Yerk AI's own line above them, then each under its worker's name with no ask
+    of its own (bare), a blank line between two, and under the last ONE ask with every worker's own line in it, then the line on their cut reply or that they are
+    told again (retold), once, since one turn was cut. Each is still its own: its row, its `then` and the line the reply must carry (`must`)."""
+    cap, cut = reply_cap(turn), next((m.cut for m in turn if m.cut), ())
+    again = cut[0][1] if cut else "\n" + words.RELAY_AGAIN if any(m.text.endswith(words.RELAY_AGAIN) for m in turn) else ""
+    for m in turn:
+        m.text, m.cut, m.cap = bare(m) + "\n", (), cap
+    turn[-1].cut = cut
+    turn[-1].text += "\n" + words.REPORTS_ASK.format(under=words.under(cap), saved=", ".join(f'"{m.must}"' for m in turn)) + again
+    turn[0].text = f"{words.REPORTS.format(n=len(turn))}\n\n{turn[0].text}"
     turn[0].along = tuple(turn[1:])
 
 
@@ -2183,7 +2239,7 @@ class Workers:
         if row["room"] == caller and self.withheld(row, self.calling(caller)):
             return {"ok": False, "line": words.WORKER_HELD.format(id=wid)}
         out = await asyncio.to_thread(report, self.ledger, wid)
-        return {**out, "said": (await asyncio.to_thread(last_message, Path(row["staging"])))[:6000]} if out.get("ok") else out
+        return {**out, "said": (await asyncio.to_thread(lambda: shown(last_message(Path(row["staging"])))))[:6000]} if out.get("ok") else out
 
     # the machine's hold ([workers] hold, else [needs] hold): a worker's start waits in line while it holds
     def refused(self) -> str:
@@ -2603,6 +2659,7 @@ class Workers:
                 await asyncio.to_thread(self.launcher.serve, str(unit), [*me, "addons", str(d)], {**{k: v for k, v in account_env(acct).items() if k != TOKEN_ENV},
                                         "PYTHONPATH": str(PACKAGE.parent)}, d, cap + 120, [d / SOCKETS / f"{n}.sock" for n in names])
             if stopped():                                    # by a stop since it left its line, when it had no unit to stop: none is made
+                row["unrun"] = True
                 await self.complete(wid)
                 return "it was stopped before its unit started"
             await asyncio.to_thread(self.launcher.start, row["unit"], [*me, "run", str(d / "worker.json")], env, d,
@@ -2725,9 +2782,11 @@ class Workers:
         ledger, it is run again whole. First its ground's report goes to its record (_carry) and its own git's branch to the repository (_back), where who reads
         its end next looks for it: both wait, and no two who complete one worker may both find it unfinished."""
         kept, came = list[str](), dict[str, str]()
+        # stopped in its line, which its ledger row still says, or on its way out of it: no unit of it was ever made, so none left a record
+        unrun = row is not None and bool(row.get("unrun") or (self.ledger.worker_get(wid) or {}).get("waiting"))
         if row is not None:
             await self._carry(row)
-            kept, came = await self._back(row) if not (failed or row.get("failed")) else (kept, came)     # one that never started has committed nothing
+            kept, came = await self._back(row) if not (failed or row.get("failed") or unrun) else (kept, came)     # one that never started has committed nothing
         if row is None or (self.ledger.worker_get(wid) or {}).get("finished"):
             return None
         failed = failed or str(row.get("failed") or "")      # a start that failed, its first settle cut short
@@ -2757,7 +2816,7 @@ class Workers:
             state = "died"
         if not failed:
             detail = (f"{x.get('result')}, {x.get('code') or 'exited'} {x.get('status') or ''}".strip() if x
-                      else "the unit is gone and left no exit record")
+                      else words.UNRUN_SAID if unrun and state == "stopped" else "the unit is gone and left no exit record")
         end = ending(row, x, state, detail)
         if said := words.died("oom-kill") if for_memory(end) else oom_note(end):      # memory, in plain words, in the ledger too
             detail = end["detail"] = f"{detail}; {said}"
@@ -2814,9 +2873,9 @@ class Workers:
 
     async def relay(self, row: dict[str, Any], end: dict[str, Any], text: str | None = None,
                     after: Callable[[str, list[str], int], None] | None = None) -> str:
-        """ONE short turn in the room's own session, alone, once the room is idle: "" when it is asked or waiting, else why it cannot run. `text`
-        replaces the harness line (a job's result); `after` hears how the turn ended. One a restart cut (`end`'s "again") goes on its own inbound
-        row, so a third run never happens. Held (`withheld`, returned): the turn is RELAY_HELD alone, the report left in its folder."""
+        """ONE short turn in the room's own session, alone or with the other reports that wait (together), once the room is idle: "" when it is asked or waiting,
+        else why it cannot run. `text` replaces the harness line (a job's result, a turn of its own); `after` hears how the turn ended. One a restart cut (`end`'s
+        "again") goes on its own inbound row, so a third run never happens. Held (`withheld`, returned): RELAY_HELD alone, the report left in its folder."""
         room = self.rooms.get(row["room"])
         why = "no such room in this daemon" if room is None else ""
         if end["exit"] == "did not start":
@@ -2827,6 +2886,7 @@ class Workers:
             return why
         held = self.withheld(row)                            # its room answers others now: the fixed line alone, never its report
         text, n = words.RELAY_HELD if held else text or relay_text(row, end, self.conf.relay_message, retold(end)), end.get("again")
+        joins = str(getattr(text, "report", ""))             # it may go in one turn with the other reports that wait; none held and no job's result
         mid = f"relay-{row['id']}"
         turn = str((self.ledger.inbound_get(mid) or {}).get("cut_turn") or "") if end.get("cut") and not held else ""
         if cut := cuts.of(self.ledger, row["room"], turn, retold(end), self.ledger.files_sent_for([mid])) if turn else ():
@@ -2847,12 +2907,14 @@ class Workers:
         self.ledger.worker_set(row["id"], relay="waiting" if busy or self.waiting.get(row["room"]) or n is not None else "sent",
                                relay_note=f"inbound {mid}" + (f", waiting: {busy}" if busy else "") if n is None else
                                f"inbound {mid}, asked again after a restart" + ", a second telling" * bool(n))
-        msg = Inbound(mid, "yerk", text, attempt=n or 0, cap=self.conf.relay_reply, must="" if held else relay_line(row),
-                      then=then, alone=True, made="" if held else started_for(row) or OWNER_AUDIENCE, card=bool(held), cut=cut)
+        msg = Inbound(mid, "yerk", text, attempt=n or 0, cap=self.conf.relay_reply, must="" if held else relay_line(row, end),
+                      then=then, alone=True, made="" if held else started_for(row) or OWNER_AUDIENCE, card=bool(held), cut=cut,
+                      report=joins, due=float(end["finished"]) if joins else 0.0)
         self.ask(row["room"], msg)
         return held
 
-    # harness turns: one at a time per room, in order, when it is idle, each alone but the reminders and findings that waited, and what long turns left (together)
+    # harness turns: one at a time per room, in order, when it is idle, each alone but the reminders and findings that waited, the workers' reports that did,
+    # and what long turns left (together)
     def ask(self, room: str, *msgs: Inbound) -> None:
         """Queue a harness turn for `room`, or several at once, all in line before any starts; it runs when the room is idle, no other
         harness turn of this daemon is running there and no copy of the room's session is to be waited for (copying)."""
@@ -2927,7 +2989,7 @@ class Workers:
         if goes(turn[0]):
             goes_on(turn, [self.came(m) for m in turn])
         elif len(turn) > 1:
-            one_turn(turn)
+            (reports_turn if turn[0].report else one_turn)(turn)
         msg, last, mids = turn[0], turn[-1], ",".join(m.id for m in turn)
         done = last.then                                 # the room ends them in order: the line goes on once the last has ended
 
@@ -2941,8 +3003,9 @@ class Workers:
                     self.loop.call_soon_threadsafe(self.pump, name)
         last.then = then
         self.asked[name] = mids
-        if msg.id.startswith("relay-"):
-            self.ledger.worker_set(msg.id.removeprefix("relay-"), relay="sent", relay_note=f"inbound {msg.id}")
+        for m in turn:
+            if m.id.startswith("relay-"):
+                self.ledger.worker_set(m.id.removeprefix("relay-"), relay="sent", relay_note=f"inbound {m.id}")
         log.info("harness turn %s asked in %s", mids, name)   # first: the turn runs on the room's thread, and a short one was over before this line
         room.submit(msg)
 
@@ -2972,11 +3035,11 @@ class Workers:
                 m.passed = self.ledger.owner_left(name, GO_ON, self.ledger.cut_of(turn).get("at", self.began))
 
     def together(self, name: str, q: list[Inbound], msg: Inbound) -> list[Inbound]:
-        """The turn `msg` of the line `q` is next in: `msg` alone, or, for a reminder, a watch's finding or a failed job (Inbound.due), with every other such one
-        for who the room answers now, oldest first, whole ones and TOGETHER_MOST characters at most: a turn each was slower than they come. What
-        long turns left (go_on) goes in one turn the same way. One a restart cut goes with those of the turn it was cut in alone."""
+        """The turn `msg` of the line `q` is next in: `msg` alone, or, for a reminder, a watch's finding or a failed job (Inbound.due), a worker's report (Inbound.report)
+        or what a long turn left (go_on), with every other of that kind for who the room answers now, oldest first, whole ones and TOGETHER_MOST characters at most
+        (the reports' own lines half of their one reply): a turn each was slower than they come. One a restart cut goes with those of the turn it was cut in alone."""
         def like(m: Inbound) -> tuple[str, str, bool]:
-            row, kind = self.ledger.inbound_get(m.id) or {}, "due" if m.due else GO_ON if goes(m) else ""
+            row, kind = self.ledger.inbound_get(m.id) or {}, "report" if m.report else "due" if m.due else GO_ON if goes(m) else ""
             row = {} if m.passed and kind == GO_ON else row          # ... but what goes on, once passed by a turn of the owner's: with what that one left
             return kind if answers(m.made, now) else "", str(row.get("cut_turn") or ""), bool(row.get("attempts"))
         now = self.answering(name)
@@ -2986,7 +3049,7 @@ class Workers:
             return sorted((m for m in q if like(m) == kind), key=self.came)
         turn, size = list[Inbound](), 0
         for m in sorted((m for m in q if m.due and like(m) == kind), key=lambda m: m.due):
-            if turn and size + len(bare(m)) > TOGETHER_MOST:
+            if turn and (size + len(bare(m)) > TOGETHER_MOST or m.report and m.cap and 2 * sum(len(x.must) + 1 for x in (*turn, m)) > reply_cap([*turn, m])):
                 break
             turn, size = [*turn, m], size + len(bare(m))
         return turn
@@ -3015,9 +3078,10 @@ class Workers:
             why = ""
         if not why:
             return False
-        wid = q[0].id.removeprefix("relay-")
-        if wid != q[0].id and (self.ledger.worker_get(wid) or {}).get("relay") == "sent":
-            self.ledger.worker_set(wid, relay="waiting", relay_note=f"inbound {q[0].id}, waiting: {why}")
+        for m in q:
+            wid = m.id.removeprefix("relay-")
+            if wid != m.id and (self.ledger.worker_get(wid) or {}).get("relay") == "sent":
+                self.ledger.worker_set(wid, relay="waiting", relay_note=f"inbound {m.id}, waiting: {why}")
         return True
 
     async def _pumper(self) -> None:
@@ -3029,10 +3093,26 @@ class Workers:
 
     # after a daemon start, and the minute backstop
     async def reattach(self) -> None:
-        """At a start: first each relay turn the old process left open, its reply not in the room, asked again in the order they were
+        """At a start: the relay turns and the workers the old process left (_put_back), then the workers in line, each card as it stands and the
+        first of them started. No room's line goes on before every report that waited is back in it, so those go in one turn (together)."""
+        self.tell_problems()                             # a problem the old process had not told
+        self.filling = True
+        try:
+            await self._put_back()
+        finally:
+            self.filling = False
+            for name in list(self.waiting):
+                self.pump(name)
+        on = await self.held()                           # one held before the restart: its card the same, the PC's
+        for i, r in enumerate(sorted((r for r in self.live.values() if r.get("waiting")), key=lambda r: float(r.get("queued") or 0)), 1):
+            r.update(line=i, held=on and not self.passes(r))
+            await self._card(r)
+        await self.next_in_line()
+
+    async def _put_back(self) -> None:
+        """reattach's walk: first each relay turn the old process left open, its reply not in the room, asked again in the order they were
         first asked (retell), one whose second run was cut too not a third time. Then every worker the ledger has running: its watch and
         its card back when its unit still runs, completion when it ended while the daemon was away, settled as lost when it vanished."""
-        self.tell_problems()                             # a problem the old process had not told
         await self.go_on_left(late=False)                # what a long turn left: ahead of the relays
         for r in self.ledger.inbound_open():           # a relay turn the old process left open
             if r["channel"] != "worker":
@@ -3081,11 +3161,6 @@ class Workers:
                 await self.settle_at_start(row["id"], lost=not exited(d))
         for u in sorted((units or set()) - {r["unit"] for r in rows}):
             log.warning("workers: unit %s is not in the ledger; left alone", u)
-        on = await self.held()                           # one held before the restart: its card the same, the PC's
-        for i, r in enumerate(sorted((r for r in self.live.values() if r.get("waiting")), key=lambda r: float(r.get("queued") or 0)), 1):
-            r.update(line=i, held=on and not self.passes(r))
-            await self._card(r)
-        await self.next_in_line()
 
     async def go_on_left(self, late: bool = True) -> None:
         """What long turns left, asked again after a restart. `late`: what a turn that itself went on left, its own never begun, once the
@@ -3191,8 +3266,10 @@ def listing(ledger: Ledger, limit: int = 20, room: str = "") -> list[dict[str, A
     """The newest workers, running or ended: what `worker list` and `yerk worker list` show; `room`'s alone when given."""
     now, rows = time.time(), ledger.workers(limit=1000 if room else limit)
     rows = [r for r in rows if r["room"] == room][:limit] if room else rows
+    unrun = {r["id"] for r in rows if r["exit_detail"] == words.UNRUN_SAID}              # stopped in its line: no time of its own (_settle)
     return [{"id": r["id"], "room": r["room"], "account": r["account"], "unit": r["unit"], "job": r.get("job") or "",
-             "state": r["exit"] or (words.WAITING_ACCOUNT if r.get("waiting") else "running"), "elapsed": took((r["finished"] or now) - r["started"]),
+             "state": words.UNRUN_SAID if r["id"] in unrun else r["exit"] or (words.WAITING_ACCOUNT if r.get("waiting") else "running"),
+             "elapsed": took(0 if r["id"] in unrun else (r["finished"] or now) - r["started"]),
              "cap_minutes": r["cap"] / 60, "result": r["result"], "report": r["report"],
              "relay": r["relay"], "relay_note": r["relay_note"]} for r in rows]
 
@@ -3270,17 +3347,18 @@ def branch(tree: Path, now: float | None = None, record: Path | None = None) -> 
 
 
 def report(ledger: Ledger, wid: str, limit: int = 6000) -> dict[str, Any]:
-    """A worker's report: its path, first line and text (at most `limit` characters), its worktrees (each a folder of its own
-    holding a .git file, read through own_file) and each one's branch as git has it. Its report is its record's; its worktrees are
-    where it stands (ground), named too when that is another folder and still there."""
+    """A worker's report: its path, first line and text (at most `limit` characters), or, where it ended with no file, its last message (`report` says so); its
+    worktrees (each a folder of its own holding a .git file, read through own_file) and each one's branch as git has it. Its report is its record's; its
+    worktrees are where it stands (ground), named too when that is another folder and still there."""
     if (row := ledger.worker_get(wid)) is None:
         return {"ok": False, "error": f"no worker {wid!r}"}
-    text = (own_file((at := Path(row["report"])).parent, at.name, most=4 * limit + 4) or b"").decode(errors="replace")
+    last = last_words(row) if row["finished"] else ""
+    text = last or (own_file((at := Path(row["report"])).parent, at.name, most=4 * limit + 4) or b"").decode(errors="replace")
     record = Path(row["staging"]) if row["staging"] else None
     stands = ground(record) if record else None
     trees = [t for t in worktrees(stands) if own_file(stands, Path(t).name, ".git", most=0) is not None] if stands else []
-    return {"ok": True, "id": wid, "state": row["exit"] or "running", "report": row["report"], "job": row.get("job") or "",
-            "first_line": first_line(Path(row["report"])), "text": text[:limit], "trimmed": len(text) > limit,
+    return {"ok": True, "id": wid, "state": row["exit"] or "running", "report": words.LAST_FILE if last else row["report"], "job": row.get("job") or "",
+            "first_line": first_of(last.split("\n")) if last else first_line(Path(row["report"])), "text": text[:limit], "trimmed": len(text) > limit,
             "unit": row["unit"], "exit_detail": row["exit_detail"], "staging": row["staging"], **({"ground": str(stands)} if stands and stands != record and stands.is_dir() else {}),
             "account": row["account"], "model": row["model"], "worktrees": trees, "branches": [branch(Path(t), record=record) for t in trees]}
 

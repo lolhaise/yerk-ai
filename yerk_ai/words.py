@@ -261,10 +261,14 @@ SCRATCH_ROOTS = tuple(SCRATCH_ROOT.format(why=w) for w in (SCRATCH_GONE, SCRATCH
 # and the doctor's of that disk: not mounted, and under retention.EARLY of it left
 DISK_GONE = "the workers' disk is not mounted, so workers work on the root disk"
 DISK_LOW = "the workers' disk: {left} left of {of}; `yerk retention --dry-run` says what the sweep would delete there"
+# a worker stopped while it waited in line, so no unit of it was ever made: its card's head and its footer, and the two in one line, which is also its
+# row's exit_detail (workers.ending, listing)
+UNRUN = ("stopped while waiting", "it never ran")
+UNRUN_SAID = ", ".join(UNRUN)
 OUTCOME = {"done": (DONE, "finished clean"), "partly": (WORKING, "finished, {ticked} of {rows} ticked"),
            "no report": (WORKING, "finished, no report"), "timed out": (NOT_DONE, "stopped: timed out at {cap}"),
            "stopped": (NOT_DONE, "stopped by the owner"), "died": (NOT_DONE, "died: {why}"),
-           "lost": (NOT_DONE, "lost: it ended with no record"), "did not start": (NOT_DONE, "did not start"),
+           "unrun": (NOT_DONE, UNRUN_SAID), "lost": (NOT_DONE, "lost: it ended with no record"), "did not start": (NOT_DONE, "did not start"),
            "running": (WORKING, "running"), "ticking": (WORKING, "running, {ticked} of {rows} done")}
 DIED = {"exit-code": "it ended with an error", "signal": "it was killed", "core-dump": "it crashed",
         "oom-kill": "it ran out of memory", "watchdog": "it stopped answering", "resources": "it could not start",
@@ -277,6 +281,15 @@ BRANCH_UNREAD = "git could not read it: {why}"   # a worktree in a worker's fold
 BRANCH_UNKNOWN = "its repository has no record of it (a hidden worker's is its unit's own, gone with it; its branch, once it came back, is in the repository)"
 RELAY_ASK = ("[tell the room the outcome in your own voice{under}, ending with the line "
              "\"{saved}\"; no file path and no exit code; {where}; do not paste it]")
+# several workers' reports that waited for one room, told in one turn (workers.reports_turn): the line above them, each under its worker's name, and the
+# one ask under them all in place of one under each, every worker's own line in it
+REPORTS = ("[Yerk AI: {n} workers ended while this room was working. Here is each one's report under its name, the one that ended first on top; a later one "
+           "can change what an earlier one means.]")
+REPORTS_ASK = ("[tell the room what came of each in ONE reply, in your own voice{under}, what matters most first, and under what you say of a worker its own "
+               "line, word for word: {saved}; no file path and no exit code; where a report only begins above, the rest is in it; do not paste them]")
+# a worker that wrote no report file: its last message is its report (workers.last_words), named as that where a room or the ledger reads it, and in
+# place of the file's path in `yerk worker report`
+LAST_SAID, LAST_FILE = "last message: {line}", "its last message (it wrote no report file)"
 # a relay a daemon restart cut, asked again at the next start (Workers.retell): the line a telling that had begun ends
 # with, and the notes of one that is not asked again
 RELAY_AGAIN = ("[redelivered after a restart: the turn that began to tell this was cut before its reply reached the room; "

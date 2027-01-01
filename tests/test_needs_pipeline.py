@@ -455,6 +455,22 @@ def test_a_fix_or_a_read_cut_off_by_a_stop_nobody_asked_for_is_no_verdict_and_th
     assert (row(y, day)["state"], row(y, day)["why"]) == ("held", "the cold read gave no verdict: " + words.outcome("stopped")[1])
 
 
+def test_a_cold_read_that_wrote_no_report_file_is_said_to_have_none_whatever_its_last_message_was(pipe):
+    """A room is told a worker's last message as its report where it wrote no file; the pipeline reads the file alone, and says why there is no verdict."""
+    y, rec, hub, units, rooms = pipe
+    day = need(y, "example-room", *ASK)["day"]
+    to_pr(y, hub, day)
+    hub.routes[("GET", f"/repos/{SLUG}/commits/{'a' * 40}/status")] = (200, {"state": "success", "statuses": GREEN})
+    asyncio.run(y.pipeline.tick())
+    assert row(y, day)["state"] == "reading"
+    d = Path(y.ledger.worker_get(wid := row(y, day)["worker"])["staging"])
+    (d / "stdout.jsonl").write_text(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "merge"}) + "\n")
+    (d / "exit.json").write_text(json.dumps({"result": "success", "code": "exited", "status": "0"}))
+    asyncio.run(y.workers.complete(wid))
+    assert (row(y, day)["state"], row(y, day)["why"]) == ("held", "the cold read gave no verdict: finished, no report")
+    assert y.ledger.worker_get(wid)["result"] == "last message: merge"
+
+
 def test_a_builder_cut_off_by_a_stop_nobody_asked_for_is_queued_uncounted_and_the_first_tick_after_starts_it(pipe):
     y, rec, hub, units, rooms = pipe                     # a box shutdown stops the daemon too, so a start at once is refused or cut off
     day = need(y, "example-room", *ASK)["day"]

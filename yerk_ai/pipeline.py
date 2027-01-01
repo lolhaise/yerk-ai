@@ -919,7 +919,8 @@ class Pipeline:
             at = {"n": needs.called(self.y.state, r), "pr": r["pr"], "what": words.NEED_CUT_WHAT[role]}
             await self.say(self.hit(hit, role, **at) if hit else words.NEED_CUT.format(**at))
             return True
-        first, how = workers.first_line(Path(row["report"])), workers.settled_state(row, workers.tasks_of(Path(row["tasks"])), end)[1]
+        # the step is read from its report file alone, so one that left its last message and no file is said to have no report
+        first, how = workers.first_line(Path(row["report"])), workers.settled_state(row, workers.tasks_of(Path(row["tasks"])), {**end, "last": ""})[1]
         verdict, _, why = first.partition(":")
         verdict, why = verdict.strip().strip("`*").lower(), why.strip() or how
         if verdict == "fixed" and end.get("git"):        # its branch did not come back from its own git: nothing is fixed, and why is a person's to read
