@@ -971,7 +971,7 @@ def test_a_relay_cut_twice_is_not_asked_a_third_time_and_a_second_start_while_it
     assert (row["relay"], row["relay_note"]) == ("failed", W.RELAY_CUT_TWICE)
 
 
-def test_relays_asked_again_wait_for_an_idle_room_behind_a_persons_message_and_go_in_the_order_first_asked(setup):
+def test_relays_asked_again_wait_for_an_idle_room_behind_a_persons_message_and_go_in_one_turn_the_first_to_end_on_top(setup):
     s = setup
     cut(s, "older1")
     cut(s, "newer1")
@@ -994,10 +994,11 @@ def test_relays_asked_again_wait_for_an_idle_room_behind_a_persons_message_and_g
         w.pump("r")
         return await told(s.ledger, "older1"), await told(s.ledger, "newer1")
     older, newer = asyncio.run(go())
-    # one at a time: the newer one is handed over only once the older one's turn has ended
-    assert seen == [("h1", "received"), ("relay-older1", "received"), ("relay-newer1", "answered")]
-    assert [inb for _, inb in s.chan.replies] == [["h1"], ["relay-older1"], ["relay-newer1"]]
-    assert older["relay"] == newer["relay"] == "relayed"
+    # both handed over at once, the newer one along with the older one, and one reply ends them both, each one's own line in it
+    assert seen == [("h1", "received"), ("relay-older1", "received")]
+    assert [inb for _, inb in s.chan.replies] == [["h1"], ["relay-older1", "relay-newer1"]]
+    assert older["relay"] == newer["relay"] == "relayed" and older["relay_note"].rpartition(", ")[2] == newer["relay_note"].rpartition(", ")[2]
+    assert all(f"-# report saved: `yerk worker report {w}`" in s.chan.replies[1][0] for w in ("older1", "newer1"))
 
 
 def test_a_relay_that_cannot_be_asked_again_is_closed_and_the_next_row_and_the_rest_of_reattach_still_run(setup, monkeypatch, caplog):

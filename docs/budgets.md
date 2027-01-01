@@ -621,7 +621,7 @@ A turn that ends short of that, within `precompact_within` of the window under C
 
 ## [relay]
 
-A worker's end, told in its room (DESIGN 6, decision 11): the harness line the room's session gets (the outcome, the report path, the report's start) and the most the relay reply may be.
+A worker's end, told in its room (DESIGN 6, decision 11): the harness line the room's session gets (the outcome, the report path, the report's start) and the most the relay reply may be. Several reports told in one turn have as much for each in their one reply, and three times as much at most (workers.REPLY_GROWS).
 
 - `message = 1500`
 - `reply = 1500`
@@ -1927,7 +1927,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2027-01-01, the same branch, its cold read: what went from a worker's record is counted apart from what stood on the workers' disk alone, which only that disk's own trash holds and the sweep empties a day after the worker's end, so the answer promises the trash's days of the first alone; the days are read before a part moves; and the `delete` tool's refusal of what is in a worker's folder names `worker` trash as the shell's does: workers.py 13, daemon.py 6, words.py 5. 66,265.
 
-- `lines = 66265`
+2027-01-01, reports-together-2027-01-01: the workers' reports that waited for a room are told in one turn, each in its own words with its own line in the one reply, and put back in line together at a start; a last message stands for a report file nobody wrote; one stopped in its line never ran; an ability is matched to what somebody typed: workers.py 78, room.py 11, words.py 13, daemon.py 1, pipeline.py 1. 66,252.
+
+2027-01-01, reports-together-2027-01-01: its own 104 lines over main's 66,265, both raised from 66,148 (tools/yerk- fold): 66,369.
+
+- `lines = 66369`
 
 ## Uncapped
 

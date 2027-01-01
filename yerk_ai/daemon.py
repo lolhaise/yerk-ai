@@ -57,7 +57,7 @@ from .lifted.clock import clock_line
 from .lifted.loopguard import LoopGuard
 from .lifted.systemd_notify import notify
 from .meters import Meters
-from .room import HARNESS, MIDTURN, CardText, Channel, Fits, Inbound, OtherAudience, Room, turn_role
+from .room import HARNESS, MIDTURN, CardText, Channel, Fits, Inbound, OtherAudience, Room, own_words, turn_role
 from .texting import check as tcheck, hands as thands, holds as tholds, intake as tintake, link as tlink, people as tpeople, \
     sender as tsender, writer as twriter
 from .texting import discord as tdiscord
@@ -3892,7 +3892,7 @@ class Yerkd:
                 said = str((self.ledger.worker_get(str(row["id"])) or {}).get("relay_note") or "")
                 self.ledger.worker_set(str(row["id"]), relay_note="; ".join([said, *kept]))
             return done
-        how = "; ".join([workers.settled_state(row, workers.tasks_of(Path(row["tasks"])), end)[1], *(end.get("git") or ())])
+        how = "; ".join([workers.settled_state(row, workers.tasks_of(Path(row["tasks"])), {**end, "last": ""})[1], *(end.get("git") or ())])   # its report file's state
         plugs = await self.pipeline.heads({"day": day, "n": n})                   # a plug-in branch the builder left
         r = await asyncio.to_thread(needs.ended, self.memory, self.state, day, n, str(row["id"]), how,        # a branch that did not come is none built
                                     workers.first_line(Path(row["report"])), end["exit"] == "done" and not end.get("git"), plugs)
@@ -4474,6 +4474,7 @@ class Yerkd:
         hits = context.NONE if uncapped(self.budgets) else int(self.budgets["per_message"]["on_hit"]["recall"])
         past = [h for h in self.search(room, prompt, PAST_HITS, hits, 2.0, 3.0, docs=False)
                 .get("hits", []) if not any(f"[m:{m}" in h["text"] for m in mine)] if back else []
+        prompt = r.typed(prompt) if r else own_words(prompt)     # an ability is asked for by what somebody typed, never a line of Yerk AI's own ("in your own voice")
         known = abilities.asked(prompt, self.memory, told_cost=self.told_cost(room))     # "can you do voice": the manifest's answer
         return known + names + deep, topics, past, absent
 

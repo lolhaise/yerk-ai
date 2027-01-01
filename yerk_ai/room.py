@@ -69,8 +69,11 @@ class Inbound:
     late: bool = False                    # what a turn that itself went on left (go_on): behind all that waited when it came
     passed: bool = False                  # a restart cut its turn, and a long turn of the owner's ran since, asked to hand over: it waits as one
                                           # never begun does (Workers.passed_by)
-    due: float = 0.0                      # when a reminder or a watch's finding was due, or a job that failed ran; 0 for anything else and for
-                                          # `held`'s line told in its place: what may go in one turn with others that wait (Workers.together)
+    due: float = 0.0                      # when a reminder or a watch's finding was due, or a job that failed ran, or the worker of a `report` ended;
+                                          # 0 for anything else and for `held`'s line told in its place: what may go in one turn with others that
+                                          # wait (Workers.together)
+    report: str = ""                      # a worker's report as it stands in a turn of several (workers.reports_turn): `text` with no ask under it and
+                                          # no line on its cut turn. "" for one held, for a job's result and for anything else: a turn of its own
     now: bool = False                     # a note set to reach the turn that runs (a `schedule` note's `now`): its line offers it to the turn
                                           # being read (Workers.pump, Room.join), and with none read it waits for its own, as `alone` says
     along: tuple[Inbound, ...] = ()       # ... those that go in this one's: a batch written as one line (_write), so Claude Code runs one
@@ -78,7 +81,7 @@ class Inbound:
                                           # text is said in this one's (what several long turns left: workers.goes_on)
 
     def __post_init__(self) -> None:
-        self.text = hidden.out(self.text)  # whoever made it: never a character a screen does not show (hidden.py)
+        self.text, self.report = hidden.out(self.text), hidden.out(self.report)  # whoever made it: never a character a screen does not show (hidden.py)
         self.cut = tuple((sid, hidden.out(told), hidden.out(plain)) for sid, told, plain in self.cut)   # still found in it
 
 
@@ -129,7 +132,7 @@ NOTE_CHARS = 700                          # a first paragraph longer than this i
 
 
 def fit(text: str, cap: int, must: list[str]) -> str:
-    """A reply held to `cap` characters, cut at a line or a sentence, carrying every `must` line as a
+    """A reply held to `cap` characters (0: no limit), cut at a line or a sentence, carrying every `must` line as a
     room reads it (words.carried: a worker's report path is "report saved" and its command); one the
     reply already has, or whose `command` it already names, is not added twice."""
     lines = [words.carried(m) for m in dict.fromkeys(must) if m]
@@ -138,7 +141,7 @@ def fit(text: str, cap: int, must: list[str]) -> str:
         return "\n".join(m for m in lines if m not in t and not any(c in t for c in re.findall(r"`([^`]+)`", m)))
 
     def cut(t: str, room: int) -> str:
-        if len(t) <= room:
+        if len(t) <= room or not cap:
             return t
         c = t[:max(room - 3, 0)]
         at = max(c.rfind("\n"), c.rfind(". ") + 1)
@@ -1270,6 +1273,13 @@ class Room:
             m = self.seen.get(prompt.strip())
             return (m.sender, m.prev_human) if m else ("unknown", self.last_human)
 
+    def typed(self, prompt: str) -> str:
+        """What somebody typed of a prompt the hook saw: the words of each message in flight it holds that is not Yerk AI's own (a reminder, a worker's report), without the
+        lines Yerk AI wrote into them (own_words). One that holds no message of this room's is read as typed."""
+        with self.lock:
+            here = [m for m in self.inflight if m.text.strip() and m.text.strip() in prompt]
+        return "\n".join(own_words(m.text) for m in here if m.sender != HARNESS) if here else own_words(prompt)
+
     def _closed(self, rp: RoomProcess) -> None:
         """`rp` closed, and `exited` set whatever its close raised: a start waits for it (the closing one holds its session's lock)."""
         try:
@@ -2183,8 +2193,9 @@ class Room:
                 if fresh:
                     self.fresh_next = REFUSAL_RECAP
             text = turn.text
-            if covered and all(m.cap for m in covered):         # harness messages only: held to their cap
-                text = fit(text, min(m.cap for m in covered), [m.must for m in covered])
+            lined = all(m.sender == HARNESS for m in covered) and any(m.along and m.must for m in covered)   # several reports: each one's line stands in
+            if covered and (lined or all(m.cap for m in covered)) and text.strip() != words.NO_REPLY:        # the reply with no caps too. Harness messages
+                text = fit(text, min(m.cap for m in covered), [m.must for m in covered])                     # only: held to their cap; a quiet end carries none
             quiet = text.strip() == words.NO_REPLY            # read, nothing to add (a watched channel's message): no post
             how, said = self._no_card(ids, covered) if quiet else ("", [])
             self._rest(covered, quiet)            # asked to end: what goes on with it, on record before its reply is out
