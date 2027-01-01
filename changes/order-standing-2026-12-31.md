@@ -1,0 +1,21 @@
+### order-standing-2026-12-31 (an order you said to place each time goes again with no card, once it has gone on your yes and while its page says the same of money)
+
+- An order whose page does not say how it is paid waits for your `approve` on a card, every time, also where you had told the room to go on
+  placing it by itself: the card stood there and waited for you. Now the room keeps your word for that one order: say so in your own words
+  once the order has gone on your yes, and the same order goes from then on with no card.
+- The same order is the same site, the same button and the same lines about money on its page, word for word, none more and none less. What is
+  ordered may differ (two deliveries left where there were three). A price that moved, a line about money that is new or gone, another
+  button or another site shows the card as ever, and so does a second one inside seven days, whichever way the last one went.
+- What is kept is the order your `approve` let through, as the ledger has it, never anything the room types; with none gone on that site yet
+  the room is told to place it once on your yes first. Your own words of the running turn give it and take it back, as they do
+  for jobs booked in another room.
+- Only an owner room that is not sealed keeps one, for its own session: a worker, a copy of the room and a room with people place none on it, and a
+  rule of your own that names orders holds one as before.
+- An order the browser turned down, since its page said more than the room's call, was not placed and does not count as gone, so the room can send the
+  call again as the page has it. One cut by a restart or a time limit may have gone: the next shows a card.
+- `schedule` action `standing` has a field `order`, the site; with neither `room` nor `order` it lists the jobs' rooms and the orders. Each order that goes
+  so is a `standing` row in the gates ledger naming your message, with its exact call kept in `approvals`.
+- A held order tells an owner room how your word for each time is kept.
+- What counts as a line about money on an order's card follows the browser plug-in's own rule where it did not: the line under "Payment method" or
+  "Billed to" is one, and so is an amount in any of nineteen more currencies' codes; a bare count over a line with a price is none.
+- **Upgrading:** nothing to do.

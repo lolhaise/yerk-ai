@@ -4217,4 +4217,6 @@ secs = 60
 # presses none under a gate that does not: paycards.py 49, gates.py 9, words.py 5, config.py 1, daemon.py 1. 65,861.
 # 2026-12-31, stuck-page-2026-12-31: after a browser call that ran into its time limit no later one of its message runs on that browser, where each
 # waited out its own: gates.py 9, daemon.py 6, words.py 3, engine.py 1, hooks.py 1. 65,881.
-lines = 65881
+# 2026-12-31, order-standing-2026-12-31: a line about money on an order's card by the browser plug-in's whole rule, the line under a label and every
+# currency's code too: paycards.py 12. 65,893.
+lines = 65893

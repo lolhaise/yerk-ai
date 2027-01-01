@@ -1905,7 +1905,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-31, stuck-page-2026-12-31: after a browser call that ran into its time limit no later one of its message runs on that browser, where each waited out its own: gates.py 9, daemon.py 6, words.py 3, engine.py 1, hooks.py 1. 65,881.
 
-- `lines = 65881`
+2026-12-31, order-standing-2026-12-31: a line about money on an order's card by the browser plug-in's whole rule, the line under a label and every currency's code too: paycards.py 12. 65,893.
+
+- `lines = 65893`
 
 ## Uncapped
 

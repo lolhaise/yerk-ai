@@ -32,9 +32,10 @@ ORDER_KEYS = frozenset({"action", "where", "tab", "site", "label", "shows"})   #
 ORDER_MOST, ORDER_CHARS, ORDER_HEAD = 14, 200, 100   # the lines one order's card takes, the characters of each as the plug-in counts them, and in its first line
 # a line of an order's page that says money or a way of paying, for the card's first line alone, by the plug-in's own list (hands, MONEY_SIGN and
 # MONEY_WORD: the press goes by that one), so no card says that none is shown over a line that holds one; every line of the call stands below it
+CURRENCY = "usd|cad|cdn|eur|gbp|aud|nzd|jpy|cny|chf|sek|nok|dkk|inr|mxn|brl|zar|sgd|hkd|krw|pln|czk|huf|ils|aed|kr|z\u0142"
 MONEY = re.compile(
-    r"\d[.,]\d{2}(?![\d%])|\d\s?(?:/|per )\s?(?:mo|month|yr|year|wk|week|day|ea|each|item|unit|order)\b|\d\s?% off|sav(?:e|es|ed) \d|(?<![^\W_])(?:(?:usd|cad|cdn|eur|gbp|aud|chf|kr)\s?\d+"
-    r"|\d+\s?(?:usd|cad|cdn|eur|gbp|aud|chf|kr)|(?:pre|pr\u00e9|re|un|over|under|co|auto)?-?pa(?:y(?:s|ing|able|ees?|ers?|ments?|outs?|back|day|wall|roll|slips?|stubs?|che(?:ck|que)s?|ez)?|y\u00e9e?s?|id|ie\w*)"
+    r"\d[.,]\d{2}(?![\d%])|\d\s?(?:/|per )\s?(?:mo|month|yr|year|wk|week|day|ea|each|item|unit|order)\b|\d\s?% off|sav(?:e|es|ed) \d|(?<![^\W_])(?:(?:" + CURRENCY + r")\s?\d+"
+    r"|\d+\s?(?:" + CURRENCY + r")|(?:pre|pr\u00e9|re|un|over|under|co|post|auto|micro)?-?pa(?:y(?:s|ing|ables?|ons|ant|ees?|ers?|ments?|outs?|back|day|wall|roll|slips?|stubs?|che(?:ck|que)s?|ez)?|y\u00e9e?s?|id|ie\w*)"
     r"|(?:sur|re|over|up|un)?-?charg\w*|(?:re|e)?-?bill(?:s|ed|ers?|ings?|able)?|invoic\w*|factur\w*|(?:gift|debit|credit|bank|e|i)?-?cards?"
     r"|cardholders?|cartes?|cost(?:s|ed|ings?|ly)?|co[u\u00fb]t(?:s|e|ent|er)?|pric(?:es?|ed|ey|ings?|y)|prix|frais|(?:sub|grand)?-?total(?:s|l?ed|l?ing)?"
     r"|fees?|d[e\u00e9]p[o\u00f4](?:sit|t)\w*|(?:over|past-)?dues?|(?:im)?balances?|soldes?|cr[e\u00e9]dit\w*|d[e\u00e9]bit\w*|(?:non)?refund\w*"
@@ -48,7 +49,13 @@ MONEY = re.compile(
     r"|(?:at|upon|by|when you|before|after) (?:the )?(?:time of )?(?:pick[- ]?up|delivery|collection)|en magasin|at (?:the |our )?(?:counter|till|register|cash|front desk)"
     r"|cover(?:ed by|age)|covers? (?:the|your|up|all|\d+)|(?:next|your|account) statements?|net \d+|e-?transfers?|arrears|lev(?:y|ies)|premiums?|commissions?"
     r"|msrp|rrp|on us|rates (?:may )?apply|(?:hourly|daily|nightly|flat|standard) rates?|c\.?o\.?d|\u00e0 la livraison|au comptoir|au ramassage|(?:on|to|from|against) (?:your |my |the |a )?(?:\w+ )?(?:account|tab))(?![^\W_])", re.I)
-CODE, NUMBER = re.compile(r"usd|cad|cdn|eur|gbp|aud|chf|kr", re.I), re.compile(r"[.,]?\d[\d\s.,'\u2019]*")   # a price drawn in boxes of its own is a line for each part
+# a line that only names what the next one says (the plug-in's MONEY_LABEL): "Payment method", then whatever way it is
+LABEL = re.compile(
+    r"(?:payment(?: methods?| options?| type| details)?|methods? of payment|billing(?: method)?|pay(?:ing)? (?:with|by|from|using)|paid (?:with|by|from)|charged? to"
+    r"|bill(?:ed)? to|(?:(?:order|grand|estimated|your|sub|new|amount|balance|total)[ -]?){0,2}(?:total|amount|price|cost|balance|fee|charge|due|owing|deposit|payment"
+    r"|tax)s?)(?: (?:due|owing|now|today|payable))?\s*\*?\s*:?", re.I)
+CODE, NUMBER = re.compile(CURRENCY, re.I), re.compile(r"[.,]?\d[\d\s.,'\u2019]*")   # a price drawn in boxes of its own is a line for each part
+SIGN = re.compile(r"[^\W\d_]{0,3}\W")             # "$", "US$": a currency's sign and nothing else, where one is in the line
 ADDON = re.compile(r"^mcp__(?!yerk__)")              # an add-on's tool, as the money-action rule reads it (gates.EXTERNAL)
 UNPLAIN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})   # a line break, a tab, a bidi override: no plain line
 PARTS = ("number", "expiry", "cvc", "holder", "postal")   # a card's parts, in the order save writes them
@@ -146,13 +153,18 @@ def preview(private: Path, tool: str, ti: dict[str, Any]) -> str:
 
 
 def about_money(lines: list[str]) -> list[str]:
-    """The lines that say money or a way of paying, by the plug-in's own rule: a sign or a code alone too, and a number alone beside one or after such a line."""
+    """The lines that say money or a way of paying, by the plug-in's own rule: a sign or a code too, a number alone beside one that stands alone or after a
+    line about money, and whatever stands after a line that only names it (LABEL, or one about money that ends in a colon)."""
     said: list[bool] = []
+    was, names = "", False                                # the line before, and whether it only names this one
     for v in lines:
-        alone = bool(CODE.fullmatch(v)) or any(unicodedata.category(c) == "Sc" for c in v)
-        if alone and said and NUMBER.fullmatch(lines[len(said) - 1]):
+        sign = any(unicodedata.category(c) == "Sc" for c in v)
+        alone = bool(CODE.fullmatch(v)) or sign and bool(SIGN.fullmatch(v))
+        if (alone or LABEL.fullmatch(v)) and NUMBER.fullmatch(was):
             said[-1] = True
-        said.append(alone or bool(MONEY.search(v)) or bool(said and said[-1] and NUMBER.fullmatch(v)))
+        about = alone or sign or bool(MONEY.search(v))
+        said.append(about or names or bool(said and said[-1] and NUMBER.fullmatch(v)))
+        was, names = v, bool(LABEL.fullmatch(v)) or about and v.endswith(":")
     return [v for v, yes in zip(lines, said) if yes]
 
 

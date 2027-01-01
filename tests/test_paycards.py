@@ -299,6 +299,15 @@ def test_an_orders_first_line_says_each_line_about_money_and_every_line_of_the_c
     assert got[0] == f"an order on www.gardenshop.example, the page says: {words.line(long, 100)} / Total $25.00" and got[4] == long and long not in got[0]
 
 
+def test_yerks_rule_for_a_line_about_money_is_the_plug_ins():
+    """The card's first line goes by the rule the browser plug-in presses by. Until now a value under its label ("Payment method", then how) and
+    an amount in nineteen currencies' codes were no money to it, and a bare count over a line with a price was."""
+    for page, money in ((["Seedlings", "Payment method", "Kite plan"], [1, 2]), (["Paid by", "Sam Example", "2 trays"], [0, 1]), (["Total:", "to be told"], [0, 1]),
+                        (["45", "Total"], [0, 1]), (["45 NZD"], [0]), (["JPY", "1200", "2 trays"], [0, 1]), (["Postpaid"], [0]), (["3", "Total $25.00"], [1]),
+                        (["3", "$", "2 trays"], [0, 1]), (["US$", "45", "00"], [0, 1, 2]), (["Ready by Friday:", "3 deliveries left"], []), (["Seedlings", "3"], [])):
+        assert paycards.about_money(page) == [page[n] for n in money], page
+
+
 def test_an_order_with_a_line_break_a_bidi_mark_a_fence_or_another_key_is_shown_as_its_raw_call(tmp_path):
     """The card speaks only for a call it can show whole: never a line that hides, turns or ends another, nor one more key beside it."""
     y, room, ch = holding(tmp_path)
