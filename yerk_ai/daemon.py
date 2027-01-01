@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Coroutine, ParamSpec
 from zoneinfo import ZoneInfo
 
 from . import (beat, cgroups, context, curate, deletes, deploy, docs, doctor, due, emails, evidence, gates, github, hooks, inbox, jobs, location, logins, mailcodes,
-               handoff, hidden, mcp_server, memory, mentions, motion, move, needs, nolink, offer, paycards, pictures, pipeline, render, science, scope, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
+               handoff, hidden, mcp_server, memory, mentions, motion, move, needs, nolink, offer, paycards, pictures, pipeline, render, runaway, science, scope, shape, signin, status, taste, texts, transcribe, transcripts, usage, voice_note,
                walls, watch, workers)
 from .walls import SANDBOX, WALL, around, site_packages  # noqa: F401  (moved: walls.py)
 from .accounts import Account, Cooldowns, from_dir, load_accounts, pick
@@ -341,6 +341,8 @@ class Yerkd:
         self.hands, self.since = handoff.Units(), time.time()     # the hands' units; this start (an ask row older is rehand's)
         self.stopping = threading.Event()        # set at a stop: a transcripts run pulls and hears no more (transcripts.run)
         self.groups = cgroups.Groups(dict(self.conf.get("rooms") or {}))   # a memory group for each room, apart from this process's own
+        self.runaways = runaway.Watcher(self.groups.unit, workers.own_cgroup("x").parents[1], self.workers.conf.root, state / "jobs",
+                                        lambda line: self.later_on(self.jobs.alert(None, line, 0)))    # ends a command that keeps starting itself
         self.timing: list[tuple[str, dict[str, Any]]] = []       # hook and tool timings, written in batches
         self.timing_lock = threading.Lock()
         self.flushing, self.flush_lock = False, threading.Lock()   # the second: held while a batch is written, so a hold can wait for it
@@ -2530,17 +2532,30 @@ class Yerkd:
         return [link.start(), took.run(), wrote.run(), check.run(), self.holds.run(), send.run()]
 
     def killed_told(self, room: str, sid: str) -> str:
-        """The one line that tells a room the kernel stopped processes of its own for memory, "" with none: beside the next tool
-        call of its bound session to come back, or on its next message, once (Groups.killed), never for a copy's own call or
-        prompt, which must not take it. Its shell saw only `Killed`, and a room told nothing more starts the same run again."""
-        n, own = self.groups.killed(room) if self.sessions.by_session(sid) == room else (0, False)
-        if not n:
+        """What a room is told was done to processes of its own, "" with nothing: beside the next tool call of its bound session to come back, or on its
+        next message, once, never for a copy's own call or prompt, which must not take it. A command that kept starting itself and was ended
+        (Watcher.told), else what the kernel stopped for memory and what the room's cap refused (Groups.killed)."""
+        if self.sessions.by_session(sid) != room:
             return ""
-        log.info("room %s: the kernel stopped %d of its processes for memory, %s, told now", room, n, "at its own line" if own else "at a line over all rooms")
-        if own:
-            return words.ROOM_KILLED.format(n=n, most=words.size(self.groups.limits["memory.max"]))
-        most = self.groups.together()
-        return words.ROOMS_KILLED.format(n=n, most=words.ROOMS_HAVE.format(most=words.size(most)) if most else "")
+        # its shell saw only `Killed`, and a room told nothing more starts the same run again. The ended one first: what the kernel killed or refused of
+        # it until its end is counted by then, and said as that
+        ended = self.runaways.told(room)
+        n, own, refused = self.groups.killed(room)
+        if (n or refused) and not ended and (ended := self.runaways.told(room, struck=True)):     # its call came back before the look that found it
+            self.groups.killed(room)
+        if ended:
+            log.info("room %s: its command that kept starting itself was ended, told now", room)
+            return "\n".join(words.ROOM_STOPPED.format(n=f"{x:,}") for x in ended)
+        said = []
+        if refused:
+            log.info("room %s: its cap on processes refused %d starts, told now", room, refused)
+            said.append(words.ROOM_REFUSED.format(n=f"{refused:,}", most=f"{self.groups.limits['pids.max']:,}"))
+        if n:
+            log.info("room %s: the kernel stopped %d of its processes for memory, %s, told now", room, n, "at its own line" if own else "at a line over all rooms")
+            most = None if own else self.groups.together()
+            said.insert(0, words.ROOM_KILLED.format(n=n, most=words.size(self.groups.limits["memory.max"])) if own else
+                        words.ROOMS_KILLED.format(n=n, most=words.ROOMS_HAVE.format(most=words.size(most)) if most else ""))
+        return "\n".join(said)
 
     def refused_told(self, room: str, payload: dict[str, Any]) -> str:
         """The line beside the very call whose kill, pkill or killall this start's wall refused (scope.py), "" for any other: what its result says
@@ -5331,7 +5346,7 @@ class Yerkd:
         self.link = dc
         checks = [self.refresh_inbox(poll)] if poll > 0 else []      # [imessage] poll_seconds = 0: the texts copy is off
         self.discord_start()                             # [texting.discord]: a reader run on the owner's word, never a task
-        tasks = [asyncio.create_task(c) for c in (self.serve_http(), self.reap(min(60.0, self.idle_seconds / 2)),
+        tasks = [asyncio.create_task(c) for c in (self.serve_http(), self.reap(min(60.0, self.idle_seconds / 2)), self.runaways.keep(),
                                                    self.beat.tick(self.listening), self.keep_meters(), self.pipeline.watch(), *checks,
                                                    *self.texting(), dc.start())]
         await self.until_stopped(tasks, dc.close)

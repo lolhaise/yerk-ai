@@ -1917,7 +1917,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-31, the same branch, its judge: a tip, a trial, a balance, an offer in store and the like on the page behind are a shop's talk too, off the lines of 12,823 that real pages drew (527 with no amount in them counted as money, 406 now): paycards.py 3. 66,103.
 
-- `lines = 66103`
+2027-01-01, runaway-2027-01-01: a command that keeps starting copies of itself is ended whole within seconds, in a room, a worker or a job, where the kernel alone killed one copy while the others started two, and a cap on how many processes each may hold: runaway.py 346 (the look, the shape it goes by, the end, the thread minded), workers.py 14, cgroups.py 13, daemon.py 15, words.py 11, config.py 5, hooks.py 2. 66,509.
+
+- `lines = 66509`
 
 ## Uncapped
 

@@ -138,6 +138,7 @@ PUMP_EVERY = 5.0                               # seconds between looks for an id
 TOGETHER_MOST = 30000                          # characters of the reminders and findings told in one turn, at most (Workers.together)
 YOUNG = 120.0                                  # seconds after its start a worker missing from the unit list is not lost yet
 MEMORY_MAX = "4G"                              # a worker unit's memory ceiling (MemoryMax), no swap past it
+TASKS_MAX = 1500                               # a worker unit's processes and threads at most (TasksMax), as a room's (cgroups.LIMITS)
 HOLD_MOST = 60.0                               # [workers] hold_most: minutes a worker waits in line while the PC is held
 WEEK_CEILING = 97.0                            # a worker moved off its full account goes only to one whose week reads under this
 NEED_MOST = 2                                  # a need's workers at once on one account above [needs] at_once 1 (Pipeline.pick, most)
@@ -227,6 +228,7 @@ class Settings:
     root: Path
     cap_minutes: float = 65.0
     memory_max: str = MEMORY_MAX        # the unit's memory ceiling, no swap past it (Systemd.start); a size, see memory_max()
+    tasks_max: int = TASKS_MAX          # its processes and threads at most; see tasks_max()
     model: str = ""                     # "" = the room's own model
     account: str = ""                   # "" = the first account in order that is not resting
     effort: str = ""                    # "" = the room's own effort; one of EFFORTS (config.py)
@@ -260,6 +262,7 @@ def settings(state: Path, conf: dict[str, Any], budgets: dict[str, Any] | None =
                     idle_seconds=float(conf.get("idle_seconds", 60.0)),
                     relay_message=0 if whole else int(relay.get("message", 1500)), relay_reply=0 if whole else int(relay.get("reply", 1500)),
                     per_account=max(1, int(conf.get("per_account", 1))), yerk_tools=yerk_tools(conf), memory_max=memory_max(conf),
+                    tasks_max=tasks_max(conf),
                     home=home(conf), git=git(conf), hold=str((conf if own else needs).get("hold") or ""),
                     hold_key="[workers] hold" if own else "[needs] hold",
                     hold_minutes=hold.minutes(needs.get("hold_minutes"), hold.MINUTES),
@@ -363,6 +366,15 @@ def memory_max(conf: dict[str, Any]) -> str:
         return text
     log.warning("workers: memory_max %r is not a size; a worker gets %s", value, MEMORY_MAX)
     return MEMORY_MAX
+
+
+def tasks_max(conf: dict[str, Any]) -> int:
+    """[workers] tasks_max, how many processes and threads a worker's unit may hold: a whole number above 0, anything else the default with a warning."""
+    value = conf.get("tasks_max", TASKS_MAX)
+    if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 2 ** 63:
+        return value
+    log.warning("workers: tasks_max %r is not a count; a worker gets %d", value, TASKS_MAX)
+    return TASKS_MAX
 
 
 def yerk_tools(conf: dict[str, Any]) -> list[str]:
@@ -595,14 +607,14 @@ def init(argv: Sequence[str]) -> list[str]:
 class Systemd:
     """systemd-run --user: the unit outlives the daemon; --collect unloads it once it has ended
     (exit.json is the record). With the daemon's state folder, the unit sees it through systemd's own
-    namespacing (`sandbox`), so no tool or shell shape gets around it. Every unit gets `memory_max`
-    as its memory ceiling with no swap past it, and outlives a kill for memory (OOMPolicy=continue)."""
+    namespacing (`sandbox`), so no tool or shell shape gets around it. Every unit gets `memory_max` as its memory ceiling with no swap
+    past it, outlives a kill for memory (OOMPolicy=continue) and holds `tasks_max` processes and threads at most."""
 
     def __init__(self, state: Path | None = None, hidden: Sequence[Path] = (), memory_max: str = MEMORY_MAX, home: str = "open",
                  reach: Callable[[], Sequence[tuple[Path, str]]] | None = None, hold: Callable[[], str] | None = None, scratch: Path | None = None,
-                 private: Path | None = None, git: str = "own"):
+                 private: Path | None = None, git: str = "own", tasks_max: int = TASKS_MAX):
         self.state, self.hidden, self.memory_max, self.scratch, self.private, self.git = state, tuple(hidden), memory_max, scratch, private, git
-        self.home, self.reach, self.hold = home, reach or (lambda: ()), hold or (lambda: "")
+        self.home, self.reach, self.hold, self.tasks_max = home, reach or (lambda: ()), hold or (lambda: ""), tasks_max
 
     def hides(self, spec: dict[str, Any]) -> bool:
         """[workers] home: "hidden" hides the home from every worker, "needs" from a need's builder, cold read and fix (their
@@ -870,7 +882,8 @@ class Systemd:
                "-p", f"StandardError=append:{err}", "-p", f"ExecStopPost={unit_line(*post)}",
                "-p", "KillMode=control-group", "-p", "TimeoutStopSec=20",
                # past the ceiling the kernel kills the unit's biggest process, never the box's; the unit goes on without it
-               "-p", f"MemoryMax={self.memory_max}", "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue", *self.sandbox(cwd, env),
+               "-p", f"MemoryMax={self.memory_max}", "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue",
+               "-p", f"TasksMax={self.tasks_max}", *self.sandbox(cwd, env),
                *[f"--setenv={k}={v}" for k, v in env.items()], "--", *(init(argv) if self.hides(self._spec(cwd)) else scope.behind(argv))]
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         if p.returncode:
@@ -884,6 +897,7 @@ class Systemd:
                "--description", f"Yerk AI worker add-ons {unit.removeprefix(UNIT)}", "-p", f"RuntimeMaxSec={max(1, int(cap))}",
                "-p", f"StandardOutput=append:{cwd / 'addons.log'}", "-p", f"StandardError=append:{cwd / 'addons.log'}",
                "-p", "KillMode=control-group", "-p", "TimeoutStopSec=20", "-p", f"MemoryMax={self.memory_max}", "-p", "MemorySwapMax=0",
+               "-p", f"TasksMax={self.tasks_max}",
                *[f"--setenv={k}={v}" for k, v in env.items()], "--", *argv]
         if (p := subprocess.run(cmd, capture_output=True, text=True, timeout=60)).returncode:
             raise OSError(f"systemd-run exited {p.returncode}: {p.stderr.strip()[:300]}")
@@ -1853,7 +1867,7 @@ class Workers:
         # and every unit gets [workers] memory_max as its memory ceiling; with [workers] home hidden, the home is not there
         # but what `reach` names (the daemon's: its repositories, the toolchains, the gate)
         self.launcher: Systemd = launcher or Systemd(self.state, hidden, conf.memory_max, conf.home, reach, hold, conf.scratch,
-                                                     Path(private) if private else None, conf.git)
+                                                     Path(private) if private else None, conf.git, conf.tasks_max)
         self.gate: dict[str, Any] = {}       # the daemon's [gates] for a worker's hook: trash, private, external (room_gate)
         self.key_file: Callable[[Path], bool] = lambda p: False      # is a path a key file (the daemon's, Yerkd.key_file): never a brief
         self.people_paths: dict[str, list[str]] = {}     # each room with people's own files, by its name: the daemon's (room_gate)

@@ -137,6 +137,7 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 - `root`: where workers' folders go (default <state>/workers)
 - `cap_minutes`: minutes before a worker is stopped (default 65)
 - `memory_max`: a worker's memory ceiling, bytes or a whole number with K, M, G or T after it, with no swap past it: the kernel kills the process inside the worker using the most memory and the worker goes on; anything else is not a size and the default is used (default 4G)
+- `tasks_max`: how many processes and threads a worker's unit may hold at a time, a whole number: past it a start in there is refused, and the worker goes on (default 1500)
 - `model`: a worker's model (default: the room's)
 - `account`: the account workers run on (default: the first not resting)
 - `effort`: a worker's thinking level, one of low, medium, high, xhigh, max (default: the room's live level)
@@ -156,7 +157,8 @@ The daemon's settings, in the private folder beside rooms.toml, read when yerkd 
 
 - `memory_high`: a line below memory_max, a size as it is, past which the kernel slows that room's processes: for an install that would rather have a heavy run end late than lose a process of it. What it costs: past it the room all but stands still, its Claude Code too, so its tests fail on their own clocks, a call whose gate takes over 8 s is refused, and nothing tells the room why (default none: no room is slowed)
 - `memory_max`: the memory the processes of one room share at most (its Claude Code, its add-ons, all its shell starts): bytes or a whole number with K, M, G or T after it; anything else is not a size and the default is used. Past it and swap_max the kernel kills a process of that room, the largest its shell commands started, and its Claude Code or an add-on only where that is larger still by a tenth of the two together; never another room's or yerkd's, and the room is told so once, beside its next tool call's result, else at its next message (default 4G)
-- `swap_max`: the swap they share beside memory_max, a size too, 0 for none (default 1G). All three hold where yerkd's unit gives it a memory group of its own, as units/yerkd.service does; `yerk doctor` says where it does not
+- `swap_max`: the swap they share beside memory_max, a size too, 0 for none (default 1G). All four hold where yerkd's unit gives it a memory group of its own, as units/yerkd.service does; `yerk doctor` says where it does not
+- `tasks_max`: how many processes and threads one room may have at a time, a whole number: past it a start is refused, which a program says as "Resource temporarily unavailable", and the room is told so once, as of memory_max (default 1500). A command that keeps starting copies of itself is ended whole, in a room, a worker or a job
 
 ### [sites]
 

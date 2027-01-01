@@ -179,6 +179,17 @@ ROOM_KILLED = ("[killed] Your last commands went past the memory this room has (
 ROOMS_KILLED = ("[killed] The memory all rooms share ran out{most}, so the system stopped {n} of the processes your last commands "
                 "started; a shell says only Killed where it did. Run fewer of them at a time.")
 ROOMS_HAVE = " ({most} for all of them together)"
+# the same where the room's own cap on processes refused a start and nothing was ended (Groups.killed), and in place of either where one of its commands
+# kept starting copies of itself and was ended (Watcher.told); then the machine room's line on each of those, {who}: a room, a worker or a job, and the two
+# it gets on the thread that looks for them (runaway.py)
+ROOM_REFUSED = ("[refused] Your last commands came to the {most} processes and threads this room may have at a time, so {n} more could not start; a "
+                "program says only \"Resource temporarily unavailable\" where one did not. Run fewer of them at a time.")
+ROOM_STOPPED = ("[stopped] A command of yours kept starting copies of itself, {n} by then, so they were all ended; nothing else of yours was. "
+                "Find what makes a copy start the next one before you run it again.")
+RUNAWAY = "ended a command that kept starting copies of itself: {who}, {n} copies of {program}, {ran} after the first"
+RUNAWAY_LEFT = "; the system has not let go of {n} of its processes yet"
+RUNAWAY_AGAIN = "the watch for commands that keep starting copies of themselves had ended, and was started again"
+RUNAWAY_BLIND = "the watch for commands that keep starting copies of themselves has not looked for a minute: one would run on"
 ROOMS_TOGETHER = ("rooms' memory: yerkd has no group apart from its rooms', so one room's heavy commands can slow or stop them "
                   "all; run it from units/yerkd.service as that file is now (systemd 254 or newer)")
 # `yerk stop PID` in a room's shell, by scope.stop's answer: what an earlier start of the room left running, which its own kill no longer reaches;

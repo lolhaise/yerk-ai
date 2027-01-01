@@ -997,7 +997,7 @@ def test_t3_the_finder_reads_the_units_name_wherever_it_stands_in_the_path(tmp_p
 def test_t5_the_unit_hands_yerkd_a_memory_group_of_its_own_and_no_line_on_the_unit_slows_it_with_its_rooms():
     text = (deploy.REPO / "units" / "yerkd.service").read_text()
     said = dict(x.split("=", 1) for x in text.splitlines() if "=" in x and not x.startswith("#"))
-    assert (said.get("Delegate"), said.get("DelegateSubgroup"), said.get("OOMPolicy")) == ("memory", "daemon", "continue")
+    assert (said.get("Delegate"), said.get("DelegateSubgroup"), said.get("OOMPolicy")) == ("memory pids", "daemon", "continue")
     assert "MemoryHigh" not in said and (said["MemoryMax"], said["WatchdogSec"]) == ("8G", "30")
     from yerk_ai import cgroups
     assert cgroups.DAEMON == said["DelegateSubgroup"]                    # the name yerkd knows its own group by

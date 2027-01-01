@@ -58,14 +58,20 @@ def until(test, timeout=10):
 @pytest.fixture
 def unit(tmp_path, monkeypatch):
     """The group of yerkd's unit in a made-up tree, yerkd in its subgroup. The kernel's part that a folder does not play: a group
-    that holds a live process is not removed (EBUSY), and one that is takes its own files with it."""
+    that holds a live process is not removed (EBUSY), one that is takes its own files with it, and a controller handed on stays so."""
     at = tmp_path / "cgroup" / UNIT
     (at / cgroups.DAEMON).mkdir(parents=True)
     (at / "cgroup.subtree_control").write_text("")
     (tmp_path / "own").write_text(f"0::/{UNIT}/{cgroups.DAEMON}\n")
     monkeypatch.setattr(cgroups, "ROOT", tmp_path / "cgroup")
     monkeypatch.setattr(cgroups, "OWN", tmp_path / "own")
-    real = Path.rmdir
+    real, write = Path.rmdir, Path.write_text
+
+    def write_text(self, text, *a, **kw):
+        if self.name == "cgroup.subtree_control" and text.startswith("+"):       # each adds one to those handed on, and is read back so
+            text = " ".join([*(self.read_text().split() if self.is_file() else []), text[1:]])
+        return write(self, text, *a, **kw)
+    monkeypatch.setattr(Path, "write_text", write_text)
 
     def rmdir(self):
         if self.parent == at and self.is_dir():
@@ -93,7 +99,7 @@ def process(tmp_path, groups, room=ROOM):
 
 
 def numbers(group):
-    return {f: (group / f).read_text() for f in ("memory.high", "memory.max", "memory.swap.max")}
+    return {f: (group / f).read_text() for f in ("memory.high", "memory.max", "memory.swap.max", "pids.max")}
 
 
 # T1
@@ -104,14 +110,14 @@ def test_t1_yerkds_start_readies_its_units_group_and_a_rooms_claude_code_is_in_i
     (claude := tmp_path / "claude").write_text(f'#!/bin/sh\ncat "{group}/cgroup.procs" >"{first}"\necho $$ >>"{first}"\nexec "{FAKE}" "$@"\n')
     claude.chmod(0o700)
     monkeypatch.setenv("YERK_CLAUDE", str(claude))
-    y = daemon(tmp_path, '[rooms]\nmemory_high = "200M"\nmemory_max = "300m"\nswap_max = 52428800\n')
-    assert (unit / "cgroup.subtree_control").read_text() == "+memory"
+    y = daemon(tmp_path, '[rooms]\nmemory_high = "200M"\nmemory_max = "300m"\nswap_max = 52428800\ntasks_max = 700\n')
+    assert (unit / "cgroup.subtree_control").read_text() == "memory pids"
     room = y.add_room(ROOM, ConsoleChannel())
     room._start(y.accounts[0], fresh=True)
     pid = str(room.rp.proc.pid)
     until(lambda: first.is_file() and len(first.read_text().split()) == 2)
     assert first.read_text().split() == [pid, pid]
-    assert numbers(group) == {"memory.high": str(200 << 20), "memory.max": str(300 << 20), "memory.swap.max": str(50 << 20)}
+    assert numbers(group) == {"memory.high": str(200 << 20), "memory.max": str(300 << 20), "memory.swap.max": str(50 << 20), "pids.max": "700"}
     assert ask(room.rp, "the plan for the week", 20).text == "echo: the plan for the week"      # started through it, it answers as ever
     assert sorted(p.name for p in unit.glob("*/")) == [cgroups.DAEMON, f"room-{ROOM}"]
     room.shutdown()
@@ -119,10 +125,10 @@ def test_t1_yerkds_start_readies_its_units_group_and_a_rooms_claude_code_is_in_i
 
 
 def test_t1_with_no_rooms_table_a_room_gets_4_gb_and_1_gb_of_swap_and_what_is_no_size_is_said_and_never_written(unit, caplog):
-    usual = {"memory.max": 4 << 30, "memory.swap.max": 1 << 30}
+    usual = {"memory.max": 4 << 30, "memory.swap.max": 1 << 30, "pids.max": 1500}
     assert cgroups.limits({}) == usual and not caplog.text
     assert cgroups.limits({"memory_high": 1 << 30, "memory_max": "2g", "swap_max": 0}) == {
-        "memory.high": 1 << 30, "memory.max": 2 << 30, "memory.swap.max": 0} and not caplog.text
+        "memory.high": 1 << 30, "memory.max": 2 << 30, "memory.swap.max": 0, "pids.max": 1500} and not caplog.text
     for bad in ("lots", "max", "50%", "1.5G", -1, 0, True, "9" * 30):
         for key, gets in (("memory_max", "4G"), ("memory_high", "none")):
             assert cgroups.limits({key: bad}) == usual and f"rooms: {key} {bad!r} is not a size; a room gets {gets}" in caplog.text
@@ -207,7 +213,7 @@ def test_t2_a_yerkd_handed_no_group_starts_its_rooms_as_before_writes_nothing_an
     finally:
         room.shutdown()
     y.groups.sweep()
-    assert y.groups.killed(ROOM) == (0, False) and sorted(unit.rglob("*")) == before and (unit / "cgroup.subtree_control").read_text() == ""
+    assert y.groups.killed(ROOM) == (0, False, 0) and sorted(unit.rglob("*")) == before and (unit / "cgroup.subtree_control").read_text() == ""
 
 
 def test_t2_a_group_the_kernel_refuses_costs_the_room_nothing_but_the_group(unit, tmp_path, caplog):
@@ -481,7 +487,7 @@ def test_2t5_no_line_slows_a_room_unless_the_install_sets_one(unit, tmp_path):
         y, who = daemon(at, table), object()
         group = y.groups.enter(ROOM, who)
         lines = {f.name: f.read_text() for f in group.iterdir()}
-        assert lines.pop("memory.high", None) == high and sorted(lines) == ["memory.max", "memory.swap.max"], table
+        assert lines.pop("memory.high", None) == high and sorted(lines) == ["memory.max", "memory.swap.max", "pids.max"], table
         y.groups.leave(ROOM, who)
         assert not group.exists()
 

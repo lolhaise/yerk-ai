@@ -89,7 +89,7 @@ SHORTER = (                                      # (what, how it is set, its own
 # that is in neither table fails the run, so a task added later is never left unseen
 CHECKS = {"Yerkd.serve_http": "http", "Yerkd.reap": "reaper", "Beat.tick": "beat", "Yerkd.keep_meters": "keeper",
           "Pipeline.watch": "pipeline", "Yerkd.refresh_inbox": "inbox", "DiscordChannel.start": "gateway",
-          "Workers._pumper": "pump"}
+          "Workers._pumper": "pump", "Watcher.keep": "runaways"}
 NOT_CHECKED: dict[str, str] = {}                 # name -> why its first piece of work cannot be seen without a package change
 DEADLINE = 20.0                                  # seconds any one wait may take; a run that is well is far under it
 LIST_TIMERS = 'case "$*" in *list-timers*) echo "[]"; exit 0;; esac\nexit 1'   # systemd with no job timers installed
@@ -584,6 +584,14 @@ class Run:
             self.say(bool(ok), "the beat: READY=1 to systemd, then WATCHDOG=1",
                      f"{n(self.said_notify.count('WATCHDOG=1'), 'beat')} so far" if ok
                      else f"the notify socket got {sorted(set(x for x in self.said_notify if x)) or 'nothing'}")
+
+        # the watch for a command that starts itself: its thread runs, and has looked since it was started
+        if seen.get("runaways") is None:
+            w, was = d.runaways, d.runaways.looked
+            ok = self.wait(lambda: w.looked > was and w.thread is not None and w.thread.is_alive())
+            self.say(bool(ok), "the watch for commands that keep starting themselves looks, in a thread of its own",
+                     f"{n(len(list(w.groups())), 'group')} of this install's to look at" if ok
+                     else f"its last look {time.monotonic() - w.looked:.1f} s ago, thread {w.thread}; log:{self.tail(self.log)}")
 
         # the pipeline's watch: its own round, not only the one the connect asks
         if seen.get("pipeline") is None:
