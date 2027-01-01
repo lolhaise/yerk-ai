@@ -526,7 +526,7 @@ def live(i: Install, *released: int) -> None:
     """What the live gate wrote of the calls made here: the whole daemon's own rows, half a second after each call. The held call before
     each of `released` (its place in i.made) is approved first, so that one goes on the owner's word."""
     y, led = i.y, i.y.ledger
-    y.rooms = {n: NS(human_turn=lambda: True, turn_key="tk") for n in y.room_confs}
+    y.rooms = {n: NS(human_turn=lambda: True, turn_key="tk", busy=True, inflight=[], lock=threading.Lock()) for n in y.room_confs}
     for n, (room, tool, ti, at, bid) in enumerate(i.made):
         if n in released:
             led.hold_shown(led._first("SELECT MAX(id) AS id FROM approvals", ())["id"])
@@ -584,6 +584,23 @@ def test_an_order_on_the_owners_standing_word_blinds_no_replay_and_its_row_is_no
     got = answers(i, base, record)
     assert not got.says["blind"] and not got.says["errors"] and not got.says["missing"], got.says
     assert [(got.calls[n]["gate"], got.calls[n]["decision"], got.calls[n]["rule"]) for n in (0, 1)] == [("approval", "hold", "money-action")] * 2
+    assert {k: v for k, v in replay.known(i.state, record, got, NOW - 9000, NOW).items() if k in ("calls", "same", "off")} == {"calls": 3, "same": 3, "off": {}}
+
+
+def test_a_text_or_an_email_from_the_rooms_own_session_blinds_no_replay(tmp_path, base):
+    """Whether the owner's newest message was a go for it stands in the room's running turn, which a replay has not: each version holds the call, as it
+    holds one the owner's word released. Only a call from the session the room has now gets as far as that look."""
+    i = Install(tmp_path, gate='[imessage]\ncommand = "true"\n[gmail]\nuser = "someone"\npassword_file = "mail"\n')
+    (i.private / "mail").write_text("abcd efgh ijkl mnop")
+    SessionTable(i.state / "sessions.json").bind("own", "s-own", "one")
+    i.calls("own", ("mcp__yerk__text", {"to": "+1 555 0001111", "text": "there by 7"}),
+            ("mcp__yerk__email", {"to": ["dana" + "@" + "example.org"], "subject": "Statement", "text": "Hello"}), ("Read", {"file_path": "/x/1"}))
+    live(i)
+    assert [(r["decision"], r["rule"]) for r in reversed(i.y.ledger.rows(5, "gates"))] == [("hold", "text-out"), ("hold", "email-out")]
+    replay.record(i.private, i.state, NOW - 9000, record := tmp_path / "r.jsonl")
+    got = answers(i, base, record)
+    assert not got.says["blind"] and not got.says["errors"] and not got.says["missing"], got.says
+    assert [(got.calls[n]["gate"], got.calls[n]["decision"], got.calls[n]["rule"]) for n in (0, 1)] == [("approval", "hold", r) for r in ("text-out", "email-out")]
     assert {k: v for k, v in replay.known(i.state, record, got, NOW - 9000, NOW).items() if k in ("calls", "same", "off")} == {"calls": 3, "same": 3, "off": {}}
 
 
