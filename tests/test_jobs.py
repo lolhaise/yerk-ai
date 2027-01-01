@@ -1622,6 +1622,31 @@ def test_held_findings_made_for_other_people_are_never_told_in_one_turn_with_the
     assert "] 1 finding held back in the last hour is below. the watch found:\n" + outs[2] + "\n" in v.asked[2][1].text
 
 
+def test_held_findings_kept_for_the_owner_go_as_one_line_for_all_of_them_whatever_their_size(setup, tmp_path, monkeypatch):
+    """Three findings held, each made for people the room does not answer now, and a turn that would hold one: no word of
+    them is told, so one turn says they are kept for the owner and none is left held to say it again an hour later."""
+    s = setup
+    v = watching(setup, tmp_path, watch("w", "echo finding $(date +%s%N)", "wakes = 1\n"))
+    t0 = time.time() - 600
+
+    async def go():
+        v.w.begin(asyncio.get_running_loop())
+        await ran(v, "w", now=t0)
+        one = await settled(s.ledger, s.ledger.job_runs(job="w")[0]["id"])
+        for i in range(1, 4):
+            await ran(v, "w", now=t0 + i)
+        rows = s.ledger.job_runs(job="w")[::-1]
+        s.ledger.db.execute("UPDATE job_runs SET made = ? WHERE job = ? AND id > ?", ("people:placeholder", "w", one["id"]))
+        monkeypatch.setattr(jobs, "TOGETHER_MOST", 1)
+        s.ledger.job_run_set(one["id"], told=one["told"] - jobs.HOUR - 1)
+        v.j.release("w")
+        await asyncio.sleep(0.3)
+        return rows, [s.ledger.job_run_get(r["id"])["delivery"] for r in rows[1:]]
+    rows, after = asyncio.run(go())
+    assert after == [f"held: told with run {rows[3]['id']}"] * 2 + [W.JOB_HELD] and "w" not in v.j.releases
+    assert [(m.id, m.text) for _, m in v.asked[1:]] == [(f"watch-{rows[3]['id']}", W.FOUND_HELD)]
+
+
 def test_a_watch_that_timed_out_while_no_daemon_was_up_alerts_as_timed_out_and_is_no_finding(setup, tmp_path):
     s = setup
     v = watching(setup, tmp_path, watch("t", "echo half a finding"))

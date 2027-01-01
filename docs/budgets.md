@@ -1919,7 +1919,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2027-01-01, need-2027-01-01-233: a watch's findings held back past its `wakes` are told together, each in its own words, the oldest first, as many as one turn holds, the rest kept for the hour's next turn, where the newest alone was told under a count: jobs.py 35 (each finding read and measured, the turn's findings chosen, the rest released, one not read said in its place), words.py 9. 66,147.
 
-- `lines = 66147`
+2027-01-01, the same branch: held findings no word of which is told, kept for the owner or of a room this daemon has not, go as one line for all of them as before, whatever their size: jobs.py 1. 66,148.
+
+- `lines = 66148`
 
 ## Uncapped
 

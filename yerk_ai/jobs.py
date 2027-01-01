@@ -2026,11 +2026,12 @@ class Jobs:
     def batch(self, held: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Of a taking's held findings, oldest first, those one turn tells: the oldest, then each next one whole while what they say together stays
         within TOGETHER_MOST characters, as the turns that waited for a room are joined (Workers.together), and only those made for the room and
-        the people the oldest was made for, so no turn carries words set for others."""
-        turn, size = list[dict[str, Any]](), 0
+        the people the oldest was made for, so no turn carries words set for others. Where no word of them is told (tell), all of those."""
+        turn, size, room = list[dict[str, Any]](), 0, str(held[0]["room"])
+        said = room in self.rooms and answers(made_of(held[0]), self.workers.answering(room))       # else one line for all of them, as for one
         for r in held:
-            size += len(each(r)) + 2
-            if turn and (size > TOGETHER_MOST or (r["room"], made_of(r)) != (turn[0]["room"], made_of(turn[0]))):
+            size += len(each(r)) + 2 if said else 0
+            if turn and (size > TOGETHER_MOST or (r["room"], made_of(r)) != (room, made_of(turn[0]))):
                 break
             turn.append(r)
         return turn
