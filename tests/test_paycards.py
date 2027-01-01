@@ -299,6 +299,39 @@ def test_an_orders_first_line_says_each_line_about_money_and_every_line_of_the_c
     assert got[0] == f"an order on www.gardenshop.example, the page says: {words.line(long, 100)} / Total $25.00" and got[4] == long and long not in got[0]
 
 
+def test_an_orders_card_quotes_nothing_of_the_page_behind_its_window_first_and_shows_every_line_below(tmp_path):
+    """The browser plug-in's own line parts what the order's window says from the page behind it: a promo there is no word on how this order is paid, so the
+    first line says none is shown in the order itself, and names a price or a way of paying wherever it stands."""
+    y, room, ch = holding(tmp_path)
+    shows = ["Order requests", "Tomato seedlings", "30 pack", "on the page behind it, not in the order:", "Earn points on every plant", COSTS, FRAME, "2 more lines of this order are not shown here"]
+    assert held(pay_pre(y, {**ORDER, "shows": shows}))
+    assert ch.notes == [f"{words.WORKING} {words.HELD.format(what='money', word='approve')}\n```\n"
+                        "an order on www.gardenshop.example, no way of paying shown in the order itself\n"
+                        'by pressing "Submit order"\n'
+                        "the page, by the room's call:\n"
+                        "Order requests\nTomato seedlings\n30 pack\n"
+                        "on the page behind it, not in the order:\n"
+                        "Earn points on every plant\n"
+                        "There is no cost to join the program. However, costs may apply for some supplies.\n"
+                        "a frame of another site hands cannot read: feedback.vendor.example, 550 by 2200\n"
+                        "2 more lines of this order are not shown here\n"
+                        "A card you have on file with them could still be charged.\n```"]
+    first = "an order on www.gardenshop.example, "
+    for page, said in (([*shows[:5], "Total $45.00"], "the page says: Total $45.00"), (["Free", *shows[3:]], "the page says: Free"), (["Deposit $5.00", *shows[3:5], "Billed monthly"], "the page says: Deposit $5.00 / Billed monthly"),
+                       ([*shows[:3], *shows[4:]], f"the page says: Earn points on every plant / {COSTS}"), (shows[:3], "no way of paying shown")):
+        got = card_of(shows=page).splitlines()
+        assert got == [first + said, 'by pressing "Submit order"', "the page, by the room's call:", *page, LAST], page
+
+
+def test_yerks_rule_for_a_line_about_money_is_the_plug_ins():
+    """The card's first line goes by the rule the browser plug-in presses by. Until now a value under its label ("Payment method", then how) and
+    an amount in nineteen currencies' codes were no money to it, and a bare count over a line with a price was."""
+    for page, money in ((["Seedlings", "Payment method", "Kite plan"], [1, 2]), (["Paid by", "Sam Example", "2 trays"], [0, 1]), (["Total:", "to be told"], [0, 1]),
+                        (["45", "Total"], [0, 1]), (["45 NZD"], [0]), (["JPY", "1200", "2 trays"], [0, 1]), (["Postpaid"], [0]), (["3", "Total $25.00"], [1]),
+                        (["3", "$", "2 trays"], [0, 1]), (["US$", "45", "00"], [0, 1, 2]), (["Ready by Friday:", "3 deliveries left"], []), (["Seedlings", "3"], [])):
+        assert paycards.about_money(page) == [page[n] for n in money], page
+
+
 def test_an_order_with_a_line_break_a_bidi_mark_a_fence_or_another_key_is_shown_as_its_raw_call(tmp_path):
     """The card speaks only for a call it can show whole: never a line that hides, turns or ends another, nor one more key beside it."""
     y, room, ch = holding(tmp_path)

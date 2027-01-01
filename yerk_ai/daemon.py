@@ -32,6 +32,7 @@ import threading
 import time
 import tomllib
 import uuid
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -194,6 +195,15 @@ def refusal(why: str) -> bool | str:
     """senders_write's why not, as a config call's decision: "left" when its put back failed (yerkd.toml holds the call's text
     and its backup stays) or its backup could not be taken out again, each said; else refused (nothing of the call anywhere)."""
     return "left" if why == words.CONFIG_NOT_PUT_BACK or why.endswith(words.CONFIG_STAYS.format(what=words.CONFIG_COPY)) else False
+
+
+def order_like(given: dict[str, Any]) -> Callable[[str, str], bool]:
+    """Whether an approval's row, its call and its error, is an order on the site and by the button of the standing order `given` that went or may have: one the
+    browser plug-in turned down, pressing nothing, went nowhere (gates.NOT_ORDERED)."""
+    def one(call: str, error: str) -> bool:
+        _, ti = paycards.ordered(call)
+        return (ti.get("site"), ti.get("label")) == (given["site"], given["label"]) and not gates.NOT_ORDERED.match(error)
+    return one
 
 
 def free_port() -> int:
@@ -1337,6 +1347,16 @@ class Yerkd:
         the owner's message that gave it): the owner's standing word (schedule_standing), kept in its override and read at each
         call. None while `room` is no admin room."""
         return {r: s for r, s in self.kept_rows(room, "standing", "room").items() if r != room} if self.admin(room) else {}
+
+    def orders(self, room: str) -> dict[tuple[str, str], dict[str, Any]]:
+        """The orders `room` places again with no card each time, by site and button: the owner's standing word on each (order_standing), kept in its
+        override and read at each call. A row that does not read whole is none (paycards.standing), and a room that does not keep any (keeps_orders) has none."""
+        raw = override(self.state, room).get("orders") if self.keeps_orders(room) else None
+        return {(s["site"], s["label"]): s for s in raw if paycards.standing(s)} if isinstance(raw, list) else {}
+
+    def keeps_orders(self, room: str) -> bool:
+        """Whether `room` may hold the owner's standing word on an order: an admin room that answers the owner alone."""
+        return self.admin(room) and owner_alone(room, self.room_confs[room])
 
     def makes(self, room: str) -> dict[str, dict[str, str]]:
         """The person rooms `room` makes rooms like with no words of the owner's each time, each with its entry (its `like`, the
@@ -4093,7 +4113,7 @@ class Yerkd:
     async def tool_schedule(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """The `schedule` tool (add, remove, list). A job runs as the owner's user, so an owner's room adds one by the worker rule (for
         itself; an admin room's for any room, a room with people's agent job behind that room's walls) and lists or removes any. A note runs
-        nothing, so any room keeps its own notes. `standing`: the owner's standing word on jobs booked in another room (schedule_standing)."""
+        nothing, so any room keeps its own notes. `standing`: the owner's standing word on jobs booked in another room, or on an order (schedule_standing)."""
         if req.get("action") == "standing":
             return self.schedule_standing(room, req)
         if room and not self.owner(room):
@@ -4109,15 +4129,17 @@ class Yerkd:
 
     def schedule_standing(self, room: str, req: dict[str, Any]) -> dict[str, Any]:
         """`schedule`'s `standing`: with `room`, the owner's standing word that a job `room` books there waits for no word each time (the gates'
-        STANDING rule), on their own words of this turn (`said`, owner_said), or with `what` "off" taken back the same way; with no `room`, the
-        rooms it holds one for. An admin room's alone; kept in its override, the daemon's own file (rooms.toml is never written)."""
+        STANDING rule), on their own words of this turn (`said`, owner_said), or with `what` "off" taken back the same way; with `order`, the same on one
+        order (order_standing); with neither, what it holds. An admin room's alone; kept in its override, the daemon's own file (rooms.toml is never written)."""
+        if site := str(req.get("order") or "").strip().lower():
+            return self.order_standing(room, site, req)
         if not self.admin(room):
             return {"ok": False, "line": words.STANDING_ADMIN}
         override_kept(self.state, room)
         kept, word = self.standing(room), self.gates.word
         if not (given := str(req.get("room") or "").strip().lstrip("#")):
             listed = ", ".join(words.STANDING_ONE.format(room=r, day=s.get("day", "")) for r, s in kept.items())
-            return {"ok": True, "line": words.STANDING_NOW.format(word=word, rooms=listed or words.PEOPLE_NONE)}
+            return {"ok": True, "line": words.STANDING_NOW.format(word=word, rooms=listed or words.PEOPLE_NONE, orders=self.orders_listed(room))}
         if (there := gates.room_named(given, {**dict.fromkeys(self.made, {}), **self.room_confs})) is None:   # made: served from the restart
             return {"ok": False, "line": words.PEOPLE_NO_ROOM.format(room=words.no_paths(given)[:60])}
         if there == room:
@@ -4135,6 +4157,43 @@ class Yerkd:
         log.info("schedule: room %s books jobs in %s with %s, on the owner's m:%s", room, there,
                  "no word each time" if want == "on" else "the word each time again", m.id)
         return {"ok": True, "line": (words.STANDING_ON if want == "on" else words.STANDING_OFF).format(room=there, word=word)}
+
+    def orders_listed(self, room: str) -> str:
+        """The standing orders of `room` in one line, each by its site and its button with the day it was given; "none"."""
+        return "; ".join(words.ORDERS_ONE.format(site=s, label=b, day=e.get("day", "")) for (s, b), e in self.orders(room).items()) or words.PEOPLE_NONE
+
+    def order_standing(self, room: str, site: str, req: dict[str, Any]) -> dict[str, Any]:
+        """`standing` with `order`, a `site`: the owner's standing word that the order last placed there on their word goes again with no card (order_given), on
+        their own words of this turn (owner_said), or with `what` "off" taken back for that site. What it keeps is that order's own call as the ledger has
+        it (Ledger.orders_released), never anything the room types."""
+        if not self.keeps_orders(room):
+            return {"ok": False, "line": words.ORDERS_ADMIN}
+        override_kept(self.state, room)
+        kept, word = self.orders(room), self.gates.word
+        if (want := str(req.get("what") or "on").strip().lower()) not in words.STANDING_NEEDS:
+            return {"ok": False, "line": words.STANDING_ON_OFF}
+        if (m := self.owner_said(room, str(req.get("said") or ""))) is None:
+            return {"ok": False, "line": words.PEOPLE_NOT_SAID}
+        now = datetime.now(self.memory.tz)
+        if want == "off":
+            new = {k: e for k, e in kept.items() if k[0].lower() != site}
+            if len(new) == len(kept):
+                return {"ok": True, "line": words.ORDERS_OFF_SAME.format(site=words.no_paths(site)[:60], word=word, orders=self.orders_listed(room))}
+            line = words.ORDERS_OFF.format(site=site, word=word)
+        else:
+            went = [paycards.ordered(call) for call in self.ledger.orders_released(room)]
+            there = next(((tool, ti) for tool, ti in went if str(ti.get("site")).strip().lower() == site), ("", {}))
+            if (last := paycards.same(*there)) is None:
+                sites = ", ".join(dict.fromkeys(ti["site"] for tool, ti in went if paycards.same(tool, ti)))
+                return {"ok": False, "line": words.ORDERS_NONE.format(site=words.no_paths(site)[:60], word=word, sites=sites or words.PEOPLE_NONE)}
+            at, label, money, behind = last
+            if (was := kept.get((at, label))) and paycards.alike(was, last):
+                return {"ok": True, "line": words.ORDERS_SAME.format(site=at, label=label, word=word)}
+            new = {**kept, (at, label): {"site": at, "label": label, "money": money, **({"behind": behind} if behind else {}), "day": f"{now:%b} {now.day}", "by": f"m:{m.id}"}}
+            line = words.ORDERS_ON.format(site=at, label=label, word=word, money=paycards.says(there[1]["shows"]))
+        change_override(self.state, room, lambda over: over.update(orders=list(new.values())))
+        log.info("schedule: room %s places an order on %s %s, on the owner's m:%s", room, site, "with no card each time" if want == "on" else "on the word again", m.id)
+        return {"ok": True, "line": line}
 
     async def tool_hold(self, room: str, wait_for: str, reason: str) -> dict[str, Any]:
         if room not in self.rooms:
@@ -4856,10 +4915,13 @@ class Yerkd:
         key, shown = "", ""
         hit = gates.external_hit(tool, ti, name, s, self.room_confs, theirs or "") if v is None else None
         to = gates.room_named(str(ti.get("room") or ""), self.room_confs) if hit and hit[0] == gates.STANDING else None
-        given = self.standing(name).get(to) if hit and to else None      # the owner's standing word for that room
+        again = self.order_given(name, sid, tool, ti) if hit and hit[0] == gates.ORDER else None      # the owner's standing word on this very order
+        given = self.standing(name).get(to) if hit and to else again     # ... or for that room
         lifted = hit if hit and (given or hit[0] == gates.NOTE and alone and gates.looks(s)) else None    # or (need 227) nobody else views that channel
         if lifted:                    # that rule's hold alone gives way: the next rule that names the call, an install's own among them, holds it
             hit = gates.external_hit(tool, ti, name, gates.without(s, lifted[0]), self.room_confs, theirs or "")
+            if again and not hit and not self.order_goes(name, again, lifted, gates.call_key(tool, ti), cwd, str(payload.get("tool_use_id") or "")):
+                hit, lifted = lifted, None       # it went in the last seven days already: held, as any other
         if lifted and not hit:
             why = f"on the owner's standing word, {given.get('by')}" if given else f"the owner alone views #{alone}"
             v = gates.Verdict("approval", "standing" if given else "alone", detail=f"{lifted[1]}: {lifted[2]}; {why}", rule=lifted[0])
@@ -4892,6 +4954,7 @@ class Yerkd:
                 model, line = gates.held(what, call, self.gates.word, exact=shown, go=go,
                                          cut=self.ledger.released_cut(name, rule, key, bound, self.started), late=late)
                 model += words.STANDING_HINT.format(word=self.gates.word) if rule == gates.STANDING and to and self.admin(name) else ""
+                model += self.order_waits(name, tool, ti, again) if rule == gates.ORDER else ""
                 model += words.ASK_UNSEEN.format(word=self.gates.word) if rule == gates.NOTE and alone is None else ""
                 model += words.WHO_UNSAID.format(name=lacked) if lacked else ""
                 v = gates.Verdict("approval", "hold", model, line, f"{what}: {call}", rule=rule)
@@ -4918,6 +4981,38 @@ class Yerkd:
             self.rewrites[str(payload.get("tool_use_id") or "")] = (name, str(v.new_input.get("command")), v.names)
         log.info("room %s: gate %s %s: %s", name, v.gate, v.decision, v.detail[:160])
         return v.output(), v.line, in_place, hold, held
+
+    def order_given(self, name: str, sid: str, tool: str, ti: dict[str, Any]) -> dict[str, Any] | None:
+        """The standing order (orders) a call of the room's own session is: a plain order (paycards.same) on that very site by that very button, whose
+        page's lines about money that count are the order's own, each of them and not one more, in whatever order they stand. None for any other."""
+        if (one := paycards.same(tool, ti)) is None or (given := self.orders(name).get(one[:2])) is None or self.sessions.by_session(sid) != name:
+            return None
+        return given if paycards.alike(given, one) else None
+
+    def order_goes(self, name: str, given: dict[str, Any], hit: tuple[str, str, str], key: str, cwd: str, use: str) -> bool:
+        """Whether the standing order `given` goes now, its row written with it (Ledger.order_again): not where one on its site by its button went in this room
+        in the last gates.ORDER_EVERY seconds, on a card or on this word. One the browser plug-in turned down, pressing nothing, is none that went."""
+        goes = self.ledger.order_again(name, hit[0], hit[1], key, cwd, use, gates.ORDER_EVERY, self.gates.window_s, order_like(given))
+        if goes and use:
+            self.uses.add(use)
+        return goes
+
+    def order_waits(self, name: str, tool: str, ti: dict[str, Any], again: dict[str, Any] | None) -> str:
+        """What a held order tells its room beside the gate's own line, never the card: how the owner's standing word on one is kept; or, of a site and a
+        button that have it, why this one waits all the same: one went in the last gates.ORDER_EVERY seconds (`again`, the standing order this call is), or
+        its page says other things of money now, each line named. "" in a room that keeps none and for a call no word can know again."""
+        if not self.keeps_orders(name) or (one := paycards.same(tool, ti)) is None:
+            return ""
+        if (given := self.orders(name).get(one[:2])) is None:
+            return words.ORDER_HINT.format(word=self.gates.word)
+        if again:
+            last = self.ledger.order_went(name, gates.ORDER_EVERY, self.gates.window_s, order_like(given))
+            return words.ORDER_WENT.format(how=words.ORDER_WENT_HOW[last[0]].format(word=self.gates.word), when=words.day_clock(last[1])) if last else ""
+        was, now = (Counter([*((v, "") for v in own), *((v, words.ORDER_OTHER_BEHIND) for v in behind)])
+                    for own, behind in ((given["money"], given.get("behind", [])), one[2:]))
+        what = [said.format(lines=" / ".join(words.line(v, paycards.ORDER_HEAD) + where for v, where in other.elements()))
+                for said, other in ((words.ORDER_OTHER_NEW, now - was), (words.ORDER_OTHER_GONE, was - now)) if other]
+        return words.ORDER_OTHER.format(what="; ".join(what)) if what else ""      # none: a session that is not the room's own
 
     def said_first(self, name: str, room: Room, sid: str, rule: str, what: str, tool: str, ti: dict[str, Any], key: str, cwd: str, use: str) -> tuple[str, str]:
         """(who, name). Who said the go that stands for just this call already, its row then written (Ledger.said_first) and no card shown; "" for none, and

@@ -29,6 +29,7 @@ from forks import Forks
 from test_gates_per_room import SAMPLE, daemon, rooms_text
 
 from yerk_ai import cli, deploy, gates, replay, words, workers
+from yerk_ai.engine import SessionTable
 from yerk_ai.ledger import Ledger
 
 REPO = Path(__file__).resolve().parents[1]
@@ -565,6 +566,25 @@ def test_t6_the_known_answers_and_the_calls_on_record_say_whether_it_is_believed
     r = i.run(base, base, commit=commit, same=True)
     assert r["known"]["calls"] < 20 and [x for x in r["why"] if "live gate" in x] == [] and any("they say little" in x for x in replay.report(r, "old", "new"))
     assert i.run(base, base, commit="another", same=True)["known"] is None
+
+
+def test_an_order_on_the_owners_standing_word_blinds_no_replay_and_its_row_is_no_other_answer(tmp_path, base):
+    """Whether seven days are over since one last went stands in the ledger, which a replay has not: each version holds the order, as it holds a call the
+    owner's word released, and the row of one that went is read as that hold."""
+    i = Install(tmp_path)
+    order = ("mcp__hands__browser", {"action": "order", "tab": "ABCDEF123456", "site": "gardenshop.example", "label": "Submit order", "shows": ["Basil seedlings"]})
+    SessionTable(i.state / "sessions.json").bind("own", "s-own", "one")
+    (i.state / "rooms" / "own").mkdir(parents=True, exist_ok=True)
+    (i.state / "rooms" / "own" / "override.json").write_text(json.dumps({"orders": [
+        {"site": "gardenshop.example", "label": "Submit order", "money": [], "day": "Jan 2", "by": "m:m1"}]}))
+    i.calls("own", order, order, ("Read", {"file_path": "/x/1"}))
+    live(i)
+    assert [r["decision"] for r in reversed(i.y.ledger.rows(5, "gates"))] == ["standing", "hold"]
+    replay.record(i.private, i.state, NOW - 9000, record := tmp_path / "r.jsonl")
+    got = answers(i, base, record)
+    assert not got.says["blind"] and not got.says["errors"] and not got.says["missing"], got.says
+    assert [(got.calls[n]["gate"], got.calls[n]["decision"], got.calls[n]["rule"]) for n in (0, 1)] == [("approval", "hold", "money-action")] * 2
+    assert {k: v for k, v in replay.known(i.state, record, got, NOW - 9000, NOW).items() if k in ("calls", "same", "off")} == {"calls": 3, "same": 3, "off": {}}
 
 
 def test_t9_no_line_and_no_card_holds_a_word_of_a_call_and_the_list_keeps_a_persons_input_out(tmp_path, base, monkeypatch, capsys):

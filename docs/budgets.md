@@ -20,7 +20,7 @@ The session start: what a room's Claude Code process is handed before its first 
 
 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 151,814): 151,814 to 152,816, the 1,002 of Yerk AI's `picture` tool's entry on yerk_tools below; no other line lowered.
 
-- `total = 158732`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
+- `total = 158868`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
 
 ## [session_start.claude_code]
 
@@ -288,9 +288,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-31, order-on-word-2026-12-31: the hands plug-in's browser gains `order` (an order whose page does not say how it is paid, placed on the owner's yes to a card that holds the page's own lines), since every click on such a page was refused for good. Measured the hands-line way: the plug-in's own count of its entries 16,100 to 16,566 bytes (its branch order-on-word-2026-12-31), the browser entry as a room's JSON spaces it 8,563 to 9,044 before Claude Code's own key, 481 more (the clause, the enum's value, `shows`, and tab's, label's and site's words), so, with `links` above, 16,563 to 17,044. No other line was lowered to pay for it, the total rose by the 481.
 
+2026-12-31, order-standing-2026-12-31: the `schedule` tool's `standing` takes `order`, a site (the owner's standing word that the order last placed there goes again with no card), since each time waited on a card for a word already given. Its clause 73 and its field 63, 136 as a room's JSON spaces the entry, 5,021 to 5,157, measured as tests/test_budget.py measures the tools: together 51,971 on main, 29 under the line, and 52,107 here, so yerk_tools 52,000 to 52,136. No other line was lowered to pay for it, the total rose by the 136.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 52000`
+- `yerk_tools = 52136`
 - `deferred_tool_names = 6450`
 - `mcp__hands__ = 17044`
 - `mcp__web-ladder__web_image = 1040`
@@ -1905,7 +1907,17 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-31, stuck-page-2026-12-31: after a browser call that ran into its time limit no later one of its message runs on that browser, where each waited out its own: gates.py 9, daemon.py 6, words.py 3, engine.py 1, hooks.py 1. 65,881.
 
-- `lines = 65881`
+2026-12-31, order-standing-2026-12-31: a line about money on an order's card by the browser plug-in's whole rule, the line under a label and every currency's code too: paycards.py 12. 65,893.
+
+2026-12-31, the same branch: an order the owner said to place each time goes again with no card, once it has gone on their word and while its page says the same of money, once in seven days: daemon.py 72 (the word kept, given, taken back and lifted at the hold), paycards.py 23 (what makes two orders one), ledger.py 20 (when one last went, its one row), words.py 10, gates.py 4, replay.py 1, mcp_server.py 1. 66,024.
+
+2026-12-31, the same branch: the order's own window, so a promo changed on the page behind it holds no order up and is no first line of its card: paycards.py 38 (what counts on each side, a shop's talk), words.py 1, daemon.py 1 fewer. 66,062.
+
+2026-12-31, the same branch: a held order that has the word says why, the lines about money that are new or gone or when the last one went: daemon.py 24, ledger.py 9, words.py 5. 66,100.
+
+2026-12-31, the same branch, its judge: a tip, a trial, a balance, an offer in store and the like on the page behind are a shop's talk too, off the lines of 12,823 that real pages drew (527 with no amount in them counted as money, 406 now): paycards.py 3. 66,103.
+
+- `lines = 66103`
 
 ## Uncapped
 

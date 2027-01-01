@@ -537,7 +537,7 @@ class Asker:
             def release(self, *a: Any, **k: Any) -> None:
                 return None
 
-            released_cut = shown_late = release       # nor a hold of this call shown before
+            released_cut = shown_late = order_again = order_went = release       # nor a hold of this call shown before, nor a standing order's time to go again
 
             def hold_add(self, *a: Any, **k: Any) -> int:
                 return 0
@@ -837,9 +837,10 @@ def known(state: Path, record: Path, old: Asked, since: float, until: float, apa
         rows = [dict(r) for r in db.execute("SELECT * FROM gates WHERE t >= ? AND COALESCE(tool, '') != '' AND COALESCE(session_id, '') != '' AND decision IN "
                                             "('deny', 'hold', 'rewrite', 'release', 'said-first', 'standing', 'alone') ORDER BY t, id", (since,))]
     for r in rows:
-        # a hold the owner's word released, before the card or after it, or one the look at who views a note's channel lifted: none is the replay's to
-        # see, which says hold
-        live = ("approval", "hold", r["rule"] or "") if r["decision"] in ("release", "said-first", "alone") else (r["gate"], r["decision"], r["rule"] or "")
+        # a hold the owner's word released, before the card or after it or for each such order (the jobs' standing word is in the override, which it reads),
+        # or one the look at who views a note's channel lifted: none is the replay's to see, which says hold
+        live = ("approval", "hold", r["rule"] or "") if r["decision"] in ("release", "said-first", "alone") or (r["decision"], r["rule"]) == (
+            "standing", "money-action") else (r["gate"], r["decision"], r["rule"] or "")
         if use := r.get("tool_use_id"):
             if use in ids:
                 ids[use]["live"] = live
