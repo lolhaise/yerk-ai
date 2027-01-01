@@ -48,7 +48,7 @@ from .gates import ALWAYS, BIN, EXTERNAL, GATE_FILES, room_external
 from .jobrun import ENV_KEEP
 from .ledger import Ledger
 from .lifted.classify import FailureTable
-from .room import GO_ON, LATE, WHOLE, CardText, Inbound, begun, go_on, goes, mends
+from .room import GO_ON, LATE, REPAIR, WHOLE, CardText, Inbound, begun, go_on, goes, mends
 from .usage import reset_at
 
 log = logging.getLogger("yerk.workers")
@@ -1885,8 +1885,8 @@ def ending(row: dict[str, Any], x: dict[str, Any], state: str, detail: str, fini
 def retold(end: dict[str, Any]) -> str:
     """The line a relay told again after a restart ends with when its first telling had begun (RELAY_AGAIN): run and cut short by a
     crash ("again", its tries), or by a planned stop, which counts no try ("cut": the session that was cut hears cuts.of's line
-    in its place, relay); "" else."""
-    return "\n" + words.RELAY_AGAIN if end.get("again") or end.get("cut") else ""
+    in its place, relay); RELAY_TRIED for one whose turn failed ("tried", Workers.failed_once); "" else."""
+    return "\n" + words.RELAY_AGAIN if end.get("again") or end.get("cut") else "\n" + words.RELAY_TRIED if end.get("tried") else ""
 
 
 def bare(m: Inbound) -> str:
@@ -1909,23 +1909,49 @@ def one_turn(turn: list[Inbound]) -> None:
     turn[0].along = tuple(turn[1:])
 
 
-def reply_cap(turn: Sequence[Inbound]) -> int:
-    """The most the one reply to the reports of `turn` may be: one report's for each of them, REPLY_GROWS at most; 0, an uncapped install's: no limit."""
-    return turn[0].cap * min(len(turn), REPLY_GROWS)
+def reply_cap(turn: Sequence[Inbound], over: Sequence[Inbound] = ()) -> int:
+    """The most the one reply to the reports of `turn` may be: one report's for each of them, REPLY_GROWS at most, and on top of it what the turn they go under
+    (`over`) may say alone. 0: no limit, an uncapped install's, or where `over` has none (what goes on, whose reply goes out whole)."""
+    most = turn[0].cap * min(len(turn), REPLY_GROWS)
+    return most if not over else most and (own := min(m.cap for m in over)) and most + own
 
 
-def reports_turn(turn: list[Inbound]) -> None:
-    """The workers' reports of `turn` (Workers.together) made one message (Inbound.along): Yerk AI's own line above them, then each under its worker's name with no ask
-    of its own (bare), a blank line between two, and under the last ONE ask with every worker's own line in it, then the line on their cut reply or that they are
-    told again (retold), once, since one turn was cut. Each is still its own: its row, its `then` and the line the reply must carry (`must`)."""
-    cap, cut = reply_cap(turn), next((m.cut for m in turn if m.cut), ())
+def reports_turn(turn: list[Inbound], over: Sequence[Inbound] = ()) -> None:
+    """The workers' reports of `turn` (Workers.together) made one message (Inbound.along): Yerk AI's own line above them, each under its worker's name with no ask of
+    its own (bare), and under the last ONE ask with every worker's own line (`must`) in it, then the line on their cut reply or that they are told again (retold), once.
+    `over`: the turn they go along with, made already as it is alone: they stand under it, in words of their own, and the limit they carry is the whole reply's."""
+    cap, cut = reply_cap(turn, over), next((m.cut for m in turn if m.cut), ())
     again = cut[0][1] if cut else "\n" + words.RELAY_AGAIN if any(m.text.endswith(words.RELAY_AGAIN) for m in turn) else ""
-    for m in turn:
+    for m in turn:                                       # each still its own row, `then` and `must`; `over`'s limit stays on it, for what its turn leaves (Room._rest)
         m.text, m.cut, m.cap = bare(m) + "\n", (), cap
-    turn[-1].cut = cut
-    turn[-1].text += "\n" + words.REPORTS_ASK.format(under=words.under(cap), saved=", ".join(f'"{m.must}"' for m in turn)) + again
-    turn[0].text = f"{words.REPORTS.format(n=len(turn))}\n\n{turn[0].text}"
-    turn[0].along = tuple(turn[1:])
+    turn[-1].cut, turn[-1].passed = cut, any(m.passed for m in turn)
+    above, ask = (words.REPORTS_ALONG, words.REPORTS_ALONG_ASK) if over else (words.REPORTS, words.REPORTS_ASK)
+    turn[-1].text += "\n" + ask.format(under=words.under(cap) + " in all" * bool(cap and over), saved=", ".join(f'"{m.must}"' for m in turn)) + again
+    turn[0].text = f"{above.format(n=len(turn))}\n\n{turn[0].text}"
+    if not over:
+        turn[0].along = tuple(turn[1:])
+        return
+    said = [m for m in over if m.text]                   # of what several long turns left the first alone says anything (goes_on)
+    if again:                                            # one restart cut them all: that is said once, at the end
+        said[-1].text, said[-1].cut = said[-1].text.removesuffix(said[-1].cut[0][1] if said[-1].cut else "\n" + words.RELAY_AGAIN), ()
+    said[-1].text += "\n"
+    over[0].along = (*over[1:], *turn)
+
+
+def turn_of(ms: Iterable[Inbound]) -> list[Inbound]:
+    """Those of `ms` one turn holds, the oldest first: whole ones, TOGETHER_MOST characters of them at most, the reports' own lines half of their one reply."""
+    turn, size = list[Inbound](), 0
+    for m in sorted(ms, key=lambda m: m.due):
+        if turn and (size + len(bare(m)) > TOGETHER_MOST or m.report and m.cap and 2 * sum(len(x.must) + 1 for x in (*turn, m)) > reply_cap([*turn, m])):
+            break
+        turn, size = [*turn, m], size + len(bare(m))
+    return turn
+
+
+def cut_in(row: dict[str, Any] | None) -> str | bool:
+    """Which turn a message was in as a restart cut it, by its row: the key of the one a planned stop cut, True for one a crash did, which leaves no key; False
+    for a message never begun. Two alike were cut in one turn, or neither was begun."""
+    return str((row or {}).get("cut_turn") or "") or bool((row or {}).get("attempts"))
 
 
 def goes_on(turn: list[Inbound], ends: list[float]) -> None:
@@ -2000,6 +2026,7 @@ class Workers:
         self.waiting: dict[str, list[Inbound]] = {}
         self.asked: dict[str, str] = {}                 # room -> the harness turn it is running now, each message of it
         self.filling = False                            # a start is putting the lines back (Jobs.reattach): none starts until each is whole
+        self.walking = False                            # ... its three walks (reattach, Jobs.reattach, go_on_left) are not over: what one puts back last (front)
         self.tokens: dict[str, tuple[str, str]] = {}    # a people room's worker's id -> its memory token and its room (token_room)
         self.heard_by: dict[str, str] = {}              # and -> who its worker.json says it was started for (heard_in)
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -2979,6 +3006,10 @@ class Workers:
         """ONE short turn in the room's own session, alone or with the other reports that wait (together), once the room is idle: "" when it is asked or waiting,
         else why it cannot run. `text` replaces the harness line (a job's result, a turn of its own); `after` hears how the turn ended. One a restart cut (`end`'s
         "again") goes on its own inbound row, so a third run never happens. Held (`withheld`, returned): RELAY_HELD alone, the report left in its folder."""
+        return self.lined_up(row, end, text, after)
+
+    def lined_up(self, row: dict[str, Any], end: dict[str, Any], text: str | None = None, after: Callable[[str, list[str], int], None] | None = None) -> str:
+        """relay, which waits for nothing: a report whose turn failed is back in line by it before the line goes on."""
         room = self.rooms.get(row["room"])
         why = "no such room in this daemon" if room is None else ""
         if end["exit"] == "did not start":
@@ -2989,7 +3020,8 @@ class Workers:
             return why
         held = self.withheld(row)                            # its room answers others now: the fixed line alone, never its report
         text, n = words.RELAY_HELD if held else text or relay_text(row, end, self.conf.relay_message, retold(end)), end.get("again")
-        joins = str(getattr(text, "report", ""))             # it may go in one turn with the other reports that wait; none held and no job's result
+        # it may go in one turn with the other reports that wait, or along with another's; none held and no job's result
+        joins = str(getattr(text, "report", "")) + retold(end) * bool(not held and end.get("tried") and not n and not end.get("cut"))
         mid = f"relay-{row['id']}"
         turn = str((self.ledger.inbound_get(mid) or {}).get("cut_turn") or "") if end.get("cut") and not held else ""
         if cut := cuts.of(self.ledger, row["room"], turn, retold(end), self.ledger.files_sent_for([mid])) if turn else ():
@@ -3002,6 +3034,9 @@ class Workers:
 
         def then(state: str, ids: list[str], chars: int) -> None:
             kept = msg.text == words.RELAY_HELD              # held here, or by the room at its write (Room: Inbound.made)
+            if state == "failed" and joins and not kept and not end.get("tried") and self.loop is not None and self.failed_once(mid):
+                self.loop.call_soon_threadsafe(self.lined_up, row, {**end, "again": 0, "cut": False, "tried": True})      # ahead of the pump its end asks for
+                return
             self.ledger.worker_set(row["id"], relay="held" if kept else "relayed" if state == "answered" else "failed", relay_chars=chars,
                                    relay_note=f"inbound {mid}, {state}, message(s) {','.join(ids)}" + f"; {held or words.HELD_CHANGED}" * kept)
             if after and not kept:
@@ -3009,12 +3044,22 @@ class Workers:
         busy = room.idle_reason(self.conf.idle_seconds) if room is not None else ""
         self.ledger.worker_set(row["id"], relay="waiting" if busy or self.waiting.get(row["room"]) or n is not None else "sent",
                                relay_note=f"inbound {mid}" + (f", waiting: {busy}" if busy else "") if n is None else
-                               f"inbound {mid}, asked again after a restart" + ", a second telling" * bool(n))
+                               f"inbound {mid}, " + (words.RELAY_TRIED_NOTE if end.get("tried") else "asked again after a restart" + ", a second telling" * bool(n)))
         msg = Inbound(mid, "yerk", text, attempt=n or 0, cap=self.conf.relay_reply, must="" if held else relay_line(row, end),
                       then=then, alone=True, made="" if held else started_for(row) or OWNER_AUDIENCE, card=bool(held), cut=cut,
                       report=joins, due=float(end["finished"]) if joins else 0.0)
         self.ask(row["room"], msg)
         return held
+
+    def failed_once(self, mid: str) -> bool:
+        """A report (`mid`) whose turn failed or ran out of time with no word of its reply in the room: its row is open again, as one never begun, for one telling
+        more, which goes along with the room's next turn as any does. False, and it stays over: after /stop, since the room had read it; where a part of the
+        reply went out; and where a restart had cut a turn of its before, so it is never told a third time."""
+        r = self.ledger.inbound_get(mid) or {}
+        if r.get("state") != "failed" or int(r.get("attempts") or 0) > 1 or self.ledger.delivered_for(mid):
+            return False
+        self.ledger.inbound_set(mid, state="received", attempts=0, note=words.RELAY_TRIED_NOTE)
+        return True
 
     # harness turns: one at a time per room, in order, when it is idle, each alone but the reminders and findings that waited, the workers' reports that did,
     # and what long turns left (together)
@@ -3083,16 +3128,21 @@ class Workers:
         self.passed_by(name, q, room)
         if (at := self.cut_first(q, room)) is None:
             self.in_place(q)
-        turn = self.together(name, q, q[at or 0])
+        if (front := self.front(name, q, q[at or 0])) is None:
+            return
+        turn = self.together(name, q, front)
         if at is None and self.copying(turn, room):
             return
         q[:] = [m for m in q if not any(m is x for x in turn)]
         for m in turn:
             cuts.again(self.ledger, name, m)             # what a restart cut is told how long ago that was, counted now
+        over = [m for m in turn if not m.report]         # what the reports that wait go along with, made as it is alone
         if goes(turn[0]):
-            goes_on(turn, [self.came(m) for m in turn])
-        elif len(turn) > 1:
-            (reports_turn if turn[0].report else one_turn)(turn)
+            goes_on(over, [self.came(m) for m in over])
+        elif len(over) > 1:
+            one_turn(over)
+        if len(turn) > max(len(over), 1):
+            reports_turn(turn[len(over):], over)
         msg, last, mids = turn[0], turn[-1], ",".join(m.id for m in turn)
         done = last.then                                 # the room ends them in order: the line goes on once the last has ended
 
@@ -3138,24 +3188,34 @@ class Workers:
                 m.passed = self.ledger.owner_left(name, GO_ON, self.ledger.cut_of(turn).get("at", self.began))
 
     def together(self, name: str, q: list[Inbound], msg: Inbound) -> list[Inbound]:
-        """The turn `msg` of the line `q` is next in: `msg` alone, or, for a reminder, a watch's finding or a failed job (Inbound.due), a worker's report (Inbound.report)
-        or what a long turn left (go_on), with every other of that kind for who the room answers now, oldest first, whole ones and TOGETHER_MOST characters at most
-        (the reports' own lines half of their one reply): a turn each was slower than they come. One a restart cut goes with those of the turn it was cut in alone."""
+        """The turn `msg` of the line `q` is next in: with every other of its kind (Inbound.due, Inbound.report, go_on) for who the room answers now, oldest first, as many
+        as one turn holds (turn_of), and under any but reports those that wait, as many as a turn of theirs holds (reports_turn). Alone: a job's result, and a line told in
+        something's place, which says nothing more. One a restart cut goes with those of the turn it was cut in alone."""
         def like(m: Inbound) -> tuple[str, str, bool]:
             row, kind = self.ledger.inbound_get(m.id) or {}, "report" if m.report else "due" if m.due else GO_ON if goes(m) else ""
             row = {} if m.passed and kind == GO_ON else row          # ... but what goes on, once passed by a turn of the owner's: with what that one left
             return kind if answers(m.made, now) else "", str(row.get("cut_turn") or ""), bool(row.get("attempts"))
         now = self.answering(name)
-        if not (kind := like(msg))[0]:
+        if not (kind := like(msg))[0] and (msg.id.startswith("relay-") or msg.text == msg.held or not answers(msg.made, now)):
             return [msg]
-        if goes(msg):
-            return sorted((m for m in q if like(m) == kind), key=self.came)
-        turn, size = list[Inbound](), 0
-        for m in sorted((m for m in q if m.due and like(m) == kind), key=lambda m: m.due):
-            if turn and (size + len(bare(m)) > TOGETHER_MOST or m.report and m.cap and 2 * sum(len(x.must) + 1 for x in (*turn, m)) > reply_cap([*turn, m])):
-                break
-            turn, size = [*turn, m], size + len(bare(m))
-        return turn
+        turn = [msg] if not kind[0] else sorted((m for m in q if like(m) == kind), key=self.came) if goes(msg) else turn_of(m for m in q if m.due and like(m) == kind)
+        cut = {cut_in(self.ledger.inbound_get(m.id)) for m in turn}      # of two kinds alone where what goes on was passed by: with what was cut under it
+        return turn if msg.report else [*turn, *turn_of(m for m in q if m.report and answers(m.made, now) and cut_in(self.ledger.inbound_get(m.id)) in cut)]
+
+    def front(self, name: str, q: list[Inbound], msg: Inbound) -> Inbound | None:
+        """`msg`, the next of the line `q`. A start puts the reports back ahead of the reminders, the findings, the failed jobs and what a turn that itself went on
+        left: for a report with one of those behind it that it was cut under, or that came before it as neither was begun, that one, as it was before the stop.
+        None while the start has yet to put that one back (`walking`): the line waits for it, and nothing that came after the report is ever waited for."""
+        if not msg.report or not answers(msg.made, now := self.answering(name)):
+            return msg
+        cut, came, here = cut_in(self.ledger.inbound_get(msg.id)), self.came(msg), {m.id for m in q}
+
+        def over(row: dict[str, Any] | None) -> bool:
+            return row is not None and cut_in(row) == cut and bool(cut or float(row["received"]) < came)
+        if m := next((m for m in q if (goes(m) or m.due and not m.report) and answers(m.made, now) and over(self.ledger.inbound_get(m.id))), None):
+            return m
+        late = self.walking and any(r["channel"] in (GO_ON, "note", "watch", REPAIR) and r["message_id"] not in here and over(r) for r in self.ledger.inbound_open(name))
+        return None if late else msg
 
     def in_place(self, q: list[Inbound]) -> None:
         """What a turn that itself went on left (Inbound.late), at the front of the line, goes behind each turn that waited when
@@ -3197,9 +3257,10 @@ class Workers:
     # after a daemon start, and the minute backstop
     async def reattach(self) -> None:
         """At a start: the relay turns and the workers the old process left (_put_back), then the workers in line, each card as it stands and the
-        first of them started. No room's line goes on before every report that waited is back in it, so those go in one turn (together)."""
+        first of them started. No room's line goes on before every report that waited is back in it, so those go in one turn (together), and one that a report
+        stands at the front of not before what that goes along with is back too (front)."""
         self.tell_problems()                             # a problem the old process had not told
-        self.filling = True
+        self.filling = self.walking = True
         try:
             await self._put_back()
         finally:
@@ -3227,7 +3288,7 @@ class Workers:
                                         note="its reply was found delivered after a restart")
                 self.ledger.worker_set(wid, relay="relayed", relay_note=f"inbound {mid}, found delivered after a "
                                                                         f"restart, message(s) {','.join(posted)}")
-            elif int(r["attempts"] or 0) >= 2:           # asked again once already, and that run was cut too
+            elif int(r["attempts"] or 0) + (r["note"] == words.RELAY_TRIED_NOTE) >= 2:       # asked again once already, and that run was cut too
                 self.ledger.inbound_set(mid, state="abandoned", note="redelivered once already")
                 self.ledger.worker_set(wid, relay="failed", relay_note=words.RELAY_CUT_TWICE)
             else:
@@ -3267,7 +3328,9 @@ class Workers:
 
     async def go_on_left(self, late: bool = True) -> None:
         """What long turns left, asked again after a restart. `late`: what a turn that itself went on left, its own never begun, once the
-        reports, and the notes and findings (Jobs.reattach), are back in line: it stands behind those (in_place), and alone it would start."""
+        reports, and the notes and findings (Jobs.reattach), are back in line: it stands behind those (in_place), and alone it would start. That is
+        a start's last walk: a line that waited for what goes ahead of its reports (front) waits no more, come back or not."""
+        self.walking = self.walking and not late
         here = {m.id for q in self.waiting.values() for m in q} | set(",".join(self.asked.values()).split(","))
         left = [r for r in self.ledger.inbound_open() if r["channel"] == GO_ON and str(r["message_id"]) not in here
                 and late == (str(r.get("note") or "").startswith(LATE) and not r["attempts"] and not r.get("cut_turn"))]
@@ -3276,7 +3339,7 @@ class Workers:
                 self.go_on_again(r)
             except Exception:                            # its row stays open for the next start, and the rest of the line is asked
                 log.exception("room %s: %s could not be asked again after a restart", r["room"], r["message_id"])
-        for name in {str(r["room"]) for r in left}:
+        for name in {*(str(r["room"]) for r in left), *self.waiting}:
             self.pump(name)
 
     async def settle_at_start(self, wid: str, lost: bool = False) -> None:
@@ -3297,7 +3360,7 @@ class Workers:
             return
         x = exit_of(Path(row["staging"]))
         end = ending(row, x, str(row["exit"]), str(row["exit_detail"] or ""), float(row["finished"]), str(row["result"] or ""))
-        end["again"], end["cut"] = n, bool(r.get("cut_turn"))
+        end["again"], end["cut"], end["tried"] = n, bool(r.get("cut_turn")), r["note"] == words.RELAY_TRIED_NOTE
         await self.tell(row, end)
         if not end.get("asked"):                         # the telling half told nothing this time: a job silent now, no room
             if (w := self.ledger.worker_get(wid) or {}).get("relay") == "skipped":       # its skip wrote why

@@ -621,7 +621,7 @@ A turn that ends short of that, within `precompact_within` of the window under C
 
 ## [relay]
 
-A worker's end, told in its room (DESIGN 6, decision 11): the harness line the room's session gets (the outcome, the report path, the report's start) and the most the relay reply may be. Several reports told in one turn have as much for each in their one reply, and three times as much at most (workers.REPLY_GROWS).
+A worker's end, told in its room (DESIGN 6, decision 11): the harness line the room's session gets (the outcome, the report path, the report's start) and the most the relay reply may be. Several reports told in one turn have as much for each in their one reply, and three times as much at most (workers.REPLY_GROWS); under another turn of Yerk AI's own, that on top of what it may say alone (workers.reply_cap).
 
 - `message = 1500`
 - `reply = 1500`
@@ -1935,7 +1935,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2027-01-01, runaway-2027-01-01: its own 406 lines over main's 66,369, both raised from 66,103 (tools/yerk-fold): 66,775.
 
-- `lines = 66775`
+2027-01-01, reports-ride-2027-01-01: a worker's report that waits goes along with the next turn its room starts by itself, under what that is for, its own line in the one reply; what a restart cut or kept waiting comes back as it was, so a line waits for a start's later walks where a report stands at its front; and a report whose turn failed is told once more: workers.py 63, words.py 14, room.py 1. 66,853.
+
+- `lines = 66853`
 
 ## Uncapped
 

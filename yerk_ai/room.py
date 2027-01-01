@@ -71,7 +71,7 @@ class Inbound:
                                           # never begun does (Workers.passed_by)
     due: float = 0.0                      # when a reminder or a watch's finding was due, or a job that failed ran, or the worker of a `report` ended;
                                           # 0 for anything else and for `held`'s line told in its place: what may go in one turn with others that
-                                          # wait (Workers.together)
+                                          # wait, or, a report, along with one of theirs (Workers.together)
     report: str = ""                      # a worker's report as it stands in a turn of several (workers.reports_turn): `text` with no ask under it and
                                           # no line on its cut turn. "" for one held, for a job's result and for anything else: a turn of its own
     now: bool = False                     # a note set to reach the turn that runs (a `schedule` note's `now`): its line offers it to the turn
@@ -2193,9 +2193,10 @@ class Room:
                 if fresh:
                     self.fresh_next = REFUSAL_RECAP
             text = turn.text
-            lined = all(m.sender == HARNESS for m in covered) and any(m.along and m.must for m in covered)   # several reports: each one's line stands in
-            if covered and (lined or all(m.cap for m in covered)) and text.strip() != words.NO_REPLY:        # the reply with no caps too. Harness messages
-                text = fit(text, min(m.cap for m in covered), [m.must for m in covered])                     # only: held to their cap; a quiet end carries none
+            # reports in a turn of several, or under another: each one's line stands in the reply with no caps too, and the limit they carry is the whole turn's
+            lined = [m.cap for m in covered if m.must] if all(m.sender == HARNESS for m in covered) and any(m.along for m in covered) else []
+            if covered and (lined or all(m.cap for m in covered)) and text.strip() != words.NO_REPLY:        # harness messages only: held to their cap; a
+                text = fit(text, min(lined or [m.cap for m in covered]), [m.must for m in covered])          # quiet end carries none
             quiet = text.strip() == words.NO_REPLY            # read, nothing to add (a watched channel's message): no post
             how, said = self._no_card(ids, covered) if quiet else ("", [])
             self._rest(covered, quiet)            # asked to end: what goes on with it, on record before its reply is out

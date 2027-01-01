@@ -298,6 +298,17 @@ REPORTS = ("[Yerk AI: {n} workers ended while this room was working. Here is eac
            "can change what an earlier one means.]")
 REPORTS_ASK = ("[tell the room what came of each in ONE reply, in your own voice{under}, what matters most first, and under what you say of a worker its own "
                "line, word for word: {saved}; no file path and no exit code; where a report only begins above, the rest is in it; do not paste them]")
+# ... and where those, or one alone, go along under another turn of Yerk AI's own (a reminder, a finding, a failed job, what a long turn left): the line between
+# the two, and the ask. What stands above often ends by asking for exactly NO_REPLY where nothing is left or nothing is new, and a room that took that for the
+# whole turn would close a report it said nothing of. Tried in a real room on Opus 5.6 (changes/reports-ride-2027-01-01.md): a change of a word here is a new trial
+REPORTS_ALONG = ("[Yerk AI: besides what stands above, {n} of this room's workers ended while it was working, and this turn tells you of that too. Read it before "
+                 "you begin: it can matter more than what stands above, or change it. Each report is under its worker's name, the one that ended first on top, "
+                 "and a later one can change what an earlier one means.]")
+REPORTS_ALONG_ASK = ("[tell the room what came of each worker in the same ONE reply as the rest, in your own voice{under}, what matters most first, and under what "
+                     "you say of a worker its own line, word for word: {saved}; no file path and no exit code; where a report only begins above, the rest is in "
+                     "it; do not paste them. Where something above the reports asks for exactly NO_REPLY, it means its own work alone: with nothing left or "
+                     "nothing to say there, reply with what came of the workers. Answer with exactly NO_REPLY only when no report here holds anything for the "
+                     "room either.]")
 # a worker that wrote no report file: its last message is its report (workers.last_words), named as that where a room or the ledger reads it, and in
 # place of the file's path in `yerk worker report`
 LAST_SAID, LAST_FILE = "last message: {line}", "its last message (it wrote no report file)"
@@ -306,6 +317,9 @@ LAST_SAID, LAST_FILE = "last message: {line}", "its last message (it wrote no re
 RELAY_AGAIN = ("[redelivered after a restart: the turn that began to tell this was cut before its reply reached the room; "
                "tell it now, once]")
 RELAY_CUT_TWICE = "the relay turn was cut by a daemon restart twice; the card has the result"
+# ... and of one whose turn failed or ran out of time with no reply (Workers.failed_once): told once more, and its row's note
+RELAY_TRIED = "[told again: the turn that began to tell this failed before its reply reached the room; tell it now, once]"
+RELAY_TRIED_NOTE = "told once more: its first turn failed with no reply"
 RELAY_LOST = "the relay could not be asked again after a restart: {why}; the card has the result"
 # a worker whose room answers others than it did when the worker started (Workers.withheld): the one line the room gets in its
 # report's place, no word of the report in it, and why the relay held it

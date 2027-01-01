@@ -449,6 +449,11 @@ def taken_in():
     return texts
 
 
+def last_of(text):
+    """The message's own last paragraph, a recap or a tail ahead of it; what workers' reports stand under (words.REPORTS_ALONG), where any do."""
+    return text.split("\n\n[Yerk AI: besides what stands above")[0].split("\n\n")[-1]
+
+
 def steps(text):
     """STEPS:N1,N2,... and TELL:N (the last line of the message's own that starts with one), or what a job handed over left."""
     over, on = (os.environ.get(x) or "\0" for x in ("FAKE_CLAUDE_HANDS_OVER", "FAKE_CLAUDE_GOES_ON"))
@@ -456,9 +461,9 @@ def steps(text):
     if own:
         said = dict(x.split(":", 1) for x in own[-1].split() if x.startswith(("STEPS:", "TELL:")))
         todo, tell = [[i, int(x)] for i, x in enumerate(filter(None, said.get("STEPS", "").split(",")), 1)], int(said.get("TELL") or 0)
-    elif text.split("\n\n")[-1].startswith((over, on)) and (left := kept("left")) and left[0]:
+    elif last_of(text).startswith((over, on)) and (left := kept("left")) and left[0]:
         todo, tell = left
-    elif text.split("\n\n")[-1].startswith(on) and (look := os.environ.get("FAKE_CLAUDE_LOOKS")):
+    elif last_of(text).startswith(on) and (look := os.environ.get("FAKE_CLAUDE_LOOKS")):
         todo, tell = [[0, int(look)]], None
     else:
         todo, tell = [], None
@@ -588,7 +593,7 @@ while True:
         grow(text)
     if any(x.startswith("CALLS:") for x in text.splitlines()):
         calls(text)
-    if any(x.startswith(("STEPS:", "TELL:")) for x in text.splitlines()) or text.split("\n\n")[-1].startswith(tuple(
+    if any(x.startswith(("STEPS:", "TELL:")) for x in text.splitlines()) or last_of(text).startswith(tuple(
             os.environ.get(x) or "\0" for x in ("FAKE_CLAUDE_HANDS_OVER", "FAKE_CLAUDE_GOES_ON"))):
         steps(text)
         continue
