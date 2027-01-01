@@ -3613,7 +3613,8 @@ class Yerkd:
         a move would copy what was kept off it. The line names the delete tool, which frees it where it stands; in a worker's folder, `worker` trash."""
         disk = self.workers_disk()
         if why := deletes.why(path, self.own_paths(), Path.home(), deletes.mounts(), self.keep, disk):
-            return why + words.KEPT_WAY * any(d in Path(path).parents for d in (self.workers.conf.root, disk) if d)
+            mine = why == words.DELETE_OWN.format(path=path) and any(d in Path(path).parents for d in (self.workers.conf.root, disk) if d)
+            return why + words.KEPT_WAY * mine          # Yerk AI's own because it is in a worker's folder: the way a part of what it kept goes
         return words.DELETE_DISK.format(path=path) if disk is not None and disk in Path(path).parents else ""
 
     async def tool_delete(self, room: str, paths: list[str]) -> dict[str, Any]:

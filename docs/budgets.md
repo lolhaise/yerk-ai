@@ -1919,9 +1919,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-31, the same branch, its judge: a tip, a trial, a balance, an offer in store and the like on the page behind are a shop's talk too, off the lines of 12,823 that real pages drew (527 with no amount in them counted as money, 406 now): paycards.py 3. 66,103.
 
-2027-01-01, need-2027-01-01-234: a room puts parts of what its own ended worker kept in the trash (`worker` trash), where its shell's `rm` is refused and no tool moved them: workers.py 76 (what a worker kept, each part's move through folders held open, the action), words.py 13, mcp_server.py 3. 66,195.
+2027-01-01, need-2027-01-01-234: a room puts parts of what its own ended worker kept in the trash (`worker` trash), where its shell's `rm` is refused and no tool moved them: workers.py 76 (what a worker kept, each part's move through folders held open, the action), words.py 13, mcp_server.py 3, daemon.py 1. 66,196.
 
-- `lines = 66195`
+- `lines = 66196`
 
 ## Uncapped
 

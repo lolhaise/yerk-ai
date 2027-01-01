@@ -52,8 +52,8 @@ def tree(top: Path) -> list[str]:
 
 
 def test_the_wall_a_plain_rm_of_a_part_of_what_a_worker_kept_is_refused_and_the_refusal_names_the_way(tmp_path, monkeypatch):
-    """The need's own calls: a plain `rm` of one part, its whole path, one at a time. Each was refused as Yerk AI's own, and is: a
-    room's shell never writes a worker's folder. The refusal now ends with the tool that moves it."""
+    """The wall this need met: a plain `rm` that names a part of a kept folder by its path is refused as Yerk AI's own, and still is,
+    since a room's shell never writes a worker's folder. The refusal now ends with the tool that moves it."""
     y, at = bakery(tmp_path, monkeypatch)
     record, ground = ended(y, at)
     for p in (record / "proofs" / "loaves", record / "proofs" / "crumbs" / "a.bin", ground / "proofs" / "loaves", record / "proofs", record):
@@ -63,6 +63,8 @@ def test_the_wall_a_plain_rm_of_a_part_of_what_a_worker_kept_is_refused_and_the_
         assert "`worker` with action \"trash\", its `id` and `paths`" in got.why and p.exists(), p
     for p in (y.state / "ledger.sqlite", y.workers.conf.root, at):                    # Yerk AI's own that is in no worker's folder: as before
         assert gate(y, "own", *bash(f"rm -rf {p}")).why == "Refused: " + words.DELETE_OWN.format(path=p), p
+    for p in (record / "proofs" / "gone.bin", at / "gone.bin"):                       # and any other refusal there: its own line alone
+        assert gate(y, "own", *bash(f"rm {p}")).why == "Refused: " + words.DELETE_NOT_THERE.format(path=p), p
     kept = gate(y, "own2", *bash(f"rm -rf {record / 'proofs' / 'loaves'}"))           # the room that keeps the delete rule: as anywhere outside
     assert kept.said == "deny" and "outside the work folder" in kept.why and words.KEPT_WAY not in kept.why
     assert in_trash(y, "own") == {} and tree(record / "proofs") == sorted(n.partition("/")[2] for n in KEPT)
@@ -74,7 +76,7 @@ def test_the_parts_a_room_names_of_its_ended_workers_kept_folder_go_to_the_state
     out = trash(y, "own", "proofs/loaves", record / "proofs" / "crumbs" / "a.bin")    # inside the worker's folder, or its whole path
     went = y.state / "trash" / retention.day(NOW) / "workers" / WID
     assert out == {"ok": True, "trashed": ["proofs/loaves", "proofs/crumbs/a.bin"], "size": words.size(69_000),
-                   "line": words.KEPT_TRASHED.format(n=2, size=words.size(69_000), days="7")}
+                   "line": words.KEPT_TRASHED.format(n=2, size=words.size(69_000), days="7 days")}
     assert "the state folder's trash keeps them 7 days, then the sweep deletes them for good" in out["line"] and "workers' disk" not in out["line"]
     assert tree(went) == ["proofs/crumbs/a.bin", "proofs/loaves/deep/oat.bin", "proofs/loaves/rye.bin"]
     assert tree(record) == ["REPORT.md", "copy/menu.sqlite", "proofs/KEEP", "proofs/sums.txt", "worker.json"]
@@ -90,9 +92,10 @@ def test_the_parts_a_room_names_of_its_ended_workers_kept_folder_go_to_the_state
 def test_the_trashs_days_in_the_line_are_the_installs_own(tmp_path, monkeypatch):
     y, _ = bakery(tmp_path, monkeypatch, disk=False)
     ended(y)
-    with open(y.private / "yerkd.toml", "a") as f:
-        f.write("\n[retention]\ntrash = 2.5\n")
-    assert "keeps them 2.5 days" in trash(y, "own", "proofs/sums.txt")["line"]
+    was = (y.private / "yerkd.toml").read_text()
+    for days, part, said in ((2.5, "proofs/sums.txt", "keeps them 2.5 days, then"), (1, "proofs/crumbs", "keeps them 1 day, then")):
+        (y.private / "yerkd.toml").write_text(f"{was}\n[retention]\ntrash = {days}\n")
+        assert said in trash(y, "own", part)["line"], days
 
 
 def test_a_part_goes_from_the_record_and_from_the_ground_each_into_its_own_disks_trash_and_no_later_copy_brings_it_back(tmp_path, monkeypatch):
@@ -103,7 +106,7 @@ def test_a_part_goes_from_the_record_and_from_the_ground_each_into_its_own_disks
     out = trash(y, "own", "proofs/loaves", ground / "proofs" / "late.bin")
     state_bin, ground_bin = y.state / "trash" / retention.day(NOW) / "workers" / WID, ground / ".trash" / retention.day(NOW)
     assert out["ok"] and out["trashed"] == ["proofs/loaves", "proofs/late.bin"] and out["size"] == words.size(2 * 49_000 + 800)
-    assert out["line"] == words.KEPT_TRASHED.format(n=2, size=out["size"], days="7") + words.KEPT_GROUND and "ground" not in out
+    assert out["line"] == words.KEPT_TRASHED.format(n=2, size=out["size"], days="7 days") + words.KEPT_GROUND and "ground" not in out
     assert tree(state_bin) == ["proofs/loaves/deep/oat.bin", "proofs/loaves/rye.bin"]
     assert tree(ground_bin) == ["proofs/late.bin", "proofs/loaves/deep/oat.bin", "proofs/loaves/rye.bin"]
     assert tree(record / "proofs") == tree(ground / "proofs") == ["KEEP", "crumbs/a.bin", "sums.txt"]
@@ -123,7 +126,7 @@ def test_a_part_that_goes_from_one_of_the_two_and_not_from_the_other_is_said_as_
     (ground / "proofs" / "crumbs").symlink_to(ground / "proofs" / "real", target_is_directory=True)   # on the ground alone, a link on the way
     out = trash(y, "own", "proofs/crumbs/a.bin")
     assert not out["ok"] and out["trashed"] == ["proofs/crumbs/a.bin"] and out["failed"] == [{"path": "proofs/crumbs/a.bin", "why": words.KEPT_LINK}]
-    assert out["line"] == words.KEPT_TRASHED.format(n=1, size=words.size(20_000), days="7")             # the record's went, and only that is counted
+    assert out["line"] == words.KEPT_TRASHED.format(n=1, size=words.size(20_000), days="7 days")             # the record's went, and only that is counted
     assert (ground / "proofs" / "real" / "a.bin").is_file() and not (record / "proofs" / "crumbs" / "a.bin").exists() and not (ground / ".trash").exists()
 
 
@@ -188,7 +191,7 @@ def test_nothing_but_a_kept_folder_or_a_part_of_one_goes_and_no_link_is_followed
         assert f["why"] == words.KEPT_NOT_KEPT.format(path=words.line(f["path"], 200), id=WID, kept="proofs"), f
     assert tree(record) == before and not (y.state / "trash").exists()
     out = trash(y, "own", "proofs/out/menu.txt", "proofs/gone.bin", "proofs/sums.txt")       # one call: what can go goes, the rest is said
-    assert not out["ok"] and out["trashed"] == ["proofs/sums.txt"] and out["line"] == words.KEPT_TRASHED.format(n=1, size="300 bytes", days="7")
+    assert not out["ok"] and out["trashed"] == ["proofs/sums.txt"] and out["line"] == words.KEPT_TRASHED.format(n=1, size="300 bytes", days="7 days")
     assert out["failed"] == [{"path": "proofs/out/menu.txt", "why": words.KEPT_LINK},
                              {"path": "proofs/gone.bin", "why": words.DELETE_NOT_THERE.format(path="proofs/gone.bin")}]
     assert (elsewhere / "menu.txt").is_file() and (record / "proofs" / "out").is_symlink()
@@ -206,7 +209,7 @@ def test_a_ground_that_is_not_its_workers_own_folder_is_not_touched(tmp_path, mo
     (record / "worker.json").write_text(json.dumps({"id": WID, "ground": str(at / "ovens")}))     # a record that names another folder as its ground
     assert workers.ground(record) == at / "ovens"
     out = trash(y, "own", "proofs/loaves")
-    assert out["ok"] and out["line"] == words.KEPT_TRASHED.format(n=1, size=words.size(49_000), days="7")
+    assert out["ok"] and out["line"] == words.KEPT_TRASHED.format(n=1, size=words.size(49_000), days="7 days")
     assert (at / "ovens" / "proofs" / "loaves" / "rye.bin").is_file() and not (at / "ovens" / ".trash").exists()
 
 

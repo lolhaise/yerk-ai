@@ -509,7 +509,7 @@ KEPT_NO_PATHS = "give `paths`: each a kept folder of that worker or a file or a 
 KEPT_NOT_KEPT = ("\"{path}\" is not in a kept folder of worker {id}, a top folder of its own holding a file named KEEP: {kept}; "
                  "the rest of a worker's folder waits for the sweep")
 KEPT_LINK, KEPT_STUCK = "a folder on the way to it is a link, so nothing of it moved", "it could not be moved: {why}"
-KEPT_TRASHED = "in the trash: {n} of them, {size}; the state folder's trash keeps them {days} days, then the sweep deletes them for good"
+KEPT_TRASHED = "in the trash: {n} of them, {size}; the state folder's trash keeps them {days}, then the sweep deletes them for good"
 KEPT_GROUND = "; the copy on the workers' disk is in that disk's own trash, which the next sweep empties"
 KEPT_NONE = "nothing went to the trash"
 # after DELETE_OWN, a plain delete by an owner room's shell of what is in a worker's folder (Yerkd.trash_refusal)

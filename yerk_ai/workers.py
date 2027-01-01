@@ -2237,7 +2237,7 @@ class Workers:
         conf = Path(self.private) / "yerkd.toml" if self.private else None
         days = keep(load_toml(conf) if conf and conf.is_file() else {})["trash"]
         log.info("worker %s: %d of %d part(s) of its kept folders to the trash, %s", wid, len(out["trashed"]), len(paths), out["size"])
-        said = words.KEPT_TRASHED.format(n=len(out["trashed"]), size=out["size"], days=f"{days:g}") + words.KEPT_GROUND * out.pop("ground")
+        said = words.KEPT_TRASHED.format(n=len(out["trashed"]), size=out["size"], days=f"{days:g} day" + "s" * (days != 1)) + words.KEPT_GROUND * out.pop("ground")
         return {**out, "line": said if out["trashed"] else words.KEPT_NONE}
 
     async def wait(self, caller: str, wid: str) -> dict[str, Any]:
