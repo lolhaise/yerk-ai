@@ -3273,6 +3273,27 @@ free_path = "this is the free path"
 asked_as = ["clear the workers' disk", "delete my trial copies", "delete a copy on the scratch disk", "free the scratch disk",
             "clean up after a trial"]
 
+# need-2027-01-01-234: a room asked to put in the trash the parts of what its ended worker had kept that nothing read any more
+# had each plain `rm` of one refused by its shell's gate, a worker's folder being Yerk AI's own, and no tool moved them.
+[abilities.worker-trash]
+state = "built"
+what = "Puts parts of what a room's own ended worker kept in the trash: the `worker` tool's \"trash\" takes the worker's id and the paths, each a kept folder of that worker (a top folder of its own holding a file named KEEP, which outlives its run in the worker's record) or a file or a folder in one, and the daemon moves them to the state folder's trash, where the sweep deletes them after the trash's days, so what nobody reads any more does not wait out the record's days with the rest."
+how = [
+  "Whose: the room that started the worker, an owner's room or a room with people alike, and only once the worker has ended; another room's worker is refused, to a room with people as no worker of that id.",
+  "What goes: a path inside the worker's folder, or its whole path under the record or the ground, whose first folder is a kept one; the report, the brief, the stream, a worktree, a folder with no KEEP, a dot folder and the record's own git are refused, each by its path, and what can go in the same call goes.",
+  "Where it goes: the record's part to the state folder's trash under that day and the worker's id, as the record goes at its days, kept the trash's days (`[retention] trash`); the same part on the workers' disk (`[workers] scratch`), while the worker's ground stands, to that ground's own trash, which the sweep empties once the worker has been ended the built days (`[retention] built`, 1 unless set) or sooner while that disk is short of space, so nothing is copied from one disk to the other and the sweep's copy of kept folders before a ground goes brings nothing back.",
+  "A part on the workers' disk alone: one the record holds no copy of, written into a kept folder after the worker's end or in a kept folder whose copy to the record failed or has not run yet, has the ground's own trash alone, so it is gone for good a day after the worker's end, not after the trash's days; the answer counts such parts apart (`alone`) and says so of them, and what the record does not let go is left on the ground too.",
+  "The days first: they are read from yerkd.toml before anything moves, and one that does not read moves nothing.",
+  "No link is followed: each part is renamed through its parent folder held from the worker's own, a link on the way moves nothing, and a link named is moved as a link.",
+  "The shell's `rm` there: still refused, a worker's folder being Yerk AI's own. An owner room whose list drops the `delete-outside` rule reads this tool's way at the end of that refusal; one that keeps the rule, as a room does unless set otherwise, is sent to the `delete` tool as for any delete outside its work folder, and that tool's refusal of a worker's folder or of what is in one ends with this way.",
+]
+tier = "free"
+needs = "a worker the room started that has ended, with a folder it kept; nothing to set"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["trash a worker's kept folder", "trash part of a worker's folder", "clear a worker's kept folder", "free a worker's kept folder",
+            "take a keep mark off a worker's folder"]
+
 # need-2026-11-28-139: a room's delete in its own work folder became the trash command, and trash-cli's `trash` never
 # returned in a room's sandbox, where the owner's Trash is read-only and trash-cli retries its .trashinfo without end.
 [abilities.work-deletes]
@@ -3849,6 +3870,7 @@ abilities = [
   "worker-files",
   "worker-folder",
   "worker-no-card",
+  "worker-trash",
   "workers",
   "yerk-docs",
 ]
