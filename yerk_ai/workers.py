@@ -41,7 +41,7 @@ from . import cuts, hold, logins, memory, nolink, owngit, scope, words
 from .walls import WALL, room_browser  # noqa: F401  (moved: walls.py)
 from .accounts import TOKEN_ENV, Account, Cooldowns, account_env, pick
 from .card import ROWS_SHOWN, short
-from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, TOLD_COST, audience, clamped_window, kept_json, load_toml, owner_alone, room_settings, uncapped, write_private
+from .config import EFFORTS, OWNER_AUDIENCE, PACKAGE, TOLD_COST, Unread, audience, clamped_window, kept_json, load_toml, owner_alone, room_settings, uncapped, write_private
 from .context import layer_dir
 from .engine import CRASHED, Turn, answers, claude_bin, count_of, total_of
 from .gates import ALWAYS, BIN, EXTERNAL, GATE_FILES, room_external
@@ -1347,17 +1347,17 @@ def kept_tops(home: Path) -> list[str]:
 def trash_kept(folder: Path, state: Path, paths: list[str], now: float) -> dict[str, Any]:
     """`worker` trash: each of `paths`, a kept folder (kept_tops) of the ended worker whose record is `folder` or a part of one, moved to the trash
     where it stands: the record's to <state>/trash/<day>/workers/<id>/, the ground's to that ground's own .trash, on its disk. Each is renamed
-    through its parent held from the worker's folder (nolink): a link on the way moves nothing. {ok, trashed, size, ground, failed: [{path, why}]}."""
+    through its parent held from the worker's folder (nolink): a link on the way moves nothing. {ok, trashed, size, moved, ground, alone, failed}."""
     from .retention import day, size, tree               # late: retention reads this module
     wid, at = folder.name, ground(folder)
     homes: list[tuple[Path, Path, tuple[str, ...]]] = [(folder, state, ("trash", day(now), "workers", wid))]
     if at != folder and at.name == wid and at.is_dir() and not at.is_symlink():     # as the sweep takes a ground: its worker's id, a folder of its own
         homes.append((at, at, (BIN, day(now))))
     kept = {home: kept_tops(home) for home, _, _ in homes}
-    trashed, failed, moved, there = list[str](), list[dict[str, str]](), 0, False
+    trashed, alone, failed, moved, there = list[str](), list[str](), list[dict[str, str]](), [0, 0], False
     for raw in paths:                                    # as a path inside the worker's folder, or a whole one under its record or its ground
         inside = next((Path(raw).relative_to(home) for home, _, _ in homes if Path(raw).is_absolute() and Path(raw).is_relative_to(home)), Path(raw))
-        parts, went, why = inside.parts, 0, ""
+        parts, went, why = inside.parts, list[Path](), ""
         if inside.is_absolute() or not parts or ".." in parts or not any(parts[0] in tops for tops in kept.values()):
             names = ", ".join(sorted({t for tops in kept.values() for t in tops})) or words.PEOPLE_NONE
             failed.append({"path": raw, "why": words.KEPT_NOT_KEPT.format(path=words.line(raw, 200), id=wid, kept=names)})
@@ -1375,16 +1375,21 @@ def trash_kept(folder: Path, state: Path, paths: list[str], now: float) -> dict[
                             os.stat(name, dir_fd=dst.fd, follow_symlinks=False)
                             to = f"{name}.{time.time_ns()}"
                         os.rename(name, to, src_dir_fd=src.fd, dst_dir_fd=dst.fd)
-                went, moved, there = went + 1, moved + nbytes, there or home != folder
+                went.append(home)
+                moved[home != folder] += nbytes * (len(went) == 1)     # a part's size once: the record's, or the ground's where that held it alone
             except FileNotFoundError:                    # not in this one of the two: the other may hold it
                 continue
             except OSError as e:
                 why = why or (words.KEPT_LINK if isinstance(e, nolink.Linked) else words.KEPT_STUCK.format(why=e.strerror or type(e).__name__))
+                break                                    # the record's stays: so does the ground's, which its own trash would keep a day
         if went:                                         # from one of the two at least: what kept the other is said beside it
             trashed.append(str(inside))
+            alone, there = alone + [str(inside)] * (went[0] != folder), there or len(went) > 1
         if why or not went:
             failed.append({"path": raw, "why": why or words.DELETE_NOT_THERE.format(path=words.line(raw, 200))})
-    return {"ok": not failed, "trashed": trashed, "size": words.size(moved), "ground": there, **({"failed": failed} if failed else {})}
+    # moved: the bytes that went from the record, and from the ground alone; ground: a part went from both; alone: those the record held nothing of
+    return {"ok": not failed, "trashed": trashed, "size": words.size(sum(moved)), "moved": moved, "ground": there,
+            **({"alone": alone} if alone else {}), **({"failed": failed} if failed else {})}
 
 
 def cut(text: str, most: int) -> str:
@@ -2221,7 +2226,8 @@ class Workers:
 
     async def trash(self, caller: str, wid: str, paths: list[str]) -> dict[str, Any]:
         """`worker` trash: parts of the kept folders of worker `wid` into the trash (trash_kept), off the loop, for the room that started
-        it alone (the command line's, no room's, any) and once it has ended; the answer's line says where they wait and how long."""
+        it alone (the command line's, no room's, any) and once it has ended; the answer's line says where they wait and how long, those that
+        went from the record apart from those that stood on the workers' disk alone (`alone`), whose only trash the sweep empties far sooner."""
         from .retention import keep                      # late: retention reads this module
         if (row := self.ledger.worker_get(wid)) is None or not row["staging"]:
             return {"ok": False, "error": f"no worker {wid!r}"}
@@ -2233,12 +2239,19 @@ class Workers:
             return {"ok": False, "line": words.KEPT_RUNNING.format(id=wid)}
         if not paths:
             return {"ok": False, "line": words.KEPT_NO_PATHS}
-        out = await asyncio.to_thread(trash_kept, Path(row["staging"]), self.state, paths, self.clock())
         conf = Path(self.private) / "yerkd.toml" if self.private else None
-        days = keep(load_toml(conf) if conf and conf.is_file() else {})["trash"]
-        log.info("worker %s: %d of %d part(s) of its kept folders to the trash, %s", wid, len(out["trashed"]), len(paths), out["size"])
-        said = words.KEPT_TRASHED.format(n=len(out["trashed"]), size=out["size"], days=f"{days:g} day" + "s" * (days != 1)) + words.KEPT_GROUND * out.pop("ground")
-        return {**out, "line": said if out["trashed"] else words.KEPT_NONE}
+        try:                                             # before anything moves: the line says how long each trash keeps it, by the sweep's own days
+            days = keep(load_toml(conf) if conf and conf.is_file() else {})
+        except Unread as e:
+            return {"ok": False, "error": f"nothing was moved: {e}"}
+        out = await asyncio.to_thread(trash_kept, Path(row["staging"]), self.state, paths, self.clock())
+        (mine, lone), both, n = out.pop("moved"), out.pop("ground"), len(out.get("alone", []))
+        log.info("worker %s: %d of %d part(s) of its kept folders to the trash, %s, %d from its ground alone", wid, len(out["trashed"]), len(paths), out["size"], n)
+        span = {k: f"{days[k]:g} day" + "s" * (days[k] != 1) for k in ("trash", "built")}
+        when = words.KEPT_WHEN.format(built=span["built"])
+        said = [words.KEPT_TRASHED.format(n=len(out["trashed"]) - n, size=words.size(mine), days=span["trash"]) + (words.KEPT_GROUND + when) * both]
+        said = said * (len(out["trashed"]) > n) + [words.KEPT_ALONE.format(n=n, size=words.size(lone)) + when] * bool(n)
+        return {**out, "line": "; ".join(said) or words.KEPT_NONE}
 
     async def wait(self, caller: str, wid: str) -> dict[str, Any]:
         """`worker` wait: the answer once worker `wid` has ended, as the ledger says, or after WAIT seconds. Ended: what `report`

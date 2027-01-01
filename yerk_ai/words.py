@@ -510,9 +510,14 @@ KEPT_NOT_KEPT = ("\"{path}\" is not in a kept folder of worker {id}, a top folde
                  "the rest of a worker's folder waits for the sweep")
 KEPT_LINK, KEPT_STUCK = "a folder on the way to it is a link, so nothing of it moved", "it could not be moved: {why}"
 KEPT_TRASHED = "in the trash: {n} of them, {size}; the state folder's trash keeps them {days}, then the sweep deletes them for good"
-KEPT_GROUND = "; the copy on the workers' disk is in that disk's own trash, which the next sweep empties"
+KEPT_GROUND = "; the copy on the workers' disk is in that disk's own trash, which the sweep empties "
+# a part the record held nothing of (written on the ground after the end's copy, or in a kept folder no copy of which reached the record): the
+# ground's own trash is all that holds it, and the sweep deletes that trash as one built tree (retention.rebuilt), by the `built` days or early
+KEPT_ALONE = ("{n} of them, {size}, stood on the workers' disk alone, with no copy in the worker's record: they are in that disk's own trash and "
+              "nowhere else, which the sweep empties for good ")
+KEPT_WHEN = "once the worker has been ended {built}, or sooner while that disk is short of space"
 KEPT_NONE = "nothing went to the trash"
-# after DELETE_OWN, a plain delete by an owner room's shell of what is in a worker's folder (Yerkd.trash_refusal)
+# after DELETE_OWN, an owner room's delete of a worker's folder or of what is in one, by its shell or by the `delete` tool (Yerkd.kept_way)
 KEPT_WAY = (". A part of what your own ended worker kept (a top folder of its own holding a file named KEEP) goes to the trash by `worker` "
             "with action \"trash\", its `id` and `paths`.")
 # and one that cannot start at once (as many as may of its room's run, or the PC is held and the room is not the owner's)

@@ -93,12 +93,13 @@ def test_no_delete_takes_a_workers_folder_there_what_is_in_one_or_a_list_that_na
     assert "a worker's folder on the workers' disk" in words.DELETE_OWN
     for room in ("own", "own2"):
         for p in (f["worker"], f["worker"] / "copy", f["worker"] / "copy" / "menu.sqlite", named, named / "menu.sqlite", at, at.parent):
-            said = words.NOT_DELETED.format(why=words.DELETE_OWN.format(path=p))
+            way = words.KEPT_WAY * (at in p.parents)                                  # a worker's folder or what is in one: the way a part it kept goes
+            said = words.NOT_DELETED.format(why=words.DELETE_OWN.format(path=p) + way)
             got = gate(y, room, deletes.TOOL, {"paths": [str(p)]})
             assert (got.said, got.why, got.row) == ("deny", said, ("delete", "deny")), (room, p)      # before the owner is asked
             assert delete(y, room, p) == {"ok": False, "error": said} and p.exists(), (room, p)
         both = [f["top"], f["worker"] / "copy"]                                       # one of two is a worker's: neither goes
-        assert delete(y, room, *both)["error"] == words.NOT_DELETED.format(why=words.DELETE_OWN.format(path=both[1]))
+        assert delete(y, room, *both)["error"] == words.NOT_DELETED.format(why=words.DELETE_OWN.format(path=both[1]) + words.KEPT_WAY)
         assert all(p.exists() for p in both)
     y.released.add(("own2", gates.call_key(deletes.TOOL, {"paths": [str(f["worker"])]})))     # a word he never gave, past a failed hook: still none
     assert not delete(y, "own2", f["worker"])["ok"] and (f["worker"] / "copy" / "menu.sqlite").is_file()

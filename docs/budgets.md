@@ -1921,7 +1921,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2027-01-01, need-2027-01-01-234: a room puts parts of what its own ended worker kept in the trash (`worker` trash), where its shell's `rm` is refused and no tool moved them: workers.py 76 (what a worker kept, each part's move through folders held open, the action), words.py 13, mcp_server.py 3, daemon.py 1. 66,196.
 
-- `lines = 66196`
+2027-01-01, the same branch, its cold read: what went from a worker's record is counted apart from what stood on the workers' disk alone, which only that disk's own trash holds and the sweep empties a day after the worker's end, so the answer promises the trash's days of the first alone; the days are read before a part moves; and the `delete` tool's refusal of what is in a worker's folder names `worker` trash as the shell's does: workers.py 13, daemon.py 6, words.py 5. 66,220.
+
+- `lines = 66220`
 
 ## Uncapped
 
