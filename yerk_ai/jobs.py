@@ -54,7 +54,7 @@ from .ledger import Ledger, ids_of
 from .meters import Meters
 from .room import HARNESS, REPAIR, Fits, Inbound, OtherAudience, mends
 from .words import DONE, NOT_DONE, NOTHING, PHONE
-from .workers import TOGETHER_MOST, YOUNG, Workers, for_memory, last_message, oom_note, retold, room_addons, systemctl, took, unit_line
+from .workers import TOGETHER_MOST, YOUNG, Workers, for_memory, last_message, oom_note, retold, room_addons, systemctl, took, unit_line, unsaid
 
 log = logging.getLogger("yerk.jobs")
 FILE = "jobs.toml"
@@ -2367,8 +2367,8 @@ class Jobs:
 
     # the completion hook for job workers
     async def worker_done(self, row: dict[str, Any], end: dict[str, Any]) -> bool:
-        """A job worker's end: silence for NO_REPLY or deliver = silent, an alert when it did not
-        finish, else the relay with the worker's last message. True: handled here."""
+        """A job worker's end: silence for a last line of exactly NO_REPLY (workers.unsaid) or deliver = silent, an alert when
+        it did not finish, else the relay with the worker's last message. True: handled here."""
         if not (name := str(row.get("job") or "")):
             return False
         run = self.ledger.job_run_for_worker(str(row["id"]))
@@ -2392,7 +2392,7 @@ class Jobs:
             return True
         if "again" not in end:                          # told again after a restart: the first telling edited its post
             await self.recovered(job, run_id)
-        if text.strip() == NO_REPLY:
+        if unsaid(text) is not None:
             self.ledger.job_run_set(run_id, result="no_reply", delivery="silent (NO_REPLY)")
             self.ledger.worker_set(str(row["id"]), relay="skipped", relay_note="the job answered NO_REPLY")
             return True

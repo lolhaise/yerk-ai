@@ -1935,7 +1935,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2027-01-01, runaway-2027-01-01: its own 406 lines over main's 66,369, both raised from 66,103 (tools/yerk-fold): 66,775.
 
-- `lines = 66775`
+2027-01-01, need-2027-01-01-235: a worker's end, its report and a job's end read the last line of a run's last message for NO_REPLY through one reader, where each compared the whole message with the token, so a run that closed on a sentence and then the token woke its room: workers.py 7 (unsaid). 66,782.
+
+- `lines = 66782`
 
 ## Uncapped
 
