@@ -546,8 +546,8 @@ class Asker:
                 me.lost(f"ledger.{n}")
 
         class Busy:
-            """A room with a person mid-turn in it."""
-            turn_key = "replay"
+            """A room with a person mid-turn in it, no message of theirs on record: so no go of theirs said before the call (Yerkd.said_first)."""
+            turn_key, busy, inflight, lock = "replay", True, (), contextlib.nullcontext()
 
             def human_turn(self) -> bool:
                 return True
