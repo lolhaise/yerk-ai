@@ -1431,10 +1431,11 @@ def test_a_watchs_finding_a_restart_kept_from_its_room_is_told_once_at_the_next_
     assert v.rec.sent == v.ops.notified == []
 
 
-def test_a_watch_wakes_its_room_wakes_times_an_hour_and_tells_the_rest_once_as_one_turn_with_the_newest(setup, tmp_path):
+def test_a_watch_wakes_its_room_wakes_times_an_hour_and_tells_the_rest_together_as_one_turn_each_in_its_own_words(setup, tmp_path):
     """wakes = 2 and seven findings in an hour: two turns, the five past the bound held in their runs' folders, then one
-    turn once the hour allows, naming the five and carrying only the newest's output; none told twice, none lost. The
-    count is the ledger's told runs: a script that clears any file of its job's runs still wakes the room twice."""
+    turn once the hour allows that carries each of the five in its own words, the oldest first under the time its run
+    started; none told twice, none lost, and the same turn is read back from the ledger for a start that tells it again.
+    The count is the ledger's told runs: a script that clears any file of its job's runs still wakes the room twice."""
     s = setup
     v = watching(setup, tmp_path, watch("w", "rm -f ../*/told; echo finding $(date +%s%N)", "wakes = 2\n"))
     t0 = time.time() - 600
@@ -1465,9 +1466,12 @@ def test_a_watch_wakes_its_room_wakes_times_an_hour_and_tells_the_rest_once_as_o
     assert all(h["told"] is None for h in held) and early == [jobs.HELD] * 5 and jobs.HOUR - 700 < due <= jobs.HOUR + 1
     assert [m.id for _, m in v.asked] == [f"watch-{rows[0]['id']}", f"watch-{rows[1]['id']}", f"watch-{rows[6]['id']}"]
     text = v.asked[2][1].text
-    assert "] 5 more findings were held back in the last hour; the newest is below. the watch found:\n" + outs[6] + "\n" in text
-    assert not any(o in text for o in outs[:6])                 # only the newest's output
+    each = [f"[{W.clock(float(r['planned']))}]\n{o}" for r, o in zip(rows[2:], outs[2:])]
+    assert ("] 5 findings held back in the last hour are below, each under the time its run started, the oldest first. the watch found:\n"
+            + "\n\n".join(each) + "\n[tell the room what it found") in text          # each in its own words, the oldest first
+    assert not any(o in text for o in outs[:2]) and all(text.count(o) == 1 for o in outs[2:])    # those told before: not again
     after = {r["id"]: s.ledger.job_run_get(r["id"]) for r in rows}
+    assert v.restart().told_text(after[rows[6]["id"]]) == text  # a turn that waited at a stop is told again with the same words
     assert (last["delivery"], last["note"]) == ("delivered", jobs.HELD_BACK)
     assert [after[r["id"]]["delivery"] for r in rows[2:6]] == [f"held: told with run {rows[6]['id']}"] * 4
     assert [after[r["id"]]["told"] is None for r in rows[2:6]] == [True] * 4
@@ -1476,7 +1480,7 @@ def test_a_watch_wakes_its_room_wakes_times_an_hour_and_tells_the_rest_once_as_o
 
 def test_a_finding_that_comes_while_others_are_held_joins_their_turn_even_if_the_hour_has_opened(setup, tmp_path):
     """Past its wakes a finding waits; one found while it waits joins it, even when the hour has opened and no release ran yet,
-    so the newest is told once for all of them and none jumps the queue."""
+    so one turn tells both, the older first, and none jumps the queue."""
     s = setup
     v = watching(setup, tmp_path, watch("w", "echo finding $(date +%s%N)", "wakes = 1\n"))
     t0 = time.time() - 600
@@ -1493,7 +1497,8 @@ def test_a_finding_that_comes_while_others_are_held_joins_their_turn_even_if_the
         return rows
     rows = asyncio.run(go())
     assert [m.id for _, m in v.asked] == [f"watch-{rows[0]['id']}", f"watch-{rows[2]['id']}"]
-    assert "2 more findings were held back" in v.asked[1][1].text
+    text, outs = v.asked[1][1].text, [(Path(r["folder"]) / "stdout").read_text().strip() for r in rows]
+    assert "2 findings held back" in text and outs[0] not in text and 0 < text.index(outs[1]) < text.index(outs[2])
     assert s.ledger.job_run_get(rows[1]["id"])["delivery"] == f"held: told with run {rows[2]['id']}"
 
 
@@ -1514,7 +1519,107 @@ def test_findings_held_when_a_daemon_stopped_are_told_by_the_next_start_once_the
         return await settled(s.ledger, two)
     row = asyncio.run(go())
     assert (row["delivery"], row["note"]) == ("delivered", jobs.HELD_BACK)
-    assert "1 more finding was held back" in v.asked[-1][1].text
+    out = (Path(row["folder"]) / "stdout").read_text().strip()
+    assert f"] 1 finding held back in the last hour is below. the watch found:\n{out}\n" in v.asked[-1][1].text
+
+
+def test_held_findings_past_what_one_turn_holds_are_told_oldest_first_and_the_rest_at_the_hours_next_turns(setup, tmp_path, monkeypatch):
+    """wakes = 1 and five findings held, a turn that holds two: the oldest two are told together and the turn says three
+    more wait; they stay held, a release set for when the hour allows, and each later turn tells the next oldest, so every
+    finding reaches the room once, in its own words, in the order it was found."""
+    s = setup
+    v = watching(setup, tmp_path, watch("w", "echo finding $(date +%s%N)", "wakes = 1\n"))
+    t0 = time.time() - 600
+
+    async def go():
+        loop = asyncio.get_running_loop()
+        v.w.begin(loop)
+        await ran(v, "w", now=t0)                               # told: the hour's one turn
+        first = await settled(s.ledger, s.ledger.job_runs(job="w")[0]["id"])
+        for i in range(1, 6):
+            await ran(v, "w", now=t0 + i)                       # held
+        rows = s.ledger.job_runs(job="w")[::-1]
+        monkeypatch.setattr(jobs, "TOGETHER_MOST", 2 * (len(jobs.each(rows[1])) + 2))    # what one turn holds: two of them
+        seen, last = [], first
+        for newest in (2, 4, 5):                                # the run each turn is told as: the newest of those in it
+            s.ledger.job_run_set(last["id"], told=last["told"] - jobs.HOUR - 1)          # the hour allows one turn more
+            v.j.release("w")
+            last = await settled(s.ledger, rows[newest]["id"])
+            waits = jobs.HOUR - 60 < v.j.releases["w"].when() - loop.time() <= jobs.HOUR + 1 if newest < 5 else "w" not in v.j.releases
+            seen.append(([s.ledger.job_run_get(r["id"])["delivery"] for r in rows[1:]], waits))
+        return rows, seen
+    rows, seen = asyncio.run(go())
+    outs = [(Path(r["folder"]) / "stdout").read_text().strip() for r in rows]
+    with_run = lambda n: f"held: told with run {rows[n]['id']}"  # noqa: E731
+    assert [d for d, _ in seen] == [[with_run(2), "delivered", jobs.HELD, jobs.HELD, jobs.HELD],
+                                    [with_run(2), "delivered", with_run(4), "delivered", jobs.HELD],
+                                    [with_run(2), "delivered", with_run(4), "delivered", "delivered"]]
+    assert [w for _, w in seen] == [True] * 3                   # the rest kept, and a release set for when the hour allows again
+    texts = [m.text for _, m in v.asked]
+    assert [m.id for _, m in v.asked] == [f"watch-{rows[n]['id']}" for n in (0, 2, 4, 5)]
+    assert ("] 2 findings held back in the last hour are below, each under the time its run started, the oldest first; the rest (3) is told "
+            "when the hour allows again. the watch found:\n") in texts[1] and "; the rest (1) is told when the hour allows again. " in texts[2]
+    assert "] 1 finding held back in the last hour is below. the watch found:\n" + outs[5] + "\n" in texts[3]
+    assert [[o in t for o in outs] for t in texts[1:]] == [[False, True, True, False, False, False], [False, False, False, True, True, False],
+                                                           [False, False, False, False, False, True]]       # each once, none lost
+    assert all(t.index(outs[a]) < t.index(outs[a + 1]) for t, a in ((texts[1], 1), (texts[2], 3)))            # the oldest first
+    assert len(s.chan.replies) == 4 and v.rec.sent == v.ops.notified == []
+
+
+def test_a_held_finding_whose_run_folder_is_not_read_is_said_so_in_its_place_and_the_others_are_told(setup, tmp_path):
+    """Two findings held and the older one's output gone from its run's folder: the turn says in its place that what it
+    printed could not be read and where it was kept, and the other is told in its own words, so one folder holds up none."""
+    s = setup
+    v = watching(setup, tmp_path, watch("w", "echo finding $(date +%s%N)", "wakes = 1\n"))
+    t0 = time.time() - 600
+
+    async def go():
+        v.w.begin(asyncio.get_running_loop())
+        await ran(v, "w", now=t0)
+        one = await settled(s.ledger, s.ledger.job_runs(job="w")[0]["id"])
+        await ran(v, "w", now=t0 + 1)
+        await ran(v, "w", now=t0 + 2)
+        rows = s.ledger.job_runs(job="w")[::-1]
+        gone = (Path(rows[1]["folder"]) / "stdout").read_text().strip()
+        (Path(rows[1]["folder"]) / "stdout").unlink()
+        s.ledger.job_run_set(one["id"], told=one["told"] - jobs.HOUR - 1)
+        v.j.release("w")
+        return rows, gone, await settled(s.ledger, rows[2]["id"])
+    rows, gone, last = asyncio.run(go())
+    text, kept = v.asked[-1][1].text, (Path(rows[2]["folder"]) / "stdout").read_text().strip()
+    assert last["delivery"] == "delivered" and "2 findings held back" in text and gone not in text
+    assert f"[what it printed could not be read; it was kept in {rows[1]['folder']}]\n\n[{W.clock(float(rows[2]['planned']))}]\n{kept}\n" in text
+
+
+def test_held_findings_made_for_other_people_are_never_told_in_one_turn_with_the_rest(setup, tmp_path):
+    """Two findings held in one taking, the older made for people the room does not answer now: it goes as a turn of its
+    own, the line that it is kept for the owner and no word of it; the newer waits for the hour's next turn and is told
+    alone, in its own words, so no turn carries what was set for others."""
+    s = setup
+    v = watching(setup, tmp_path, watch("w", "echo finding $(date +%s%N)", "wakes = 1\n"))
+    t0 = time.time() - 600
+
+    async def go():
+        v.w.begin(asyncio.get_running_loop())
+        await ran(v, "w", now=t0)
+        one = await settled(s.ledger, s.ledger.job_runs(job="w")[0]["id"])
+        await ran(v, "w", now=t0 + 1)
+        await ran(v, "w", now=t0 + 2)
+        rows = s.ledger.job_runs(job="w")[::-1]
+        s.ledger.db.execute("UPDATE job_runs SET made = ? WHERE id = ?", ("people:placeholder", rows[1]["id"]))
+        s.ledger.job_run_set(one["id"], told=one["told"] - jobs.HOUR - 1)
+        v.j.release("w")
+        await asyncio.sleep(0.3)
+        mid = [s.ledger.job_run_get(r["id"]) for r in rows[1:]]
+        s.ledger.job_run_set(mid[0]["id"], told=mid[0]["told"] - jobs.HOUR - 1)
+        v.j.release("w")
+        return rows, mid, await settled(s.ledger, rows[2]["id"])
+    rows, mid, last = asyncio.run(go())
+    outs = [(Path(r["folder"]) / "stdout").read_text().strip() for r in rows]
+    assert [m["delivery"] for m in mid] == [W.JOB_HELD, jobs.HELD] and last["delivery"] == "delivered"
+    assert [m.id for _, m in v.asked] == [f"watch-{r['id']}" for r in rows]
+    assert v.asked[1][1].text == W.FOUND_HELD and not any(outs[1] in m.text for _, m in v.asked)
+    assert "] 1 finding held back in the last hour is below. the watch found:\n" + outs[2] + "\n" in v.asked[2][1].text
 
 
 def test_a_watch_that_timed_out_while_no_daemon_was_up_alerts_as_timed_out_and_is_no_finding(setup, tmp_path):

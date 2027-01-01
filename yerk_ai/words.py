@@ -734,7 +734,11 @@ JOB_SET_AGAIN_LINE = ("job {name} did not run in room {room}: the job was set ag
                       "started for the old one; the job as it is now runs at its own time")
 JOB_OUTPUT_HELD_LINE = ("job {name} ran, and its output was held for the owner, not posted: room {room} answers others than it did "
                         "when the job was set; it is in the run's folder; set the job again for the room as it is now")
-WATCH_HELD ="{n} more {findings} held back {since}; the newest is below. "
+# a watch's findings its `wakes` held back, told in one turn once the hour allows (jobs.Jobs.told_text): the line over them (watch_held), then each in
+# its own words, WATCH_EACH between two; WATCH_UNREAD in the place of one whose run folder is not read
+WATCH_HELD = ("1 finding held back {since} is below", "{n} findings held back {since} are below, each under the time its run started, the oldest first")
+WATCH_REST = "; the rest ({n}) is told when the hour allows again"
+WATCH_EACH, WATCH_UNREAD = "[{at}]\n{output}", "[what it printed could not be read; it was kept in {where}]"
 WATCH_KIND = "script that tells the room, at most {wakes} turns an hour"     # yerk jobs list, yerk schedule list
 JOB_CARD = "its card stays when the room has nothing to add"     # ... after the kind of a job with card = true
 JOB_NOW = "each run starts at once, past the line"               # ... and of an agent job with now = true
@@ -836,6 +840,11 @@ def under(cap: int) -> str:
 def together(n: int, broke: int, cap: int) -> str:
     """The line over the `n` reminders, findings and failed jobs (`broke` of them) that one turn tells (Workers.together)."""
     return (BROKE_TOGETHER if broke == n else TOGETHER_BROKE if broke else TOGETHER).format(n=n, under=under(cap))
+
+
+def watch_held(n: int, rest: int, since: str) -> str:
+    """The line over a watch's findings its `wakes` held back, in the turn that tells them (jobs.Jobs.told_text): `n` are below, `rest` still wait."""
+    return WATCH_HELD[n > 1].format(n=n, since=since) + (WATCH_REST.format(n=rest) if rest else "") + ". "
 
 
 def clock(epoch: float, now: float | None = None) -> str:
