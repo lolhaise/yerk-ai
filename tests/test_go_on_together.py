@@ -218,7 +218,8 @@ def test_who_the_room_answers_changes_as_their_turn_starts_and_each_is_its_own_o
 
 
 def test_a_workers_report_between_two_keeps_its_own_turn_and_its_place(busy):
-    """It came after the first of them and before the second, and a reminder after all three: the two, then the report, then the reminder."""
+    """One that keeps its own turn, as a job's result does. It came after the first of them and before the second, and a reminder after all three: the two, then
+    it, then the reminder. A report goes along with the first of these: tests/test_reports_ride.py."""
     room, ends = opened(busy), since(3)
     with working(busy):
         one, two = left(busy, ends[0], ends[2])

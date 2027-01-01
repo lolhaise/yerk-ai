@@ -782,6 +782,57 @@ def test_a_worker_a_script_starts_that_answers_exactly_no_reply_ends_with_no_rel
     assert listed[quiet["id"]] == ("skipped", "the worker answered NO_REPLY")       # `yerk worker list` says why
 
 
+def test_unsaid_reads_the_last_line_of_a_last_message_and_no_other():
+    """workers.unsaid, the one reader of a run's quiet end (a worker's, its report's and a job's): what stands above a last line
+    of exactly NO_REPLY, "" for the token alone, whatever the line ends are; None for every other last line: no message, the
+    token with a mark on it, in another case, inside a sentence, twice on the line, or above the words that end the message."""
+    assert workers.unsaid("NO_REPLY") == workers.unsaid(" NO_REPLY \n") == workers.unsaid("\n\nNO_REPLY\n\n") == ""
+    assert workers.unsaid("Both tables are filed.\n\nNO_REPLY") == "Both tables are filed."
+    assert workers.unsaid("One table.\r\nThen the other.\r\n\r\n  NO_REPLY\r\n") == "One table.\r\nThen the other."
+    for said in ("", "Both tables are filed.", "NO_REPLY.", "`NO_REPLY`", "no_reply", "So: NO_REPLY", "NO_REPLY NO_REPLY",
+                 "NO_REPLY\n\nBoth tables are filed.", "Both tables are filed.\nNO_REPLY\nThat is all."):
+        assert workers.unsaid(said) is None, said
+
+
+def test_a_last_line_of_exactly_no_reply_ends_quiet_whatever_stands_above_it_live_and_at_a_re_attach(setup):
+    """need-2027-01-01-235: small workers told to end on the one word NO_REPLY closed now and then on a sentence, a blank line
+    and the token, and each such end asked its room for a relay turn, the whole last message being compared with the token.
+    The last line alone is read now (workers.unsaid): such a run ends as the token alone does, its relay skipped with why and
+    nothing asked of the room's session, live and when a restart finds it ended. Its card settles quiet over the report's
+    first line, and with no report file over what stood above the token, which is its report too, never the token. The token
+    above the message's last words is no such end: a turn is asked as ever, its message whole. Only a clean end is quiet."""
+    s = setup
+    above = "Both tables are filed."
+    briefs = {"kept": f'FAKE report="Two tables filed" result="{above}\\n\\nNO_REPLY"', "bare": f'FAKE result="{above}\\n\\nNO_REPLY"',
+              "first": f'FAKE result="NO_REPLY\\n\\n{above}"'}
+
+    async def go():
+        w = s.make({"r": Busy()})                             # never idle: a turn that is asked waits, a quiet end asks none
+        w.begin(asyncio.get_running_loop())
+        ids = {name: (await w.start("r", brief))["id"] for name, brief in briefs.items()}     # the three run side by side
+        for wid in ids.values():
+            await ended(s.ledger, wid, relay="waiting")
+        unlisted(s, "qu1e73", 30, exit={"result": "success", "code": "exited", "status": "0", "ended": time.time()})
+        (s.tmp / "workers" / "qu1e73" / "stdout.jsonl").write_text(json.dumps({"type": "result", "result": f"{above}\n\nNO_REPLY\n"}) + "\n")
+        await w.reattach()                                    # it ended while no daemon was up
+        return ids
+    ids = asyncio.run(go())
+    heads = {ids["kept"]: "Two tables filed", ids["bare"]: W.LAST_SAID.format(line=above), "qu1e73": "merge"}   # unlisted's report says merge
+    for wid, line in heads.items():
+        row = s.ledger.worker_get(wid)
+        assert (row["exit"], row["relay"], row["relay_note"]) == ("done", "skipped", "the worker answered NO_REPLY"), wid
+        assert s.ledger.inbound_get(f"relay-{wid}") is None, wid          # no turn was asked of the room's session
+        card = next(t for k, t, _, _ in s.chan.settled if k == f"worker:{wid}").splitlines()
+        assert card[:2] == [f"{W.DONE} worker finished clean", line] and card[-1] == f"-# report saved: `yerk worker report {wid}`"
+        assert not any(W.NO_REPLY in x for x in card) and all(W.width(x) <= W.PHONE for x in card), card
+    assert workers.last_words(s.ledger.worker_get(ids["bare"])) == above            # its report, as `yerk worker report` gives it
+    first = s.ledger.worker_get(ids["first"])
+    assert (first["exit"], first["relay"]) == ("done", "waiting") and s.ledger.inbound_get(f"relay-{first['id']}") is not None   # its turn is asked
+    assert workers.last_words(first) == f"NO_REPLY\n\n{above}"                     # a message the token does not end: its report, whole
+    found = s.ledger.worker_get("qu1e73")                    # the same last message under an end that is not clean: told, whatever its last line
+    assert [workers.ending(found, {}, state, "")["quiet"] for state in ("done", "died", "timed out", "stopped")] == [True, False, False, False]
+
+
 def test_a_relay_left_open_by_a_crash_is_ledgered_as_what_happened(setup):
     s = setup
     w = s.make({"r": Busy()})

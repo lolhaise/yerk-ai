@@ -991,7 +991,7 @@ def test_a_message_right_behind_a_reply_that_never_went_out_is_answered_and_noth
 
 def test_what_a_turn_left_outlives_a_restart_waiting_or_cut_and_starts_ahead_of_the_line(long, tmp_path, paced, gate):
     """Its row was written before the turn's reply went out. A restart while it waits for its copy: the next start asks it again, ahead of
-    the reports in line. One that cuts it: it is taken up at once, on its own session, told what was cut."""
+    the report in line, which goes along with it. One that cuts it: both are taken up at once, on their own session, told what was cut."""
     room = room_in(long)
     say(long, room, "1", "CONTEXT:490000 hello")
     wait_idle(room)
@@ -1012,7 +1012,7 @@ def test_what_a_turn_left_outlives_a_restart_waiting_or_cut_and_starts_ahead_of_
     asyncio.run(again.workers.reattach())
     assert room.busy or [m.id.split("-")[0] for m in again.workers.waiting[ROOM]] == ["go", "relay"]
     pumping(again, lambda: room.rp and size_of(tmp_path, room) == SMALL + 3000 and room.card.rows)     # its first step runs, on the small one
-    assert state(again, "relay-aaaa01") == "received"
+    assert state(again, "relay-aaaa01") == "running"
     live, began = room.rp.session_id, len(again.sent)
     room.shutdown()
     wait_idle(room)
@@ -1022,13 +1022,14 @@ def test_what_a_turn_left_outlives_a_restart_waiting_or_cut_and_starts_ahead_of_
     asyncio.run(third.workers.reattach())
     assert room.busy or len(third.sent) > began               # started there, and on a slow machine over by now: no loop runs to start it later
     until(lambda: len(third.sent) > began)
-    assert GOES_ON in third.sent[began] and "your reply to this was cut by a restart" in third.sent[began]
+    assert GOES_ON in third.sent[began] and third.sent[began].count("your reply to this was cut by a restart") == 1
+    assert third.sent[began].index(GOES_ON) < third.sent[began].index("[worker aaaa01 finished]") < third.sent[began].index("your reply to this was cut")
     paced(9)
     pumping(third, lambda: state(third, "relay-aaaa01") == "answered")
     wait_idle(room)
-    assert rest(third) == ["answered"] and [t[0].partition("-")[0] for t in turns(third, "ok")][-2:] == ["go", "relay"]
+    assert rest(third) == ["answered"] and [m.partition("-")[0] for m in turns(third, "ok")[-1][0].split(",")] == ["go", "relay"]
     ran = [r["session_id"] for r in third.ledger.rows(20) if (r["inbound"] or "").startswith("go-") and r["outcome"] == "ok"]
-    assert ran == [live]                                      # by its row: the room's session is a copy's once the report behind it is next
+    assert ran == [live] and state(third, "relay-aaaa01") == "answered" and third.ledger.worker_get("aaaa01")["relay"] == "relayed"
 
 
 def aged(y, *mids):

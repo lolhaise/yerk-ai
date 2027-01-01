@@ -198,7 +198,8 @@ def test_one_that_waits_alone_is_told_word_for_word_as_before(tmp_path, monkeypa
 
 @pytest.mark.parametrize("line, heard", [("report old ask cut new", ["report", "old new", "ask", "cut"]), ("old cut report new ask", ["old new", "cut", "report", "ask"])])
 def test_a_workers_report_an_ask_and_one_a_restart_cut_among_them_keep_their_places_and_a_turn_each(tmp_path, monkeypatch, line, heard):
-    """From anywhere in the line the reminders and findings never begun go with the first of them that comes up, and nothing else does."""
+    """From anywhere in the line the reminders and findings never begun go with the first of them that comes up, and nothing else does: no ask, and no relay that
+    keeps its own turn, as a job's result does (a report goes along: tests/test_reports_ride.py)."""
     async def play(y, box):  # noqa: F811
         with working(y):
             runs = {n.removeprefix("watch-"): waits(y, tmp_path, n, f"{n} has words", ago) for n, ago in (("old", 9000), ("cut", 6000), ("watch-new", 3000))}

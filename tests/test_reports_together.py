@@ -11,7 +11,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from test_line_together import ids_of, played, quiet, waits, working
+from test_line_together import ids_of, one as reminders, played, quiet, waits, working
 from test_restart_at_once import ROOM, crash, cut_line, seen
 from test_restart_leftovers import cut_said
 
@@ -297,6 +297,7 @@ def test_an_agent_jobs_result_keeps_a_turn_of_its_own_between_two_reports(tmp_pa
 
 
 def test_reminders_that_wait_beside_them_are_a_turn_of_their_own(tmp_path, monkeypatch):
+    """Of their own in what they are and say: the first of them stands ahead of the reports, and those go along under it (tests/test_reports_ride.py), in one turn."""
     async def play(y, box):
         with working(y):
             runs = [waits(y, tmp_path, n, f"{n} has words", ago) for n, ago in (("old", 9000), ("new", 3000))]
@@ -306,7 +307,8 @@ def test_reminders_that_wait_beside_them_are_a_turn_of_their_own(tmp_path, monke
             await tell(y, "aaa111", "bbb222")
             y.jobs.tell(runs[1])
         await quiet(y)
-        assert ids_of(y) == [[jobs.told_id(r) for r in runs], ["relay-aaa111", "relay-bbb222"]]
+        assert ids_of(y) == [[*(jobs.told_id(r) for r in runs), "relay-aaa111", "relay-bbb222"]]
+        assert box.said()[0].startswith(reminders(*((r, f"{r['job']} has words") for r in runs)) + "\n\n[Yerk AI: besides what stands above, 2 of this room's workers")
     played(tmp_path, monkeypatch, play)
 
 

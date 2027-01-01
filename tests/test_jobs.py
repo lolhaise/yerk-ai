@@ -832,6 +832,47 @@ def test_an_agent_job_becomes_a_worker_with_the_right_account_and_cap_and_relays
     assert repair == [f"repair-{run_crash}"] and "[job crash ran at " in asked       # the room is asked (tests/test_broken_job.py); hush and mute posted nothing
 
 
+def test_an_agent_job_whose_last_line_is_exactly_no_reply_is_silent_whatever_stands_above_it(setup, tmp_path):
+    """need-2027-01-01-235: a job's run was silent only when its whole last message was the token, so one that closed on a
+    sentence, a blank line and NO_REPLY was told to its room, token and all. A job's end reads the last line as a worker's
+    does (workers.unsaid): that run is ledgered silent, asks no turn and settles its card quiet over its report's line; the
+    token above the message's last words is no such end, and that run is told as ever."""
+    s = setup
+    rec = Rec()
+    j, w, sd, priv, state = manager(setup, tmp_path, {"r": s.room()}, {"r": rec})
+    s.ledger.__init__(state / "ledger.sqlite")
+    j.ledger = w.ledger = s.ledger
+    write_jobs(priv / "jobs.toml",
+               '[jobs.aside]\nkind = "agent"\nschedule = "*:00"\ntz = "UTC"\nroom = "r"\n'
+               'message = "FAKE report=\\"Two tables filed\\" result=\\"Both tables are filed.\\\\n\\\\nNO_REPLY\\""\n\n'
+               '[jobs.after]\nkind = "agent"\nschedule = "*:00"\ntz = "UTC"\nroom = "r"\n'
+               'message = "FAKE report=\\"Two tables filed\\" result=\\"NO_REPLY\\\\n\\\\nBoth tables are filed.\\""\n')
+    jobs.sync(priv / "jobs.toml", sd, ENV)
+
+    async def go():
+        loop = asyncio.get_running_loop()
+        w.begin(loop)
+        handoff = lambda p: asyncio.run_coroutine_threadsafe(j.handle("", p["job"]), loop).result(30)  # noqa: E731
+        out = []
+        for name in ("aside", "after"):
+            assert await asyncio.to_thread(jobs.run, name, priv, state, sd, handoff) == 0
+            run = s.ledger.job_runs(job=name)[0]
+            out.append((run["id"], await ended(s.ledger, run["worker"])))
+            await asyncio.sleep(0.2)                     # the hook's ledger writes after the worker row
+        return out
+    (run_aside, aside), (run_after, after) = asyncio.run(go())
+    assert (aside["exit"], aside["relay"], aside["relay_note"]) == ("done", "skipped", "the job answered NO_REPLY")
+    r = s.ledger.job_run_get(run_aside)
+    assert (r["exit"], r["result"], r["delivery"], r["chars"]) == ("done", "no_reply", "silent (NO_REPLY)", len("Both tables are filed.\n\nNO_REPLY"))
+    assert s.ledger.inbound_get(f"relay-{aside['id']}") is None                      # no turn was asked of the room's session
+    card = next(t for k, t, _, _ in rec.settled if k == f"worker:{aside['id']}").splitlines()
+    assert card[:2] == [f"{W.DONE} worker finished clean", "Two tables filed"] and card[2].startswith("-# job aside, done in ")
+    assert not any(W.NO_REPLY in x for x in card), card
+    ((reply, inbound),) = s.chan.replies                                             # the other run alone was told, its message whole
+    assert inbound == [f"relay-{after['id']}"] and "[job after finished]" in reply and "NO_REPLY\n\nBoth tables are filed." in reply
+    assert (after["relay"], s.ledger.job_run_get(run_after)["result"], s.ledger.job_run_get(run_after)["delivery"]) == ("relayed", "done", "delivered")
+
+
 def test_quiet_job_cards_name_their_job_and_show_the_reports_line_so_each_run_is_told_apart(setup, tmp_path, capsys):
     """need-2026-11-16-100: a room's six quiet job cards read alike ("worker finished clean, nothing to add", the time,
     "report saved"): four runs of a forecast job whose reports each held its one line, two of another job with nothing, all

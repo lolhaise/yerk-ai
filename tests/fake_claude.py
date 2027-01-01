@@ -55,9 +55,9 @@ message and a success result echoing the text. Variations:
   assistant tool_use, its result), then TELL:N, the answer's own call, which grows it by N (TELL:N alone is a turn with no tool). As a
   step's tool ends, each line waiting on stdin is taken in: replayed, and named in the answer ("did 1 2, left 3: and also ..."), as
   Claude Code takes a queued message between two tool calls. One that starts with FAKE_CLAUDE_HANDS_OVER ends the job after that
-  step, what is left kept with the session (a fork takes it along); a line starting with FAKE_CLAUDE_GOES_ON goes on with it, NO_REPLY
-  when nothing is left, and so does the first of the two when it comes as a message of its own. A step waits for the gate above when
-  one is set; a step that ends at FAKE_CLAUDE_TOOL_AT tokens or more waits for a line, 5 s at most. FAKE_CLAUDE_DEAF=1: a step takes
+  step, what is left kept with the session (a fork takes it along); a line starting with FAKE_CLAUDE_GOES_ON goes on with it (reports
+  that go along stand under it), NO_REPLY when nothing is left, and so does the first of the two when it comes as a message of its own.
+  A step waits for the gate above when one is set; a step that ends at FAKE_CLAUDE_TOOL_AT tokens or more waits for a line, 5 s at most. FAKE_CLAUDE_DEAF=1: a step takes
   in nothing, so a line written into the turn is a message of its own after it, as one written into a turn's last call is on 2.1.354.
   FAKE_CLAUDE_LOOKS=N: with nothing left, going on is one tool call all the same (a look), which adds N, before its NO_REPLY.
   FAKE_CLAUDE_LINE=N: a step or an answer that would take the session to N tokens or more has it compacted first, inside the turn, as
