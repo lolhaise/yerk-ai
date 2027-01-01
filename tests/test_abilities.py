@@ -1450,6 +1450,53 @@ def test_a_room_whose_click_on_a_link_was_refused_for_a_word_in_it_hears_the_pag
     assert not abilities.asked("the garden gate has a broken link in its chain", y.memory, TAB)
 
 
+def test_a_room_whose_enter_in_a_chat_box_sent_nothing_hears_the_enter_sends_way(tmp_path):
+    """need-2027-01-01-232: a room asked to send one line after another in a chat open in the browser typed each with an
+    Enter into the chat's message box on a background tab; each reply said the Enter was pressed and the box held what was
+    typed, nothing went, and a line was typed over the one before it. Asked that way, a room gets enter-sends whole under the recall cap
+    (it rides on the hands browser plug-in, whose test/run.mjs has the wall's case, the draw and the NOT SENT line): the
+    tab drawn first with no picture kept, NOT SENT in those words after the box is read again, what to do, one Enter a
+    call, what is not judged and the wait the draw adds. It is built, beside page-links in the desktop browser's menu entry;
+    an everyday line gets none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    for ask in ("it said it pressed the key but the enter did not send anything",
+                "the note is still in the message box, did it go?",
+                "the second one typed over the first line, why?"):
+        found = abilities.asked(ask, y.memory, TAB)
+        assert [e["key"] for e in found] == ["enter-sends"], (ask, [e["key"] for e in found])
+    ab = TAB["enter-sends"]
+    assert ab["state"] == "built" and "why_not" not in ab and ab["tier"] == "free"
+    text = found[0]["text"]
+    assert text.startswith(f"enter-sends, a Yerk AI ability ({abilities.state('enter-sends', ab, TAB, y.memory)[1]}): Makes a key "
+                           "typed in the browser ability's browser reach the page on a background tab")
+    assert ("The tab is drawn first; No picture is kept; NOT SENT, in those words; Read again before it is said; "
+            "What to do is in the reply; One Enter a call; Not judged; The wait it adds") in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    told = abilities.explain("enter-sends", ab, TAB, y.memory)
+    drawn = next(x for x in told if x.startswith("- The tab is drawn first"))
+    assert all(w in drawn for w in ("had never drawn did not reach the page", "before anything is typed", "the room takes no shot for it",
+                                    "focused again after the draw", "read off what was seen, with no live browser in its tests")), drawn
+    kept = next(x for x in told if x.startswith("- No picture is kept"))
+    assert all(w in kept for w in ("removed before the call goes on", "swept by the next", "No tab a shot is refused on is drawn so", "a saved password",
+                                   "shows as text a value the plug-in keeps secret", "its key is pressed all the same")), kept
+    unsent = next(x for x in told if x.startswith("- NOT SENT, in those words"))
+    assert all(w in unsent for w in ("a rich-text box or a textarea", "still holds what was typed, a long line too", "why the tab was not drawn")), unsent
+    assert "read three times" in next(x for x in told if x.startswith("- Read again before it is said"))
+    way = next(x for x in told if x.startswith("- What to do is in the reply"))
+    assert all(w in way for w in ("read the tab for the line", "types over what the box holds", "an Enter alone",
+                                  "would go undrawn again", "open the page in a new tab, which is drawn")), way
+    once = next(x for x in told if x.startswith("- One Enter a call"))
+    assert all(w in once for w in ("never presses a second Enter by itself", "would go twice", "the owner's word")), once
+    assert "a one-line field" in next(x for x in told if x.startswith("- Not judged"))
+    wait = next(x for x in told if x.startswith("- The wait it adds"))
+    assert all(w in wait for w in ("a Tab between a form's fields too", "one capture of the tab first", "up to 30 seconds",
+                                   "the key may not have reached the page")), wait
+    assert not life(text_of(ab)) and not [w for w in DEV if w in text_of(ab)]
+    menu = tomllib.loads(table("abilities.toml").read_text())["menu"]
+    assert [n for n, e in menu.items() if "enter-sends" in e["abilities"]] == ["desktop-browser"]
+    assert not abilities.asked("press enter to start a new line in the recipe", y.memory, TAB)
+
+
 def test_a_room_asked_whether_the_own_browser_list_names_a_site_hears_the_own_browser_list_way(tmp_path):
     """need-2026-12-20-207: a room asked whether the web settings' own-browser list names the sites read only in the owner's own
     browser had its look for web.json refused, since the file sits in the private folder. Asked that way, a room gets
