@@ -636,10 +636,27 @@ def test_a_room_asked_for_a_worker_a_script_starts_that_ends_silently_hears_the_
     assert [e["key"] for e in found] == ["workers"]
     text = found[0]["text"]
     assert text.startswith(f"workers, a Yerk AI ability ({words.ability('on')[1]}): Heavy work leaves the room")
-    assert ("none when its last message is exactly NO_REPLY, however it was started (the tool, or `yerk worker start` in a "
+    assert ("none when its last message ends on a line of exactly NO_REPLY, however it was started (the tool, or `yerk worker start` in a "
             "timer's script, at any --effort): its card settles quiet and the ledger says why.") in text
     assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
     assert not abilities.asked("the worker finished and the report is saved", y.memory, TAB)
+
+
+def test_a_room_asked_about_a_run_that_wrote_a_sentence_before_no_reply_hears_the_last_line_way(tmp_path):
+    """need-2027-01-01-235: small workers told to end on the one word NO_REPLY closed now and then on a sentence, a blank line
+    and the token, and each such end was told to its room, the whole last message being compared with the token. Asked that
+    way, a room gets the entry of its own whole: the last line decides, for a worker's end and a job's run alike. It is
+    built, in the core menu entry, and the workers entry says the same of its silent end; an everyday line gets none."""
+    y = Yerkd(EXAMPLE_PRIVATE, tmp_path)
+    found = abilities.asked("why did a worker that wrote a sentence before NO_REPLY still get a turn here?", y.memory, TAB)
+    assert [e["key"] for e in found] == ["quiet-last-line"]
+    text = found[0]["text"]
+    assert text.startswith(f"quiet-last-line, a Yerk AI ability ({words.ability('on')[1]}): A worker or a scheduled job's run ends quiet when "
+                           "the last line of its last message is exactly NO_REPLY, whatever it wrote above that line")
+    assert "How it works: The last line alone; One reader; Nothing lost; The one word is still what a brief asks for." in text
+    assert hooks.render_recall(found, [], int(y.budgets["per_message"]["on_hit"]["recall"]))
+    assert "quiet-last-line" in tomllib.loads(table("abilities.toml").read_text())["menu"]["core"]["abilities"]
+    assert not abilities.asked("the last line of the poem was the one she liked best", y.memory, TAB)
 
 
 def test_a_room_asked_for_a_new_channel_to_try_a_room_in_hears_the_new_room_way(tmp_path):

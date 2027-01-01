@@ -3,7 +3,8 @@
 
 The brief's FAKE line says what to do, e.g. `FAKE ticks=3 gap=0.2 sleep=0 report="All three done" exit=0`:
 wait `sleep` seconds, and for the file `until` where one is named (60 s at most), tick the TASKS.md rows one by one `gap`
-seconds apart, write REPORT.md (its first line `report`, then `pad` filler characters), print a result event and exit with `exit`.
+seconds apart, write REPORT.md (its first line `report`, then `pad` filler characters), print a result event (`result`, its last
+message, a backslash and an n in it one line break) and exit with `exit`.
 `clock=1` runs the PostToolUse hook its --settings name once, as Claude Code does after a tool call, and `problem="..."` files
 that text through the `yerk` server its --mcp-config names, as a model's call does; what each answered is in the record.
 It records its argv and its environment's names (never values) to fake-record.json in its folder.
@@ -75,5 +76,5 @@ if "report" in opts:
     report.write_text(f"# {opts['report']}\n\n" + "filler line of the report body\n" * (int(opts.get("pad", 0)) // 31)
                       + "LAST LINE OF THE REPORT\n")
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
-                  "result": opts.get("result", "finished")}), flush=True)      # `result`: the last message
+                  "result": opts.get("result", "finished").replace("\\n", "\n")}), flush=True)      # `result`: the last message
 sys.exit(int(opts.get("exit", 0)))

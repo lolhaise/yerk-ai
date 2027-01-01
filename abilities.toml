@@ -2293,7 +2293,7 @@ asked_as = ["claude code mod", "status line", "slash command"]
 # census (abilities.abilities) carries no new name past its 2,000 cap.
 [abilities.workers]
 state = "built"
-what = "Heavy work leaves the room: the worker tool and `yerk worker start|list|stop|report` run a headless claude -p with a brief, a staging folder, a TASKS.md and a report, as its own systemd unit that outlives the daemon, with its own card in the room (a row per TASKS.md line, ticked live), the card settled and one short relay turn when it ends (the reports that waited while the room worked, in one turn together, or along with the turn of Yerk AI's own that stood ahead of them; with no report file, the worker's last message is its report); none when its last message is exactly NO_REPLY, however it was started (the tool, or `yerk worker start` in a timer's script, at any --effort): its card settles quiet and the ledger says why. `yerk status` lists the running ones against the ledger."
+what = "Heavy work leaves the room: the worker tool and `yerk worker start|list|stop|report` run a headless claude -p with a brief, a staging folder, a TASKS.md and a report, as its own systemd unit that outlives the daemon, with its own card in the room (a row per TASKS.md line, ticked live), the card settled and one short relay turn when it ends (the reports that waited while the room worked, in one turn together, or along with the turn of Yerk AI's own that stood ahead of them; with no report file, the worker's last message is its report); none when its last message ends on a line of exactly NO_REPLY, however it was started (the tool, or `yerk worker start` in a timer's script, at any --effort): its card settles quiet and the ledger says why. `yerk status` lists the running ones against the ledger."
 tier = "free"
 needs = "systemd user units (systemd-run --user) and Linux inotify; an account from accounts.toml, the same ones the rooms run on"
 free_path = "this is the free path"
@@ -2351,6 +2351,25 @@ asked_as = ["same worker doing the same thing", "cards all look the same", "card
             "identical worker cards", "tell the cards apart", "which job was this card", "which job is this card",
             "job's result on the card", "card names the job"]
 layer = 5
+
+# need-2027-01-01-235: small workers a script started, told to end on the one word NO_REPLY, closed now and then on a
+# sentence, a blank line and the token, and each such end asked its room for a relay turn: a worker's end and a job's
+# each compared the whole last message with the token.
+[abilities.quiet-last-line]
+state = "built"
+what = "A worker or a scheduled job's run ends quiet when the last line of its last message is exactly NO_REPLY, whatever it wrote above that line: no relay turn in its room, its card settled quiet and the ledger saying why, as for the token alone, so a small model that closes on a sentence, a blank line and the token wakes nobody."
+how = [
+  "The last line alone: the last line of the message that is not blank, the spaces around it off, is compared with the token; the token with a mark on it, in another case, inside a sentence or above the words that end the message is no quiet end, and that run is told as ever.",
+  "One reader: a worker's end, however it was started (the `worker` tool, or `yerk worker start` in a script), and an agent job's are read the same way, live and when a restart finds the run ended; only a clean end is quiet, so a run that fails under the token is still told.",
+  "Nothing lost: the card shows the report's first line under \"finished clean\", and for a run that wrote no report file what stood above the token, which `yerk worker report <id>` gives whole; the token itself is never shown.",
+  "The one word is still what a brief asks for: the token alone is the cleanest end, and no brief, job or script needs a change.",
+]
+tier = "free"
+needs = "the workers and jobs abilities; nothing to set"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["sentence before no_reply", "sentence and then no_reply", "no_reply on the last line", "last line is no_reply", "last line of no_reply",
+            "ends on no_reply after a sentence", "worker said something before no_reply", "quiet worker woke the room", "no_reply run still relayed"]
 
 [abilities.capture]
 state = "built"
@@ -3834,6 +3853,7 @@ abilities = [
   "place-known",
   "plugin-code",
   "prompt-diff",
+  "quiet-last-line",
   "read-memory",
   "recall",
   "recall-bench",

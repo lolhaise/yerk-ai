@@ -5,7 +5,7 @@ back when it ends. Each is one systemd transient unit, `yerk-worker-<id>`, so it
 - The unit sees the state folder, the owner's folder and the code that runs read-only, its own folder writable and no secret but its account's token
   (Systemd.sandbox, closed, walled): a worker writes a change to either as a file of its own, and its room puts it in place.
 - The card shows its TASKS.md as the worker ticks it: an inotify watch on the folder wakes the daemon. Its words come from words.py.
-- At its end exit.json (ExecStopPost) settles the card, then ONE relay turn tells the room, alone and once it is idle; exactly NO_REPLY ends quiet.
+- At its end exit.json (ExecStopPost) settles the card, then ONE relay turn tells the room, alone and once it is idle; a last line of NO_REPLY ends quiet.
 - One heavy worker an account ([workers] per_account): one more takes a free account or waits in line (move, next_in_line), as all do while hold.py holds.
 - A room with people starts workers of its own only, always hidden from the home (Systemd.back), their add-ons in a unit outside (serve_addons).
 - A daemon start re-attaches from the ledger and the unit list; a relay turn cut open is asked once more, never a third time (retell)."""
@@ -1567,6 +1567,13 @@ def last_message(folder: Path) -> str:
     return str((last_result(folder / "stdout.jsonl") or {}).get("result") or "").strip()
 
 
+def unsaid(said: str) -> str | None:
+    """What stands above the last line of a run's last message where that line is exactly NO_REPLY, "" for the token alone: it ends quiet, whatever it wrote
+    first (a small model closes on a sentence, a blank line and the token). None for any other last line: the token inside a line or above one asks nothing."""
+    above, _, last = said.strip().rpartition("\n")
+    return above.strip() if last.strip() == words.NO_REPLY else None
+
+
 def shown(said: str) -> str:
     """A worker's last message as its room reads it: its hidden characters out and each secret's shape withheld (sources.scrub), LAST_MOST characters of it at most."""
     from . import hidden, sources                         # late, as in masked
@@ -1574,14 +1581,14 @@ def shown(said: str) -> str:
 
 
 def last_words(row: dict[str, Any]) -> str:
-    """The report of a worker that wrote no REPORT.md, or an empty one: its last message (shown). "" for one whose REPORT.md has a word in it, for a last
-    message of exactly NO_REPLY, for none, and for a run that ended in an error, whose last message is Claude Code's own and may speak of the account."""
+    """The report of a worker that wrote no REPORT.md, or an empty one: its last message (shown), less a last line of exactly NO_REPLY (unsaid). "" for one whose
+    REPORT.md has a word in it, for the token alone, for none, and for a run that ended in an error, whose last message is Claude Code's own and may speak of the account."""
     at = Path(str(row["report"]))
     if (own_file(at.parent, at.name, most=LINE_MOST) or b"").strip():
         return ""
     ev = last_result(Path(str(row.get("staging") or at.parent)) / "stdout.jsonl") or {}
     said = "" if ev.get("is_error") else str(ev.get("result") or "").strip()
-    return "" if said == words.NO_REPLY else shown(said)
+    return shown(said if (above := unsaid(said)) is None else above)
 
 
 def last_result(path: Path, most: int = TAIL_MOST) -> dict[str, Any] | None:
@@ -1761,7 +1768,7 @@ def card_text(row: dict[str, Any], items: list[tuple[bool, str]], end: dict[str,
     else:
         mark, state = settled_state(row, items, end)
         said = str(end.get("result") or "") if end.get("has_report") or end.get("last") else ""
-        if end.get("quiet"):                             # its last message was exactly NO_REPLY: no token, no rows
+        if end.get("quiet"):                             # its last message ended on a line of exactly NO_REPLY: no token, no rows
             said = "" if said.strip() == words.NO_REPLY else said
             mark, state, items = words.DONE, words.outcome("done")[1] if said else words.QUIET_WORKER, []
         ran = float(end["finished"]) - started
@@ -1877,8 +1884,8 @@ def ending(row: dict[str, Any], x: dict[str, Any], state: str, detail: str, fini
            "result": named if result is None else result, "last": last, "unrun": state == "stopped" and detail == words.UNRUN_SAID,
            "has_report": own_file(report.parent, report.name, most=0) is not None, "result_code": x.get("result") or "", "status": str(x.get("status") or ""),
            "oom_kill": x["oom_kill"] if isinstance(x.get("oom_kill"), int) else 0}
-    # its last message read as jobs.py's worker_done reads it: exactly NO_REPLY settles the card quiet (card_text), no relay
-    end["quiet"] = state == "done" and (last_message(Path(row["staging"])) or end["result"]).strip() == words.NO_REPLY
+    # its last message read as jobs.py's worker_done reads it: a last line of exactly NO_REPLY (unsaid) settles the card quiet (card_text), no relay
+    end["quiet"] = state == "done" and unsaid(last_message(Path(row["staging"])) or end["result"]) is not None
     return end
 
 

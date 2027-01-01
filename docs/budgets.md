@@ -1935,9 +1935,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2027-01-01, runaway-2027-01-01: its own 406 lines over main's 66,369, both raised from 66,103 (tools/yerk-fold): 66,775.
 
-2027-01-01, reports-ride-2027-01-01: a worker's report that waits goes along with the next turn its room starts by itself, under what that is for, its own line in the one reply; what a restart cut or kept waiting comes back as it was, so a line waits for a start's later walks where a report stands at its front; and a report whose turn failed is told once more: workers.py 63, words.py 14, room.py 1. 66,853.
+2027-01-01, need-2027-01-01-235: a worker's end, its report and a job's end read the last line of a run's last message for NO_REPLY through one reader, where each compared the whole message with the token, so a run that closed on a sentence and then the token woke its room: workers.py 7 (unsaid). 66,782.
 
-- `lines = 66853`
+2027-01-01, reports-ride-2027-01-01: a worker's report that waits goes along with the next turn its room starts by itself, under what that is for, its own line in the one reply; what a restart cut or kept waiting comes back as it was, so a line waits for a start's later walks where a report stands at its front; and a report whose turn failed is told once more: workers.py 63, words.py 14, room.py 1, over need-2027-01-01-235's 66,782. 66,860.
+
+- `lines = 66860`
 
 ## Uncapped
 
