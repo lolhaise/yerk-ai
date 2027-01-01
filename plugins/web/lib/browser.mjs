@@ -270,14 +270,20 @@ export async function tickLook(page, frame, shown, round, scroll = false) {
   const nothing = () => ({ key: page.url() || "-", box: null, passed: false, round: false, away: false });
   if (load.lost.has(main)) return nothing();
   const second = late();
-  // Cloudflare's check, its frame and every frame in it, is asked nothing: no box of tickFrame's stands there, and a script of
-  // ours run in it is what the check then takes for a bot (Turnstile error 600010; 2026-12-30: 3 of 3 failed with this look
-  // in its frame, 36 of 36 passed without)
-  const cloudflares = (f) => {
-    for (let g = f; g; g = g.parentFrame?.()) if (/^https:\/\/challenges\.cloudflare\.com\//.test(g.url?.() ?? "")) return true;
+  // A robot check's own frames, and every frame in them, are asked nothing, but for the one that holds a box to tick (tickFrame's
+  // two kinds): nothing this look is for stands in the others, and a script of ours run in one can be what the check takes for a
+  // bot. Cloudflare's says so (Turnstile error 600010; 2026-12-30: 3 of 3 failed with this look in its frame, 36 of 36 passed
+  // without); of the others it is not measured. The page on top is no check's frame: a box on a check's own demo page is found.
+  const checks = (f) => {
+    for (let g = f; g && g !== main; g = g.parentFrame?.()) {
+      const u = g.url?.() ?? "";
+      if (/^https:\/\/challenges\.cloudflare\.com\//.test(u) || /^https:\/\/(?:[^/?#]+\.)?(?:arkoselabs\.com|funcaptcha\.com|captcha-delivery\.com)\//.test(u)) return true;
+      if (/^https:\/\/(?:[^/?#]+\.)?hcaptcha\.com\//.test(u) && !(g === f && /[#&]frame=checkbox(?:&|$)/.test(u))) return true;
+      if (/^https:\/\/(?:[^/?#]+\.)?(?:google\.com|recaptcha\.net)\/recaptcha\//.test(u) && !(g === f && /\/recaptcha\/(?:api2|enterprise)\/anchor\?/.test(u) && !/[?&]size=invisible(?:[&#]|$)/.test(u))) return true;
+    }
     return false;
   };
-  const others = page.frames().filter((f) => f !== main && !load.lost.has(f) && !cloudflares(f));
+  const others = page.frames().filter((f) => f !== main && !load.lost.has(f) && !checks(f));
   const [top, ...words] = await Promise.all([word(main, main.evaluate(frame), second), ...others.map((f) => word(f, f.evaluate(frame).catch(() => null), second))]);
   if (!top) return nothing();
   let box = null;

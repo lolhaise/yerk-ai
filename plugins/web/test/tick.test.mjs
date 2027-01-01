@@ -315,3 +315,36 @@ test("K14 Cloudflare's check is asked nothing: neither its frame nor one in it, 
   assert.equal(await asked(w, 1), opens(1, PASSED));
   assert.deepEqual([...new Set(at.asked)], ["the page", "a name like it", "an employer's form", "the box"]);
 });
+
+test("K15 of a robot check's frames the one with a box to tick is asked and no other: not its pictures, not one with no box to see, nor a frame in them", async () => {
+  const { page, at } = pageOf({ box: false });
+  const at_ = (name, url, parent = null) => Object.assign(frameOf(at, name), { url: () => url, parentFrame: () => parent });
+  const H = "https://newassets.hcaptcha.com/captcha/v1/0a/static/hcaptcha.html";
+  const G = "https://www.google.com/recaptcha";
+  const pictures = at_("hCaptcha's pictures", `${H}#frame=challenge&id=0a&host=jobs.example.org`);
+  const box = at_("hCaptcha's box", `${H}#frame=checkbox&id=0a&host=jobs.example.org`);
+  at.others.push(
+    pictures, at_("a frame in them", "about:blank", pictures), at_("hCaptcha's closed room", `${H}#frame=enclave&id=0a`), at_("hCaptcha's box that nobody sees", `${H}#frame=checkbox-invisible&id=0a`),
+    box, at_("a frame in the box", "about:blank", box),
+    at_("Google's box", `${G}/api2/anchor?ar=1&k=6L&size=normal&cb=x`), at_("Google's business box", `${G}/enterprise/anchor?ar=1&k=6L&cb=x`),
+    at_("Google's check with no box", `${G}/api2/anchor?ar=1&k=6L&size=invisible&cb=x`), at_("Google's pictures", `${G}/api2/bframe?hl=en&k=6L`), at_("the same by its other name", "https://www.recaptcha.net/recaptcha/enterprise/bframe?k=6L"),
+    at_("an Arkose puzzle", "https://client-api.arkoselabs.com/fc/gc/?token=1"), at_("a slider", "https://geo.captcha-delivery.com/captcha/?initialCid=1"),
+    at_("a name like it", "https://hcaptcha.com.example.org/#frame=challenge"), at_("a page of Google's", "https://docs.google.com/forms/d/e/1/viewform?recaptcha=1"), at_("an employer's form", "https://jobs.example.org/form"),
+  );
+  const w = wired(page);
+  assert.equal(await asked(w, 1), came(1));
+  assert.deepEqual([...new Set(at.asked)], ["the page", "hCaptcha's box", "Google's box", "Google's business box", "a name like it", "a page of Google's", "an employer's form"]);
+});
+
+test("K16 the page on top is no check's frame: on a check's own demo page its box is asked as on any other page, and its pictures are not", async () => {
+  const H = "https://newassets.hcaptcha.com/captcha/v1/0a/static/hcaptcha.html#frame=";
+  const G = "https://www.google.com/recaptcha/api2/";
+  for (const [top, box, pictures] of [["https://accounts.hcaptcha.com/demo", `${H}checkbox&id=0a`, `${H}challenge&id=0a`], [`${G}demo`, `${G}anchor?ar=1&k=6L&size=normal`, `${G}bframe?k=6L`]]) {
+    const { page, at } = pageOf({ box: false });
+    const main = Object.assign(page.mainFrame(), { url: () => top });
+    const at_ = (name, url) => Object.assign(frameOf(at, name), { url: () => url, parentFrame: () => main });
+    at.others.push(at_("the box", box), at_("the pictures", pictures));
+    assert.equal(await asked(wired(page), 1), came(1));
+    assert.deepEqual([...new Set(at.asked)], ["the page", "the box"], top);
+  }
+});
