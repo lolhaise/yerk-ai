@@ -7,7 +7,7 @@ The program itself: the Python package behind the `yerk`, `yerkd`, `yerk-index` 
 - `__init__.py`: Marks the folder as the yerk_ai Python package and holds its version number.
 - `accounts.py`: Loads the Claude Code accounts from accounts.toml, rests one that fails and picks the next.
 - `beat.py`: Tells systemd the daemon is alive while its event loop answers, and records when the loop is held up.
-- `cgroups.py`: Gives each room's processes a memory group of their own, and settles which of them is killed first when it is full.
+- `cgroups.py`: Gives each room's processes a group of their own, with its lines on memory and processes, and settles which is killed first when it is full.
 - `cli.py`: The `yerk` command: every subcommand and its flags.
 - `command.sh`: The one line Claude Code runs ahead of each shell command of a room, so that command is killed for memory first.
 - `config.py`: Where Yerk AI keeps things and how it reads them: its own tables, the private folder, the state folder.
@@ -15,6 +15,7 @@ The program itself: the Python package behind the `yerk`, `yerkd`, `yerk-index` 
 - `engine.py`: Runs each room's long-lived Claude Code process and talks to it in Claude Code's headless protocol.
 - `hooks.py`: Connects Claude Code's hooks to the daemon and says what is done on each hook event.
 - `mechanics.md`: The working notes every room is handed at session start: its clock and place lines, how to reply, records.
+- `runaway.py`: Ends a command that keeps starting copies of itself, in a room, a worker or a job, and nothing else.
 - `room.py`: A room at run time: its Claude Code process, messages that come mid-turn, idle close, failed turns run again.
 - `words.py`: Every word a card, notice or status line shows, kept in one place so all rooms read alike (see STYLE.md).
 - `workers.py`: Workers: runs a heavy job as a separate Claude Code run with its own card, and reports back when it ends.

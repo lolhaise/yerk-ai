@@ -1,9 +1,9 @@
-"""A memory group (cgroup v2) for each room's processes, apart from yerkd's own, so a room whose shell takes more memory than a room is given loses
-one of its own commands, and nobody else anything.
+"""A group (cgroup v2) for each room's processes, apart from yerkd's own, so a room whose shell takes more memory than a room is given loses one of its
+own commands, one that starts too many processes is refused the next, and nobody else loses anything.
 
 - memory.high slows a process by its own group's line and by the line of every group above it, so the lines sit on the rooms' groups, none on the
   unit: with one for all, one room's commands reached it, the kernel slowed yerkd too, and systemd stopped a yerkd that missed its beat.
-- A group holds processes or hands its controllers to the groups under it, never both, so units/yerkd.service hands its own over (Delegate=memory)
+- A group holds processes or hands its controllers to the groups under it, never both, so units/yerkd.service hands its own over (Delegate=memory pids)
   and starts yerkd in one under it, DAEMON (DelegateSubgroup=, systemd 254). Groups makes room-<name> beside it and takes it away once empty.
 - Whom a kill takes is the kernel's choice: the most memory, oom_score_adj counted in as thousandths of what the full group may hold. So three
   steps, 100 apart: yerkd at 100 (OOMScoreAdjust= in its unit), a room's Claude Code and its add-ons at 200 (JOIN), each shell command at 300
@@ -26,12 +26,14 @@ log = logging.getLogger("yerk.cgroups")
 ROOT, OWN = Path("/sys/fs/cgroup"), Path("/proc/self/cgroup")     # cgroup v2's tree; the group this process is in
 DAEMON, ROOM = "daemon", "room-"         # yerkd's own group (units/yerkd.service's DelegateSubgroup); a room's is ROOM and its name
 SIZE, SUFFIXES = re.compile(r"(0|[1-9][0-9]*)([KMGT]?)"), ("", "K", "M", "G", "T")     # a size as systemd reads one, base 1024
-# [rooms] in yerkd.toml: each key's file in a room's group, and its default, None for no line at all. A room open and idle holds
+# [rooms] in yerkd.toml: each key's file in a room's group, and its default, None for no line at all. tasks_max counts threads too: the rooms of a busy
+# install hold some 300 processes together, a browser's tests a thousand threads, and a command that starts itself comes to it in under a second where
+# its copies are small (runaway.py). A room open and idle holds
 # about 0.5 GB with its add-ons, so only a heavy run meets one. No memory.high by default: past it a room is held at a crawl (11 MB in
 # 17 s, measured), its tests fail on their own clocks, a gate's call runs out of time, and nothing tells it why; past memory.max it
 # loses a command at once and is told (daemon.killed_told)
 LIMITS: dict[str, tuple[str, str | None]] = {"memory_high": ("memory.high", None), "memory_max": ("memory.max", "4G"),
-                                             "swap_max": ("memory.swap.max", "1G")}
+                                             "swap_max": ("memory.swap.max", "1G"), "tasks_max": ("pids.max", "1500")}
 # what Claude Code runs ahead of each shell command of the room, in that command's own shell, sandboxed or not (CLAUDE_ENV_FILE; a hook
 # and an add-on never): it raises that shell, and so all the command starts, to 300. One line, since each line of it moves the line
 # numbers in the room's shell errors by one, and with no comment after it, since the command may follow on the same line
@@ -52,19 +54,26 @@ def size_of(value: Any) -> int | None:
 
 
 def limits(conf: dict[str, Any]) -> dict[str, int]:
-    """[rooms]'s sizes, in bytes, by the kernel's file each is written to; memory_high's is there only where an install sets it. One
-    that is no size is said in the log and the default used; swap_max alone may be 0, no swap at all: a 0 in either other would stop
-    every room at its start."""
+    """[rooms]'s sizes, in bytes, and its count of processes, by the kernel's file each is written to; memory_high's is there only where an install sets
+    it. One that is none is said in the log and the default used; swap_max alone may be 0, no swap at all: a 0 in any other would stop every room
+    at its start."""
     out: dict[str, int] = {}
     for key, (name, usual) in LIMITS.items():
         if (value := conf.get(key, usual)) is None:
             continue
         if (n := size_of(value)) is None or n == 0 and key != "swap_max":
-            log.warning("rooms: %s %r is not a size; a room gets %s", key, value, usual or "none")
+            log.warning("rooms: %s %r is not a %s; a room gets %s", key, value, "count" if key == "tasks_max" else "size", usual or "none")
             n = size_of(usual)
         if n is not None:
             out[name] = n
     return out
+
+
+def count(file: Path | str, key: str) -> int:
+    """`key`'s number in one of a group's events files ("low 0 high 0 ... oom_kill 1 ..."); 0 where the file or the key is not there."""
+    with contextlib.suppress(OSError, ValueError, IndexError), open(file) as f:
+        return int((said := f.read().split())[said.index(key) + 1])
+    return 0
 
 
 def unit_group(own: Path) -> Path | None:
@@ -102,14 +111,20 @@ class Groups:
         self.limits, self.unit = limits(conf), unit_group(OWN)
         self.lock = threading.Lock()
         self.inside: dict[str, set[object]] = {}   # room -> its processes from right before their start until they ended (leave)
-        self.told: dict[str, tuple[int, int]] = {}      # room -> the counts of its group (_counts) as they were last asked (killed)
-        self.owed: dict[str, tuple[int, int]] = {}      # room -> what a group that is gone had counted since, not told yet
+        self.told: dict[str, tuple[int, ...]] = {}      # room -> the counts of its group (_counts) as they were last asked (killed)
+        self.owed: dict[str, tuple[int, ...]] = {}      # room -> what a group that is gone had counted since, not told yet
         if self.unit is not None:
             try:
                 (self.unit / "cgroup.subtree_control").write_text("+memory")     # the groups under it get memory lines of their own
             except OSError as e:
                 log.warning("rooms: no memory groups of their own, the unit's could not be readied: %s", e)
                 self.unit = None
+            else:
+                try:                                       # a write of its own: refused, each room keeps its memory lines
+                    (self.unit / "cgroup.subtree_control").write_text("+pids")
+                except OSError as e:
+                    log.warning("rooms: no cap on how many processes one may have, the unit's group could not be readied for it: %s", e)
+                    del self.limits["pids.max"]
 
     def enter(self, room: str, who: object) -> Path | None:
         """The room's group, its lines written as it is made, for `who`, a process of the room's about to start; None where there is none to
@@ -146,14 +161,14 @@ class Groups:
             with self.lock:
                 self._away(at.name.removeprefix(ROOM))
 
-    def killed(self, room: str) -> tuple[int, bool]:
-        """How many of the room's processes the kernel killed for memory since this was last asked, each told once, and whether the
-        room's own line was met: with none of its own (`oom` as it was) they fell to a line over it, the unit's over all rooms."""
+    def killed(self, room: str) -> tuple[int, bool, int]:
+        """Since this was last asked, each told once: how many of the room's processes the kernel killed for memory, whether its own line was met (with
+        `oom` as it was they fell to a line over it, the unit's over all rooms), and how many starts its cap refused."""
         with self.lock:
-            kills, ooms = self._since(room, now := self._counts(room))
+            kills, ooms, refused = self._since(room, now := self._counts(room))
             self.told[room] = now
             self.owed.pop(room, None)
-            return kills, ooms > 0
+            return kills, ooms > 0, refused
 
     def together(self) -> int | None:
         """What all rooms and yerkd may hold together, in bytes: the unit's own memory.max (its MemoryMax); None where it has none."""
@@ -190,17 +205,15 @@ class Groups:
             self.owed[room] = since
             self.told.pop(room, None)
 
-    def _since(self, room: str, now: tuple[int, int]) -> tuple[int, int]:
+    def _since(self, room: str, now: tuple[int, ...]) -> tuple[int, ...]:
         """What the room's counts `now` hold since they were last asked, those of a group that is gone with them."""
-        told, owed = self.told.get(room, (0, 0)), self.owed.get(room, (0, 0))
-        return owed[0] + max(now[0] - told[0], 0), owed[1] + max(now[1] - told[1], 0)
+        told, owed = self.told.get(room, (0, 0, 0)), self.owed.get(room, (0, 0, 0))
+        return tuple(o + max(n - t, 0) for o, n, t in zip(owed, now, told))
 
-    def _counts(self, room: str) -> tuple[int, int]:
-        """(oom_kill, oom) of the room's memory.events since its group was made: the processes of it the kernel killed for memory, by
-        any line over them, and how often its own line was met with no way out (seen 2026-12-23: a kill by the unit's line leaves
-        `oom` as it was); (0, 0) with no group."""
-        with contextlib.suppress(OSError, ValueError, IndexError):
-            if self.unit is not None:
-                said = (self.unit / f"{ROOM}{room}" / "memory.events").read_text().split()       # "low 0 high 0 ... oom_kill 1 ..."
-                return int(said[said.index("oom_kill") + 1]), int(said[said.index("oom") + 1])
-        return 0, 0
+    def _counts(self, room: str) -> tuple[int, ...]:
+        """Of the room's events files since its group was made: the processes of it the kernel killed for memory, by any line over them; how often its
+        own line was met with no way out (seen 2026-12-23: a kill by the unit's line leaves `oom` as it was); the starts its cap refused. Zeros with no group."""
+        if self.unit is None:
+            return 0, 0, 0
+        at = f"{self.unit}/{ROOM}{room}"
+        return count(f"{at}/memory.events", "oom_kill"), count(f"{at}/memory.events", "oom"), count(f"{at}/pids.events", "max")

@@ -1931,7 +1931,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2027-01-01, reports-together-2027-01-01: its own 104 lines over main's 66,265, both raised from 66,148 (tools/yerk- fold): 66,369.
 
-- `lines = 66369`
+2027-01-01, runaway-2027-01-01: a command that keeps starting copies of itself is ended whole within seconds, in a room, a worker or a job, where the kernel alone killed one copy while the others started two, and a cap on how many processes each may hold: runaway.py 346 (the look, the shape it goes by, the end, the thread minded), workers.py 14, cgroups.py 13, daemon.py 15, words.py 11, config.py 5, hooks.py 2. 66,509.
+
+2027-01-01, runaway-2027-01-01: its own 406 lines over main's 66,369, both raised from 66,103 (tools/yerk-fold): 66,775.
+
+- `lines = 66775`
 
 ## Uncapped
 

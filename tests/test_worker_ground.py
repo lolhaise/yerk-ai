@@ -102,7 +102,7 @@ def test_an_install_that_does_not_set_it_starts_its_workers_as_it_did_to_the_let
     wid, line = out["id"], lines[0]
     assert line[:9] == ["systemd-run", "--user", "--unit", f"yerk-worker-{wid}", "--collect", "--quiet", "--working-directory", str(d), "--description"]
     assert props(line)[:3] == ["RuntimeMaxSec=3900", f"StandardOutput=append:{d / 'stdout.jsonl'}", f"StandardError=append:{d / 'stderr.log'}"]
-    assert props(line)[4:12] == ["KillMode=control-group", "TimeoutStopSec=20", "MemoryMax=4G", "MemorySwapMax=0", "OOMPolicy=continue", "PrivateUsers=yes",
+    assert props(line)[4:13] == ["KillMode=control-group", "TimeoutStopSec=20", "MemoryMax=4G", "MemorySwapMax=0", "OOMPolicy=continue", "TasksMax=1500", "PrivateUsers=yes",
                                  f"ReadOnlyPaths={d.parents[1]}", f"ReadWritePaths={d}"]
     assert sorted(p.name for p in d.iterdir()) == ["BRIEF.md", "PROMPT.md", "TASKS.md", "mcp.json", "settings.json", "worker.json"]
     prompt, spec = (d / "PROMPT.md").read_text(), json.loads((d / "worker.json").read_text())

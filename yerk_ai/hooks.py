@@ -60,12 +60,14 @@ EVENTS = {      # what each event settings_for registers does (the daemon's _hoo
     "PostToolUse": "times the call into the tool_times ledger, and a result holding a character a screen does not show (a TAG "
     "character, a bidirectional control: hidden.answer) it answers with that result, in its own shape, without them, which the model "
     "reads in its place; a result with none goes on as it came; beside either, once, that the kernel stopped processes of the room's for "
-    "memory (words.ROOM_KILLED, or ROOMS_KILLED where the line met was the one over all rooms), which its next message says when no call came after; "
+    "memory (words.ROOM_KILLED, or ROOMS_KILLED where the line met was the one over all rooms), that its cap on processes refused a start "
+    "(words.ROOM_REFUSED), or in place of both that a command of it kept starting copies of itself and was ended (words.ROOM_STOPPED), which its next "
+    "message says when no call came after; "
     "and beside the very call whose kill, pkill or killall the room's own signal wall refused (Yerkd.refused_told), that the process is not one this "
     "start of the room started and nothing is broken, with the command that ends one an earlier start left, where the room's shell can run it",
     "PostToolUseFailure": "times the call, marks the message of a step on a browser's page, whose later steps there then do not run (nor any call there after a time limit), and a "
     "rewritten delete whose trash command failed is ledgered with one line for the room; "
-    "beside the error, the same line on processes stopped for memory, and the same on a refused kill",
+    "beside the error, the same lines on processes stopped or refused, and the same on a refused kill",
     "ConfigChange": "writes the tamper row (who, what, when, the hashes before and after), never blocks",
     "PreCompact": "gives a compaction Claude Code makes itself inside a turn the text Yerk AI's own carry after /compact (the room's "
     "compact_focus, else words.COMPACT_FOCUS), which Claude Code adds to its summary's instructions: printed from the file the daemon "

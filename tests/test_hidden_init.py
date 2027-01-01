@@ -165,7 +165,8 @@ def mains(launcher, unit, argv, env, cwd, out, err, cap, post):
             "-p", f"RuntimeMaxSec={max(1, int(cap))}", "-p", f"StandardOutput=append:{out}",
             "-p", f"StandardError=append:{err}", "-p", f"ExecStopPost={workers.unit_line(*post)}",
             "-p", "KillMode=control-group", "-p", "TimeoutStopSec=20",
-            "-p", f"MemoryMax={launcher.memory_max}", "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue", *launcher.sandbox(cwd, env),
+            "-p", f"MemoryMax={launcher.memory_max}", "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue",
+            "-p", f"TasksMax={launcher.tasks_max}", *launcher.sandbox(cwd, env),
             *[f"--setenv={k}={v}" for k, v in env.items()], "--", *argv]
 
 

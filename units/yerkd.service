@@ -8,13 +8,19 @@
 # Restart=on-failure starts it again. Without them a frozen yerkd stays "active" while no room
 # answers (freezes of up to 61 s went unseen that way), and nothing but a person notices.
 #
-# Memory: one group for yerkd and one for each room, so a room's heavy run never slows yerkd or another room. Delegate=memory
-# hands the unit's group to yerkd, and DelegateSubgroup=daemon (systemd 254 or newer) starts yerkd in `daemon`, a group under it:
+# Memory and processes: one group for yerkd and one for each room, so a room's heavy run never slows yerkd or another room.
+# Delegate= hands the unit's group to yerkd, and DelegateSubgroup=daemon (systemd 254 or newer) starts yerkd in `daemon`, a group under it:
 # yerkd and what it runs for itself. Beside it yerkd makes `room-<name>` as a room's Claude Code starts, for that, its add-on
 # servers and all its shell starts, and removes it when the last of them has ended. A room's lines are [rooms] in yerkd.toml: past
 # memory_max (4G) and swap_max (1G) the kernel kills a process of that room, and the room is told in the same turn; memory_high, a
-# line that slows a room, is none unless set. Workers are units of their own. On an older systemd, or with these two lines out,
-# every room runs in yerkd's own group and `yerk doctor` says so.
+# line that slows a room, is none unless set. Past tasks_max (1500 processes and threads) a start in the room is refused. Workers are
+# units of their own, with the same cap. On an older systemd, or with these two lines out, every room runs in yerkd's own group and
+# `yerk doctor` says so.
+#
+# A command that keeps starting copies of itself: yerkd ends it within seconds, in a room, a worker's unit or a job's, and tells the room and
+# the machine room (yerk_ai/runaway.py). Left to the memory line alone, the kernel kills one copy while the others start two, and any start
+# of a process on the machine may be held up with them, yerkd's own too. The cap is for copies that come quicker than a look a second.
+# A kernel or a systemd that hands over memory alone keeps the rooms their memory lines, and yerkd's log says so once.
 #
 # OOMScoreAdjust=100: whom a kill takes. The kernel picks the process with the most memory, its oom_score_adj counted in as
 # thousandths of all the full group may hold. systemd gives every process of a user's unit 200, yerkd too, so the largest went, and
@@ -51,7 +57,7 @@ KillMode=mixed
 TimeoutStopSec=30
 NoNewPrivileges=yes
 PrivateTmp=yes
-Delegate=memory
+Delegate=memory pids
 DelegateSubgroup=daemon
 OOMPolicy=continue
 OOMScoreAdjust=100
