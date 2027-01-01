@@ -146,8 +146,9 @@ def test_the_wall_a_plain_rm_there_is_refused_with_the_tool_named_and_never_move
     got = gate(y, "own", *bash(f"rm {f['top']} {f['second']}"), cwd=at)               # by a name alone, from a shell standing there
     assert got.why == "Refused: " + words.DELETE_DISK.format(path=f["top"])
     assert gate(y, "own", *bash("rm menu.sqlite"), cwd=f["folder"]).why == "Refused: " + words.DELETE_DISK.format(path=f["folder"] / "menu.sqlite")
-    for p in (f["worker"], f["worker"] / "copy" / "menu.sqlite", at):                 # a worker's is refused as Yerk AI's own, as before
-        assert gate(y, "own", *bash(f"rm -rf {p}")).why == "Refused: " + words.DELETE_OWN.format(path=p), p
+    for p in (f["worker"], f["worker"] / "copy" / "menu.sqlite", at):                 # a worker's is refused as Yerk AI's own, as before,
+        way = words.KEPT_WAY * (p != at)                                              # and with the way a part of what a worker kept goes
+        assert gate(y, "own", *bash(f"rm -rf {p}")).why == "Refused: " + words.DELETE_OWN.format(path=p) + way, p
     assert gate(y, "own", *bash(f"rm {at}/gone.sqlite")).why == "Refused: " + words.DELETE_NOT_THERE.format(path=at / "gone.sqlite")
     assert in_trash(y, "own") == {} and in_trash(y, "own2") == {} and all(p.exists() for p in f.values())
     beside = put(at.parent / "old" / "list.txt")                                      # beside that folder: moved into the trash, as before

@@ -20,7 +20,7 @@ The session start: what a room's Claude Code process is handed before its first 
 
 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 151,814): 151,814 to 152,816, the 1,002 of Yerk AI's `picture` tool's entry on yerk_tools below; no other line lowered.
 
-- `total = 158868`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
+- `total = 159216`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
 
 ## [session_start.claude_code]
 
@@ -290,9 +290,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2026-12-31, order-standing-2026-12-31: the `schedule` tool's `standing` takes `order`, a site (the owner's standing word that the order last placed there goes again with no card), since each time waited on a card for a word already given. Its clause 73 and its field 63, 136 as a room's JSON spaces the entry, 5,021 to 5,157, measured as tests/test_budget.py measures the tools: together 51,971 on main, 29 under the line, and 52,107 here, so yerk_tools 52,000 to 52,136. No other line was lowered to pay for it, the total rose by the 136.
 
+2027-01-01, need-2027-01-01-234: the `worker` tool's "trash" takes `paths`, the parts of what a room's own ended worker kept that go to the trash, since a room's `rm` in a worker's folder is refused and no tool moved them. Its clause and its field, 348 as a room's JSON spaces the entry, 3,072 to 3,420, measured as tests/test_budget.py measures the tools: together 52,107 on main, 29 under the line, and 52,455 here, so yerk_tools 52,136 to 52,484. No other line was lowered to pay for it, the total rose by the 348.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 52136`
+- `yerk_tools = 52484`
 - `deferred_tool_names = 6450`
 - `mcp__hands__ = 17044`
 - `mcp__web-ladder__web_image = 1040`
@@ -1917,7 +1919,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-31, the same branch, its judge: a tip, a trial, a balance, an offer in store and the like on the page behind are a shop's talk too, off the lines of 12,823 that real pages drew (527 with no amount in them counted as money, 406 now): paycards.py 3. 66,103.
 
-- `lines = 66103`
+2027-01-01, need-2027-01-01-234: a room puts parts of what its own ended worker kept in the trash (`worker` trash), where its shell's `rm` is refused and no tool moved them: workers.py 76 (what a worker kept, each part's move through folders held open, the action), words.py 13, mcp_server.py 3. 66,195.
+
+- `lines = 66195`
 
 ## Uncapped
 

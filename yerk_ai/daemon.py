@@ -3610,10 +3610,10 @@ class Yerkd:
     def trash_refusal(self, path: str) -> str:
         """Why a plain delete of `path`, outside the work folder, is never moved into the trash of an owner room without the delete-outside rule,
         "" when it may be: what no delete takes (deletes.why), and whatever stands on the workers' disk, since that trash is on another, where
-        a move would copy what was kept off it. The line names the delete tool, which frees it where it stands."""
+        a move would copy what was kept off it. The line names the delete tool, which frees it where it stands; in a worker's folder, `worker` trash."""
         disk = self.workers_disk()
         if why := deletes.why(path, self.own_paths(), Path.home(), deletes.mounts(), self.keep, disk):
-            return why
+            return why + words.KEPT_WAY * any(d in Path(path).parents for d in (self.workers.conf.root, disk) if d)
         return words.DELETE_DISK.format(path=path) if disk is not None and disk in Path(path).parents else ""
 
     async def tool_delete(self, room: str, paths: list[str]) -> dict[str, Any]:
@@ -4008,11 +4008,11 @@ class Yerkd:
 
     def owner_only(self, room: str, named: str, action: str = "") -> dict[str, Any] | None:
         """A room's own call that would start or read a worker: the owner's rooms (a worker runs as the owner's user) and a
-        people room's `worker` start, list, report, wait and stop of its own (`action`; people), for the calling room only, but an
+        people room's `worker` start, list, report, wait, stop and trash of its own (`action`; people), for the calling room only, but an
         admin room's for any room (need 184). None means go on; else the one line."""
         if not room:                                   # the install's own callers keep every form
             return None
-        if not self.owner(room) and not (action in ("start", "list", "report", "wait", "stop") and self.people(room)):
+        if not self.owner(room) and not (action in ("start", "list", "report", "wait", "stop", "trash") and self.people(room)):
             log.warning("workers: room %s is not an owner room; its worker call was refused", room)
             return {"ok": False, "line": words.WORKERS_OWNER_ONLY}
         if named and named != room and not self.admin(room):

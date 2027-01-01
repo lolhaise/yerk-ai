@@ -502,6 +502,19 @@ WORKER_OWN_ROOM = "a room starts workers for itself only, not for {room}"
 # ran its whole time says of one still going (`so_far`: its time against its cap, or what it waits for)
 WORKER_NO_CARD = "no card and no relay: nothing of it is posted, so its result is yours alone, from `worker` wait with its id"
 WORKER_WAIT_ON = "worker {id} has not ended yet ({so_far}): call wait again for its result"
+# `worker` trash (workers.trash_kept): parts of an ended worker's kept folders, its top folders holding a file named KEEP, moved to the trash
+KEPT_OWN = "worker {id} is another room's: a room trashes parts of its own workers' kept folders only"
+KEPT_RUNNING = "worker {id} has not ended yet: nothing of a worker still going is trashed"
+KEPT_NO_PATHS = "give `paths`: each a kept folder of that worker or a file or a folder in one, as a path inside the worker's folder"
+KEPT_NOT_KEPT = ("\"{path}\" is not in a kept folder of worker {id}, a top folder of its own holding a file named KEEP: {kept}; "
+                 "the rest of a worker's folder waits for the sweep")
+KEPT_LINK, KEPT_STUCK = "a folder on the way to it is a link, so nothing of it moved", "it could not be moved: {why}"
+KEPT_TRASHED = "in the trash: {n} of them, {size}; the state folder's trash keeps them {days} days, then the sweep deletes them for good"
+KEPT_GROUND = "; the copy on the workers' disk is in that disk's own trash, which the next sweep empties"
+KEPT_NONE = "nothing went to the trash"
+# after DELETE_OWN, a plain delete by an owner room's shell of what is in a worker's folder (Yerkd.trash_refusal)
+KEPT_WAY = (". A part of what your own ended worker kept (a top folder of its own holding a file named KEEP) goes to the trash by `worker` "
+            "with action \"trash\", its `id` and `paths`.")
 # and one that cannot start at once (as many as may of its room's run, or the PC is held and the room is not the owner's)
 WORKER_NO_CARD_NOT_NOW = "no short check can start right now: look it over yourself in this turn, or wait for one of yours that runs"
 # a room with people behind its own wall (Yerkd.people) starts its own workers within these limits (Workers.handle)
