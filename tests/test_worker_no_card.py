@@ -130,7 +130,7 @@ def test_one_with_no_card_starts_past_the_line_a_carded_one_waits_in_and_wait_sa
     assert all("waiting" not in x and x["next"] == W.WORKER_NO_CARD for x in shorts)
     assert shorts[0]["moved"] == W.WORKER_PAST_SHORT.format(was="one", by=long["id"], to="one") and "the owner's word" not in shorts[0]["moved"]
     assert still == {"long": None, "lined": None}
-    assert (died["state"], died["exit_detail"], died["text"]) == ("died", "exit-code, exited 3", "")
+    assert (died["state"], died["exit_detail"], died["text"], died["report"]) == ("died", "exit-code, exited 3", "finished", W.LAST_FILE)     # it wrote no file
     assert (done["state"], done["first_line"]) == ("done", "Three labels checked")
     assert [posted(s, x["id"]) for x in shorts] == [[], []] and s.chan.replies == []
     assert [s.ledger.worker_get(x["id"])["relay_note"] for x in shorts] == [workers.NO_CARD] * 2

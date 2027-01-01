@@ -164,6 +164,8 @@ relay: nothing of it is posted, and its result is yours alone, from "wait"; it s
 "wait": by `id`, the answer when that worker ends, its report's text and its last message (`said`); one still going
 after 4 minutes says so: wait again.
 "list": workers and their state. "stop" / "report": by `id` (report gives the report's text, for you to tell in your own words).
+"trash": by `id`, `paths` of your own ended worker's kept folders (a top folder of its own holding a file named KEEP, or a
+part of one, as a path inside its folder) moved to the trash, where your shell's `rm` is refused.
 ```
 
 - `action`: string, required
@@ -179,6 +181,7 @@ after 4 minutes says so: wait again.
 - `now`: boolean, default false
 - `stay`: boolean, default false
 - `card`: boolean, default true
+- `paths`: list of string or null, default null
 
 ## schedule
 

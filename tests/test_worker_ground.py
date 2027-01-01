@@ -1291,7 +1291,8 @@ def test_no_delete_takes_a_workers_ground_or_the_folder_they_are_in_whoever_asks
         (private / "yerkd.toml").write_text(conf + said)
         y = Yerkd(private, state)
         for p in asked:
-            assert y.delete_refusal("work-room", [str(p)]) == (words.DELETE_OWN.format(path=p) if said else ""), p
+            way = words.KEPT_WAY * (scratch in p.parents)                                                  # a worker's folder or what is in one
+            assert y.delete_refusal("work-room", [str(p)]) == (words.DELETE_OWN.format(path=p) + way if said else ""), p
         assert y.delete_refusal("work-room", [str(beside)]) == ""                                          # what is beside it on that disk is the owner's to delete
     y.gates.external.pop("delete-outside", None)                                                          # and one that asks nobody deletes none either
     y.rooms["work-room"] = NS(rp=None, turn_key="")

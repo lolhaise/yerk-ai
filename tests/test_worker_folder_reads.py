@@ -147,7 +147,8 @@ def test_t2_each_file_of_a_people_rooms_own_workers_folder_is_read_as_none_at_a_
         return
     assert CANARY not in got, (f"a room with people or its session was given the owner's words, read by the daemon through a link "
                                f"at {name} in its worker's folder")
-    assert {"REPORT.md": lambda: not out.get("first_line") and not out.get("text") and w.get("result") == "no report file",
+    assert {"REPORT.md": lambda: (out.get("first_line"), out.get("text"), w.get("result")) == (                # no file: the last message stands for it
+                message, message, f"last message: {message}") and message == "The recipes are sorted.",
             "TASKS.md": lambda: workers.tasks_of(d / "TASKS.md") == [] and "Sort the recipes" not in got,
             "stdout.jsonl": lambda: message == "" and workers.run_use(d) == {},
             "exit.json": lambda: w.get("exit") == "lost"}[name](), f"{name} at a {case} was read as a file"

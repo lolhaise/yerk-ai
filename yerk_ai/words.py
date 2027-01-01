@@ -272,10 +272,14 @@ SCRATCH_ROOTS = tuple(SCRATCH_ROOT.format(why=w) for w in (SCRATCH_GONE, SCRATCH
 # and the doctor's of that disk: not mounted, and under retention.EARLY of it left
 DISK_GONE = "the workers' disk is not mounted, so workers work on the root disk"
 DISK_LOW = "the workers' disk: {left} left of {of}; `yerk retention --dry-run` says what the sweep would delete there"
+# a worker stopped while it waited in line, so no unit of it was ever made: its card's head and its footer, and the two in one line, which is also its
+# row's exit_detail (workers.ending, listing)
+UNRUN = ("stopped while waiting", "it never ran")
+UNRUN_SAID = ", ".join(UNRUN)
 OUTCOME = {"done": (DONE, "finished clean"), "partly": (WORKING, "finished, {ticked} of {rows} ticked"),
            "no report": (WORKING, "finished, no report"), "timed out": (NOT_DONE, "stopped: timed out at {cap}"),
            "stopped": (NOT_DONE, "stopped by the owner"), "died": (NOT_DONE, "died: {why}"),
-           "lost": (NOT_DONE, "lost: it ended with no record"), "did not start": (NOT_DONE, "did not start"),
+           "unrun": (NOT_DONE, UNRUN_SAID), "lost": (NOT_DONE, "lost: it ended with no record"), "did not start": (NOT_DONE, "did not start"),
            "running": (WORKING, "running"), "ticking": (WORKING, "running, {ticked} of {rows} done")}
 DIED = {"exit-code": "it ended with an error", "signal": "it was killed", "core-dump": "it crashed",
         "oom-kill": "it ran out of memory", "watchdog": "it stopped answering", "resources": "it could not start",
@@ -288,6 +292,15 @@ BRANCH_UNREAD = "git could not read it: {why}"   # a worktree in a worker's fold
 BRANCH_UNKNOWN = "its repository has no record of it (a hidden worker's is its unit's own, gone with it; its branch, once it came back, is in the repository)"
 RELAY_ASK = ("[tell the room the outcome in your own voice{under}, ending with the line "
              "\"{saved}\"; no file path and no exit code; {where}; do not paste it]")
+# several workers' reports that waited for one room, told in one turn (workers.reports_turn): the line above them, each under its worker's name, and the
+# one ask under them all in place of one under each, every worker's own line in it
+REPORTS = ("[Yerk AI: {n} workers ended while this room was working. Here is each one's report under its name, the one that ended first on top; a later one "
+           "can change what an earlier one means.]")
+REPORTS_ASK = ("[tell the room what came of each in ONE reply, in your own voice{under}, what matters most first, and under what you say of a worker its own "
+               "line, word for word: {saved}; no file path and no exit code; where a report only begins above, the rest is in it; do not paste them]")
+# a worker that wrote no report file: its last message is its report (workers.last_words), named as that where a room or the ledger reads it, and in
+# place of the file's path in `yerk worker report`
+LAST_SAID, LAST_FILE = "last message: {line}", "its last message (it wrote no report file)"
 # a relay a daemon restart cut, asked again at the next start (Workers.retell): the line a telling that had begun ends
 # with, and the notes of one that is not asked again
 RELAY_AGAIN = ("[redelivered after a restart: the turn that began to tell this was cut before its reply reached the room; "
@@ -513,6 +526,24 @@ WORKER_OWN_ROOM = "a room starts workers for itself only, not for {room}"
 # ran its whole time says of one still going (`so_far`: its time against its cap, or what it waits for)
 WORKER_NO_CARD = "no card and no relay: nothing of it is posted, so its result is yours alone, from `worker` wait with its id"
 WORKER_WAIT_ON = "worker {id} has not ended yet ({so_far}): call wait again for its result"
+# `worker` trash (workers.trash_kept): parts of an ended worker's kept folders, its top folders holding a file named KEEP, moved to the trash
+KEPT_OWN = "worker {id} is another room's: a room trashes parts of its own workers' kept folders only"
+KEPT_RUNNING = "worker {id} has not ended yet: nothing of a worker still going is trashed"
+KEPT_NO_PATHS = "give `paths`: each a kept folder of that worker or a file or a folder in one, as a path inside the worker's folder"
+KEPT_NOT_KEPT = ("\"{path}\" is not in a kept folder of worker {id}, a top folder of its own holding a file named KEEP: {kept}; "
+                 "the rest of a worker's folder waits for the sweep")
+KEPT_LINK, KEPT_STUCK = "a folder on the way to it is a link, so nothing of it moved", "it could not be moved: {why}"
+KEPT_TRASHED = "in the trash: {n} of them, {size}; the state folder's trash keeps them {days}, then the sweep deletes them for good"
+KEPT_GROUND = "; the copy on the workers' disk is in that disk's own trash, which the sweep empties "
+# a part the record held nothing of (written on the ground after the end's copy, or in a kept folder no copy of which reached the record): the
+# ground's own trash is all that holds it, and the sweep deletes that trash as one built tree (retention.rebuilt), by the `built` days or early
+KEPT_ALONE = ("{n} of them, {size}, stood on the workers' disk alone, with no copy in the worker's record: they are in that disk's own trash and "
+              "nowhere else, which the sweep empties for good ")
+KEPT_WHEN = "once the worker has been ended {built}, or sooner while that disk is short of space"
+KEPT_NONE = "nothing went to the trash"
+# after DELETE_OWN, an owner room's delete of a worker's folder or of what is in one, by its shell or by the `delete` tool (Yerkd.kept_way)
+KEPT_WAY = (". A part of what your own ended worker kept (a top folder of its own holding a file named KEEP) goes to the trash by `worker` "
+            "with action \"trash\", its `id` and `paths`.")
 # and one that cannot start at once (as many as may of its room's run, or the PC is held and the room is not the owner's)
 WORKER_NO_CARD_NOT_NOW = "no short check can start right now: look it over yourself in this turn, or wait for one of yours that runs"
 # a room with people behind its own wall (Yerkd.people) starts its own workers within these limits (Workers.handle)
@@ -745,7 +776,11 @@ JOB_SET_AGAIN_LINE = ("job {name} did not run in room {room}: the job was set ag
                       "started for the old one; the job as it is now runs at its own time")
 JOB_OUTPUT_HELD_LINE = ("job {name} ran, and its output was held for the owner, not posted: room {room} answers others than it did "
                         "when the job was set; it is in the run's folder; set the job again for the room as it is now")
-WATCH_HELD ="{n} more {findings} held back {since}; the newest is below. "
+# a watch's findings its `wakes` held back, told in one turn once the hour allows (jobs.Jobs.told_text): the line over them (watch_held), then each in
+# its own words, WATCH_EACH between two; WATCH_UNREAD in the place of one whose run folder is not read
+WATCH_HELD = ("1 finding held back {since} is below", "{n} findings held back {since} are below, each under the time its run started, the oldest first")
+WATCH_REST = "; the rest ({n}) is told when the hour allows again"
+WATCH_EACH, WATCH_UNREAD = "[{at}]\n{output}", "[what it printed could not be read; it was kept in {where}]"
 WATCH_KIND = "script that tells the room, at most {wakes} turns an hour"     # yerk jobs list, yerk schedule list
 JOB_CARD = "its card stays when the room has nothing to add"     # ... after the kind of a job with card = true
 JOB_NOW = "each run starts at once, past the line"               # ... and of an agent job with now = true
@@ -847,6 +882,11 @@ def under(cap: int) -> str:
 def together(n: int, broke: int, cap: int) -> str:
     """The line over the `n` reminders, findings and failed jobs (`broke` of them) that one turn tells (Workers.together)."""
     return (BROKE_TOGETHER if broke == n else TOGETHER_BROKE if broke else TOGETHER).format(n=n, under=under(cap))
+
+
+def watch_held(n: int, rest: int, since: str) -> str:
+    """The line over a watch's findings its `wakes` held back, in the turn that tells them (jobs.Jobs.told_text): `n` are below, `rest` still wait."""
+    return WATCH_HELD[n > 1].format(n=n, since=since) + (WATCH_REST.format(n=rest) if rest else "") + ". "
 
 
 def clock(epoch: float, now: float | None = None) -> str:
