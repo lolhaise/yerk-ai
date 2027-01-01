@@ -19,7 +19,8 @@
   call again as the page has it. One cut by a restart or a time limit may have gone: the next shows a card.
 - `schedule` action `standing` has a field `order`, the site; with neither `room` nor `order` it lists the jobs' rooms and the orders. Each order that goes
   so is a `standing` row in the gates ledger naming your message, with its exact call kept in `approvals`.
-- A held order tells an owner room how your word for each time is kept.
+- A held order tells an owner room how your word for each time is kept, and one that has it and waits all the same says why: which lines about money
+  are new or gone, or when the last one went.
 - What counts as a line about money on an order's card follows the browser plug-in's own rule where it did not: the line under "Payment method" or
   "Billed to" is one, and so is an amount in any of nineteen more currencies' codes; a bare count over a line with a price is none.
 - **Upgrading:** nothing to do. With a browser plug-in from before, which names nothing apart, every line about money on the page counts.

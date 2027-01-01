@@ -53,7 +53,7 @@ OWNERS_WORDS = {
     "an ability's state, on in its place to a room with people (abilities.state, T14)": "ABILITY",
     "the owner's own commands and tools: /fast, /model, saved, new_room": "FAST_ON_NEXT FREE SAVED_SPENT NEW_ROOM_UNDONE NEW_ROOM_STRANDED",
     "a held order's card, of a browser plug-in that serves the owner's rooms alone (paycards.order)": "ORDER_HELD",
-    "the owner's standing word on an order, kept and told of in an admin room that answers the owner alone (Yerkd.keeps_orders)": "ORDERS_ON ORDER_HINT",
+    "the owner's standing word on an order, kept and told of in an admin room that answers the owner alone (Yerkd.keeps_orders)": "ORDERS_ON ORDER_HINT ORDER_OTHER",
     "a build's fixes used up, no money in it": "NEED_FOLD_HELD",
     "the texting writer's, a subject it holds and its log in the report room": "TEXTING_CLASSES TEXTING_KEYWORDS TEXTING_AMOUNT TEXTING_NO_ACCOUNT",
 }

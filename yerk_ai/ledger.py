@@ -483,15 +483,24 @@ class Ledger:
         return [str(r["call"]) for r in self._select("SELECT call FROM approvals WHERE room = ? AND released IS NOT NULL AND approved_by IS NOT 'standing' "
                                                      "AND call LIKE '%\"action\": \"order\"%' ORDER BY released DESC, id DESC", (room,))]
 
+    # an order that went in the last seconds of the first ?, or has its word on a card and has yet to go, the newest first
+    ORDERS = ("SELECT a.call, t.error, a.released, a.approved FROM approvals a LEFT JOIN tool_times t ON t.tool_use_id = a.use WHERE a.room = ? AND "
+              "(a.released > ? OR a.released IS NULL AND a.approved > ?) ORDER BY COALESCE(a.released, a.approved) DESC, a.id DESC")
+
+    def order_went(self, room: str, every: float, window_s: float, same: Callable[[str, str], bool]) -> tuple[str, float] | None:
+        """What holds an order back from order_again, for the words to its room: how the newest that is the `same` went ("went"; "may" where its call ended
+        in an error; "yet" where it has its word on a card and has yet to go), and when. None where none does."""
+        rows = self._select(self.ORDERS, (room, time.time() - every, time.time() - window_s))
+        return next((("yet", float(r["approved"])) if r["released"] is None else ("may" if r["error"] else "went", float(r["released"]))
+                     for r in rows if same(str(r["call"]), str(r["error"] or ""))), None)
+
     def order_again(self, room: str, rule: str, what: str, call: str, cwd: str, use: str, every: float, window_s: float,
                     same: Callable[[str, str], bool]) -> bool:
         """An order let through on the owner's standing word (Yerkd.order_goes), its one row written in one step. False, and nothing written, where one that
         is the `same` (its call, its error) went in the last `every` seconds, or has its word on a card and has yet to go: of two at one moment, one."""
         with self.lock:
             now = time.time()
-            if any(same(str(c), str(e or "")) for c, e in self.db.execute(
-                    "SELECT a.call, t.error FROM approvals a LEFT JOIN tool_times t ON t.tool_use_id = a.use WHERE a.room = ? AND (a.released > ? OR "
-                    "a.released IS NULL AND a.approved > ?)", (room, now - every, now - window_s)).fetchall()):
+            if any(same(str(r[0]), str(r[1] or "")) for r in self.db.execute(self.ORDERS, (room, now - every, now - window_s)).fetchall()):
                 return False
             self.db.execute("INSERT INTO approvals (room, rule, what, held, approved, approved_by, released, call, cwd, use) VALUES (?, ?, ?, ?, ?, 'standing', "
                             "?, ?, ?, ?)", (room, rule, what, now, now, now, call, cwd, use or None))

@@ -9,6 +9,7 @@ import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 import pytest
 from test_gates import call, gated
@@ -98,6 +99,12 @@ def kept_from(g, shows):
     g.days(8)
     g.ch.notes.clear()
     return g.kept()[0]["money"], g.kept()[0].get("behind", [])
+
+
+def told(out):
+    """What a held call tells the room's own session."""
+    assert held(out)
+    return out["hookSpecificOutput"]["permissionDecisionReason"]
 
 
 def shown(g, n=1):
@@ -432,6 +439,55 @@ def test_one_a_restart_cut_short_is_shown_on_a_card_that_says_it_may_have_gone(g
     assert "a restart cut it: it may have gone through already" in given.ch.notes[0]
 
 
+# ---- why one that has the word waits all the same: the room's own text, never the card's
+def test_a_held_order_that_has_the_word_tells_its_room_which_lines_about_money_are_new_and_which_are_gone(g):
+    page = [*OWN, "Free", "Free", paycards.BEHIND, *PROMOS, "Total $45.00"]
+    assert kept_from(g, page) == (["Free", "Free"], ["Total $45.00"])
+    long = "Members pay for their trays at any time of the year, at home or in the garden, and a late one is charged to the account on file."
+    past = " (on the page behind it)"
+    for shows, what in (([*OWN, "Free", "Free", paycards.BEHIND, "Total $46.00"], f"new: Total $46.00{past}; gone: Total $45.00{past}"),
+                        ([*OWN, "Free", paycards.BEHIND, "Total $45.00"], "gone: Free"),
+                        ([*OWN, "Free", "Free", "Total $45.00"], f"new: Total $45.00; gone: Total $45.00{past}"),      # the same price, in the order itself now
+                        ([*page, "Billed monthly", long], f"new: Billed monthly{past} / {W.line(long, 100)}{past}"),
+                        (OWN, f"gone: Free / Free / Total $45.00{past}")):
+        g.ch.notes.clear()
+        why = f" The owner's standing word covers this order, but its page says other things of money now ({what})."
+        assert told(g.order(shows=shows)).endswith(why), what
+        assert shown(g) and "standing word" not in g.ch.notes[0] and "other things of money" not in g.ch.notes[0]
+    assert W.ORDER_HINT.format(word="approve") not in told(g.order(shows=OWN))
+    assert told(g.order(shows=OWN, label="Place order")).endswith(W.ORDER_HINT.format(word="approve"))      # a button that has no word: how one is kept, as ever
+    here = told(g.order(shows=page, session="sid-worker"))                                         # not the room's own session, its page the same: neither reason, and no hint
+    assert "standing word" not in here and "`schedule` action" not in here
+    assert g.order(shows=page) == {}
+
+
+def test_a_held_order_that_has_the_word_tells_its_room_when_the_last_one_went_or_may_have_or_is_yet_to_go(given):
+    def why(how, at):
+        return f" The owner's standing word covers this order, but once in 7 days at most, and one {how} ({W.day_clock(at)})."
+
+    def last():
+        return given.y.ledger._select("SELECT * FROM approvals WHERE released IS NOT NULL ORDER BY id DESC LIMIT 1", ())[0]["released"]
+    now = datetime.fromtimestamp(time.time())
+    given.days(1.5 - (now.hour * 3600 + now.minute * 60) / DAY)                                    # noon of the next day, so no midnight falls between two looks
+    assert given.order(use="one") == {}
+    given.ended("one")
+    at = last()
+    assert told(given.order()).endswith(why("went already", at)) and W.day_clock(at).count(" ") == 0    # today: the time alone
+    given.days(2)
+    assert told(given.order()).endswith(why("went already", at)) and W.day_clock(at).count(" ") == 2    # "Jan 2 09:00"
+    assert all("standing word" not in note for note in given.ch.notes)
+    given.says("approve", mid="m8")                                                                # that card's word, its own call yet to come
+    row = given.y.ledger._select("SELECT * FROM approvals WHERE released IS NULL AND approved > 0", ())[0]
+    assert told(given.order(tab="0123456789AB")).endswith(why("has its approve on a card and is yet to go", row["approved"]))
+    assert given.order(use="two") == {}
+    given.ended("two", 'browser cannot say whether "Submit order" on tab ABCDEF123456 was pressed: the page did not answer.')
+    assert told(given.order()).endswith(why("may have gone already", last()))
+    given.days(8)
+    assert given.order(use="down") == {}
+    given.ended("down", TURNED_DOWN)
+    assert given.order() == {}                                                                     # one turned down holds nothing back, and is none to tell of
+
+
 def test_an_order_of_another_button_on_that_site_holds_this_one_back_by_nothing(given):
     """Each site and button is an order of its own: two standing words there, and both go on one day."""
     assert held(given.order(label="Place order"))
@@ -551,10 +607,6 @@ def test_a_page_that_says_nothing_of_money_is_kept_as_that_and_a_price_on_it_wai
 def test_a_held_order_tells_an_admin_room_how_the_owners_standing_word_is_kept_and_no_other_hold_does(tmp_path, monkeypatch):
     hint = W.ORDER_HINT.format(word="approve")
     g, people = Garden(tmp_path / "own", monkeypatch), Garden(tmp_path / "with", monkeypatch, people=True)
-
-    def told(out):
-        assert held(out)
-        return out["hookSpecificOutput"]["permissionDecisionReason"]
     assert told(g.order()).endswith(hint) and hint.count(". ") == 0 and "`schedule` action \"standing\" with `order`" in hint
     for out in (people.order(), g.order(total="$0.00"), call(g.y, {"hook_event_name": "PreToolUse", "tool_name": HANDS, "tool_input": PAY})):
         assert hint not in told(out)

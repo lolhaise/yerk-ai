@@ -550,6 +550,11 @@ ORDERS_SAME = 'not changed: an order on {site} by "{label}" goes with no {word} 
 ORDERS_OFF_SAME = "not changed: no order on {site} goes with no {word}; those that do: {orders}"
 ORDERS_NONE = "not changed: no order on {site} has gone from this room on the owner's {word}: place it there once on their {word} first (orders that went: {sites})"
 ORDERS_ADMIN = "not changed: only an owner room that is not sealed places an order on the owner's standing word"
+# ... and why one that has that word is held all the same (Yerkd.order_waits), the room's own text and never the card's
+ORDER_OTHER = " The owner's standing word covers this order, but its page says other things of money now ({what})."
+ORDER_OTHER_NEW, ORDER_OTHER_GONE, ORDER_OTHER_BEHIND = "new: {lines}", "gone: {lines}", " (on the page behind it)"
+ORDER_WENT = " The owner's standing word covers this order, but once in 7 days at most, and one {how} ({when})."
+ORDER_WENT_HOW = {"went": "went already", "may": "may have gone already", "yet": "has its {word} on a card and is yet to go"}
 ORDER_HINT = (' If the owner says to place this one each time, `schedule` action "standing" with `order` keeps that once it has gone: with no {word}, once in 7 '
               "days at most, while its page says the same of money.")
 # need 227: a held note whose look at who views its channel could not tell (Yerkd.ask_refusal), so the owner learns what to switch on

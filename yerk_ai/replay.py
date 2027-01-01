@@ -537,7 +537,7 @@ class Asker:
             def release(self, *a: Any, **k: Any) -> None:
                 return None
 
-            released_cut = shown_late = order_again = release       # nor a hold of this call shown before, nor a standing order's time to go again
+            released_cut = shown_late = order_again = order_went = release       # nor a hold of this call shown before, nor a standing order's time to go again
 
             def hold_add(self, *a: Any, **k: Any) -> int:
                 return 0

@@ -1913,7 +1913,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2026-12-31, the same branch: the order's own window, so a promo changed on the page behind it holds no order up and is no first line of its card: paycards.py 38 (what counts on each side, a shop's talk), words.py 1, daemon.py 1 fewer. 66,062.
 
-- `lines = 66062`
+2026-12-31, the same branch: a held order that has the word says why, the lines about money that are new or gone or when the last one went: daemon.py 24, ledger.py 9, words.py 5. 66,100.
+
+- `lines = 66100`
 
 ## Uncapped
 
