@@ -905,6 +905,29 @@ asked_as = ["the link's address", "address of the link", "the link's url", "url 
             "links on the page", "links on that page", "list the page's links", "the page's links", "the thread's address",
             "click on the link was refused", "could not click the link", "couldn't click the link", "can't click the link", "cannot click the link"]
 
+# need-2027-01-01-232: a room asked to send one line after another in a chat open in the browser typed each with an Enter
+# into the chat's message box, on a background tab: each reply said the Enter was pressed and the box held what was typed,
+# nothing went, and a line was typed over the one before it.
+[abilities.enter-sends]
+state = "built"
+what = "Makes a key typed in the browser ability's browser reach the page on a background tab, so a line typed with an Enter into a chat's message box goes, and says NOT SENT in those words when the box still holds the line after the Enter."
+how = [
+  "The tab is drawn first: a key pressed on a background tab the browser has never drawn does not reach the page, so a type that presses a key has the tab drawn once before anything is typed, as a shot draws it; the room takes no shot for it.",
+  "No picture is kept: the draw goes to a file of the plug-in's own that is removed before the call goes on, and no path or picture of it reaches the room; a tab a saved card, a saved password or a sign-in's code was typed into is never drawn so, and its key is pressed all the same.",
+  "NOT SENT, in those words: after an Enter behind text in a rich-text box or a textarea the box is read back, and one that still holds what was typed is said as NOT SENT, with why the tab was not drawn when it was not; before, the reply said the Enter was pressed and that the box held what was typed.",
+  "Read again before it is said: a page may empty its box a moment after the key, so a box that still holds the text is read three times, a moment apart, and one found empty is said empty.",
+  "What to do is in the reply: read the tab for the line, then by a label the same call again, which types over what the box holds, or into the focus an Enter alone, since the text is in the box.",
+  "One Enter a call: the plug-in never presses a second Enter by itself, since a line that did go would go twice; the Enter waits for the owner's word as before.",
+  "Not judged: a one-line field, whose Enter sends a form and whose next page may show the same words, an Enter alone by a label, which is said with what the box holds, and a sign-in code's own key.",
+]
+tier = "free"
+needs = "the browser ability with type in its plug-in"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["enter did not send", "enter didn't send", "enter sent nothing", "the enter was not sent", "the enter never sent",
+            "still in the message box", "stayed in the message box", "the box still holds the line", "the box still holds the text",
+            "typed over the first line", "the line did not go", "line never went out", "pressed enter and nothing went"]
+
 # need-2026-12-14-198: a room booking a table on the owner's word reached a booking site's last step, a reservation box drawn
 # as a frame of a subdomain of the site's own, and the browser refused the box's Log in and its Reserve button as a payment
 # frame, confirmed or not: the frame's address carried the slot it books, its cancellation terms under a payment key. No
@@ -3591,6 +3614,7 @@ abilities = [
   "order-on-word",
   "site-data",
   "page-links",
+  "enter-sends",
   "booking-box",
   "intake-forms",
 ]
