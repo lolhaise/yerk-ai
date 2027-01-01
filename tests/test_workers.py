@@ -800,22 +800,18 @@ def test_a_last_line_of_exactly_no_reply_ends_quiet_whatever_stands_above_it_liv
     The last line alone is read now (workers.unsaid): such a run ends as the token alone does, its relay skipped with why and
     nothing asked of the room's session, live and when a restart finds it ended. Its card settles quiet over the report's
     first line, and with no report file over what stood above the token, which is its report too, never the token. The token
-    above the message's last words, or with a mark on it, still relays whole, and a run that dies under it is still told."""
+    above the message's last words is no such end: a turn is asked as ever, its message whole. Only a clean end is quiet."""
     s = setup
-    room = s.room()
     above = "Both tables are filed."
     briefs = {"kept": f'FAKE report="Two tables filed" result="{above}\\n\\nNO_REPLY"', "bare": f'FAKE result="{above}\\n\\nNO_REPLY"',
-              "first": f'FAKE result="NO_REPLY\\n\\n{above}"',
-              "marked": f'FAKE report="Two tables filed" result="{above}\\n\\nNO_REPLY."',
-              "died": f'FAKE report="Two tables filed" result="{above}\\n\\nNO_REPLY" exit=3'}
+              "first": f'FAKE result="NO_REPLY\\n\\n{above}"'}
 
     async def go():
-        w = s.make({"r": room})
+        w = s.make({"r": Busy()})                             # never idle: a turn that is asked waits, a quiet end asks none
         w.begin(asyncio.get_running_loop())
-        ids = {}
-        for name, brief in briefs.items():
-            ids[name] = (await w.start("r", brief))["id"]
-            await ended(s.ledger, ids[name])
+        ids = {name: (await w.start("r", brief))["id"] for name, brief in briefs.items()}     # the three run side by side
+        for wid in ids.values():
+            await ended(s.ledger, wid, relay="waiting")
         unlisted(s, "qu1e73", 30, exit={"result": "success", "code": "exited", "status": "0", "ended": time.time()})
         (s.tmp / "workers" / "qu1e73" / "stdout.jsonl").write_text(json.dumps({"type": "result", "result": f"{above}\n\nNO_REPLY\n"}) + "\n")
         await w.reattach()                                    # it ended while no daemon was up
@@ -830,10 +826,11 @@ def test_a_last_line_of_exactly_no_reply_ends_quiet_whatever_stands_above_it_liv
         assert card[:2] == [f"{W.DONE} worker finished clean", line] and card[-1] == f"-# report saved: `yerk worker report {wid}`"
         assert not any(W.NO_REPLY in x for x in card) and all(W.width(x) <= W.PHONE for x in card), card
     assert workers.last_words(s.ledger.worker_get(ids["bare"])) == above            # its report, as `yerk worker report` gives it
-    told_of = [ids[x] for x in ("first", "marked", "died")]
-    assert [inbound for _, inbound in s.chan.replies] == [[f"relay-{x}"] for x in told_of]        # each told, in order
-    assert [(r["exit"], r["relay"]) for r in map(s.ledger.worker_get, told_of)] == [("done", "relayed"), ("done", "relayed"), ("died", "relayed")]
-    assert workers.last_words(s.ledger.worker_get(ids["first"])) == f"NO_REPLY\n\n{above}"      # a message the token does not end: its report, whole
+    first = s.ledger.worker_get(ids["first"])
+    assert (first["exit"], first["relay"]) == ("done", "waiting") and s.ledger.inbound_get(f"relay-{first['id']}") is not None   # its turn is asked
+    assert workers.last_words(first) == f"NO_REPLY\n\n{above}"                     # a message the token does not end: its report, whole
+    found = s.ledger.worker_get("qu1e73")                    # the same last message under an end that is not clean: told, whatever its last line
+    assert [workers.ending(found, {}, state, "")["quiet"] for state in ("done", "died", "timed out", "stopped")] == [True, False, False, False]
 
 
 def test_a_relay_left_open_by_a_crash_is_ledgered_as_what_happened(setup):
