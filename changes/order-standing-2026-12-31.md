@@ -6,6 +6,10 @@
 - The same order is the same site, the same button and the same lines about money on its page, word for word, none more and none less. What is
   ordered may differ (two deliveries left where there were three). A price that moved, a line about money that is new or gone, another
   button or another site shows the card as ever, and so does a second one inside seven days, whichever way the last one went.
+- Many shops draw an order in a window of its own over another page. The browser plug-in now names what stands on that page behind it under a
+  line of its own, so the card's first line says what the order itself says of paying and no more quotes you a promo of the page behind; every line
+  still stands on the card. Your word goes by the order too: each line about money in its window counts, and behind it an amount, a way of paying
+  and what a label such as "Billed to" names, but no promo ("Earn points on every plant", "costs may apply"). One promo more or less brings no card.
 - What is kept is the order your `approve` let through, as the ledger has it, never anything the room types; with none gone on that site yet
   the room is told to place it once on your yes first. Your own words of the running turn give it and take it back, as they do
   for jobs booked in another room.
@@ -18,4 +22,4 @@
 - A held order tells an owner room how your word for each time is kept.
 - What counts as a line about money on an order's card follows the browser plug-in's own rule where it did not: the line under "Payment method" or
   "Billed to" is one, and so is an amount in any of nineteen more currencies' codes; a bare count over a line with a price is none.
-- **Upgrading:** nothing to do.
+- **Upgrading:** nothing to do. With a browser plug-in from before, which names nothing apart, every line about money on the page counts.

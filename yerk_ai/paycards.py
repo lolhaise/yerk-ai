@@ -35,9 +35,10 @@ ORDER_MOST, ORDER_CHARS, ORDER_HEAD = 14, 200, 100   # the lines one order's car
 # (hands, MONEY_SIGN and MONEY_WORD: the press goes by that one), so no card says that none is shown over a line that holds one; every line of the call
 # stands below it
 CURRENCY = "usd|cad|cdn|eur|gbp|aud|nzd|jpy|cny|chf|sek|nok|dkk|inr|mxn|brl|zar|sgd|hkd|krw|pln|czk|huf|ils|aed|kr|z\u0142"
+AMOUNT = (r"\d[.,]\d{2}(?![\d%])|\d\s?(?:/|per )\s?(?:mo|month|yr|year|wk|week|day|ea|each|item|unit|order)\b|\d\s?% off|sav(?:e|es|ed) \d"
+          r"|(?<![^\W_])(?:(?:" + CURRENCY + r")\s?\d+|\d+\s?(?:" + CURRENCY + r"))(?![^\W_])")
 MONEY = re.compile(
-    r"\d[.,]\d{2}(?![\d%])|\d\s?(?:/|per )\s?(?:mo|month|yr|year|wk|week|day|ea|each|item|unit|order)\b|\d\s?% off|sav(?:e|es|ed) \d|(?<![^\W_])(?:(?:" + CURRENCY + r")\s?\d+"
-    r"|\d+\s?(?:" + CURRENCY + r")|(?:pre|pr\u00e9|re|un|over|under|co|post|auto|micro)?-?pa(?:y(?:s|ing|ables?|ons|ant|ees?|ers?|ments?|outs?|back|day|wall|roll|slips?|stubs?|che(?:ck|que)s?|ez)?|y\u00e9e?s?|id|ie\w*)"
+    AMOUNT + r"|(?<![^\W_])(?:(?:pre|pr\u00e9|re|un|over|under|co|post|auto|micro)?-?pa(?:y(?:s|ing|ables?|ons|ant|ees?|ers?|ments?|outs?|back|day|wall|roll|slips?|stubs?|che(?:ck|que)s?|ez)?|y\u00e9e?s?|id|ie\w*)"
     r"|(?:sur|re|over|up|un)?-?charg\w*|(?:re|e)?-?bill(?:s|ed|ers?|ings?|able)?|invoic\w*|factur\w*|(?:gift|debit|credit|bank|e|i)?-?cards?"
     r"|cardholders?|cartes?|cost(?:s|ed|ings?|ly)?|co[u\u00fb]t(?:s|e|ent|er)?|pric(?:es?|ed|ey|ings?|y)|prix|frais|(?:sub|grand)?-?total(?:s|l?ed|l?ing)?"
     r"|fees?|d[e\u00e9]p[o\u00f4](?:sit|t)\w*|(?:over|past-)?dues?|(?:im)?balances?|soldes?|cr[e\u00e9]dit\w*|d[e\u00e9]bit\w*|(?:non)?refund\w*"
@@ -58,6 +59,13 @@ LABEL = re.compile(
     r"|tax)s?)(?: (?:due|owing|now|today|payable))?\s*\*?\s*:?", re.I)
 CODE, NUMBER = re.compile(CURRENCY, re.I), re.compile(r"[.,]?\d[\d\s.,'\u2019]*")   # a price drawn in boxes of its own is a line for each part
 SIGN = re.compile(r"[^\W\d_]{0,3}\W")             # "$", "US$": a currency's sign and nothing else, where one is in the line
+# the browser plug-in's own line on a card (hands, ORDER_BEHIND), word for word: what stands under it is on the page behind the order's window, none of the
+# order's own. There a shop's own talk is not compared: a line whose only words of money are TALK's, with no amount in it (PRICED, "costs 45" one too)
+BEHIND = "on the page behind it, not in the order:"
+TALK = re.compile(
+    r"(?<![^\W_])(?<!co-)(?:free|complimentary|gratis|costs?|sav(?:e[sd]?|ings?)|sales?|points?|rewards?|discount(?:s|ed)?|coupons?|promo(?:s|tions?|tional)?"
+    r"|gift[- ]?cards?|insurances?|insured|coverage|covered by|buy(?:s|ing)?|purchas(?:es?|ing)|gratuit(?:e?s?|ement)|co[u\u00fb]ts?|rabais|sans frais)(?![^\W_])", re.I)
+PRICED = re.compile(AMOUNT + r"|(?<![^\W_])co(?:sts?|[u\u00fb]ts?)\W{0,3}\d", re.I)
 ADDON = re.compile(r"^mcp__(?!yerk__)")              # an add-on's tool, as the money-action rule reads it (gates.EXTERNAL)
 UNPLAIN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})   # a line break, a tab, a bidi override: no plain line
 PARTS = ("number", "expiry", "cvc", "holder", "postal")   # a card's parts, in the order save writes them
@@ -154,24 +162,49 @@ def preview(private: Path, tool: str, ti: dict[str, Any]) -> str:
                                  label=ti["label"])
 
 
-def about_money(lines: list[str]) -> list[str]:
-    """The lines that say money or a way of paying, by the plug-in's own rule: a sign or a code too, a number alone beside one that stands alone or after a
-    line about money, and whatever stands after a line that only names it (LABEL, or one about money that ends in a colon)."""
-    said: list[bool] = []
+def weigh(lines: list[str]) -> list[str]:
+    """What each line says of money or a way of paying, by the plug-in's own rule: "money", "talk" where all it says is a shop's talk (TALK), "" for nothing.
+    A sign or a code is money too, and a number alone beside one that stands alone; one after a line about money goes with that line; and whatever stands
+    after a line that only names it (LABEL, or one about money that ends in a colon) is money, as that line is."""
+    said: list[str] = []
     was, names = "", False                                # the line before, and whether it only names this one
     for v in lines:
-        sign = any(unicodedata.category(c) == "Sc" for c in v)
+        sign, label = any(unicodedata.category(c) == "Sc" for c in v), bool(LABEL.fullmatch(v))
         alone = bool(CODE.fullmatch(v)) or sign and bool(SIGN.fullmatch(v))
-        if (alone or LABEL.fullmatch(v)) and NUMBER.fullmatch(was):
-            said[-1] = True
+        if (alone or label) and NUMBER.fullmatch(was):
+            said[-1] = "money"
         about = alone or sign or bool(MONEY.search(v))
-        said.append(about or names or bool(said and said[-1] and NUMBER.fullmatch(v)))
-        was, names = v, bool(LABEL.fullmatch(v)) or about and v.endswith(":")
-    return [v for v, yes in zip(lines, said) if yes]
+        named, names = names, label or about and v.endswith(":")
+        if about or named:
+            # the promo words out of it, a word in the place of each, since "from your savings account" names one; what is left is asked again
+            said.append("money" if named or names or alone or sign or PRICED.search(v) or MONEY.search(TALK.sub("x", v)) else "talk")
+        else:
+            said.append(said[-1] if said and NUMBER.fullmatch(v) else "")
+        was = v
+    return said
+
+
+def about_money(lines: list[str]) -> list[str]:
+    """The lines that say money or a way of paying (weigh), a shop's talk among them."""
+    return [v for v, kind in zip(lines, weigh(lines)) if kind]
+
+
+def counted(lines: list[str]) -> tuple[list[str], list[str]]:
+    """The lines about money the card says first and the owner's standing word compares (same), by where they stand: the order's own, each of them above the
+    plug-in's line (BEHIND), and under it, on the page behind, each but a shop's talk. With no such line in the call nothing is said to be behind."""
+    at = lines.index(BEHIND) if BEHIND in lines else len(lines)
+    return about_money(lines[:at]), [v for v, kind in zip(lines[at + 1:], weigh(lines[at + 1:])) if kind == "money"]
+
+
+def says(lines: list[str]) -> str:
+    """What an order's page says of money in one line, each line that counts cut to fit it; where none does, that none is shown."""
+    if money := " / ".join(words.line(v, ORDER_HEAD) for where in counted(lines) for v in where):
+        return words.ORDER_SAYS.format(lines=money)
+    return words.ORDER_SILENT_BEHIND if BEHIND in lines else words.ORDER_SILENT
 
 
 def order(ti: dict[str, Any]) -> str:
-    """A held order as the owner reads it before the word: the site and what its page says of money, the button, every line of the page the call
+    """A held order as the owner reads it before the word: the site and what its page says of money (says), the button, every line of the page the call
     holds, said to be the room's since Yerk AI cannot see that page, and last, always, that a card kept there could still be charged. "" for a
     call with another key or a value that is no plain line (a break, a mark that turns text round, a fence), shown as it was."""
     lines = ti.get("shows")
@@ -180,15 +213,14 @@ def order(ti: dict[str, Any]) -> str:
     if not all(plain(v) and "```" not in v for v in [*(v for k, v in ti.items() if k != "shows"), ti.get("tab"), ti.get("site"), ti.get("label"), *lines]) \
             or any(len(v) > ORDER_CHARS for v in lines):
         return ""
-    money = " / ".join(words.line(v, ORDER_HEAD) for v in about_money(lines))   # each whole below
-    return words.ORDER_HELD.format(site=ti["site"], money=words.ORDER_SAYS.format(lines=money) if money else words.ORDER_SILENT, label=ti["label"],
-                                   lines="\n".join(lines))
+    return words.ORDER_HELD.format(site=ti["site"], money=says(lines), label=ti["label"], lines="\n".join(lines))
 
 
-def same(tool: str, ti: dict[str, Any]) -> tuple[str, str, list[str]] | None:
-    """What makes an order the same order for the owner's standing word on one (Yerkd.orders): its site, its button's words and its page's lines about
-    money, each as it stands. None for a call that is no plain order: one `order` gives no card for was never shown in words."""
-    return (ti["site"], ti["label"], about_money(ti["shows"])) if ADDON.match(tool) and ti.get("action") == "order" and order(ti) else None
+def same(tool: str, ti: dict[str, Any]) -> tuple[str, str, list[str], list[str]] | None:
+    """What makes an order the same order for the owner's standing word on one (Yerkd.orders): its site, its button's words and the lines about money that
+    count (counted), the order's own and the page's behind it, each as it stands. None for a call that is no plain order: one `order` gives no card for was
+    never shown in words."""
+    return (ti["site"], ti["label"], *counted(ti["shows"])) if ADDON.match(tool) and ti.get("action") == "order" and order(ti) else None
 
 
 def ordered(call: str) -> tuple[str, dict[str, Any]]:
@@ -201,9 +233,15 @@ def ordered(call: str) -> tuple[str, dict[str, Any]]:
 
 
 def standing(row: object) -> TypeGuard[dict[str, Any]]:
-    """A standing order's row that reads whole: a site, a button's words and the message that gave it, each a text, and its lines about money a list of them."""
-    return isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in ("site", "label", "by")) and isinstance(
-        row.get("money"), list) and all(isinstance(v, str) for v in row["money"])
+    """A standing order's row that reads whole: a site, a button's words and the message that gave it, each a text, and its lines about money a list of them,
+    those on the page behind the order's window in a list of their own, where there are any."""
+    return isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in ("site", "label", "by")) and all(
+        isinstance(at, list) and all(isinstance(v, str) for v in at) for at in (row.get("money"), row.get("behind", [])))
+
+
+def alike(row: dict[str, Any], one: tuple[str, str, list[str], list[str]]) -> bool:
+    """Whether the order `one` (same) says of money what the standing order's row does: the same lines in the same place, in whatever order they stand."""
+    return sorted(row["money"]) == sorted(one[2]) and sorted(row.get("behind", [])) == sorted(one[3])
 
 
 def digits(s: str) -> bool:

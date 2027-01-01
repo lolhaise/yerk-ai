@@ -2760,6 +2760,7 @@ PAY_HELD, PAY_NO_CARD = 'pay {total} at {site}\nwith card {card} ({said})\nby pr
 ORDER_HELD = ('an order on {site}, {money}\nby pressing "{label}"\nthe page, by the room\'s call:\n{lines}\n'
               "A card you have on file with them could still be charged.")
 ORDER_SAYS, ORDER_SILENT = "the page says: {lines}", "no way of paying shown"
+ORDER_SILENT_BEHIND = ORDER_SILENT + " in the order itself"     # where the page behind the order's window talks of money (paycards.BEHIND), on lines of its own below
 # /fast (Yerkd.fast_command): never "on" unless Claude Code itself said so; a later process's refusal is said once (Room._start)
 FAST_ON_NEXT, FAST_OFF = "fast mode on from the next reply\nbilled to usage credits, not the plan", "fast mode off"
 FAST_NOT_ON, FAST_ONLY = "fast mode did not turn on\n{why}", "fast mode is for Fable 5.2 rooms\nthis room is on {model}"

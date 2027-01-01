@@ -4172,16 +4172,15 @@ class Yerkd:
             line = words.ORDERS_OFF.format(site=site, word=word)
         else:
             went = [paycards.ordered(call) for call in self.ledger.orders_released(room)]
-            last = next((paycards.same(tool, ti) for tool, ti in went if str(ti.get("site")).strip().lower() == site), None)
-            if last is None:
+            there = next(((tool, ti) for tool, ti in went if str(ti.get("site")).strip().lower() == site), ("", {}))
+            if (last := paycards.same(*there)) is None:
                 sites = ", ".join(dict.fromkeys(ti["site"] for tool, ti in went if paycards.same(tool, ti)))
                 return {"ok": False, "line": words.ORDERS_NONE.format(site=words.no_paths(site)[:60], word=word, sites=sites or words.PEOPLE_NONE)}
-            at, label, money = last
-            if (was := kept.get((at, label))) and sorted(was["money"]) == sorted(money):
+            at, label, money, behind = last
+            if (was := kept.get((at, label))) and paycards.alike(was, last):
                 return {"ok": True, "line": words.ORDERS_SAME.format(site=at, label=label, word=word)}
-            new = {**kept, (at, label): {"site": at, "label": label, "money": money, "day": f"{now:%b} {now.day}", "by": f"m:{m.id}"}}
-            says = " / ".join(words.line(v, paycards.ORDER_HEAD) for v in money)
-            line = words.ORDERS_ON.format(site=at, label=label, word=word, money=words.ORDER_SAYS.format(lines=says) if says else words.ORDER_SILENT)
+            new = {**kept, (at, label): {"site": at, "label": label, "money": money, **({"behind": behind} if behind else {}), "day": f"{now:%b} {now.day}", "by": f"m:{m.id}"}}
+            line = words.ORDERS_ON.format(site=at, label=label, word=word, money=paycards.says(there[1]["shows"]))
         change_override(self.state, room, lambda over: over.update(orders=list(new.values())))
         log.info("schedule: room %s places an order on %s %s, on the owner's m:%s", room, site, "with no card each time" if want == "on" else "on the word again", m.id)
         return {"ok": True, "line": line}
@@ -4975,10 +4974,10 @@ class Yerkd:
 
     def order_given(self, name: str, sid: str, tool: str, ti: dict[str, Any]) -> dict[str, Any] | None:
         """The standing order (orders) a call of the room's own session is: a plain order (paycards.same) on that very site by that very button, whose
-        page's lines about money are the order's own, each of them and not one more, in whatever order they stand. None for any other."""
+        page's lines about money that count are the order's own, each of them and not one more, in whatever order they stand. None for any other."""
         if (one := paycards.same(tool, ti)) is None or (given := self.orders(name).get(one[:2])) is None or self.sessions.by_session(sid) != name:
             return None
-        return given if sorted(given["money"]) == sorted(one[2]) else None
+        return given if paycards.alike(given, one) else None
 
     def order_goes(self, name: str, given: dict[str, Any], hit: tuple[str, str, str], key: str, cwd: str, use: str) -> bool:
         """Whether the standing order `given` goes now, its row written with it (Ledger.order_again): not where one on its site by its button went in this room

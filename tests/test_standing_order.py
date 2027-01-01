@@ -15,7 +15,7 @@ from test_gates import call, gated
 from test_paycards import HANDS, PAY, held, holding, shown_in
 from test_standing_word import admin
 
-from yerk_ai import abilities, gates
+from yerk_ai import abilities, gates, paycards
 from yerk_ai import words as W
 from yerk_ai.config import EXAMPLE_PRIVATE
 from yerk_ai.daemon import Yerkd
@@ -29,6 +29,10 @@ ORDER = {"action": "order", "where": "pc", "tab": "ABCDEF123456", "site": SHOP, 
 ASK = "Approve, and from now on place this one again every month, you need no yes from me for it."
 SAID = "place this one again every month"
 DAY = 86400.0
+# the same order as the browser plug-in hands it over from a window of its own: nothing of money in it, and under the plug-in's own line the page behind
+OWN, FRAME = SHOWS[:3], SHOWS[-1]
+PROMOS = [COSTS, "Most insurance plans accepted"]
+WINDOW = [*OWN, paycards.BEHIND, *PROMOS, FRAME]
 TURNED_DOWN = 'browser ordered nothing: 1 line about money on tab ABCDEF123456 (gardenshop.example) is not in shows, so the owner was not shown it.'
 
 
@@ -85,6 +89,17 @@ def given(g):
     return g
 
 
+def kept_from(g, shows):
+    """The order with `shows` held, approved, placed and made standing by the owner's one message, and eight days gone since: what was kept of money, the
+    order's own lines and those of the page behind it."""
+    assert held(g.order(shows=shows))
+    g.says(ASK)
+    assert g.order(shows=shows) == {} and g.standing()["ok"]
+    g.days(8)
+    g.ch.notes.clear()
+    return g.kept()[0]["money"], g.kept()[0].get("behind", [])
+
+
 def shown(g, n=1):
     """The cards the room was shown since, each a held order's."""
     assert len(g.ch.notes) == n and all(x.startswith(f"{W.WORKING} {W.HELD.format(what='money', word='approve')}") for x in g.ch.notes), g.ch.notes
@@ -116,6 +131,105 @@ def test_an_order_that_went_on_the_owners_word_goes_again_on_their_standing_word
     assert g.y.ledger.rows(1, "approvals")[0]["ended"]
     g.days(1)
     assert held(g.order(**later)) and shown(g) and g.rows() == [("approval", "hold", "money-action")]
+
+
+# ---- an order in a window of its own: the page behind it is named apart, and the word goes by the order's own lines
+def test_an_order_in_a_window_of_its_own_goes_again_while_the_promos_on_the_page_behind_it_change(g):
+    """The wall: the order said nothing of money, and the two lines its card quoted and its word was kept by were a shop's promos on the page behind
+    its window, so one promo changed in the four weeks between two orders and the card stood there again."""
+    assert held(g.order(shows=WINDOW))
+    assert shown_in(g.ch.notes[0]).splitlines()[0] == f"an order on {SHOP}, no way of paying shown in the order itself"
+    g.says(ASK)
+    assert g.order(shows=WINDOW) == {}
+    assert g.standing() == {"ok": True, "line": W.ORDERS_ON.format(site=SHOP, label=BUTTON, word="approve", money="no way of paying shown in the order itself")}
+    assert g.kept()[0]["money"] == []
+    g.ch.notes.clear()
+    later = ["Tomato seedlings", "30 pack", "2 deliveries left", paycards.BEHIND, "Earn points on every plant", "Free bulbs with every tray in May"]
+    for n, page in enumerate((later, [*later[:3], FRAME], [*later[:3], "4 more lines of this order are not shown here"], WINDOW)):    # with nothing behind, no such line
+        g.days(8)
+        assert g.order(use=f"toolu_{n}", shows=page) == {} and g.ch.notes == [], page
+        row = g.y.ledger.rows(1, "gates")[0]
+        assert (row["decision"], row["rule"], row["tool_use_id"]) == ("standing", "money-action", f"toolu_{n}") and row["detail"].endswith("standing word, m:m7")
+
+
+@pytest.mark.parametrize("line", ["Total $45.00", "Orders are now charged to your account", "Billed monthly", "Price to be confirmed", "Save 20%", "Save $10",
+                                  "Free shipping over $50", "Costs 45", "Co-insurance applies", "We take it from your savings account"])
+def test_what_the_page_behind_says_of_a_price_or_a_way_of_paying_is_new_and_waits_for_the_word(g, line):
+    assert kept_from(g, WINDOW) == ([], [])
+    assert held(g.order(shows=[*WINDOW[:-1], line, FRAME])) and shown(g)
+    assert g.order(shows=WINDOW) == {}
+
+
+def test_a_price_on_the_page_behind_changed_by_one_digit_waits_for_the_word(g):
+    page = [*WINDOW[:-1], "Total $45.00", FRAME]
+    assert kept_from(g, page) == ([], ["Total $45.00"])
+    for other in ("Total $46.00", "Total $45.01"):
+        assert held(g.order(shows=[*WINDOW[:-1], other, FRAME])), other
+    assert g.order(shows=[*OWN, paycards.BEHIND, "Total $45.00"]) == {}                            # the promos beside it gone: the same order
+
+
+def test_another_name_under_billed_to_on_the_page_behind_waits_for_the_word(g):
+    page = [*OWN, paycards.BEHIND, "Free bulbs in May", "Billed to", "The Example Garden Club"]
+    assert kept_from(g, page) == ([], ["Billed to", "The Example Garden Club"])
+    assert held(g.order(shows=[*page[:-1], "Sam Example"]))
+    assert g.order(shows=[*OWN, paycards.BEHIND, "Billed to", "The Example Garden Club", "Earn points on every plant"]) == {}
+
+
+@pytest.mark.parametrize("line", ["Free", "Earn points on every plant", "costs may apply", "Total $45.00"])
+def test_any_line_about_money_new_or_gone_in_the_order_itself_waits_for_the_word_a_shops_talk_too(g, line):
+    """In the order's own window nothing is talk: where "Free" stood, its going is the price that is not said. A line that stands on the page behind now is
+    gone from the order, a price as well."""
+    with_it = [*OWN, line, *WINDOW[3:]]
+    assert kept_from(g, with_it) == ([line], [])
+    assert held(g.order(shows=WINDOW))                                                             # gone
+    assert held(g.order(shows=[*OWN, paycards.BEHIND, line, *PROMOS, FRAME]))                      # on the page behind now, and no more in the order
+    assert g.order(shows=with_it) == {}
+    g.days(8)
+    g.says(ASK, mid="m8")
+    assert held(g.order(shows=WINDOW, label="Place order"))                                        # and new: an order that had none of it
+    g.says(ASK, mid="m9")
+    assert g.order(shows=WINDOW, label="Place order") == {} and g.standing()["ok"]
+    g.days(8)
+    assert held(g.order(shows=with_it, label="Place order")) and g.order(shows=WINDOW, label="Place order") == {}
+
+
+def test_a_word_kept_from_a_call_that_named_nothing_behind_goes_by_every_line_and_waits_for_one_that_does(g):
+    """What an older plug-in handed over, or a page whose window is none: each line counts on that side, so the two are not the same order."""
+    flat = [*OWN, *PROMOS, FRAME]
+    assert kept_from(g, flat) == (PROMOS, [])
+    assert held(g.order(shows=WINDOW)) and g.order(shows=flat) == {}
+    g.days(8)
+    for near in ("On the page behind it, not in the order:", f"{paycards.BEHIND} ", f" {paycards.BEHIND}", paycards.BEHIND[:-1]):   # a page's own words, and none of the plug-in's
+        assert paycards.counted([*OWN, near, *PROMOS]) == (PROMOS, []), near
+    assert paycards.counted([*OWN, paycards.BEHIND, "Free", paycards.BEHIND, "Gratis", "Total $1.00"]) == ([], ["Total $1.00"])  # the first of two: all under it is behind
+
+
+def test_which_lines_of_the_page_behind_are_a_shops_talk():
+    """Talk names no amount and no way of paying: only a promo's words, alone or in a sentence. Anything else about money is compared, and so is what a label
+    names, whatever it says; a number alone goes with the line it stands under."""
+    def under(*lines):
+        own, behind = paycards.counted([paycards.BEHIND, *lines])
+        assert own == []
+        return behind
+    for talk in ("Earn points on every plant", "Most insurance plans accepted", "costs may apply", COSTS, "Free", "Get free advice from a gardener.*", "Complimentary repotting", "Gratis",
+                 "Savings all week", "Saving seeds", "Spring sale", "Sales end Friday", "Collect 20,000 points", "Rewards", "Discounts", "A discount for members", "Coupons", "Promo",
+                 "Promotional tray", "Gift cards", "A gift card for a friend", "Insured growers", "Coverage", "Your plants are covered by the club", "Buy a tray", "Buying bulbs", "Purchases",
+                 "Livraison gratuite", "Gratuit", "Le co\u00fbt peut changer", "Cout", "Rabais", "Sans frais", "Cost-free", "FREE"):
+        assert paycards.about_money([talk]) == [talk] and under(talk) == [], talk
+    for line in ("Orders are now charged to your account", "Billed monthly", "Price to be confirmed", "Save 20%", "Save $10", "Saved 5.00", "20% off bulbs", "Free shipping over $50", "Total $45.00",
+                 "45 CAD", "CAD 45", "Free for 30 days, then 9 per month", "Costs 45", "Cost: 45", "Co\u00fbt : 45", "\u20ac", "Co-insurance", "coinsurance applies", "Free trial", "Pay less with points",
+                 "Points balance", "Gratuity", "Frais de livraison", "Insurance premium", "From your savings account", "On your rewards account", "Buy now, pay later", "Gift card balance", "Cost", "Savings:"):
+        assert under(line) == [line], line
+    for word in ("charge", "charged", "billed", "bill", "invoice", "pay", "paid", "prepaid", "payment", "fee", "deposit", "due", "owing", "balance", "credit", "debit", "refund", "tax", "tip", "card",
+                 "cash", "cheque", "price", "total", "amount", "quote", "rent", "loan", "subscription", "trial", "shipping", "voucher", "rebate", "spend", "sold", "premium", "settled", "deducted", "in store",
+                 "at pickup", "on file", "on your account", "to your account", "monthly", "net 30", "facture", "frais", "solde"):
+        line = f"Free trays, {word}, and points"                                                     # one word of paying, whatever promo stands round it
+        assert under(line) == [line], word
+    assert under("Payment method", "Kite plan", "Free") == ["Payment method", "Kite plan"]
+    assert under("Free with your order:", "a watering can") == ["Free with your order:", "a watering can"]
+    assert under("Estimated total", "Free", "Points", "12,450") == ["Estimated total", "Free"]       # a balance of points is talk as its line is
+    assert under("Points", "45", "CAD", "Total (2 trays)", "45", "00") == ["45", "CAD", "Total (2 trays)", "45", "00"]
+    assert paycards.counted(["Billed to", paycards.BEHIND, "Kite plan", "45"]) == (["Billed to"], [])   # a line over the plug-in's own names nothing under it
 
 
 # ---- held, as any order
@@ -211,7 +325,7 @@ def test_taken_back_on_the_owners_words_it_waits_for_the_word_again(given):
 def test_a_row_of_the_override_that_does_not_read_whole_gives_nothing_and_is_never_a_crash(given):
     row = given.kept()[0]
     bad = [{**row, "money": "Paid in store"}, {**row, "money": [*MONEY, 7]}, {**row, "money": None}, {k: v for k, v in row.items() if k != "money"},
-           {**row, "site": [SHOP]}, {**row, "label": [BUTTON]}, {**row, "label": ""}, {**row, "by": ["m:m7"]}, {k: v for k, v in row.items() if k != "by"}, [row], SHOP, 7, None]
+           {**row, "behind": "Total $45.00"}, {**row, "behind": [7]}, {**row, "behind": None}, {**row, "site": [SHOP]}, {**row, "label": [BUTTON]}, {**row, "label": ""}, {**row, "by": ["m:m7"]}, {k: v for k, v in row.items() if k != "by"}, [row], SHOP, 7, None]
     for orders in [*([x] for x in bad), {SHOP: row}, row, SHOP, 7, None]:
         given.file.write_text(json.dumps({"orders": orders}))
         assert held(given.order()), orders
@@ -303,7 +417,8 @@ def test_an_order_the_browser_turned_down_went_nowhere_and_one_that_may_have_gon
     assert given.order(use="unsure") == {}
     given.ended("unsure", 'browser cannot say whether "Submit order" on tab ABCDEF123456 was pressed: the page did not answer.')
     assert held(given.order())
-    for n, error in enumerate(('MCP server "hands" tool "browser" timed out after 60s', f"the shop says: {TURNED_DOWN}", "")):
+    # the last but one: the plug-in says it of any fault, one that comes after its press too (a full disk at its book of tabs), so it is no proof of none
+    for n, error in enumerate(('MCP server "hands" tool "browser" timed out after 60s', f"the shop says: {TURNED_DOWN}", "browser could not run: no space left on device", "")):
         given.days(8)
         assert given.order(use=f"gone-{n}") == {}
         given.ended(f"gone-{n}", error)
@@ -315,6 +430,16 @@ def test_one_a_restart_cut_short_is_shown_on_a_card_that_says_it_may_have_gone(g
     given.y.started = time.time() + 1                                                              # the daemon up again, that call never back
     assert held(given.order())
     assert "a restart cut it: it may have gone through already" in given.ch.notes[0]
+
+
+def test_an_order_of_another_button_on_that_site_holds_this_one_back_by_nothing(given):
+    """Each site and button is an order of its own: two standing words there, and both go on one day."""
+    assert held(given.order(label="Place order"))
+    given.says(ASK, mid="m8")
+    assert given.order(label="Place order") == {} and given.standing()["ok"] and len(given.kept()) == 2
+    assert given.order() == {}                                                                     # the day the other one went
+    given.days(8)
+    assert given.order() == {} and given.order(label="Place order") == {} and held(given.order()) and held(given.order(label="Place order"))
 
 
 # ---- given, refused and listed
@@ -336,6 +461,14 @@ def test_with_no_order_gone_on_that_site_on_the_owners_word_there_is_nothing_to_
     g.says(ASK, mid="m4")
     assert g.order(total="$0.00") == {} and not g.standing()["ok"]
     assert g.kept() == [] and "place it there once on their approve first" in none["line"]
+
+
+def test_an_order_that_went_in_another_room_on_the_owners_word_is_none_of_this_rooms_to_keep(g):
+    assert held(g.order())
+    g.says(ASK)
+    assert g.order() == {}
+    g.y.ledger.db.execute("UPDATE approvals SET room = 'another-room'")
+    assert g.standing() == {"ok": False, "line": W.ORDERS_NONE.format(site=SHOP, word="approve", sites="none")} and g.kept() == []
 
 
 def test_what_is_kept_is_the_newest_order_their_word_on_a_card_let_through_never_one_that_went_on_the_standing_word(given):

@@ -4226,4 +4226,6 @@ secs = 60
 # 2026-12-31, the same branch: an order the owner said to place each time goes again with no card, once it has gone on their word and while its page says
 # the same of money, once in seven days: daemon.py 72 (the word kept, given, taken back and lifted at the hold), paycards.py 23 (what makes two orders one),
 # ledger.py 20 (when one last went, its one row), words.py 10, gates.py 4, replay.py 1, mcp_server.py 1. 66,024.
-lines = 66024
+# 2026-12-31, the same branch: the order's own window, so a promo changed on the page behind it holds no order up and is no first line of its card:
+# paycards.py 38 (what counts on each side, a shop's talk), words.py 1, daemon.py 1 fewer. 66,062.
+lines = 66062
