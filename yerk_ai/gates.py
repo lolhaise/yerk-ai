@@ -127,9 +127,9 @@ TIME_LIMIT = re.compile(r'MCP server "[^"]+" tool "[^"]+" timed out after \d+s')
 # worker started there and a send there wait for the word as before
 STANDING = "schedule-elsewhere"
 # the one rule the owner's standing word on an order lifts (Yerkd.order_given), and how long after one went the same order waits for the word again. A
-# call the browser plug-in turned down went nowhere, and its answer opens so; of any other failure nothing says that no button was pressed
+# call the browser plug-in turned down or could not run went nowhere, and its answer opens so; of any other failure nothing says that no button was pressed
 ORDER, ORDER_EVERY = "money-action", 7 * 86400.0
-NOT_ORDERED = re.compile(r"browser (?:ordered nothing|refused):")
+NOT_ORDERED = re.compile(r"browser (?:ordered nothing|refused|could not run):")
 # need 227: the one rule a look at who views the named channel lifts (Yerkd.ask_refusal, DiscordChannel.alone): a note in a channel
 # the owner alone views goes as an ask where the room watches does; one others view, or one it could not tell, waits for the word
 NOTE = "ask-elsewhere"

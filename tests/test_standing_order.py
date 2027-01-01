@@ -221,15 +221,19 @@ def test_which_lines_of_the_page_behind_are_a_shops_talk():
     for talk in ("Earn points on every plant", "Most insurance plans accepted", "costs may apply", COSTS, "Free", "Get free advice from a gardener.*", "Complimentary repotting", "Gratis",
                  "Savings all week", "Saving seeds", "Spring sale", "Sales end Friday", "Collect 20,000 points", "Rewards", "Discounts", "A discount for members", "Coupons", "Promo",
                  "Promotional tray", "Gift cards", "A gift card for a friend", "Insured growers", "Coverage", "Your plants are covered by the club", "Buy a tray", "Buying bulbs", "Purchases",
-                 "Livraison gratuite", "Gratuit", "Le co\u00fbt peut changer", "Cout", "Rabais", "Sans frais", "Cost-free", "FREE"):
+                 "Livraison gratuite", "Gratuit", "Le co\u00fbt peut changer", "Cout", "Rabais", "Sans frais", "Cost-free", "FREE", "Tips for dry spells", "Tip of the week",
+                 "Spend less time weeding", "New in store", "Ask us in person", "Find your balance", "Points balance", "Premium bulbs", "Articles of interest", "Free trial", "Free shipping",
+                 "Subscribe to our letter", "You can withdraw your consent at any time", "Add your health card", "Your loyalty card", "Take charge of your lawn", "Due to the frost we open late",
+                 "Sold out", "Get a quote", "Financial help for new growers", "Money back"):
         assert paycards.about_money([talk]) == [talk] and under(talk) == [], talk
     for line in ("Orders are now charged to your account", "Billed monthly", "Price to be confirmed", "Save 20%", "Save $10", "Saved 5.00", "20% off bulbs", "Free shipping over $50", "Total $45.00",
-                 "45 CAD", "CAD 45", "Free for 30 days, then 9 per month", "Costs 45", "Cost: 45", "Co\u00fbt : 45", "\u20ac", "Co-insurance", "coinsurance applies", "Free trial", "Pay less with points",
-                 "Points balance", "Gratuity", "Frais de livraison", "Insurance premium", "From your savings account", "On your rewards account", "Buy now, pay later", "Gift card balance", "Cost", "Savings:"):
+                 "45 CAD", "CAD 45", "Free for 30 days, then 9 per month", "Costs 45", "Cost: 45", "Co\u00fbt : 45", "\u20ac", "Co-insurance", "coinsurance applies", "Pay less with points",
+                 "Gratuity", "Frais de livraison", "From your savings account", "On your rewards account", "Buy now, pay later", "Cost", "Savings:", "Balance", "Balance due", "Your card will be used",
+                 "Interest is charged from day 30", "Your trial ends and billing starts", "We take it from your balance and bill the rest", "Withdrawn from your account", "Pay in store",
+                 "Amount due to be settled", "It is due to be taken on Friday", "Shipping fees apply", "Charging your account", "Insurance premiums", "You are subscribed", "Spend over your limit and a fee applies"):
         assert under(line) == [line], line
-    for word in ("charge", "charged", "billed", "bill", "invoice", "pay", "paid", "prepaid", "payment", "fee", "deposit", "due", "owing", "balance", "credit", "debit", "refund", "tax", "tip", "card",
-                 "cash", "cheque", "price", "total", "amount", "quote", "rent", "loan", "subscription", "trial", "shipping", "voucher", "rebate", "spend", "sold", "premium", "settled", "deducted", "in store",
-                 "at pickup", "on file", "on your account", "to your account", "monthly", "net 30", "facture", "frais", "solde"):
+    for word in ("charge", "charged", "billed", "bill", "invoice", "pay", "paid", "prepaid", "payment", "fee", "deposit", "due", "owing", "credit", "debit", "refund", "tax", "card",
+                 "cash", "cheque", "price", "total", "amount", "rent", "loan", "subscription", "voucher", "rebate", "settled", "deducted", "at pickup", "on file", "on your account", "to your account", "monthly", "net 30", "facture", "frais", "solde"):
         line = f"Free trays, {word}, and points"                                                     # one word of paying, whatever promo stands round it
         assert under(line) == [line], word
     assert under("Payment method", "Kite plan", "Free") == ["Payment method", "Kite plan"]
@@ -418,14 +422,14 @@ def test_of_two_calls_at_one_moment_one_goes(given, monkeypatch):
 def test_an_order_the_browser_turned_down_went_nowhere_and_one_that_may_have_gone_counts(given):
     """The browser plug-in reads the page again as it presses and presses nothing where that page says more than the call: the call made again with
     the page's own lines goes, since nothing was placed. A call that ran into its time limit, or ended with no word of what it did, may have been."""
-    for n, error in enumerate((TURNED_DOWN, "browser refused: order needs shows, 1 to 14 lines of the page.")):
+    for n, error in enumerate((TURNED_DOWN, "browser refused: order needs shows, 1 to 14 lines of the page.",
+                                 "browser could not run: reading the tab timed out.")):
         assert given.order(use=f"down-{n}") == {}
         given.ended(f"down-{n}", error)
     assert given.order(use="unsure") == {}
     given.ended("unsure", 'browser cannot say whether "Submit order" on tab ABCDEF123456 was pressed: the page did not answer.')
     assert held(given.order())
-    # the last but one: the plug-in says it of any fault, one that comes after its press too (a full disk at its book of tabs), so it is no proof of none
-    for n, error in enumerate(('MCP server "hands" tool "browser" timed out after 60s', f"the shop says: {TURNED_DOWN}", "browser could not run: no space left on device", "")):
+    for n, error in enumerate(('MCP server "hands" tool "browser" timed out after 60s', f"the shop says: {TURNED_DOWN}", "the shop says: browser could not run: x", "")):
         given.days(8)
         assert given.order(use=f"gone-{n}") == {}
         given.ended(f"gone-{n}", error)

@@ -1,6 +1,7 @@
 """Checks that the pages `yerk docs own` writes are the code's own words, the same bytes every time, and that docs/ is
 never stale against the code. The check, decision 16, has the same shape as the budget test's [code] ceiling."""
 import ast
+import re
 import tomllib
 from functools import lru_cache
 from pathlib import Path
@@ -269,10 +270,14 @@ def test_the_readme_stays_a_ten_minute_read():
     """2026-10-24: 118,399 bytes, 57 percent of them a Status section, cut to the first section, five install lines, the private
     folder, a turn, the add-ons and the docs; the rest is docs/GUIDE.md and docs/STATUS.md, whole. 2026-11-26: remade as a front page for
     a reader new to all of it (what it is, what it does, the questions a reader asks); a turn, the trust list and the add-on list moved,
-    whole, to docs/GUIDE.md and SECURITY.md, and the cap came down with them. Its count of the code is the code's own, every .py
-    under yerk_ai/ as the ceiling test counts it, to the ten thousand."""
+    whole, to docs/GUIDE.md and SECURITY.md, and the cap came down with them. Its two counts stay near the tree's own, each with room so that
+    not every change writes them again: every .py under yerk_ai/ as the ceiling test counts it, and every test function (2,700 stood there at 6,029)."""
     size = len((REPO / "README.md").read_bytes())
     assert size < 10_000, f"README.md is {size:,} bytes: the long form goes in docs/GUIDE.md, the facts the code owns in its pages"
+    said = re.search(r"About ([\d,]+) lines of Python\b.*?\bMore than ([\d,]+) tests\b", (REPO / "README.md").read_text())
+    assert said, "README.md says how many lines of Python and how many tests there are, in one paragraph"
+    code, tests = (int(n.replace(",", "")) for n in said.groups())
     lines = sum(f.read_bytes().count(b"\n") for f in PACKAGE.rglob("*.py"))
-    assert f"About {round(lines, -4):,} lines of Python" in (REPO / "README.md").read_text(), \
-        f"README.md's count of the code is not {lines:,} to the ten thousand"
+    assert abs(code - lines) <= 3_000, f"README.md says about {code:,} lines of Python, and there are {lines:,}: write {round(lines, -3):,}"
+    there = sum(len(re.findall(r"^\s*(?:async )?def test_", f.read_text(), re.M)) for f in (REPO / "tests").rglob("test_*.py"))
+    assert tests < there <= tests + 1_500, f"README.md says more than {tests:,} tests, and there are {there:,}: write {there // 1000 * 1000:,}"

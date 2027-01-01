@@ -60,11 +60,14 @@ LABEL = re.compile(
 CODE, NUMBER = re.compile(CURRENCY, re.I), re.compile(r"[.,]?\d[\d\s.,'\u2019]*")   # a price drawn in boxes of its own is a line for each part
 SIGN = re.compile(r"[^\W\d_]{0,3}\W")             # "$", "US$": a currency's sign and nothing else, where one is in the line
 # the browser plug-in's own line on a card (hands, ORDER_BEHIND), word for word: what stands under it is on the page behind the order's window, none of the
-# order's own. There a shop's own talk is not compared: a line whose only words of money are TALK's, with no amount in it (PRICED, "costs 45" one too)
+# order's own. There a shop's own talk is not compared: a line whose only words of money are TALK's (a promo's, a tip's, an article's), with no amount in it
+# (PRICED, "costs 45" one too). Every word of being charged, billed or paid, of a price, a fee or what is due is none of them
 BEHIND = "on the page behind it, not in the order:"
 TALK = re.compile(
     r"(?<![^\W_])(?<!co-)(?:free|complimentary|gratis|costs?|sav(?:e[sd]?|ings?)|sales?|points?|rewards?|discount(?:s|ed)?|coupons?|promo(?:s|tions?|tional)?"
-    r"|gift[- ]?cards?|insurances?|insured|coverage|covered by|buy(?:s|ing)?|purchas(?:es?|ing)|gratuit(?:e?s?|ement)|co[u\u00fb]ts?|rabais|sans frais)(?![^\W_])", re.I)
+    r"|gift[- ]?cards?|insurances?|insured|coverage|covered by|buy(?:s|ing)?|purchas(?:es?|ing)|gratuit(?:e?s?|ement)|co[u\u00fb]ts?|rabais|sans frais"
+    r"|tips?|spen(?:ds?|t|ding)|interest|premium|balances?|trials?|subscribe(?:rs?)?|shipping|sold|quotes?|money|financ(?:e|ial|ing)|withdraw(?:als?|ing|n|s)?"
+    r"|in[- ]?store|in (?:the |our |your |a )?(?:store|shop|person|branch)|(?:health|loyalty|member(?:ship)?|rewards|points) cards?|tak(?:es?|ing) charge|due to(?! be\b))(?![^\W_])", re.I)
 PRICED = re.compile(AMOUNT + r"|(?<![^\W_])co(?:sts?|[u\u00fb]ts?)\W{0,3}\d", re.I)
 ADDON = re.compile(r"^mcp__(?!yerk__)")              # an add-on's tool, as the money-action rule reads it (gates.EXTERNAL)
 UNPLAIN = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})   # a line break, a tab, a bidi override: no plain line
