@@ -4271,7 +4271,10 @@ secs = 60
 # 2027-01-01, reports-ride-2027-01-01: a worker's report that waits goes along with the next turn its room starts by itself, under what that is for, its own
 # line in the one reply; what a restart cut or kept waiting comes back as it was, so a line waits for a start's later walks where a report stands at its front;
 # and a report whose turn failed is told once more: workers.py 63, words.py 14, room.py 1, over need-2027-01-01-235's 66,782. 66,860.
+# 2027-01-01, need-2027-01-01-237: a room whose rooms.toml block names its Yerk tools (`yerk_tools`) is listed, allowed and answered those alone, where
+# every session was listed all of them: mcp_server.py 21 (the list and the call cut by the calling session's room), daemon.py 19 (a room's tools in one
+# place, the deny, the start's check of the names), config.py 4 (the key's words), workers.py 2 (its workers' read-only tools), words.py 1. 66,907.
 # 2027-01-01, need-2027-01-01-236: a long turn a person's own message began is asked to hand over too (`handover_people`), and what goes on with it
 # carries whose turn that was, so each reader of a turn's rights gives it that person's and no more, after a restart too: room.py 18, words.py 10,
-# daemon.py 5, config.py 4, workers.py 2, over reports-ride-2027-01-01's 66,860. 66,899.
-lines = 66899
+# daemon.py 5, config.py 4, workers.py 2, over need-2027-01-01-237's 66,907. 66,946.
+lines = 66946

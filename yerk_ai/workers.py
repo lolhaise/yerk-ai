@@ -2524,7 +2524,9 @@ class Workers:
         most = min(SHORT_CAP, PEOPLE_CAP) if not card else PEOPLE_CAP if people else 0.0     # minutes at most; 0: what is asked
         cap = (min(cap_minutes if cap_minutes > 0 else most, most) if most else cap_minutes or self.conf.cap_minutes) * 60
         report, tasks_md = d / REPORT, d / TASKS
-        bind, yerk = str((more or {}).get("bind") or ""), [t for t in WORKER_TOOLS if t in self.conf.yerk_tools]   # one list: words, worker.json, server
+        only = self.room_confs.get(room, {}).get("yerk_tools")      # a room whose block names its tools: its workers read with those of them alone
+        bind, yerk = str((more or {}).get("bind") or ""), [t for t in WORKER_TOOLS if t in self.conf.yerk_tools   # one list: words, worker.json, server
+                                                           and (only is None or t in only or f"mcp__yerk__{t}" in only)]
         hide = self.launcher.hides({**(more or {}), "room": room})            # [workers] home: as the unit will read it
         fenced = not hide and await asyncio.to_thread(scope.walled)
         if (unseen := self.launcher.unseen(room, bind, own_token(acct), named(brief), {**(more or {}), "yerk_tools": yerk, **own}, d)):   # told,

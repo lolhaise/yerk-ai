@@ -311,6 +311,10 @@ ROOM_WORDS = {
     "A room with people and shell = \"trusted\": its own worker_addons alone (a start picks among them), each served outside the worker's unit",
     "watch_wait": "seconds the room waits for the watched assistant's answer after a watched message, counted again from that assistant's "
     "progress card's last edit while the card is up, at most three times this (default 150)",
+    "yerk_tools": "the only tools of Yerk AI's own the room's session is given, each by its name in docs/tools.md, like yerk_tools = [\"send\", "
+    "\"recall\"]: no other is described to its model, allowed or answered when called, and a worker started from the room gets of [workers] "
+    "yerk_tools those named here; it never adds one the room has not without the key (the owner's rooms' own, need under needs = false, "
+    "picture where pictures are off); a name that is no such tool stops the start (unset: every one the room has; [] gives none)",
 }
 ROOM_KEYS = frozenset(ROOM_WORDS)
 # The private yerkd.toml's keys by section, in plain words, beside those described where they are read (words.SETTINGS for
@@ -380,7 +384,7 @@ YERKD_WORDS = {
                 "idle_seconds": "seconds a room goes without a human message before a worker's end is told there (default 60)",
                 "per_account": "workers at once on one account (default 1)",
                 "yerk_tools": "read-only Yerk AI tools a worker gets on its own server beside problem, which every worker has: recall and "
-                              "read_memory only (default none)",
+                              "read_memory only, and from a room whose block sets yerk_tools those of them it names (default none)",
                 "home": "the owner's home as a worker's unit sees it: open (all of it but the hidden secrets, with the private folder and the "
                         "code that runs, Yerk's checkout and each plug-in's, read-only), hidden (empty but its own folder, its account's "
                         "token, Yerk's checkout and each plug-in's, the toolchains and the PR gate) or needs (hidden for a need's builder, "
