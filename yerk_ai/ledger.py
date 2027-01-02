@@ -558,12 +558,14 @@ class Ledger:
                         "LIMIT 1", (turn,))
         return {"at": float(r["t"]), "session": str(r["session_id"] or ""), "began": float(str(r["detail"]).split()[-1])} if r else {}
 
-    def owner_left(self, room: str, channel: str, since: float) -> bool:
-        """Whether a turn a message of the owner's began in `room` was asked to hand over and left something since `since`: a row of `channel`, whose id is
-        that and the key of the turn that left it (room.go_on), and the sender of the first message of that turn."""
-        left = self._select("SELECT t.inbound FROM inbound i JOIN turns t ON t.turn_key = substr(i.message_id, ?) WHERE i.room = ? AND i.received > ? "
-                            "AND i.channel = ?", (len(channel) + 2, room, since, channel))
-        return any((self.inbound_get(str(r["inbound"] or "").split(",")[0]) or {}).get("sender") == "owner" for r in left)
+    def owner_left(self, room: str, channel: str, since: float, who: tuple[str, ...] = ("owner",)) -> bool:
+        """Whether a turn a message of the owner's began in `room` (of any of `who`) was asked to hand over and left something since `since`: a row of `channel`,
+        whose id is that and the key of the turn that left it (room.go_on), and the sender of the first message of that turn, or of the one the asking line
+        was written into, where it was answered after that turn in a result of its own (`handover-` and that turn's key: room.asks)."""
+        left = self._select("SELECT coalesce(b.inbound, t.inbound) AS inbound FROM inbound i JOIN turns t ON t.turn_key = substr(i.message_id, ?) "
+                            "LEFT JOIN turns b ON t.inbound LIKE 'handover-%' AND b.turn_key = substr(t.inbound, 10, 12) "
+                            "WHERE i.room = ? AND i.received > ? AND i.channel = ?", (len(channel) + 2, room, since, channel))
+        return any((self.inbound_get(str(r["inbound"] or "").split(",")[0]) or {}).get("sender") in who for r in left)
 
     def did(self, room: str, turn: str, began: float, until: float) -> dict[str, list[dict[str, Any]]]:
         """What is on record of one turn of `room`, for the line its session is told once a restart cut it: the `parts` it put in the
@@ -853,14 +855,14 @@ class Ledger:
 
     # inbound
     def inbound_add(self, message_id: str, room: str, channel: str, sender: str, chars: int, created: float | None = None,
-                    audience: str = "", state: str = "received") -> bool:
-        """Ledger a channel message before anything runs (`created`: its own time on the channel, the order messages are read back
-        in; `audience`: who the room answered as it came in, which a restart compares before the message runs again; `state`:
-        ASIDE for a side question, in one write, so no crash leaves one `received`). False when it is already ledgered."""
+                    audience: str = "", state: str = "received", note: str = "") -> bool:
+        """Ledger a channel message before anything runs (`created`: its own time on the channel, the order messages are read back in; `audience`:
+        who the room answered as it came in, which a restart compares before the message runs again; `state`: ASIDE for a side question, and
+        `note`: what a long turn left says of itself, each in the one write, so no crash parts them). False when it is already ledgered."""
         try:
             self._insert("inbound", {"message_id": message_id, "room": room, "channel": channel, "sender": sender,
                                      "received": time.time(), "chars": chars, "state": state,
-                                     "created": created, "audience": audience or None})
+                                     "created": created, "audience": audience or None, "note": note or None})
         except sqlite3.IntegrityError:
             return False
         return True

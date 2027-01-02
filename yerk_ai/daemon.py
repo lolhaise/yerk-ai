@@ -1400,8 +1400,11 @@ class Yerkd:
             log.warning("room %s: no taste part, %s could not be read: %s", room, path, e)
             return ""
 
-    def place_for(self, room: str, now: datetime) -> str:
-        """The place part of an owner room's message (location.py), else ""; a name that is no room gets none."""
+    def place_for(self, room: str, now: datetime, prompt: str = "") -> str:
+        """The place part of an owner room's message (location.py), else ""; a name that is no room gets none, and what a person's long
+        turn left (`prompt`: Room.left_by) none either, as their own message has none."""
+        if prompt and room in self.rooms and self.rooms[room].left_by(prompt) == "person":
+            return ""
         return location.part(self.location, conf, now) if (conf := self.room_confs.get(room)) is not None else ""
 
     def reader(self, room: str) -> memory.Reader:
@@ -1437,7 +1440,8 @@ class Yerkd:
         room = Room(name, conf, lambda: self.spec_for(name), accts, channel, self.state, self.ledger,
                     self.failures, self.cooldowns, idle_seconds=self.idle_seconds, log_dir=self.log_dir, meters=self.meters, **n, midturn=midturn,
                     focus=self.focus(name), pack=lambda: self.first_pack(name),   # built at its write
-                    owes=lambda sid: self.owes(name, sid), carries=context.carries(self.budgets), handover_owner=flag(s.get("handover_owner")))
+                    owes=lambda sid: self.owes(name, sid), carries=context.carries(self.budgets), handover_owner=flag(s.get("handover_owner")),
+                    handover_people=flag(s.get("handover_people")))
         room.cite = self.day_cite                                # a long tail names its oldest exchanges by their lines
         room.told = self.alerted                                 # a restore Claude Code said on a turn's stderr, to the machine room
         room.stopping = self.stopping                            # a turn its own stop ends is a cut, never a failure
@@ -4831,7 +4835,8 @@ class Yerkd:
             return {}
         out = await asyncio.to_thread(hooks.user_prompt_submit, payload, self.state, self.room_confs,
                                       lambda r, p: self.rooms[r].meta_for(p), self.budgets, None, self.recall_for, name, self.rules_news,
-                                      self.taste_for, self.place_for, self.rules_topic, self.texting_told, self.killed_told)
+                                      self.taste_for, lambda r, now: self.place_for(r, now, str(payload.get("prompt", ""))),
+                                      self.rules_topic, self.texting_told, self.killed_told)
         if out and "hookSpecificOutput" in out and name in self.rooms:
             prompt = str(payload.get("prompt", ""))
             said = self.said_in_turn(name, sid, prompt)

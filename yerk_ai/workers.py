@@ -48,7 +48,7 @@ from .gates import ALWAYS, BIN, EXTERNAL, GATE_FILES, room_external
 from .jobrun import ENV_KEEP
 from .ledger import Ledger
 from .lifted.classify import FailureTable
-from .room import GO_ON, LATE, REPAIR, WHOLE, CardText, Inbound, begun, go_on, goes, mends
+from .room import AS, GO_ON, LATE, PEOPLE, REPAIR, TRUST, WHOLE, CardText, Inbound, asker, begun, go_on, goes, mends
 from .usage import reset_at
 
 log = logging.getLogger("yerk.workers")
@@ -1961,11 +1961,12 @@ def cut_in(row: dict[str, Any] | None) -> str | bool:
     return str((row or {}).get("cut_turn") or "") or bool((row or {}).get("attempts"))
 
 
-def goes_on(turn: list[Inbound], ends: list[float]) -> None:
+def goes_on(turn: list[Inbound], ends: list[float], since: bool = False) -> None:
     """What the long turns that ended at `ends` left (`turn`, Workers.together), as its own turn starts: one message, the first one's, with the
     line on their cut reply under it, one for all, since one turn was cut; the others go along with no text of their own."""
     turn[0].cut, turn[0].passed = next((m.cut for m in turn if m.cut), ()), any(m.passed for m in turn)
-    turn[0].text = words.go_on(ends, turn[0].late) + (turn[0].cut[0][1] if turn[0].cut else "")
+    # `since`: another's long turn was asked to end after these, so the last one here is not the one meant (pump)
+    turn[0].text = words.go_on(ends, turn[0].late or since, any(m.role for m in turn)) + (turn[0].cut[0][1] if turn[0].cut else "")
     for m in turn[1:]:
         m.text = ""
     turn[0].along = tuple(turn[1:])
@@ -3114,8 +3115,9 @@ class Workers:
             self.ledger.inbound_set(mid, state="abandoned", note="redelivered once already" if n >= 2 else "no such room in this daemon")
         else:
             note = str(r.get("note") or "")
+            role, _, by = note.partition(AS)[2].partition(" ")       # the last of it (Room._rest)
             msg = go_on(mid.removeprefix(f"{GO_ON}-"), str(r.get("audience") or "") or OWNER_AUDIENCE, 0 if WHOLE in note else self.conf.relay_reply,
-                        note.startswith(LATE))
+                        note.startswith(LATE), role, by)
             msg.attempt, turn = n, str(r.get("cut_turn") or "")
             msg.cut = cuts.of(self.ledger, name, turn, "", self.ledger.files_sent_for([mid])) if turn else ()
             self.ledger.inbound_set(mid, state="received")
@@ -3147,7 +3149,8 @@ class Workers:
             cuts.again(self.ledger, name, m)             # what a restart cut is told how long ago that was, counted now
         over = [m for m in turn if not m.report]         # what the reports that wait go along with, made as it is alone
         if goes(turn[0]):
-            goes_on(over, [self.came(m) for m in over])
+            ends = [self.came(m) for m in over]          # a person's or a test sender's: what another's left is no part of it (together)
+            goes_on(over, ends, any(m.role for m in over) and self.ledger.owner_left(name, GO_ON, max(ends), TRUST))
         elif len(over) > 1:
             one_turn(over)
         if len(turn) > max(len(over), 1):
@@ -3189,17 +3192,19 @@ class Workers:
         return next((i for i, m in enumerate(q) if begun(self.ledger, m)), None)
 
     def passed_by(self, name: str, q: list[Inbound], room: Any) -> None:
-        """Each turn of the line a restart cut that a long turn of the owner's has run after, itself asked to hand over (a room with `handover_owner`): the
-        session is no longer in the middle of it, so it goes as one never begun does, after the copy, and is told what was cut all the same."""
-        for m in q if getattr(room, "handover_owner", False) else []:
+        """Each turn of the line a restart cut that a long turn of the owner's has run after, itself asked to hand over (a room with `handover_owner`;
+        with `handover_people`, a person's or a test sender's too): the session is no longer in the middle of it, so it goes as one never begun
+        does, after the copy, and is told what was cut all the same."""
+        who = (*(("owner",) if getattr(room, "handover_owner", False) else ()), *(PEOPLE if getattr(room, "handover_people", False) else ()))
+        for m in q if who else []:
             if begun(self.ledger, m):
                 turn = str((self.ledger.inbound_get(m.id) or {}).get("cut_turn") or "")
-                m.passed = self.ledger.owner_left(name, GO_ON, self.ledger.cut_of(turn).get("at", self.began))
+                m.passed = self.ledger.owner_left(name, GO_ON, self.ledger.cut_of(turn).get("at", self.began), who)
 
     def together(self, name: str, q: list[Inbound], msg: Inbound) -> list[Inbound]:
         """The turn `msg` of the line `q` is next in: with every other of its kind (Inbound.due, Inbound.report, go_on) for who the room answers now, oldest first, as many
         as one turn holds (turn_of), and under any but reports those that wait, as many as a turn of theirs holds (reports_turn). Alone: a job's result, and a line told in
-        something's place, which says nothing more. One a restart cut goes with those of the turn it was cut in alone."""
+        something's place, which says nothing more. One a restart cut goes with those of the turn it was cut in alone; one person's ask, with no other's."""
         def like(m: Inbound) -> tuple[str, str, bool]:
             row, kind = self.ledger.inbound_get(m.id) or {}, "report" if m.report else "due" if m.due else GO_ON if goes(m) else ""
             row = {} if m.passed and kind == GO_ON else row          # ... but what goes on, once passed by a turn of the owner's: with what that one left
@@ -3208,6 +3213,8 @@ class Workers:
         if not (kind := like(msg))[0] and (msg.id.startswith("relay-") or msg.text == msg.held or not answers(msg.made, now)):
             return [msg]
         turn = [msg] if not kind[0] else sorted((m for m in q if like(m) == kind), key=self.came) if goes(msg) else turn_of(m for m in q if m.due and like(m) == kind)
+        if goes(msg) and (who := next((asker(m) for m in (msg, *turn) if m.role), None)):
+            turn = [m for m in turn if not m.role or asker(m) == who]    # one person's ask never with another's or a test sender's, as in any turn (joins)
         cut = {cut_in(self.ledger.inbound_get(m.id)) for m in turn}      # of two kinds alone where what goes on was passed by: with what was cut under it
         return turn if msg.report else [*turn, *turn_of(m for m in q if m.report and answers(m.made, now) and cut_in(self.ledger.inbound_get(m.id)) in cut)]
 

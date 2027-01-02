@@ -1263,6 +1263,13 @@ handover_at = 0
 # for the copy too, and what goes on does so in one turn with what that one left. A turn anybody else's message began is never asked: what goes on with it is Yerk AI's own. false
 # is the default, and a room's own key in rooms.toml turns it on.
 handover_owner = false
+# 2027-01-01, need-2027-01-01-236: true: with handover_at set, a long turn a person's own message began, or a test sender's, is asked too, by
+# the owner's sizes (a tenth of the window worked on since the last message anybody wrote into it), and ends with its reply to them. What goes
+# on with it is Yerk AI's own message, which may do more than theirs may, so it carries whose turn that was, on its row too: the turn that goes
+# on files a need as theirs, is no turn of the owner's for what needs one, and has no place line, and what that turn leaves in its turn carries
+# it on. Until now such a turn was never asked, so a room that answers a person ran its longest turns to the session's end. false is the
+# default, and a room's own key in rooms.toml turns it on.
+handover_people = false
 
 [relay]
 # A worker's end, told in its room (DESIGN 6, decision 11): the harness line the room's session
@@ -4267,4 +4274,11 @@ secs = 60
 # 2027-01-01, need-2027-01-01-237: a room whose rooms.toml block names its Yerk tools (`yerk_tools`) is listed, allowed and answered those alone, where
 # every session was listed all of them: mcp_server.py 21 (the list and the call cut by the calling session's room), daemon.py 19 (a room's tools in one
 # place, the deny, the start's check of the names), config.py 4 (the key's words), workers.py 2 (its workers' read-only tools), words.py 1. 66,907.
-lines = 66907
+# 2027-01-01, need-2027-01-01-236: a long turn a person's own message began is asked to hand over too (`handover_people`), and what goes on with it
+# carries whose turn that was, so each reader of a turn's rights gives it that person's and no more, after a restart too: room.py 18, words.py 10,
+# daemon.py 5, config.py 4, workers.py 2, over need-2027-01-01-237's 66,907. 66,946.
+# 2027-01-02, need-2027-01-01-236: what goes on carries which person too, so nobody else's message joins it and what two people's turns left never goes on in
+# one turn, and it is asked to end in the words for a turn of Yerk AI's own: room.py 15, workers.py 5, over its own 66,946. 66,966.
+# 2027-01-02, need-2027-01-01-236: whose long turn left something is known too where the asking line was answered after that turn, so what goes on from one
+# person's is still told that another's ran since: ledger.py 2, over its own 66,966. 66,968.
+lines = 66968
