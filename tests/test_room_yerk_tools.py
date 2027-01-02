@@ -47,8 +47,8 @@ def test_a_room_whose_block_names_its_tools_is_allowed_those_alone_and_denied_ev
 
 
 def test_the_server_lists_such_a_rooms_session_its_named_tools_alone_and_every_other_caller_all_of_them(tmp_path, monkeypatch):
-    """The wall the ask hit: `allow` says what may run, and every tool's description was sent to the room all the same. The
-    list a session is given is now cut by the room its token is bound to, so what is not named is never sent at all."""
+    """The wall: a room's allow decides which calls run, never which tools its model is told of, and the server listed every
+    session all of them. The list is now cut by the room the asking token is bound to, so what is not named is never sent."""
     home, private, state = layout(tmp_path, monkeypatch, mom=NO_SHELL + f"yerk_tools = {json.dumps(NAMED)}\n")
     y = Yerkd(private, state)
     y.sessions.bind("family-room", "sid-f", "a0", token="token-of-the-family-room")

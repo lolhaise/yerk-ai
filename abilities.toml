@@ -2371,11 +2371,11 @@ free_path = "this is the free path"
 asked_as = ["sentence before no_reply", "sentence and then no_reply", "no_reply on the last line", "last line is no_reply", "last line of no_reply",
             "ends on no_reply after a sentence", "worker said something before no_reply", "quiet worker woke the room", "no_reply run still relayed"]
 
-# need-2027-01-01-237: a room that called a few of Yerk's own tools was sent every one's description with each step all
-# the same: a room's `allow` says what may run, the server listed every session all of them, and rooms.toml had no key.
+# need-2027-01-01-237: every session was listed every tool of Yerk's own, whatever its room used: the settings' allow
+# decides which calls run, never which tools the model is told of, and no key of a room's block cut the list.
 [abilities.room-tools]
 state = "built"
-what = "A room given only the Yerk tools its rooms.toml block names (`yerk_tools`): no other is described to its model, allowed or answered when called, so a room that uses few of them carries fewer words with every step. A room without the key has every tool it had."
+what = "A room given only the Yerk tools its rooms.toml block names (`yerk_tools`): no other is described to its model, allowed or answered when called, so a room that uses few of them sends its model fewer words at each step. A room without the key has every tool it had."
 how = [
   "The key: `yerk_tools = [\"send\", \"recall\"]` in the room's block, each tool by its name in docs/tools.md; unset, the room has every one as before, and `[]` gives none.",
   "One list, three places: the server lists a session the tools of the room its token is bound to, so an unnamed tool's description is never sent; the room's settings allow the named and deny the rest; and a call of one not named is answered that it is not one of the room's tools, before the tool is reached.",
@@ -2387,8 +2387,8 @@ needs = "a `yerk_tools` line in the room's rooms.toml block and a restart of yer
 price = "none"
 free_path = "this is the free path"
 asked_as = ["only the tools its block names", "only the yerk tools", "yerk_tools for a room", "room's yerk_tools", "fewer tools in a room",
-            "take a tool off a room", "hide a tool from a room", "tools a room is given", "tool descriptions sent every step",
-            "room is sent every tool", "cheaper per step"]
+            "take a tool off a room", "hide a tool from a room", "tools a room is given", "tool descriptions a room is sent",
+            "room is sent every tool", "shorter tool list for a room"]
 
 [abilities.capture]
 state = "built"
