@@ -5,7 +5,8 @@
 // lib/settle.mjs, each wait's line of numbers put in that file):
 //   node plugins/web/hand-proxy.mjs [--private <private folder>] [--no-hand] [--settle <file>] -- <the server's command> [its args...]
 // The server is this process's child, its stderr the room's; every message goes on as it came but browser_hand's and
-// browser_mouse's, a result of the server's without the characters a screen does not show (lib/hidden.mjs). The
+// browser_mouse's, a result of the server's without the characters a screen does not show (lib/hidden.mjs), and before
+// each click, typing or key of the room's the server's current tab comes to the front when another stands before it. The
 // hand's settings are web.json's fetch section (browserHandListen, browserHandPort, browserHandPortCount,
 // browserHandPublic, browserHandMinutes), as web_browser's are. It ends when either side does, the server's own exit
 // status its own; at the room's end a live hand's end runs first, what the person typed emptied while the server still
@@ -39,7 +40,7 @@ const settle = file && ((l) => {
     told = true;
   }
 });
-const p = proxy({ toClient: line(process.stdout), toServer: line(child.stdin), settings: resolveSettings(rest), worker: Boolean(here.worker), hand, settle: settle || null, tick: true, point: true });
+const p = proxy({ toClient: line(process.stdout), toServer: line(child.stdin), settings: resolveSettings(rest), worker: Boolean(here.worker), hand, settle: settle || null, front: true, tick: true, point: true });
 child.stdin.on("error", () => {});
 readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", (l) => void p.client(l).catch(() => {})).on("close", async () => {
   await p.end("the room's session ended");

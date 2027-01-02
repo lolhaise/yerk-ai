@@ -258,9 +258,9 @@ ROOM_WORDS = {
     "mcp": "the room's own MCP servers, one [rooms.NAME.mcp.SERVER] table each; an owner room carries each [defaults] server it does not set; "
     "tick = true in a stdio Playwright MCP server's table runs it behind the web plug-in's hand proxy, which clicks a robot check's box on a "
     "page the server answers from once itself and puts how that went first in the answer; hand = true in such a table does the same and "
-    "adds browser_hand (browser-hand); behind that proxy the room has browser_mouse, the pointer at a point of the page (browser-mouse); "
-    "settle = \"log\" beside either writes, for each wait of a number of seconds the room asks of that browser, when one that ended as the page "
-    "came to rest would have ended (numbers alone, <state>/waits, which `yerk waits` adds up), and ends none; unset is off; "
+    "adds browser_hand (browser-hand); behind that proxy the room has browser_mouse, the pointer at a point of the page (browser-mouse), and its tab comes to "
+    "the front before a press (browser-front); settle = \"log\" beside either writes, for each wait of a number of seconds the room asks of that browser, when "
+    "one that ended as the page came to rest would have ended (numbers alone, <state>/waits, which `yerk waits` adds up), and ends none; unset is off; "
     "reads_logins = true in a person's room's stdio server table says it reads the room's browser.env when it starts (a launcher that works "
     "that file out from the room's name), so a login made or saved there starts it again in the same sitting (logins-now)",
     "mention_recall": "the people and things a message names, with their best lines, in its recall part (default true)",
