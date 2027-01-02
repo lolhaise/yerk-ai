@@ -48,7 +48,7 @@ from .gates import ALWAYS, BIN, EXTERNAL, GATE_FILES, room_external
 from .jobrun import ENV_KEEP
 from .ledger import Ledger
 from .lifted.classify import FailureTable
-from .room import GO_ON, LATE, REPAIR, WHOLE, CardText, Inbound, begun, go_on, goes, mends
+from .room import AS, GO_ON, LATE, PEOPLE, REPAIR, WHOLE, CardText, Inbound, begun, go_on, goes, mends
 from .usage import reset_at
 
 log = logging.getLogger("yerk.workers")
@@ -1965,7 +1965,7 @@ def goes_on(turn: list[Inbound], ends: list[float]) -> None:
     """What the long turns that ended at `ends` left (`turn`, Workers.together), as its own turn starts: one message, the first one's, with the
     line on their cut reply under it, one for all, since one turn was cut; the others go along with no text of their own."""
     turn[0].cut, turn[0].passed = next((m.cut for m in turn if m.cut), ()), any(m.passed for m in turn)
-    turn[0].text = words.go_on(ends, turn[0].late) + (turn[0].cut[0][1] if turn[0].cut else "")
+    turn[0].text = words.go_on(ends, turn[0].late, any(m.role for m in turn)) + (turn[0].cut[0][1] if turn[0].cut else "")
     for m in turn[1:]:
         m.text = ""
     turn[0].along = tuple(turn[1:])
@@ -3113,7 +3113,7 @@ class Workers:
         else:
             note = str(r.get("note") or "")
             msg = go_on(mid.removeprefix(f"{GO_ON}-"), str(r.get("audience") or "") or OWNER_AUDIENCE, 0 if WHOLE in note else self.conf.relay_reply,
-                        note.startswith(LATE))
+                        note.startswith(LATE), next((p for p in PEOPLE if f"{AS}{p}" in note), ""))
             msg.attempt, turn = n, str(r.get("cut_turn") or "")
             msg.cut = cuts.of(self.ledger, name, turn, "", self.ledger.files_sent_for([mid])) if turn else ()
             self.ledger.inbound_set(mid, state="received")
@@ -3187,12 +3187,14 @@ class Workers:
         return next((i for i, m in enumerate(q) if begun(self.ledger, m)), None)
 
     def passed_by(self, name: str, q: list[Inbound], room: Any) -> None:
-        """Each turn of the line a restart cut that a long turn of the owner's has run after, itself asked to hand over (a room with `handover_owner`): the
-        session is no longer in the middle of it, so it goes as one never begun does, after the copy, and is told what was cut all the same."""
-        for m in q if getattr(room, "handover_owner", False) else []:
+        """Each turn of the line a restart cut that a long turn of the owner's has run after, itself asked to hand over (a room with `handover_owner`;
+        with `handover_people`, a person's or a test sender's too): the session is no longer in the middle of it, so it goes as one never begun
+        does, after the copy, and is told what was cut all the same."""
+        who = (*(("owner",) if getattr(room, "handover_owner", False) else ()), *(PEOPLE if getattr(room, "handover_people", False) else ()))
+        for m in q if who else []:
             if begun(self.ledger, m):
                 turn = str((self.ledger.inbound_get(m.id) or {}).get("cut_turn") or "")
-                m.passed = self.ledger.owner_left(name, GO_ON, self.ledger.cut_of(turn).get("at", self.began))
+                m.passed = self.ledger.owner_left(name, GO_ON, self.ledger.cut_of(turn).get("at", self.began), who)
 
     def together(self, name: str, q: list[Inbound], msg: Inbound) -> list[Inbound]:
         """The turn `msg` of the line `q` is next in: with every other of its kind (Inbound.due, Inbound.report, go_on) for who the room answers now, oldest first, as many

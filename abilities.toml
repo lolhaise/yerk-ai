@@ -2371,6 +2371,25 @@ free_path = "this is the free path"
 asked_as = ["sentence before no_reply", "sentence and then no_reply", "no_reply on the last line", "last line is no_reply", "last line of no_reply",
             "ends on no_reply after a sentence", "worker said something before no_reply", "quiet worker woke the room", "no_reply run still relayed"]
 
+# need-2027-01-01-236: `handover_at` asks only turns Yerk AI's own messages began and `handover_owner` the owner's alone, so
+# in a room that answers a person the longest turns, those their own messages began, were never asked to end: what goes on
+# with a turn is Yerk AI's own message, which may do more than theirs may.
+[abilities.people-hand-over]
+state = "built"
+what = "A long turn that a person's own message began is asked once, between two of its steps, to finish the step it is on and end with its reply to them, and the rest goes on by itself as the room's next turn, with that person's rights and no more: `handover_people = true` beside `handover_at` in the room's block of rooms.toml, off unless a room sets it, as `handover_owner` does it for the owner's own long turns. So a room that answers a person no longer runs its longest turns to the session's end, and they hear in the middle of a long job."
+how = [
+  "When: by the sizes the owner's turns are asked at: past `handover_at` of the window and with a tenth of the window worked on since the last message anybody wrote into the turn, so a short ask is never cut short; a test sender's turn is asked the same way, and a turn is asked once.",
+  "Whose rights: what goes on is Yerk AI's own message, so it carries whose turn it goes on from, on its ledger row too, and everything that reads a turn's rights reads that: it is no turn of the owner's for what needs the owner's own turn (a paid call past its limit, a change the owner orders), a need it files is filed as theirs (a test sender's is held), its message has no place line, and it is told in its own words that what is left is still their ask.",
+  "It holds on: after a restart the row brings it back as theirs; what the turn that goes on leaves in its turn carries it on; and one turn that goes on with what several long turns left has the least of their rights.",
+  "As before: `/stop` ends the turn and what it left, the reply to what it left goes out whole, and with the key unset a turn a person's message began is never asked.",
+]
+tier = "free"
+needs = "`handover_at` set for the room (and `copy_first_at` at or under it, for the small session); the owner sets `handover_people = true` in the room's block of rooms.toml, read at the next start"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["long turn a person began", "long turn a person started", "long turn a person's message began", "hand over a person's turn",
+            "person's turn hands over", "ask a person's turn to end", "handover_people", "go on with a person's rights"]
+
 [abilities.capture]
 state = "built"
 what = "Every message of every room filed in the day's log in the private memory tree as it lands: time, room, sender role, one line per attachment."
@@ -3847,6 +3866,7 @@ abilities = [
   "open-loops",
   "own-signals",
   "owner-config",
+  "people-hand-over",
   "person-logins",
   "person-writes",
   "pictures",

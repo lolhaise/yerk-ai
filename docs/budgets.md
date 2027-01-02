@@ -619,6 +619,10 @@ A turn that ends short of that, within `precompact_within` of the window under C
 
 - `handover_owner = false`
 
+2027-01-01, need-2027-01-01-236: true: with handover_at set, a long turn a person's own message began, or a test sender's, is asked too, by the owner's sizes (a tenth of the window worked on since the last message anybody wrote into it), and ends with its reply to them. What goes on with it is Yerk AI's own message, which may do more than theirs may, so it carries whose turn that was, on its row too: the turn that goes on files a need as theirs, is no turn of the owner's for what needs one, and has no place line, and what that turn leaves in its turn carries it on. Until now such a turn was never asked, so a room that answers a person ran its longest turns to the session's end. false is the default, and a room's own key in rooms.toml turns it on.
+
+- `handover_people = false`
+
 ## [relay]
 
 A worker's end, told in its room (DESIGN 6, decision 11): the harness line the room's session gets (the outcome, the report path, the report's start) and the most the relay reply may be. Several reports told in one turn have as much for each in their one reply, and three times as much at most (workers.REPLY_GROWS); under another turn of Yerk AI's own, that on top of what it may say alone (workers.reply_cap).
@@ -1939,7 +1943,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2027-01-01, reports-ride-2027-01-01: a worker's report that waits goes along with the next turn its room starts by itself, under what that is for, its own line in the one reply; what a restart cut or kept waiting comes back as it was, so a line waits for a start's later walks where a report stands at its front; and a report whose turn failed is told once more: workers.py 63, words.py 14, room.py 1, over need-2027-01-01-235's 66,782. 66,860.
 
-- `lines = 66860`
+2027-01-01, need-2027-01-01-236: a long turn a person's own message began is asked to hand over too (`handover_people`), and what goes on with it carries whose turn that was, so each reader of a turn's rights gives it that person's and no more, after a restart too: room.py 18, words.py 10, daemon.py 5, config.py 4, workers.py 2, over reports-ride-2027-01-01's 66,860. 66,899.
+
+- `lines = 66899`
 
 ## Uncapped
 
