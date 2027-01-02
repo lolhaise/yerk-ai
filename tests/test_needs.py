@@ -140,6 +140,16 @@ def test_the_brief_from_a_need_carries_every_ask_the_repo_and_the_shape_of_done(
     assert "The repository is public: a fixture is an invented sentence" in b and "never who asked, when, where or in which words" in b
 
 
+def test_the_brief_says_what_a_phrase_is_for_and_that_no_line_repeats_what_an_ask_quotes():
+    b = needs.brief(SUITE_ROW, Path("/srv/yerk-ai"))
+    done = b.split("## What done looks like\n")[1].split("\n\n## Leave alone")[0].splitlines()
+    assert done[1].endswith(" ticket number or address. Nothing an ask puts in double quotes goes into a line of yours in those words, the text of an "
+                            "error message too: the push is held for it.")
+    assert done[2].endswith(" and the abilities.toml entry. An `asked_as` phrase there is how a person or a room asks for this ability and for nothing "
+                            "else, since a need that holds it is handed this ability first: never the text of an error, which other causes print too, "
+                            "and never one bare word.")
+
+
 # The suite in parts (tests/suite.py): what each brief tells a need's worker to run, and where.
 SUITE_ROW = {"day": "2026-03-04", "n": 2, "ability": "read a bus timetable", "state": "filed", "pr": 9, "branch": "need-2026-03-04-2",
              "head": "b" * 40, "asks": [{"room": "example-room", "at": "2026-03-04 10:00", "mid": "m-1", "asked": "when is the next bus",
