@@ -30,6 +30,9 @@ from yerk_ai.engine import SessionTable
 
 # a placeholder other party, as chat.db joins message to handle; no real contact is here
 THEM = "+1 555 0100200"
+# chat.db's tables of the files in its texts, as far as the read touches them
+FILE_TABLES = ("create table attachment (ROWID integer primary key, filename text, uti text, mime_type text, transfer_name text, "
+               "total_bytes int, hide_attachment int); create table message_attachment_join (message_id int, attachment_id int);")
 HOST = "macbook-test"                        # a placeholder ssh host; no real machine is reached
 ROWS = [(1_762_300_200.0, 0, THEM, "running late, there by 5"),
         (1_762_300_100.0, 1, THEM, "on my way\nfive minutes out"),
@@ -38,10 +41,11 @@ ROWS = [(1_762_300_200.0, 0, THEM, "running late, there by 5"),
 
 def output(rows: list[tuple]) -> bytes:
     """chat.db rows as sqlite writes them for inbox.script: fields on US, rows on RS, a trailing RS as sqlite's -newline; a
-    row's fifth value is its attributedBody, bytes written as sqlite's hex() writes them or a str as given, else ""."""
+    row's fifth value is its attributedBody, bytes written as sqlite's hex() writes them or a str as given, else "". None carries
+    a file (tests/test_text_files.py has those), so its last field is ""."""
     def ab(r: tuple) -> str:
         return "" if len(r) < 5 else r[4] if isinstance(r[4], str) else r[4].hex().upper()
-    return "".join(inbox.US.join([f"{r[0]}", str(r[1]), r[2], r[3], ab(r)]) + inbox.RS for r in rows).encode()
+    return "".join(inbox.US.join([f"{r[0]}", str(r[1]), r[2], r[3], ab(r), ""]) + inbox.RS for r in rows).encode()
 
 
 def typedstream(text: str) -> bytes:
@@ -137,7 +141,7 @@ def test_the_wall_a_text_the_owner_sent_with_its_text_column_blank_is_read_from_
 def test_the_query_brings_the_attributed_body_as_hex_only_for_a_row_whose_text_is_blank(tmp_path: Path):
     db = sqlite3.connect(tmp_path / "chat.db")                                 # chat.db's columns the read touches
     db.executescript("create table handle (ROWID integer primary key, id text); create table message (ROWID integer "
-                     "primary key, text text, attributedBody blob, handle_id int, is_from_me int, date int);")
+                     "primary key, text text, attributedBody blob, handle_id int, is_from_me int, date int);" + FILE_TABLES)
     db.execute("insert into handle values (1, ?)", (THEM,))
     rows = [(None, typedstream(SENT), 1, 3), ("", typedstream(SENT), 1, 2), ("where are you?", typedstream("where are you?"), 0, 1)]
     db.executemany("insert into message (text, attributedBody, handle_id, is_from_me, date) values (?, ?, 1, ?, ?)",
@@ -260,7 +264,7 @@ QUIET = [(T0 + 60, 0, HER, "the keys are under the mat"), (T0 + 120, 1, HER, "fo
          (T0 + 180, 0, HER, "leave them inside when you go")]
 SCHEMA = ("create table handle (ROWID integer primary key, id text); create table message (ROWID integer primary key, "
           "text text, attributedBody blob, handle_id int, is_from_me int, date int); create table chat (ROWID integer "
-          "primary key, chat_identifier text, style int); create table chat_message_join (chat_id int, message_id int);")
+          "primary key, chat_identifier text, style int); create table chat_message_join (chat_id int, message_id int);" + FILE_TABLES)
 
 
 def threads() -> list[tuple]:
@@ -438,7 +442,7 @@ def test_the_tool_takes_a_person_and_a_time_as_a_room_gives_them(tmp_path, monke
     monkeypatch.setattr(mcp_server, "caller_room", lambda ctx: "example-room")
     server = mcp_server.build(y, y.port, y.hook)
     tool = {t.name: t for t in asyncio.run(server.list_tools())}["texts"]
-    assert {"limit", "who", "since", "until"} == set(tool.inputSchema["properties"]) and not tool.inputSchema.get("required")
+    assert {"limit", "who", "since", "until", "save"} == set(tool.inputSchema["properties"]) and not tool.inputSchema.get("required")
     assert all(f"`{word}`" in str(tool.description) for word in ("who", "since", "until", "more"))
 
     def call(arguments: dict) -> dict:

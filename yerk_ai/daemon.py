@@ -3582,14 +3582,17 @@ class Yerkd:
         return {"ok": True, "day": str(on), "lines": [said(r) for r in self.ledger.texting_day(key, start.timestamp(),
                                                                                             (start + timedelta(days=1)).timestamp())]}
 
-    async def tool_texts(self, room: str, limit: int = 0, who: str = "", since: Any = "", until: Any = "") -> dict[str, Any]:
-        """The `texts` tool: the owner's recent texts, read from the Mac's Messages database (inbox.read), from an owner's room
-        only: with the Mac awake live, with it asleep the last copy on the box, which says that copy's time, so a stale answer is
-        never passed off as a fresh one. Narrowed to one person (`who`) or to a time (`since`, `until`), it is texts_of's."""
+    async def tool_texts(self, room: str, limit: int = 0, who: str = "", since: Any = "", until: Any = "",
+                         save: list[int] | None = None) -> dict[str, Any]:
+        """The `texts` tool: the owner's recent texts off the Mac's Messages (inbox.read), in an owner's room only: live with the Mac awake, else
+        the last copy on the box with that copy's time, so a stale answer is never passed off as a fresh one. Narrowed to one person (`who`) or to
+        a time (`since`, `until`), it is texts_of's; with `save`, files in them are copied, and no text is read (texts_save)."""
         if not self.owner(room) or room not in self.rooms:
             return {"ok": False, "error": words.TEXTS_OWNER_ROOMS}
         if not (host := self.mac_host()):
             return {"ok": False, "error": words.TEXTS_NO_SETUP}
+        if save:
+            return await self.texts_save(room, host, save)
         n = max(1, min(limit or inbox.SHOW, inbox.LIMIT))
         if str(who).strip() or since or until:
             return await self.texts_of(room, host, n, str(who), since, until)
@@ -3628,6 +3631,16 @@ class Yerkd:
                 note += words.TEXTS_COPY_STOPS.format(n=inbox.LIMIT, when=words.since(max(0.0, time.time() - oldest)))
         log.info("texts: %s, %s, narrowed, %d message(s)", room, "live" if awake else "from the copy", len(found[:n]))
         return {"ok": True, "awake": awake, "at": at, "as_of": note, "messages": found[:n], **({"more": True} if len(found) > n else {})}
+
+    async def texts_save(self, room: str, host: str, ids: list[int]) -> dict[str, Any]:
+        """tool_texts with `save`: the files `ids` of the owner's texts copied off the Mac into the calling room's inbox (inbox.save), where Read,
+        `transcribe`, `watch` and `seen` take one as they take a file sent to the room. The Mac is only read, and asleep it has none to give."""
+        got = await asyncio.to_thread(inbox.save, host, ids, self.state / "rooms" / room)
+        files, note = got.get("files") or [], "; ".join(got.get("missed") or [])
+        log.info("texts: %s, %d of %d file(s) saved", room, len(files), len(ids))      # never a name: whoever sent the file picked it
+        if not files:
+            return {"ok": False, "error": note or (words.TEXTS_SAVE_AWAY if got.get("asleep") else words.TEXTS_SAVE_UNREAD)}
+        return {"ok": True, "files": files, **({"note": note} if note else {}), "next": words.TEXTS_SAVED}
 
     def own_paths(self) -> list[Path]:
         """Yerk AI's own, which no delete touches: its code, its state and private folders, the memory, its backups, each account's folder and the files of

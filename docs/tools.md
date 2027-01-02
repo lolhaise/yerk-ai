@@ -578,7 +578,9 @@ question is about one person. `since` and `until`, each a date and time in the o
 or a message's `at`, for the texts from then on, or up to then. With any of the three the newest `limit` that match
 are read, and `more` true says older ones match too: read on with `until` the oldest's `at`. Each message has `who`
 (the other person's number or address, empty on some the owner sent), `from_me`, `at` (epoch seconds) and
-`text`, its words, or `blank` saying why it has none: say that, never that it was empty. The owner's Mac sleeps
+`text`, its words, or `blank` saying why it has none: say that, never that it was empty. One that carries a picture,
+a voice message or another file has `files`, each with an `id`: a call with `save`, a list of those ids, copies them
+off the Mac into this room's inbox and returns each path, to Read, `transcribe` or `watch`. The owner's Mac sleeps
 when its lid is shut on battery, so the texts are kept as a copy on the box, refreshed whenever the Mac is awake:
 `as_of` says where this answer comes from. With `awake` true it was just read from the Mac; with it false the Mac
 is asleep or away and the answer is the last copy, whose age `as_of` gives, so say that time and do not pass a
@@ -590,6 +592,7 @@ for by `who` or `since`.
 - `who`: string, default ""
 - `since`: string or number, default ""
 - `until`: string or number, default ""
+- `save`: list of integer or null, default null
 
 ## texting
 

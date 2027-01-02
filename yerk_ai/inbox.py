@@ -8,22 +8,27 @@
   (0x1e), so a text carrying newlines or tabs survives. A row whose text column is blank brings its attributedBody, read as the import reads it
   (sources.body_of); one with no words there either says why in `blank`, so a room never takes a blank for what was said.
 - One busy thread fills the list of everyone's newest, so a read narrowed to a person or a time is made on the Mac itself (where), never cut out of
-  that list; with the Mac away it is cut out of the copy (kept), and stops then says where the copy ends."""
+  that list; with the Mac away it is cut out of the copy (kept), and stops then says where the copy ends.
+- A picture, a voice message or another file in a text is named beside it (filed), and copied whole off the Mac when a room asks for it (save)."""
 from __future__ import annotations
 
 import contextlib
 import json
 import math
+import mimetypes
+import os
+import re
 import subprocess
 import time
 from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any, Callable
 
-from . import words
+from . import nolink, words
 from .config import kept_json, write_private
 from .sources import body_of
 from .texts import same
+from .watch import MOST_BYTES
 
 FOLDER = "texts"                 # <state>/texts/, 0700 like the rest of the state folder
 FILE = "inbox.json"              # the copy: {"at": epoch copied, "host", "messages": newest first}
@@ -45,10 +50,20 @@ WHEN = f"CASE WHEN m.date > 1000000000000 THEN m.date/1000000000 ELSE m.date END
 # identifier is the other person's number or address (a group chat's style is 43, as sources.texts reads it)
 MINE = ("(m.is_from_me = 1 AND m.ROWID IN (SELECT j.message_id FROM chat_message_join j JOIN chat c ON c.ROWID = j.chat_id "
         "WHERE c.style <> 43 AND {theirs}))")
+# a file in a text, and a message's files, "" for none: its row, size, type (Apple's own name for it where Messages has no other, as for a voice
+# message) and name, the last two as hex since whoever sent it picks them; one that Messages hides is left out, as by the import (sources.texts)
+FILE_ROW = ("a.ROWID || ',' || COALESCE(a.total_bytes, 0) || ',' || hex(COALESCE(NULLIF(a.mime_type, ''), a.uti, '')) || ',' || "
+            "hex(COALESCE(NULLIF(a.transfer_name, ''), a.filename, ''))")
+FILES = (f"COALESCE((SELECT group_concat({FILE_ROW}, ';') FROM message_attachment_join j JOIN attachment a ON a.ROWID = j.attachment_id "
+         "AND j.message_id = m.ROWID AND COALESCE(a.hide_attachment, 0) = 0), '')")
+PAYLOAD = ".pluginPayloadAttachment"     # a link preview's own file, which nobody sent
+HEIC = (".heic", ".heif", "/heic", "/heif")      # an iPhone's picture, by name or type: Read opens none, so it comes as a JPEG the Mac makes of it
+COPY_TIMEOUT = 600.0                     # one file's copy, wall clock; a Mac gone quiet under it is given up after half a minute (QUIET)
+QUIET = ("-o", "ServerAliveInterval=10")
 
 # newest LIMIT messages: when (seconds, both the nanosecond and the older second form handled), from the owner or not, who
-# (the other party's number or address, "" for the owner's own line), the text, and the attributedBody as hex when the
-# text is blank (its words are there), else "".
+# (the other party's number or address, "" for the owner's own line), the text, the attributedBody as hex when the text is
+# blank (its words are there), else "", and its files (FILES).
 Run = Callable[[list[str], bytes, float], "tuple[int | None, bytes, bool]"]
 
 
@@ -113,15 +128,20 @@ def script(limit: int = LIMIT, who: str = "", since: float = 0.0, until: float =
     login shell is."""
     sql = ("SELECT {when}, "
            "m.is_from_me, COALESCE(h.id, ''), COALESCE(m.text, ''), "
-           "CASE WHEN COALESCE(m.text, '') = '' THEN COALESCE(hex(m.attributedBody), '') ELSE '' END "
+           "CASE WHEN COALESCE(m.text, '') = '' THEN COALESCE(hex(m.attributedBody), '') ELSE '' END, {files} "
            "FROM message m LEFT JOIN handle h ON m.handle_id = h.ROWID {where}"
-           "ORDER BY m.date DESC LIMIT {limit};").format(when=WHEN, where=where(who, since, until), limit=int(limit))
+           "ORDER BY m.date DESC LIMIT {limit};").format(when=WHEN, files=FILES, where=where(who, since, until), limit=int(limit))
+    return sqlite(sql)
+
+
+def sqlite(sql: str) -> str:
+    """The bash line that reads `sql` off the Mac's Messages, read only."""
     return f"sqlite3 -readonly -separator $'\\x1f' -newline $'\\x1e' \"$HOME/{DB}\" \"{sql}\"\n"
 
 
-def argv(host: str) -> list[str]:
+def argv(host: str, *more: str) -> list[str]:
     """ssh to `host`, bash reading the script from stdin (MAC_SSH in channels/page.py, the mac tool's own way)."""
-    return ["ssh", "-T", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={CONNECT}", host, "/bin/bash", "-s"]
+    return ["ssh", "-T", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={CONNECT}", *more, host, "/bin/bash", "-s"]
 
 
 def _run(cmd: list[str], stdin: bytes, timeout: float) -> tuple[int | None, bytes, bool]:
@@ -135,10 +155,23 @@ def _run(cmd: list[str], stdin: bytes, timeout: float) -> tuple[int | None, byte
         return 255, b"", False
 
 
-def said(text: str, blob: str) -> tuple[str, str]:
+def filed(col: str) -> list[dict[str, Any]]:
+    """The files of a text off FILES, in the order Messages took them: each its `id` (what save takes), name, type and size in bytes."""
+    out = list[dict[str, Any]]()
+    for row in col.split(";"):
+        with contextlib.suppress(ValueError):                    # no file, or a row that is not one: the text is read all the same
+            n, size, kind, name = row.split(",")
+            kind, name = (bytes.fromhex(x).decode("utf-8", "replace").strip() for x in (kind, name))
+            if not (name := Path(name).name or "file").endswith(PAYLOAD):
+                kind = kind if "/" in kind else mimetypes.guess_type(name)[0] or kind or "application/octet-stream"
+                out.append({"id": int(n), "name": name, "type": kind, "size": int(size)})
+    return sorted(out, key=lambda f: int(f["id"]))
+
+
+def said(text: str, blob: str, files: bool = False) -> tuple[str, str]:
     """A message's words and, when it has none, why (words.TEXTS_BLANK): its text column; else, that column blank, the words
-    its attributedBody holds (`blob`, as hex); else "" and the reason: a picture or a file alone, a rich copy that could not
-    be read, or no words stored at all."""
+    its attributedBody holds (`blob`, as hex); else "" and the reason: a picture or a file alone (`files`: it carries one), a rich
+    copy that could not be read, or no words stored at all."""
     body: str | None = None
     if text.replace(FILE_MARK, "").strip():
         return text, ""
@@ -147,29 +180,39 @@ def said(text: str, blob: str) -> tuple[str, str]:
             body = body_of(bytes.fromhex(blob))
         if body is not None and body.replace(FILE_MARK, "").strip():
             return body, ""
-    why = "file" if FILE_MARK in text + (body or "") else "unread" if blob and body is None else "none"
+    why = "file" if FILE_MARK in text + (body or "") else "unread" if blob and body is None else "file" if files else "none"
     return "", words.TEXTS_BLANK[why]
 
 
 def parse(out: str) -> list[dict[str, Any]]:
-    """The sqlite output as a list of messages, newest first: each row split on US into when, from_me, who, text and the
-    attributedBody's hex, the last (hex has no US), so a text carrying one keeps it; the words by said, and `blank` with
-    why on a message that has none."""
+    """The sqlite output as a list of messages, newest first: each row split on US into when, from_me, who, text, the
+    attributedBody's hex and the files, the last two with no US in them, so a text carrying one keeps it; the words by said,
+    `blank` with why on a message that has none, and `files` (filed) on one that carries any."""
     msgs: list[dict[str, Any]] = []
     for row in out.split(RS):
         if not row.strip("\n"):
             continue
         cols = row.split(US)
-        if len(cols) < 5:
+        if len(cols) < 6:
             continue
-        when, from_me, who, (text, blank) = cols[0], cols[1], cols[2], said(US.join(cols[3:-1]), cols[-1])
+        when, from_me, who, files = cols[0], cols[1], cols[2], filed(cols[-1])
+        text, blank = said(US.join(cols[3:-2]), cols[-2], bool(files))
         try:
             at = float(when)
         except ValueError:
             continue
         msgs.append({"at": at, "from_me": from_me.strip() == "1", "who": who.strip(),
-                     "text": text.strip("\n")[:TEXT_MAX], **({"blank": blank} if blank else {})})
+                     "text": text.strip("\n")[:TEXT_MAX], **({"blank": blank} if blank else {}), **({"files": files} if files else {})})
     return msgs
+
+
+def ask(host: str, line: str, run: Run | None = None) -> dict[str, Any]:
+    """What `line` (sqlite) reads off the Mac: {"ok": True, "out"}, or the failure as read says it."""
+    code, out, timed = (run or _run)(argv(host), line.encode(), READ_TIMEOUT)
+    if timed or code is None or code == 255:
+        return {"ok": False, "asleep": True}
+    said = out.decode("utf-8", "replace")
+    return {"ok": True, "out": said} if code == 0 else {"ok": False, "asleep": False, "error": (said.strip() or f"exit {code}")[:200]}
 
 
 def read(host: str, *, limit: int = LIMIT, who: str = "", since: float = 0.0, until: float = 0.0,
@@ -179,12 +222,65 @@ def read(host: str, *, limit: int = LIMIT, who: str = "", since: float = 0.0, un
     "asleep": False, "error"} when it answered but the read failed (the login cannot read the database, or it was locked)."""
     if not host:
         return {"ok": False, "asleep": True}
-    code, out, timed = (run or _run)(argv(host), script(limit, who, since, until).encode(), READ_TIMEOUT)
-    if timed or code is None or code == 255:
-        return {"ok": False, "asleep": True}
-    if code != 0:
-        return {"ok": False, "asleep": False, "error": (out.decode("utf-8", "replace").strip() or f"exit {code}")[:200]}
-    return {"ok": True, "messages": parse(out.decode("utf-8", "replace"))}
+    got = ask(host, script(limit, who, since, until), run)
+    return {"ok": True, "messages": parse(got["out"])} if got["ok"] else got
+
+
+def copied(n: int, jpeg: bool) -> str:
+    """The bash that writes the file `n` of a text whole to stdout, its size to stderr, with no name its sender picked in it: the path is read there,
+    from Messages' own row. It exits by words.TEXTS_FILE: 3 outside Messages' own folder or a link, 4 not on the Mac, 5 no JPEG (`jpeg`) made of it, 6
+    past MOST_BYTES. Nothing of Messages is written: the JPEG is made in a folder of its own, gone as the copy ends."""
+    made = ("t=$(mktemp -d) || exit 5\ntrap 'rm -rf \"$t\"' EXIT\n"
+            'sips -s format jpeg -s formatOptions 90 "$p" --out "$t/p.jpg" >/dev/null 2>&1 || exit 5\np="$t/p.jpg"\n') if jpeg else ""
+    return (f'p=$(sqlite3 -readonly "$HOME/{DB}" "SELECT filename FROM attachment WHERE ROWID = {int(n)};") || exit 1\n'
+            'case "$p" in "") exit 4;; "~/"*) p="$HOME/${p:2}";; esac\n'
+            'case "$p" in */../*) exit 3;; "$HOME/Library/Messages/Attachments/"*) ;; *) exit 3;; esac\n'
+            f'[ ! -L "$p" ] || exit 3\n[ -f "$p" ] || exit 4\n{made}'
+            f'n=$(($(wc -c <"$p"))); [ "$n" -le {MOST_BYTES} ] || exit 6\necho "$n" >&2; cat "$p"\n')
+
+
+def bring(host: str, f: dict[str, Any], root: Path) -> str:
+    """The file `f` (filed) copied off the Mac into `root`'s work/inbox/text-<id>/, its path and what it is there then in `f`: "" once every byte of it
+    is, else why not, and nothing of it kept."""
+    from .channels.discord import safe_name                      # late: the adapter's own rule for a file's name
+    jpeg, was = any(f[k].lower().endswith(HEIC) for k in ("name", "type")), Path(f["name"])
+    name = safe_name(was.stem[:60] + (".jpg" if jpeg else was.suffix))           # a long name keeps its end, which says what opens it
+    try:
+        with nolink.Folder(root, "work", "inbox", f"text-{f['id']}") as box:     # held from the room's own folder: a link on the way is refused
+            tmp, into = box.temp(name)
+            try:
+                with into:
+                    p = subprocess.run(argv(host, *QUIET), input=copied(f["id"], jpeg).encode(), stdout=into, stderr=subprocess.PIPE, timeout=COPY_TIMEOUT)
+                    size = os.fstat(into.fileno()).st_size
+                if p.returncode:
+                    return words.TEXTS_FILE.get(p.returncode, words.TEXTS_FILE[1])
+                if (told := re.findall(rb"^\d+$", p.stderr, re.M)) and int(told[-1]) == size:
+                    f.update(name=name, size=size, path=str(box.settle(tmp, name)), **({"type": "image/jpeg"} if jpeg else {}))
+                return "" if "path" in f else words.TEXTS_FILE[0]
+            finally:
+                box.drop(tmp)
+    except subprocess.TimeoutExpired:
+        return words.TEXTS_FILE[124]
+    except OSError as e:
+        return e.strerror or type(e).__name__
+
+
+def save(host: str, ids: list[int], root: Path, run: Run | None = None) -> dict[str, Any]:
+    """The files `ids` (a text's `files`) copied off the Mac into the room's own folder `root` (bring), where a file sent to the room is kept too: {"ok":
+    True, "files": each with its path, "missed": why each of the rest is not there}, or ask's failure. Once the Mac is away it is asked for no more."""
+    got = ask(host, sqlite(f"SELECT group_concat({FILE_ROW}, ';') FROM attachment a WHERE a.ROWID IN ({', '.join(str(int(n)) for n in ids)});"), run)
+    if not got["ok"]:
+        return got
+    there, files, missed, away = {f["id"]: f for f in filed(got["out"].strip(RS + "\n"))}, list[dict[str, Any]](), list[str](), ""
+    for n in dict.fromkeys(ids):
+        f = there.get(n)
+        why = words.TEXTS_FILE_NONE if f is None else away or bring(host, f, root)
+        away = why if why == words.TEXTS_FILE[255] else away
+        if f is not None and not why:
+            files.append(f)
+        else:
+            missed.append(words.TEXTS_FILE_MISSED.format(name=f["name"] if f else n, why=why))
+    return {"ok": True, "files": files, "missed": missed}
 
 
 def path(state: Path) -> Path:

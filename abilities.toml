@@ -283,6 +283,32 @@ free_path = "this is the free path"
 asked_as = ["text all of them", "text each of them", "text everyone", "a text to each", "send them all a text", "send all the texts",
             "several texts at once", "one approve for all the texts", "a list of texts"]
 
+# need-2027-01-02-239: a room asked for the sound of a voice message in a text had the text's words alone: the file stood on the
+# owner's Mac, whose shell gives a room text and no file, and transcribe and Read open only what is in the room's own folders.
+[abilities.text-files]
+state = "built"
+what = "The texts tool names the files in the owner's texts, each with an id, and with `save` and that id copies one off the owner's Mac into the room's inbox: a voice message, a picture, a video or a document somebody texted the owner, or the owner texted them. There transcribe, Read and watch open it as they open a file sent to the room."
+how = [
+  "Named in the read: each message of the texts tool that carries files has them in `files`, each its id, name, type and size, from the same read of the Mac's Messages database as its words; the copy kept on the box holds them too, so a room knows what a text carries while the Mac sleeps. A link preview's own file and one Messages hides are left out.",
+  "Asked for by id: a call with `save`, a list of those ids, copies each into the room's work/inbox/text-ID/ under its own name, made safe as a file's sent to the room is, and returns its path; each file that is not saved is named with why, and the others are there.",
+  "Read only on the Mac: the file's path is read there from Messages' own row, taken only when it is a plain file in Messages' Attachments folder, never through a link, and its bytes come over ssh; no name a sender picked is ever part of a command, and nothing in Messages is changed.",
+  "A picture Read opens: an iPhone's HEIC is made a JPEG by the Mac's own sips, in a folder of its own that is gone as the copy ends, and comes at its full size, so zoom can read its small print.",
+  "Whole or not at all: the Mac says how many bytes the file has, and one that came short, or ran past ten minutes, is dropped; a file past 300 MB is not copied.",
+  "With the Mac asleep nothing can be copied, since the file is only there: the room says so and asks again once it is awake; nothing here wakes the Mac or keeps it awake. A file Messages keeps in iCloud alone is said to be there, to be opened on the Mac first.",
+  "The owner's own rooms alone, as the texts tool is: a room with people is refused before the Mac is asked.",
+]
+tier = "free"
+needs = "what reading the owner's texts needs: a Mac signed into the owner's Messages and an ssh path from the box whose login has full-disk access there"
+price = "none"
+free_path = "this is the free path"
+asked_as = ["texted me a voice message", "texted me a voice note", "texted me a picture", "texted me a photo", "texted me a video",
+            "texted me a screenshot", "texted me a file", "voice message he texted me", "voice message she texted me", "voice message they texted me",
+            "voice note he texted me", "voice note she texted me", "voice note they texted me", "picture he texted me", "picture she texted me",
+            "picture they texted me", "photo he texted me", "photo she texted me", "photo they texted me", "voice message in my texts",
+            "voice note in my texts", "picture in my texts", "photo in my texts", "file in my texts", "voice message that came in a text",
+            "voice note that came in a text", "picture that came in a text", "photo that came in a text", "save a picture from a text",
+            "save a photo from a text", "copy an attachment of a text", "save an attachment from a text", "open an attachment from a text"]
+
 [abilities.delete-outside]
 state = "built"
 what = "The delete tool on Yerk's own MCP server: a room the owner orders to delete files or folders outside its work folder (old crash dumps, a full trash, old backups, to make room on the disk) names their whole paths, and the daemon deletes them for good, not to the trash, once the owner has read each path in the room and said the approval word, or at once in an owner room whose `gates_off` names delete-outside; a room's shell deletes only inside its work folder, and Claude Code's sandbox keeps the rest of the disk read-only to it."
@@ -3794,6 +3820,7 @@ abilities = [
   "text",
   "text-as-you",
   "text-list",
+  "text-files",
 ]
 needs = ["mac"]
 
