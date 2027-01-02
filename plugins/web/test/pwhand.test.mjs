@@ -1568,14 +1568,20 @@ test("F6 the front: a tab that cannot be brought stops no press of the proxy's o
   assert.ok(fine.did.includes("brought"));
 });
 
-test("F7 the front: whatever the browser never answers, the step ends by its own limit and the press behind it in the same call is made; a tab is not brought by an answer that comes after that", async () => {
+test("F7 the front: whatever the browser never answers, the step ends by its own limit and the press behind it in the same call is made; a tab is not brought by an answer that comes after that, and one that shows is enough with another question open", async () => {
   const run = (code, page) => vm.runInContext(`(${code})`, vm.createContext({}))(page);
-  for (const what of ["session", "Browser.getWindowForTarget", "Target.getTargets", "bring"]) {
-    const { page, did, held } = tabOf("hidden", 1, [["visible", 1]], { mute: (q) => q === what });
+  for (const [what, tabs, targets] of [["session", [["visible", 1]]], ["Browser.getWindowForTarget", [["visible", 1]]], ["Target.getTargets", [["hidden", 1]], [["page", "", 1]]], ["bring", [["visible", 1]]]]) {
+    const { page, did, held } = tabOf("hidden", 1, tabs, { targets, mute: (q) => q === what });
     assert.equal(await run(CODE.tap(3, 4), page), `${MARK}:ok:${MARK}`, what);
     assert.equal(did.at(-1), "clicked", what);
     for (let i = 0; i < 50; i++, await new Promise((r) => setImmediate(r))) held.splice(0).forEach((answer) => answer()); // the browser's answers, late, and each one it is asked for after
     assert.deepEqual(did.filter((d) => d === "brought").length, what === "bring" ? 1 : 0, what); // the bring itself was on its way already
+  }
+  for (const [tabs, mute] of [[[["visible", 1]], (q) => q === "Target.getTargets"], [[["visible", 1], [null, 1]], () => false]]) {
+    const { page, did } = tabOf("hidden", 1, tabs, { mute });
+    const from = did.length;
+    assert.equal(await toFront(page, LIMIT), true);
+    assert.deepEqual(did.slice(from).filter((d) => d === "brought" || d === "drew"), ["brought", "drew"]);
   }
   assert.ok(500 + FRONT_MS < CALL_MS / 2 && CODE.tap(3, 4).includes(`(page, ${FRONT_MS})`)); // the press has more than half of its call left
   assert.ok(CODE.front().includes(`(page, ${LOOK_MS - 500})`)); // and the call ahead of the room's is over when the proxy waits for it no longer
