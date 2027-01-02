@@ -1951,7 +1951,11 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2027-01-02, need-2027-01-01-236: whose long turn left something is known too where the asking line was answered after that turn, so what goes on from one person's is still told that another's ran since: ledger.py 2, over its own 66,966. 66,968.
 
-- `lines = 66968`
+2027-01-02, met-once-2027-01-02: a need that one phrase of a built ability or a lend turned away is filed when its room asks again within 24 hours, its `tried` ending with what the room was handed: ledger.py 9 (the question, its index), daemon.py 6, words.py 3, over need-2027-01-01-236's 66,968. 66,986.
+
+2027-01-02, met-once-2027-01-02: a need's builder is told what an `asked_as` phrase is for, and that no line of its own repeats what an ask quotes: needs.py 3, over its own 66,986. 66,989.
+
+- `lines = 66989`
 
 ## Uncapped
 

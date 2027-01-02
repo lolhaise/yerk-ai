@@ -133,11 +133,14 @@ LINKED = {("turns", "inbound"): "id", ("inbound", "reply_ids"): "message_id", ("
 LOUD = f"delivery != '{QUIET}'"
 RUN_INDEXES = {"job_runs_loud": f"(job, delivery) WHERE {LOUD}", "job_runs_told": "(job, told) WHERE told IS NOT NULL",
                "job_runs_going": "(job) WHERE ended IS NULL", "job_runs_unsaid": "(job) WHERE ended IS NOT NULL AND delivery IS NULL"}
-# every index a daemon's start makes (index_runs), by its table with the last column it reads there. The other three are for a room's newest reply (last_reply:
-# each message of the owner's asks), what a room last said (last_outbound: a card's edits, nearly every row of the table, are no entry of it) and one turn's
-# gates (did, cut_of): each read a whole table off the disk on the event loop, up to 10 s
+# a need answered with what is here and not filed (Yerkd.tool_need), and how long the room's second call about it is filed (handed)
+MET, HANDED = "gate = 'need' AND decision = 'met, not filed'", 24 * 3600.0
+# every index a daemon's start makes (index_runs), by its table with the last column it reads there. The other four are for a room's newest reply (last_reply:
+# each message of the owner's asks), what a room last said (last_outbound: a card's edits, nearly every row of the table, are no entry of it), one turn's
+# gates (did, cut_of) and what a room was last handed for a need (handed): each read a whole table off the disk on the event loop, up to 10 s
 START_INDEXES = {"job_runs": ("delivery", RUN_INDEXES), "outbound": ("kind", {"outbound_said": "(room) WHERE kind NOT IN ('progress', 'progress-edit')"}),
-                 "deliveries": ("sent", {"deliveries_replied": "(room, sent) WHERE kind = 'reply' AND state = 'sent'"}), "gates": ("turn", {"gates_turn": "(turn)"})}
+                 "deliveries": ("sent", {"deliveries_replied": "(room, sent) WHERE kind = 'reply' AND state = 'sent'"}),
+                 "gates": ("turn", {"gates_turn": "(turn)", "gates_met": f"(room) WHERE {MET}"})}
 INDEXES = """CREATE INDEX IF NOT EXISTS inbound_room_received ON inbound (room, received);
 CREATE INDEX IF NOT EXISTS inbound_channel_created ON inbound (channel, created, received);
 CREATE INDEX IF NOT EXISTS inbound_state ON inbound (state);
@@ -353,6 +356,12 @@ class Ledger:
     def gate(self, **row: Any) -> int:
         """One gate decision: a rewrite, a refusal, a hold or a release."""
         return self._insert("gates", {"t": time.time(), **row})
+
+    def handed(self, room: str) -> tuple[str, str]:
+        """What `room` was handed in place of its newest need answered so (MET), if that was within HANDED: its kind, "ability" or "lend", and its
+        name; ("", "") for none. The row alone remembers it, so a restart between a need's two calls changes nothing."""
+        r = self._first(f"SELECT t, rule, detail FROM gates WHERE room = ? AND {MET} ORDER BY id DESC LIMIT 1", (room,))
+        return (str(r["detail"]).split(":")[0], str(r["rule"])) if r and time.time() - float(r["t"]) <= HANDED else ("", "")
 
     def hold_add(self, room: str, rule: str, what: str, gate_id: int, call: str = "", cwd: str = "", waits: bool = False) -> int:
         """A hold of exactly this call. `waits` (a gate's hold, daemon pre_tool): made closed to the word, approved at -1 by

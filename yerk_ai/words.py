@@ -1787,8 +1787,11 @@ NEED_BACK_THEN = ("queued, so it starts by itself", "`yerk needs build {day} {n}
 NEED_BACK_RIDES = "it rides need {m} again, the same ability filed across a wall: built once, live with it"   # a rider whose need is on file
 NEED_DOWN_CLAUSE = "one clause at its end, this one: the owner turned this ability down, so it is not built"
 NEED_DOWN_TOLD = "turned down by the owner"   # needs.said's DOWN without the why: what a room with people hears (needs.told)
-# the need tool's look before it files (abilities.met, need 202's lesson): an ask a built ability or a lend of the box meets
-NEED_MET = "not filed: {name} is here already, so nothing is built for it: {use}"
+# the need tool's look before it files (abilities.met, need 202's lesson): an ask a built ability or a lend of the box meets, filed once the
+# room asks again, its `tried` then ending with what it was handed (NEED_HANDED)
+NEED_MET = ("not filed yet: {name} is here already. If it does not do the job, call need again and say in `tried` what it lacks, and that call "
+            "is filed. Its use: {use}")
+NEED_HANDED = "{tried} (the room was handed {name}, and it does not do the job)"
 NEED_MET_BY = "{use} ({by})"                    # the lend's room tool, or the built ability's `yerk` command, after its use
 # the needs pipeline (pipeline.py): each change one line in the machine room; live also one line in each room that filed it
 NEED_STARTS = WORKING + " need {n} from {room}: {ability}; its builder starts"
