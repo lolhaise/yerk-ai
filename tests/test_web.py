@@ -396,6 +396,31 @@ def test_the_mouse_measures_a_picture_that_came_as_a_file_and_yerk_explain_says_
     assert "a picture that came as a file and could not be measured (with why)" in out
 
 
+def test_a_browser_table_behind_the_hand_proxy_has_its_tab_brought_to_the_front_before_a_press_and_yerk_explain_says_when(tmp_path, capsys):
+    """Need 238's wall as a room met it: a click in the tab its browser server was on, while a tab a link had opened stood in front of
+    it, waited its whole time out for an element at rest and was never made, since a hidden tab draws no frame. The hand proxy a
+    table with hand = true or tick = true runs behind now brings that tab to the front ahead of each press (hand-proxy.mjs turns it
+    on for both; plugins/web/test/pwhand.test.mjs F1 to F6 has the proxy, front-engine.test.mjs the wall and the way on the server
+    itself and a real Chromium), and the ability is in the menu's browser entry, nothing to allow or set, explained from its file."""
+    from yerk_ai import mcp_server
+    web = REPO / "plugins" / "web"
+    base = {"type": "stdio", "command": "/opt/a-browser/run", "args": ["a-person-room"]}
+    for key in ("hand", "tick"):
+        assert mcp_server.handed({**base, key: True}, tmp_path)["args"][0] == str(web / "hand-proxy.mjs"), key
+    lib, run = (web / "lib" / "pwhand.mjs").read_text(), (web / "hand-proxy.mjs").read_text()
+    assert "front: true, tick: true, point: true })" in run and "if (secs || (front && PRESSES.test(name))) {" in lib
+    assert lib.count("await page.bringToFront();") == 1 and lib.count("${FRONT} ") == 6      # one way, in the call ahead and each press of its own
+    entry = abilities.manifest()["browser-front"]
+    assert entry["state"] == "built" and entry["tier"] == "free" and entry["needs"].endswith("nothing to allow or set")
+    assert "browser-front" in tomllib.loads((REPO / "abilities.toml").read_text())["menu"]["browser"]["abilities"]
+    assert cli.main(["explain", "browser-front", "--private", str(EXAMPLE_PRIVATE), "--state", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines()[1] == entry["what"] and "to the front by itself before a click, typing or a key" in entry["what"]
+    said = " ".join(out.split())
+    assert "nothing is brought and the window stays where it is" in said and "no press is ever made twice" in said
+    assert "chosen first with browser_tabs" in said      # what a worker, whose copy of the server has no proxy, still does
+
+
 def test_t1_a_browser_table_with_tick_runs_behind_the_hand_proxy_with_no_hand_and_neither_key_reaches_claude_code(tmp_path):
     """The tick: a stdio table that says tick = true runs behind hand-proxy.mjs with --no-hand, which clicks a robot check's box
     on a page once itself and adds no browser_hand; hand = true alone wraps it as before, no --no-hand (it ticks too), both is

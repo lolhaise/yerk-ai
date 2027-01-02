@@ -1,0 +1,163 @@
+// The tab to the front before a press (lib/pwhand.mjs, need 238) on the very server and a real Chromium: playwright-core's own
+// copy of the Playwright MCP server, attached to a running Chromium by its --cdp-endpoint, as a room's may be. In a browser it
+// is attached to, that server sets none of its defaults, the one that keeps each tab drawing among them, so a tab behind
+// another is hidden there and draws no frame. Chromium runs in its new headless mode, which has windows with tabs in them (the
+// headless shell has none behind another), and nothing here asks for a screen. The pages come from a loopback server and
+// nothing leaves this machine. Skipped where the machine has no whole Chromium, or this playwright-core holds no such server.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import readline from "node:readline";
+import { after, before, describe, test } from "node:test";
+import { chromium } from "playwright-core";
+import { toFront } from "../lib/pwhand.mjs";
+
+const SERVER = path.join(path.dirname(createRequire(import.meta.url).resolve("playwright-core/package.json")), "lib", "entry", "mcp.js");
+const PROXY = new URL("../hand-proxy.mjs", import.meta.url).pathname;
+const whole = () => {
+  try {
+    return fs.existsSync(chromium.executablePath());
+  } catch {
+    return false;
+  }
+};
+const skip = !whole() ? "no chromium engine on this machine" : !fs.existsSync(SERVER) ? "this playwright-core holds no MCP server" : false;
+
+// A form that writes down what reaches it, and the page its link opens in a new tab.
+const PAGES = {
+  "/form": `<a id="next" href="/next" target="_blank">the next page</a> <button id="press">press</button> <input id="name"> <select id="size"><option>small<option>large</select> <p id="box">a box</p>
+    <script>window.seen = []; const on = (id, kind, say) => document.getElementById(id).addEventListener(kind, (e) => seen.push(say(e)));
+    on("press", "click", () => "click"); on("press", "dblclick", () => "double click"); on("press", "mouseover", () => "over"); on("box", "mouseover", () => "over the box"); on("box", "mouseup", () => "let go on the box");
+    on("name", "keydown", (e) => "key " + e.key); on("name", "input", (e) => "holds " + e.target.value); on("size", "change", (e) => "chose " + e.target.value);</script>`,
+  "/next": "<p>the next page</p>",
+};
+const stop = []; // what the end undoes, the last first
+let base, endpoint, dir, mine;
+
+const until = async (ok, what, ms = 10_000) => {
+  for (const end = Date.now() + ms; ; await new Promise((r) => setTimeout(r, 20))) {
+    const got = await ok();
+    if (got) return got;
+    assert.ok(Date.now() < end, `${what} never came`);
+  }
+};
+const env = () => ({ ...process.env, HOME: dir, XDG_CONFIG_HOME: dir, XDG_CACHE_HOME: dir }); // a home the run may write, and no one's own
+const over = (child) => new Promise((r) => (child.exitCode !== null || child.signalCode !== null ? r() : child.once("exit", r)));
+
+// The server attached to that Chromium, bare or behind the proxy as Yerk runs it; `call` is a room's call of one of its tools.
+async function attached(proxied) {
+  const server = [SERVER, "--cdp-endpoint", endpoint, "--timeout-action", "1500", "--timeout-settle", "50"];
+  const child = spawn(process.execPath, proxied ? [PROXY, "--private", dir, "--no-hand", "--", process.execPath, ...server] : server, { stdio: ["pipe", "pipe", "ignore"], env: env(), cwd: dir });
+  const open = new Map();
+  readline.createInterface({ input: child.stdout }).on("line", (l) => {
+    const m = JSON.parse(l);
+    open.get(m.id)?.(m);
+  });
+  let n = 0;
+  const ask = (method, params) => new Promise((r) => (open.set(++n, r), child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: n, method, params })}\n`)));
+  await ask("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "a made-up room", version: "1" } });
+  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+  const end = async () => {
+    child.stdin.end();
+    child.kill();
+    await over(child);
+  };
+  stop.push(end);
+  return {
+    end,
+    async call(name, args) {
+      const { result } = await ask("tools/call", { name, arguments: args });
+      return { text: result.content.map((c) => c.text).join("\n"), isError: Boolean(result.isError) };
+    },
+  };
+}
+const pageAt = (at) => until(() => mine.pages().find((p) => p.url() === `${base}${at}`), at);
+const shows = (page) => page.evaluate(() => document.visibilityState);
+
+describe("the tab to the front before a press, on the server itself", { skip }, () => {
+  before(async () => {
+    const site = http.createServer((req, res) => res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>made-up</title><link rel="icon" href="data:,">${PAGES[req.url] ?? ""}`));
+    await new Promise((r) => site.listen(0, "127.0.0.1", r));
+    stop.push(() => (site.closeAllConnections(), site.close()));
+    base = `http://127.0.0.1:${site.address().port}`;
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "front-"));
+    stop.push(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+    const chrome = spawn(chromium.executablePath(), ["--headless=new", "--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${dir}/profile`, "--no-first-run", "--disable-dev-shm-usage", "about:blank"], { stdio: "ignore", env: env() });
+    stop.push(() => (chrome.kill("SIGKILL"), over(chrome)));
+    const port = await until(() => fs.existsSync(`${dir}/profile/DevToolsActivePort`) && fs.readFileSync(`${dir}/profile/DevToolsActivePort`, "utf8").split("\n")[0], "the Chromium's port", 20_000);
+    endpoint = `http://127.0.0.1:${port}`;
+    const client = await chromium.connectOverCDP(endpoint, { noDefaults: true }); // as the server attaches: the test's own eyes change nothing
+    stop.push(() => client.close());
+    [mine] = client.contexts();
+  });
+  after(async () => {
+    for (const undo of stop.reverse()) await undo();
+  });
+
+  test("E1 the wall: a link's new tab stands in front, and the bare server's click in its current tab waits its time out and presses nothing; behind the proxy the same click is made", async () => {
+    const bare = await attached(false);
+    await bare.call("browser_navigate", { url: `${base}/form` });
+    await bare.call("browser_click", { target: "#next" });
+    const form = await pageAt("/form");
+    await until(async () => (await shows(form)) === "hidden", "the tab behind the new one");
+    const missed = await bare.call("browser_click", { target: "#press" });
+    assert.ok(missed.isError && /Timeout 1500ms exceeded[^]*waiting for[^]*visible, enabled[^]*stable/.test(missed.text), missed.text);
+    assert.deepEqual([await shows(form), await form.evaluate(() => seen)], ["hidden", []]);
+    await bare.end();
+    await (await pageAt("/next")).close();
+
+    const room = await attached(true);
+    await room.call("browser_navigate", { url: `${base}/form` });
+    await room.call("browser_click", { target: "#next" });
+    const next = await pageAt("/next");
+    await until(async () => (await shows(form)) === "hidden", "the tab behind the new one");
+    const made = await room.call("browser_click", { target: "#press" });
+    assert.ok(!made.isError, made.text);
+    assert.deepEqual([await shows(form), await shows(next), await form.evaluate(() => seen)], ["visible", "hidden", ["over", "click"]]);
+
+    // each other press and each way to type, another tab put in front of the form before it
+    const at = await form.evaluate(() => { const b = document.getElementById("press").getBoundingClientRect(); return { x: b.x + 5, y: b.y + 5 }; });
+    for (const [name, args, seen] of [
+      ["browser_click", { target: "#press", doubleClick: true }, "double click"],
+      ["browser_hover", { target: "#box" }, "over the box"],
+      ["browser_drag", { startTarget: "#press", endTarget: "#box" }, "let go on the box"],
+      ["browser_mouse", { ...at, on: "page" }, "click"],
+      ["browser_type", { target: "#name", text: "plum", slowly: true }, "holds plum"],
+      ["browser_press_key", { key: "s" }, "holds plums"],
+      ["browser_fill_form", { fields: [{ name: "name", type: "textbox", target: "#name", value: "pear" }] }, "holds pear"],
+      ["browser_select_option", { target: "#size", values: ["large"] }, "chose large"],
+    ]) {
+      await next.bringToFront();
+      await until(async () => (await shows(form)) === "hidden", "the tab behind again");
+      await form.evaluate((key) => void (window.seen = [], key && document.getElementById("name").focus()), name === "browser_press_key");
+      const r = await room.call(name, args);
+      const got = await form.evaluate(() => window.seen);
+      assert.ok(!r.isError && got.includes(seen) && (await shows(form)) === "visible", `${name}: ${got} ${r.text}`);
+    }
+    await room.end();
+  });
+
+  test("E2 a tab that shows is never brought again, and a hidden one with no other tab of its window showing is left where it is", async () => {
+    const form = await pageAt("/form");
+    const next = await pageAt("/next");
+    let brought = 0;
+    const real = form.bringToFront.bind(form);
+    form.bringToFront = async () => void (brought++, await real());
+    await next.bringToFront();
+    await until(async () => (await shows(form)) === "hidden", "the tab behind again");
+    assert.deepEqual([await toFront(form), await toFront(form), brought, await shows(form)], [true, false, 1, "visible"]);
+    const cdp = await mine.newCDPSession(form);
+    const { windowId } = await cdp.send("Browser.getWindowForTarget");
+    await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
+    await until(async () => (await shows(form)) === "hidden", "the window minimized");
+    assert.deepEqual([await toFront(form), brought], [false, 1]); // every tab of its window hidden
+    const [other] = await Promise.all([mine.waitForEvent("page"), cdp.send("Target.createTarget", { url: `${base}/next`, newWindow: true })]);
+    await until(async () => (await shows(other)) === "visible", "the other window");
+    assert.deepEqual([await toFront(form), brought], [false, 1]); // a tab of another window shows, and none of this one's
+    assert.equal((await cdp.send("Browser.getWindowForTarget")).bounds.windowState, "minimized");
+  });
+});

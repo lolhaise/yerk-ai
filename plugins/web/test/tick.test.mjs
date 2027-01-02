@@ -39,7 +39,7 @@ function pageOf({ y = 100, box = true, click = () => {} } = {}) {
   const frame = { evaluate: async () => (at.asked.push("the box"), { load: "of its own", width: 304, height: 78, answered: false, box: { checked: at.checked, x: 12, y: 24, width: 28, height: 28 } }), frameElement: async () => el };
   const mouse = { click: async (...p) => (at.clicks.push(p), click(at)) };
   const page = { mainFrame: () => main, frames: () => [main, ...at.others, ...(box ? [frame] : [])], evaluate: async () => (at.round ? "a robot check" : ""), mouse, url: () => "https://jobs.example.org/apply" };
-  page.waitForTimeout = (ms) => new Promise((go) => (assert.equal(ms, 1000), at.clock.push(go)));
+  page.waitForTimeout = (ms) => (ms === 500 ? never() : new Promise((go) => (assert.equal(ms, 1000), at.clock.push(go)))); // the half second is the tab's own, asked whether it shows before a tap
   page.on = (what, h) => (assert.equal(what, "framenavigated"), at.on.push(h));
   return { at, page };
 }
@@ -63,7 +63,7 @@ function wired(page, { rest = async () => {}, say = () => undefined, ticks = SOO
       return refused(`### Error\n${err}`);
     }
   }
-  const kind = (code) => (code === CODE.look() ? "look" : code === CODE.look(true) ? "scrolling look" : /^async \(page\) => \{ .*await page\.mouse\.click\(/.test(code) ? "tap" : code);
+  const kind = (code) => (code === CODE.look() ? "look" : code === CODE.look(true) ? "scrolling look" : /^async \(page\) => \{ .*await page\.mouse\.click\(/s.test(code) ? "tap" : code);
   async function toServer(line) {
     const { id, params } = JSON.parse(line);
     if (params.name !== DRIVE) return got.order.push(params.name);

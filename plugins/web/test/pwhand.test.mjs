@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
 import { test } from "node:test";
-import { ASKED_MS, CODE, DRIVE, HAND, HAND_TOOL, looked, marked, mcpPage, pictureSize, POINT, POINT_TOOL, proxy, SHOT, STEPS } from "../lib/pwhand.mjs";
+import vm from "node:vm";
+import { ASKED_MS, CODE, DRIVE, HAND, HAND_TOOL, looked, marked, mcpPage, pictureSize, POINT, POINT_TOOL, proxy, SHOT, STEPS, toFront } from "../lib/pwhand.mjs";
 import * as browserLib from "../lib/browser.mjs";
 
 const MARK = ["YERK", "HAND"].join("");
@@ -15,7 +16,7 @@ const JPEG = Buffer.from("a frame's bytes");
 // more, `unreached` frames and `flag(got)` (1: the tab is at about:blank); `drives` false answers that tool as unknown,
 // as a server without it does; `fail(code)` answers it as a page that threw, and `hold(code)` keeps the answer in
 // got.held until the test sends it; the tick's look (CODE.look, the scrolling one too) is answered with `look(got)`, in the
-// error its code throws, the look's own code last in got.codes; the mouse's code (it names the picture's width, pw) with `point(code)`, and the measure
+// error its code throws, the look's own code last in got.codes, and the call ahead of a press (CODE.front) in an error too; the mouse's code (it names the picture's width, pw) with `point(code)`, and the measure
 // of a picture that came as a file (it gives a picture's first 24 bytes) with `size(code)`. Every other line is kept,
 // and got.order has every message in the order it came, a code as its text; got.raw has each line the client got as it came.
 function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = () => 0, fail = () => false, hold = () => false, look = () => "-", point = () => "ok", size = () => head(800, 600) } = {}) {
@@ -34,7 +35,7 @@ function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = ()
     got.codes.push(code);
     const emptied = code.includes("DOM.getDocument") ? `${count}:${swept}:${unreached}:${flag(got)}` : `${count}`;
     const out = isSize(code) ? `${MARK}:${size(code)}:${MARK}` : code.includes("page.screenshot") ? `${MARK}:1280:720:${JPEG.toString("base64")}:${MARK}` : code === CODE.empty?.() ? `${MARK}:${emptied}:${MARK}` : code === CODE.look?.() || code === CODE.look?.(true) ? `${MARK}:${look(got)}:${MARK}` : code.includes("const pw = ") ? `${MARK}:${point(code)}:${MARK}` : `${MARK}:ok:${MARK}`;
-    const threw = drives && !fail(code) && (code === CODE.look?.() || code === CODE.look?.(true));
+    const threw = drives && !fail(code) && (code === CODE.look?.() || code === CODE.look?.(true) || code === CODE.front());
     const result = threw ? { content: [{ type: "text", text: `### Error\nError: ${out}` }], isError: true } : drives && !fail(code)
       ? { content: [{ type: "text", text: `### Ran Playwright code\n${code}\n### Result\n${JSON.stringify(out)}` }] }
       : { content: [{ type: "text", text: drives ? "### Error\nError: the page threw" : `Tool "${DRIVE}" not found` }], isError: true };
@@ -46,10 +47,10 @@ function standIn({ drives = true, count = 1, swept = 0, unreached = 0, flag = ()
   return { got, toServer, toClient, bind: (x) => (p = x) };
 }
 
-function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, swept, unreached, flag, fail, hold, now, hand, tick, look, ticks, point, points, size } = {}) {
+function wired({ drives, worker = false, settings = {}, startHand, page, callMs, count, swept, unreached, flag, fail, hold, now, hand, tick, look, ticks, point, points, size, front, lookMs } = {}) {
   const s = standIn({ drives, count, swept, unreached, flag, fail, hold, look, point, size });
-  const deps = { tailnet: async () => "", ...(startHand ? { startHand } : {}), ...(page ? { page } : {}), ...(callMs ? { callMs } : {}), ...(now ? { now } : {}), ...(ticks ? { tick: ticks } : {}) };
-  const p = proxy({ toClient: s.toClient, toServer: s.toServer, settings, worker, deps, ...(hand === undefined ? {} : { hand }), ...(tick === undefined ? {} : { tick }), ...(points === undefined ? {} : { point: points }) });
+  const deps = { tailnet: async () => "", ...(startHand ? { startHand } : {}), ...(page ? { page } : {}), ...(callMs ? { callMs } : {}), ...(now ? { now } : {}), ...(ticks ? { tick: ticks } : {}), ...(lookMs ? { lookMs } : {}) };
+  const p = proxy({ toClient: s.toClient, toServer: s.toServer, settings, worker, deps, ...(front === undefined ? {} : { front }), ...(hand === undefined ? {} : { hand }), ...(tick === undefined ? {} : { tick }), ...(points === undefined ? {} : { point: points }) });
   s.bind(p);
   return { p, got: s.got };
 }
@@ -1427,4 +1428,119 @@ test("M13 the mouse: the measure beside a hand and the tick: no hand starts whil
   assert.deepEqual(kinds(ticked.got), [CODE.size(), "look"]);
   await ticked.p.client(call(2, POINT, { x: 300, y: 300 }));
   assert.match(textOf(ticked.got.toClient.find((m) => m.id === 2)), /^clicked at 150, 150, in the page's own points \(the window is 800 by 600 of them, the picture 1600 by 1200\)/);
+});
+
+// The front (need 238): the server's current tab behind another one of its browser's, so that a click waited its time out
+// for a frame a hidden tab never draws. The proxy brings the tab to the front before a press; the real server and a real
+// Chromium are front-engine.test.mjs's.
+const PRESSING = ["browser_click", "browser_hover", "browser_drag", "browser_drop", "browser_type", "browser_fill_form", "browser_select_option", "browser_press_key", "browser_mouse_click_xy", "browser_mouse_wheel"];
+const QUIET = ["browser_navigate", "browser_snapshot", SHOT, "browser_tabs", "browser_wait_for", "browser_evaluate", "browser_file_upload", "browser_handle_dialog", "browser_resize", "browser_close"];
+const sentTo = (got) => got.order.map((x) => (x === CODE.front() ? "front" : (x?.params?.name ?? x)));
+
+test("F1 the front: each call that presses or types has the proxy's own call ahead of it and goes on as it came; no other call has one, and without `front` none does", async () => {
+  const { p, got } = wired({ front: true });
+  const lines = [...PRESSING, ...QUIET].map((name, i) => call(i + 1, name, { target: "e5", text: "a made-up word" }));
+  for (const l of lines) await p.client(l);
+  assert.deepEqual(sentTo(got), [...PRESSING.flatMap((n) => ["front", n]), ...QUIET]);
+  assert.deepEqual(got.lines, lines.map((l) => JSON.parse(l)));
+  p.server(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "clicked" }] } }));
+  assert.deepEqual(got.toClient, [{ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "clicked" }] } }]); // no word of the tab that came
+  const off = wired({});
+  for (const l of lines) await off.p.client(l);
+  assert.deepEqual(sentTo(off.got), [...PRESSING, ...QUIET]);
+});
+
+test("F2 the front: what the room sends while its tab comes to the front waits behind that press, and the server has it all in the room's order", async () => {
+  const { p, got } = wired({ front: true, hold: (code) => code === CODE.front() });
+  const all = [call(1, "browser_click", { target: "e5" }), call(2, "browser_snapshot"), call(3, "browser_press_key", { key: "Tab" }), call(4, "browser_snapshot")].map((l) => p.client(l));
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(sentTo(got), ["front"]);
+  got.held.shift().send();
+  await until(() => got.held.length);
+  assert.deepEqual(sentTo(got), ["front", "browser_click", "browser_snapshot", "front"]);
+  got.held.shift().send();
+  await Promise.all(all);
+  assert.deepEqual(sentTo(got), ["front", "browser_click", "browser_snapshot", "front", "browser_press_key", "browser_snapshot"]);
+});
+
+test("F3 the front: a call ahead that the server refuses, or answers late or never, is left out: the press goes on once as it came, and the room hears nothing of it", async () => {
+  for (const [what, opts] of [["refused", { fail: (c) => c === CODE.front() }], ["no such tool", { drives: false }], ["never answered", { hold: (c) => c === CODE.front(), lookMs: 20 }]]) {
+    const { p, got } = wired({ front: true, ...opts });
+    const line = call(1, "browser_click", { target: "e5" });
+    await p.client(line);
+    assert.deepEqual(sentTo(got), ["front", "browser_click"], what);
+    got.held.forEach((h) => h.send()); // the late answer
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual([got.lines, got.toClient], [[JSON.parse(line)], []], what);
+  }
+});
+
+test("F4 the front: while a hand holds the tab a press is refused with no call ahead of it, and each press of the proxy's own brings the tab first in its own call", async () => {
+  const h = heldHand();
+  const { p, got } = wired({ front: true, startHand: h.startHand });
+  h.go();
+  await p.client(call(1, HAND));
+  const before = got.order.length;
+  await p.client(call(2, "browser_click", { target: "e5" }));
+  assert.match(textOf(got.toClient.at(-1)), /^browser_click waits: the tab is on the person's screen/);
+  assert.equal(got.order.length, before);
+  const presses = [[CODE.tap(1, 2), "page.mouse.click("], [CODE.text("x"), "page.keyboard.insertText("], [CODE.key("Tab"), "page.keyboard.press("], [CODE.scroll(40), "page.mouse.wheel("], [CODE.point({ action: "drag", x: 1, y: 2, tx: 3, ty: 4 }), "page.mouse.down("]];
+  for (const [code, press] of presses) assert.ok(code.includes("page.bringToFront()") && code.indexOf("page.bringToFront()") < code.indexOf(press), press);
+  assert.ok(CODE.text("x").indexOf("page.bringToFront()") < CODE.text("x").indexOf("yerk.typed")); // the field's mark is made on the tab in front
+  const point = CODE.point({ action: "click", x: 1, y: 2 });
+  assert.ok(point.indexOf("page.bringToFront()") < point.indexOf("page.viewportSize()")); // and the window measured once the tab has its size
+  for (const code of [CODE.frame(), CODE.empty(), CODE.blank(), CODE.look(), CODE.size(), CODE.after()]) assert.ok(!code.includes("bringToFront"));
+});
+
+// A tab as toFront meets one: `state` is what its page says of itself, null for a page that gives no word; `win` its window,
+// null for a browser that does not say; each half second is over at once. `tabs` are the browser's others.
+function tabOf(state, win, tabs = []) {
+  const did = [];
+  const tab = (s, w) => ({ win: w, evaluate: async (fn) => (did.push(String(fn).includes("requestAnimationFrame") ? "drew" : "asked"), s === null ? new Promise(() => {}) : s) });
+  const page = Object.assign(tab(state, win), {
+    waitForTimeout: async (ms) => void (assert.equal(ms, 500), await new Promise((r) => setTimeout(r, 5))),
+    bringToFront: async () => void did.push("brought"),
+    mouse: { click: async () => void did.push("clicked") },
+  });
+  const all = [page, ...tabs.map(([s, w]) => tab(s, w))];
+  page.context = () => ({ pages: () => all, newCDPSession: async (p) => {
+    if (p.win === null) throw new Error("CDP session is only available in Chromium");
+    return { send: async (m) => (assert.equal(m, "Browser.getWindowForTarget"), { windowId: p.win }), detach: async () => void did.push("let go") };
+  } });
+  return { page, did };
+}
+
+test("F5 the front: brought only when another tab of the window shows; a tab that shows, a window minimized or covered and another window's tab are left as they are", async () => {
+  const cases = [
+    ["a tab that shows", ["visible", 1, [["hidden", 1]]], false],
+    ["behind another tab", ["hidden", 1, [["visible", 1], ["hidden", 1]]], true],
+    ["hidden, and no other tab", ["hidden", 1], false],
+    ["a window minimized or covered: no tab of it shows", ["hidden", 1, [["hidden", 1], ["hidden", 1]]], false],
+    ["minimized, a tab of another window showing", ["hidden", 1, [["hidden", 1], ["visible", 2]]], false],
+    ["another tab of the window that gives no word", ["hidden", 1, [[null, 1]]], true],
+    ["another window's tab that gives no word", ["hidden", 1, [[null, 2]]], false],
+    ["a browser that does not say a tab's window", ["hidden", null, [["visible", null]]], true],
+    ["a tab that gives no word itself", [null, 1, [["visible", 1]]], false],
+  ];
+  for (const [what, tab, brought] of cases) {
+    const { page, did } = tabOf(...tab);
+    assert.equal(await toFront(page), brought, what);
+    assert.equal(did.filter((d) => d === "brought").length, brought ? 1 : 0, what);
+    assert.equal(did.at(-1) === "drew", brought, what); // and then waited for until it has drawn
+  }
+  const { page, did } = tabOf("visible", 1, [["hidden", 1]]);
+  await toFront(page);
+  assert.deepEqual(did, ["asked"]); // one question to a tab that shows, and none to another tab
+});
+
+test("F6 the front: a tab that cannot be brought stops no press of the proxy's own, and the call ahead of the room's answers by an error, which the server never rests after", async () => {
+  const run = (code, page) => vm.runInContext(`(${code})`, vm.createContext({}))(page); // no clock of its own, as the server lends none
+  const { page, did } = tabOf("hidden", 1, [["visible", 1]]);
+  page.bringToFront = async () => { throw new Error("the browser would not"); };
+  assert.equal(await run(CODE.tap(3, 4), page), `${MARK}:ok:${MARK}`);
+  assert.equal(did.at(-1), "clicked");
+  await assert.rejects(run(CODE.front(), page), new RegExp(`${MARK}:ok:${MARK}`));
+  const fine = tabOf("hidden", 1, [["visible", 1]]);
+  await assert.rejects(run(CODE.front(), fine.page), new RegExp(`${MARK}:ok:${MARK}`));
+  assert.ok(fine.did.includes("brought"));
 });

@@ -40,6 +40,15 @@
 // another shape than the picture, or a point off it, is refused in words with nothing pressed. A held pointer goes in a
 // straight line in STEPS even moves, since a page that follows a drag listens for them; nothing in it is made to look
 // like a hand. Refused like any call while a hand holds the tab.
+// The front (need 238), with `front` on: the server's current tab brought to the front before a press, when another tab of
+// its window stands in front of it. A page that opens a tab (a link to a new one) puts that tab in front, while the
+// server's current tab stays the one it was; and in a browser the server was attached to (its --cdp-endpoint) a tab behind
+// another is hidden and draws no frame, so a click, which waits for its element to rest over two frames, waits its whole
+// time out and presses nothing. So each of the room's calls that press (PRESSES) has one call of the proxy's own ahead of
+// it (CODE.front, toFront below), a few milliseconds on a tab that shows; what the room sends meanwhile waits behind it,
+// as behind a wait's look. Each press of the proxy's own (the person's tap, text, key and scroll, the tick's tap, the
+// mouse) brings the tab first in its own call. A look that fails or takes LOOK_MS is left out, and the room's call goes on
+// as it came; its answer does too, with no word of a tab that was brought.
 // The waits' shadow (settle.mjs), with `settle` given: a browser_wait_for of the room's whose only argument is `time`
 // has one call of the proxy's own ahead of it (CODE.before) and one once the server has answered it (CODE.after), and
 // `settle` gets that wait's line, numbers alone. The room's call goes on as it came, and so does its answer; what the
@@ -94,6 +103,8 @@ export const TAKEN = "the room took it back";
 const timed = (name, a) => (name === WAIT && a && typeof a === "object" && Object.keys(a).join() === "time" && Number.isFinite(a.time) && a.time > 0 ? a.time : 0);
 const shuts = (name, a) => name === "browser_close" || (name === "browser_tabs" && a?.action === "close");
 const TABLESS = /^browser_(?:get_config|install|cookie|localstorage|sessionstorage|storage|set_storage|route|unroute|network_state|\w+_tracing|\w+_video|stop_recording|resume)/;
+// The room's calls that press or type on the page, the server's own pointer among them (browser_mouse is the proxy's).
+export const PRESSES = /^browser_(?:click|hover|drag|drop|check|uncheck|type|fill_form|select_option|press_\w+|key(?:down|up)|mouse_\w+)$/;
 const MARK = "YERK" + "HAND"; // the answer's mark: the code below builds it at run time, so an echo of the code never holds it
 
 const num = (v) => {
@@ -136,13 +147,41 @@ const WIPE = `function () { if (!(this instanceof HTMLInputElement)) return fals
 const KEPT = `function () { const k = this.getAttribute("data-ac-kept"); const kind = this instanceof HTMLInputElement ? HTMLInputElement : this instanceof HTMLTextAreaElement ? HTMLTextAreaElement : null; const d = kind && Object.getOwnPropertyDescriptor(kind.prototype, "value"); const had = d ? d.get.call(this) !== "" : this.textContent !== ""; if (had) { if (d) d.set.call(this, ""); else this.textContent = ""; this.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "deleteContent" })); this.dispatchEvent(new Event("change", { bubbles: true })); } if (kind && k !== null) k === "" ? this.removeAttribute("autocomplete") : this.setAttribute("autocomplete", k); this.removeAttribute("data-ac-kept"); return had; }`;
 const SWEEP = `const keeps = (list) => { for (let i = 0; i + 1 < (list || []).length; i += 2) if (String(list[i]).toLowerCase() === "data-ac-kept") return true; return false; }; const hit = (list) => { const a = new Map(); for (let i = 0; i + 1 < (list || []).length; i += 2) a.set(String(list[i]).toLowerCase(), String(list[i + 1])); if (a.has("data-ac-kept")) return true; const type = (a.get("type") || "").toLowerCase(); if (type === "password") return true; if ((a.get("autocomplete") || "").toLowerCase().split(/\\s+/).some((t) => ["current-password", "new-password", "one-time-code"].includes(t))) return true; return [a.get("name"), a.get("id")].some((v) => /passw|pwd|passcode|passphrase/i.test(v || "")) && !["checkbox", "radio", "button", "submit", "reset", "image", "file", "range", "color"].includes(type); }; let w = 0, u = 0; const all = []; const main = page.mainFrame(); try { for (const f of page.frames()) { let c; try { c = await page.context().newCDPSession(f === main ? page : f); } catch (e) { if (f === main) throw e; if (!String(e && e.message).includes("does not have a separate CDP session")) u++; continue; } all.push(c); const { root } = await c.send("DOM.getDocument", { depth: -1, pierce: true }); const top = (await c.send("Page.getFrameTree")).frameTree.frame.id; const found = []; const walk = [[root, top]]; while (walk.length) { const [x, fr] = walk.pop(); const kept = keeps(x.attributes); if ((kept || String(x.localName || x.nodeName || "").toLowerCase() === "input") && hit(x.attributes)) found.push([x.backendNodeId, fr, kept]); for (const y of x.children || []) walk.push([y, fr]); for (const y of x.shadowRoots || []) if (y.shadowRootType !== "user-agent") walk.push([y, fr]); if (x.contentDocument) walk.push([x.contentDocument, x.frameId || fr]); } const worlds = new Map(); for (const [id, fr, kept] of found) { if (!worlds.has(fr)) worlds.set(fr, (await c.send("Page.createIsolatedWorld", { frameId: fr, worldName: "yerk-sweep" })).executionContextId); const { object } = await c.send("DOM.resolveNode", { backendNodeId: id, executionContextId: worlds.get(fr) }); const r = await c.send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: kept ? ${JSON.stringify(KEPT)} : ${JSON.stringify(WIPE)}, returnByValue: true }); if (r.exceptionDetails) throw new Error("the sweep's emptying threw"); if (r.result && r.result.value === true) w++; } } } finally { for (const c of all) await c.detach().catch(() => {}); } const b = main.url() === "about:blank" ? 1 : 0;`;
 
+// The tab to the front, in the server's process on its current tab. A tab that shows is left as it is, after one question
+// to its page. So is a hidden one when no other tab of its window shows: the window is minimized then, or covered where the
+// browser can tell, no tab stands in front of this one, and to bring it up is to put the window over whatever is on that
+// screen (a tab brings its window with it, as the server's own browser_tabs does when it selects one). A tab with no word
+// in half a second (a page that is busy, a dialog) is none to bring, and among the others one that may stand in front; so is
+// one whose window cannot be read. Brought, the tab has half a second at most to draw, so a key that comes next finds a
+// page that has drawn.
+export async function toFront(page) {
+  const late = () => page.waitForTimeout(500).then(() => "", () => "");
+  const state = (p) => Promise.race([p.evaluate(() => document.visibilityState).catch(() => ""), late()]);
+  const windowOf = async (p) => {
+    const c = await page.context().newCDPSession(p);
+    try {
+      return (await c.send("Browser.getWindowForTarget")).windowId;
+    } finally {
+      await c.detach().catch(() => {});
+    }
+  };
+  if ((await state(page)) !== "hidden") return false;
+  const own = await windowOf(page).catch(() => null);
+  const over = async (p) => (await state(p)) !== "hidden" && (own === null || (await windowOf(p).catch(() => own)) === own);
+  if (!(await Promise.all(page.context().pages().filter((p) => p !== page).map(over))).includes(true)) return false;
+  await page.bringToFront();
+  await Promise.race([page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(() => f())))).catch(() => {}), late()]);
+  return true;
+}
+const FRONT = `await (${toFront})(page).catch(() => {});`; // whatever it meets, the press after it is made
+
 // The shapes, each a function of page: data goes in as a number or a JSON string, which JavaScript reads as a literal.
 export const CODE = {
   frame: () => shape(`const b = await page.screenshot({ type: "jpeg", quality: 60, timeout: 10000 }); const v = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); return m + ":" + v.width + ":" + v.height + ":" + b.toString("base64") + ":" + m;`),
-  tap: (x, y) => shape(`await page.mouse.click(${num(x)}, ${num(y)}); ${OK}`),
-  text: (t) => shape(`${TYPED} await page.keyboard.insertText(${JSON.stringify(String(t))}); ${OK}`),
-  key: (k) => shape(`${TYPED} await page.keyboard.press(${JSON.stringify(String(k))}); ${OK}`),
-  scroll: (n) => shape(`await page.mouse.wheel(0, ${num(n)}); ${OK}`),
+  tap: (x, y) => shape(`${FRONT} await page.mouse.click(${num(x)}, ${num(y)}); ${OK}`),
+  text: (t) => shape(`${FRONT} ${TYPED} await page.keyboard.insertText(${JSON.stringify(String(t))}); ${OK}`),
+  key: (k) => shape(`${FRONT} ${TYPED} await page.keyboard.press(${JSON.stringify(String(k))}); ${OK}`),
+  scroll: (n) => shape(`${FRONT} await page.mouse.wheel(0, ${num(n)}); ${OK}`),
   // every marked field still on the page, in every frame, emptied as the page's own code follows: the native value
   // setter (a framework's own setter on the element is passed by), then input and change; a contenteditable's text
   // removed; then its autocomplete as it was, and the mark's attribute taken off. A marked field no longer in the
@@ -159,10 +198,11 @@ export const CODE = {
   // (`scale` css, a picture in the page's points, unless the room's call said device), and its first 24 bytes given
   // back, a PNG's header with its width and height, read as any picture's (pictureSize); no pixel of it leaves the server
   size: (scale) => shape(`const b = await page.screenshot({ type: "png", scale: ${scale === "device" ? '"device"' : '"css"'}, timeout: 10000 }); return m + ":" + b.subarray(0, 24).toString("base64") + ":" + m;`),
-  // the mouse: the window's size read first, then each point scaled from a picture of it `pw` by `ph` to the page's own
-  // points (pw 0: they are the page's already); a window of another shape than the picture answers moved and a point off
-  // the window off, nothing pressed; else the action, a held pointer's way in STEPS even moves, and ok with the window's
-  // size and where the two points landed (the second is the first again when the action has one)
+  // the mouse: the tab in front, then the window's size read (a tab has its window's size once it is in front), then each
+  // point scaled from a picture of it `pw` by `ph` to the page's own points (pw 0: they are the page's already); a window of
+  // another shape than the picture answers moved and a point off the window off, nothing pressed; else the action, a held
+  // pointer's way in STEPS even moves, and ok with the window's size and where the two points landed (the second is the
+  // first again when the action has one)
   point: ({ action, x, y, tx = x, ty = y, pw = 0, ph = 0, button = "left", count = 1 }) => {
     const held = JSON.stringify(String(button));
     const acts = {
@@ -173,10 +213,12 @@ export const CODE = {
       up: `await page.mouse.move(a[0], a[1], { steps: ${STEPS} }); await page.mouse.up({ button: ${held} });`,
     };
     if (!Object.hasOwn(acts, action)) throw new Error("not an action");
-    return shape(`const v = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); const pw = ${num(pw)}, ph = ${num(ph)}; const size = ":" + v.width + ":" + v.height + ":"; if (pw && Math.abs(v.width * ph - v.height * pw) > 0.02 * v.height * pw) return m + ":moved" + size + m; const at = (x, y) => (pw ? [Math.round((x * v.width) / pw), Math.round((y * v.height) / ph)] : [Math.round(x), Math.round(y)]); const a = at(${num(x)}, ${num(y)}), b = at(${num(tx)}, ${num(ty)}); if ([a, b].some((q) => q[0] < 0 || q[1] < 0 || q[0] > v.width || q[1] > v.height)) return m + ":off" + size + m; ${acts[action]} return m + ":ok" + size + a.join(":") + ":" + b.join(":") + ":" + m;`);
+    return shape(`${FRONT} const v = page.viewportSize() || await page.evaluate(() => ({ width: innerWidth, height: innerHeight })); const pw = ${num(pw)}, ph = ${num(ph)}; const size = ":" + v.width + ":" + v.height + ":"; if (pw && Math.abs(v.width * ph - v.height * pw) > 0.02 * v.height * pw) return m + ":moved" + size + m; const at = (x, y) => (pw ? [Math.round((x * v.width) / pw), Math.round((y * v.height) / ph)] : [Math.round(x), Math.round(y)]); const a = at(${num(x)}, ${num(y)}), b = at(${num(tx)}, ${num(ty)}); if ([a, b].some((q) => q[0] < 0 || q[1] < 0 || q[0] > v.width || q[1] > v.height)) return m + ":off" + size + m; ${acts[action]} return m + ":ok" + size + a.join(":") + ":" + b.join(":") + ":" + m;`);
   },
   // the tick's look, above, its answer thrown, never returned
   look: (scroll) => shape(`const r = await (${tickLook})(page, ${tickFrame}, ${tickShown}, ${challenge}, ${scroll === true ? "true" : "false"}); throw new Error(m + ":" + [encodeURIComponent(r.key), r.box ? r.box.x : "-", r.box ? r.box.y : "-", r.passed ? 1 : 0, r.round ? 1 : 0, r.away ? 1 : 0].join(":") + ":" + m);`),
+  // the call ahead of a press of the room's: the tab to the front (toFront), its answer thrown, never returned
+  front: () => shape(`${FRONT} throw new Error(m + ":ok:" + m);`),
   // the waits' shadow (settle.mjs): the look before a wait, which ends by itself `ms` after it began when no look after
   // comes, and the look after, its answer the times watchOff gives; each answer thrown, never returned
   before: (ms) => shape(`await (${watchOn})(page, ${JSON.stringify(`(${told})(${STILL * 1000}, ${EVERY})`)}, ${num(ms)}); throw new Error(m + ":ok:" + m);`),
@@ -278,8 +320,9 @@ const said = (text, refused = false) => ({ content: [{ type: "text", text }], ..
 // The proxy: `toClient(line)` and `toServer(line)` write one message each; `client(line)` and `server(line)` take one
 // line from each side. Returns { client, server, end(why, { serverGone }), live() }, serverGone true when the server's
 // own process ended. A line that is no JSON goes on as it came. `hand` false: no browser_hand; `tick` true: the tick;
-// `point` true: browser_mouse; `settle`, a function, the waits' shadow: it is given each wait's line.
-export function proxy({ toClient, toServer, settings = {}, worker = false, hand: hands = true, tick = false, point: points = false, settle = null, deps = {} }) {
+// `point` true: browser_mouse; `front` true: the tab to the front before a press of the room's; `settle`, a function, the
+// waits' shadow: it is given each wait's line.
+export function proxy({ toClient, toServer, settings = {}, worker = false, hand: hands = true, tick = false, point: points = false, front = false, settle = null, deps = {} }) {
   const lists = new Set(); // the client's tools/list calls, whose answers get browser_hand and browser_mouse
   let shot = null; // the newest picture of the window the server answered with: { w, h }, null when its answer had none to read; for one that came as a file, its measure: a promise of { w, h }, or of { why } when it could not be measured
   let sizing = 0; // the measures still on their way
@@ -290,7 +333,7 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
   let mute = -1; // the one of them whose look the server gave no answer to: not looked at again
   let ticking = 0; // replies held for the tick
   let tab = false; // the server is known to have a tab open: its newest answer to a call of the room's says so
-  let ahead = null; // the look before a wait of the room's while it runs, over once that wait went on
+  let ahead = null; // the call ahead of a wait or a press of the room's while it runs, over once that one went on
   const waited = new Map(); // the waits a look went ahead of, by id: { asked, at, out }, `out` counting that look when it was left out
   let looking = 0; // the waits' answers held for the look after
   const mine = new Map(); // this proxy's own calls, by id: { resolve, reject, timer }
@@ -536,8 +579,8 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
       if (pending) notes.set(msg.id, pending);
       pending = "";
       const secs = settle && tab && !watching() ? timed(name, msg.params?.arguments) : 0;
-      if (secs) {
-        ahead = before(msg.id, secs).then(() => {
+      if (secs || (front && PRESSES.test(name))) {
+        ahead = (secs ? before(msg.id, secs) : fronted()).then(() => {
           ahead = null;
           toServer(line);
         });
@@ -546,6 +589,9 @@ export function proxy({ toClient, toServer, settings = {}, worker = false, hand:
     }
     return toServer(line);
   }
+
+  // The tab to the front before a press of the room's. It never throws: whatever it meets, the press goes on as it came.
+  const fronted = () => run(CODE.front(), deps.lookMs ?? LOOK_MS).catch(() => {});
 
   // Whether a wait of the room's is watched now: one at a time is, since a second look would end the first's. One whose
   // answer never came no longer counts once its look has ended by itself.
