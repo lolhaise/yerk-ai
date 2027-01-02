@@ -559,10 +559,12 @@ class Ledger:
         return {"at": float(r["t"]), "session": str(r["session_id"] or ""), "began": float(str(r["detail"]).split()[-1])} if r else {}
 
     def owner_left(self, room: str, channel: str, since: float, who: tuple[str, ...] = ("owner",)) -> bool:
-        """Whether a turn a message of the owner's began in `room` (of any of `who`) was asked to hand over and left something since `since`: a row of
-        `channel`, whose id is that and the key of the turn that left it (room.go_on), and the sender of the first message of that turn."""
-        left = self._select("SELECT t.inbound FROM inbound i JOIN turns t ON t.turn_key = substr(i.message_id, ?) WHERE i.room = ? AND i.received > ? "
-                            "AND i.channel = ?", (len(channel) + 2, room, since, channel))
+        """Whether a turn a message of the owner's began in `room` (of any of `who`) was asked to hand over and left something since `since`: a row of `channel`,
+        whose id is that and the key of the turn that left it (room.go_on), and the sender of the first message of that turn, or of the one the asking line
+        was written into, where it was answered after that turn in a result of its own (`handover-` and that turn's key: room.asks)."""
+        left = self._select("SELECT coalesce(b.inbound, t.inbound) AS inbound FROM inbound i JOIN turns t ON t.turn_key = substr(i.message_id, ?) "
+                            "LEFT JOIN turns b ON t.inbound LIKE 'handover-%' AND b.turn_key = substr(t.inbound, 10, 12) "
+                            "WHERE i.room = ? AND i.received > ? AND i.channel = ?", (len(channel) + 2, room, since, channel))
         return any((self.inbound_get(str(r["inbound"] or "").split(",")[0]) or {}).get("sender") in who for r in left)
 
     def did(self, room: str, turn: str, began: float, until: float) -> dict[str, list[dict[str, Any]]]:

@@ -1949,7 +1949,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2027-01-02, need-2027-01-01-236: what goes on carries which person too, so nobody else's message joins it and what two people's turns left never goes on in one turn, and it is asked to end in the words for a turn of Yerk AI's own: room.py 15, workers.py 5, over its own 66,946. 66,966.
 
-- `lines = 66966`
+2027-01-02, need-2027-01-01-236: whose long turn left something is known too where the asking line was answered after that turn, so what goes on from one person's is still told that another's ran since: ledger.py 2, over its own 66,966. 66,968.
+
+- `lines = 66968`
 
 ## Uncapped
 

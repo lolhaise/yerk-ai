@@ -7,6 +7,7 @@ Played on the busy room of tests/test_long_turns.py with the stand-in's made-up 
 import asyncio
 import json
 import logging
+import time
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -382,10 +383,15 @@ def test_what_two_peoples_turns_left_never_goes_on_in_one_turn(theirs):
     assert took(line[2:4], line[2]) == [2] and took([line[0], line[5]], line[0]) == [0, 5]
 
 
-def test_what_a_persons_turn_and_a_test_senders_left_goes_on_in_a_turn_each_and_each_says_which_turn_is_meant(theirs, monkeypatch):
+@pytest.mark.parametrize("late", [False, True])
+def test_what_a_persons_turn_and_a_test_senders_left_goes_on_in_a_turn_each_and_each_says_which_turn_is_meant(theirs, monkeypatch, late):
     """Both wait in line at once. Each goes on with its own rights and no more, the newest first. By the time the person's does, the last long turn here is the
-    test sender's: its message names the time the person's ended, so neither's work is taken for the other's."""
+    test sender's: its message names the time the person's ended, so neither's work is taken for the other's. `late`: each line is answered after its turn, in
+    a result of its own, which then is the one that left it. On a busy machine the stand-in's last step can end first without that, so no key is taken for granted."""
     monkeypatch.setenv("FAKE_CLAUDE_TOOL_AT", "")
+    if late:
+        monkeypatch.setenv("FAKE_CLAUDE_DEAF", "1")
+        monkeypatch.delenv("FAKE_CLAUDE_TOOL_AT")
     seen, room, keys = roles(monkeypatch), room_in(theirs, first=0), []
     say(theirs, room, "1", "CONTEXT:540000 hello")
     wait_idle(room)
@@ -393,7 +399,8 @@ def test_what_a_persons_turn_and_a_test_senders_left_goes_on_in_a_turn_each_and_
         someone(theirs, room, mid, sender, job(110000, 3000, 3000), by=by)
         until(lambda: state(theirs, mid) == "answered")  # noqa: B023
         wait_idle(room)
-        keys.append(f"go-on-{of(theirs, mid)['turn_key']}")
+        keys.append(next(m.id for m in theirs.workers.waiting[ROOM] if m.id not in keys))
+        assert not late or keys[-1] != f"go-on-{of(theirs, mid)['turn_key']}"
     assert [(m.id, m.role, m.by) for m in theirs.workers.waiting[ROOM]] == [(keys[1], "test-webhook", ""), (keys[0], "person", "42")]
     pumping(theirs, lambda: rest(theirs) == ["answered"] * 2)
     wait_idle(room)
@@ -403,6 +410,19 @@ def test_what_a_persons_turn_and_a_test_senders_left_goes_on_in_a_turn_each_and_
     assert f"The turn meant here is the one that ended at {words.clock(ended)}" in theirs.sent[-1]
     assert [(role, owners) for k, (first, role, owners) in enumerate(seen) if first == "go" and seen[k - 1] != seen[k]] == [
         ("test-webhook", False), ("person", False)]
+
+
+def test_whose_turn_left_something_is_known_where_the_asking_line_was_answered_after_it(tmp_path):
+    """The turn that left it then holds that line alone, which has no row (room.asks): it is read by the turn the line was written into, for the owner's too."""
+    led = Ledger(tmp_path / "ledger.sqlite")
+    for n, (mid, sender) in enumerate((("5", "owner"), ("6", "person"))):
+        asked_, left, began = f"{n}a" * 6, f"{n}b" * 6, time.time()
+        led.inbound_add(mid, ROOM, "console", sender, 5)
+        for key, first in ((asked_, mid), (left, f"handover-{asked_},note-1")):
+            led._insert("turns", {"room": ROOM, "turn_key": key, "inbound": first, "started": began, "outcome": "ok"})
+        assert not led.owner_left(ROOM, "go-on", began, (sender,))             # asked and answered, and nothing left yet
+        led.inbound_add(f"go-on-{left}", ROOM, "go-on", HARNESS, 5)
+        assert led.owner_left(ROOM, "go-on", began, (sender,)) and not led.owner_left(ROOM, "go-on", began, ("test-webhook",))
 
 
 def test_with_the_key_unset_what_a_turn_of_yerk_ais_own_leaves_is_theirs_once_a_persons_message_came_into_it(long, tmp_path, paced, monkeypatch):  # noqa: F811
