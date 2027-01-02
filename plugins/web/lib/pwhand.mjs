@@ -155,14 +155,15 @@ const SWEEP = `const keeps = (list) => { for (let i = 0; i + 1 < (list || []).le
 // to its page. So is a hidden one when no other tab of its window shows: the window is minimized then, or covered where the
 // browser can tell, no tab stands in front of this one, and to bring it up is to put the window over whatever is on that
 // screen (a tab brings its window with it, as the server's own browser_tabs does when it selects one). A tab with no word
-// in half a second (a page that is busy, a dialog) is none to bring, and among the others one that may stand in front,
-// unless the browser says the window is minimized; so is one whose window cannot be read. A new tab whose site has not
-// answered yet is in no list of Playwright's: the browser itself is asked for the page targets with no address, and one in
-// this window stands in front (a browser that does not say has none). Each question goes through a session of its own,
-// whose end is never waited for: Playwright asks that tab's page something before it ends one, and a page with a dialog
-// open, or in a long script, does not answer until that is over. Once the tab has said that it is hidden the rest has `ms`
-// at most, whatever does not answer, and nothing is brought after that. Brought, the tab has half a second at most to draw,
-// so a key that comes next finds a page that has drawn.
+// in half a second (a page that is busy, a dialog) is none to bring, and among the others one that may stand in front; so is
+// one whose window cannot be read. A new tab whose site has not answered yet is in no list of Playwright's: the browser
+// itself is asked for the page targets with no address, and one in this window may stand in front (a browser that does not
+// say has none). Neither of the two can say that it shows, so neither counts in a window the browser says is minimized; a
+// tab that does say so stands in front whatever the browser says of its window. Each question goes through a session of its
+// own, whose end is never waited for: Playwright asks that tab's page something before it ends one, and a page with a
+// dialog open, or in a long script, does not answer until that is over. Once the tab has said that it is hidden the rest
+// has `ms` at most, whatever does not answer, and nothing is brought after that. Brought, the tab has half a second at most
+// to draw, so a key that comes next finds a page that has drawn.
 export async function toFront(page, ms) {
   const wait = (time) => page.waitForTimeout(time).then(() => "", () => "");
   const state = (p) => Promise.race([p.evaluate(() => document.visibilityState).catch(() => ""), wait(500)]);
@@ -179,10 +180,14 @@ export async function toFront(page, ms) {
   let late = false;
   const bring = async () => {
     const at = await asked(page, place).catch(() => null);
-    if (at?.bounds?.windowState === "minimized") return false;
     const own = at?.windowId ?? null;
-    const over = async (p) => (await state(p)) !== "hidden" && (own === null || (await asked(p, place).then((w) => w.windowId, () => own)) === own);
+    const small = at?.bounds?.windowState === "minimized";
+    const over = async (p) => {
+      const says = await state(p);
+      return says !== "hidden" && (says === "visible" || !small) && (own === null || (await asked(p, place).then((w) => w.windowId, () => own)) === own);
+    };
     const coming = async (c) => {
+      if (small) return false;
       const tabs = (await c.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page" && !t.subtype && !t.url);
       return (await Promise.all(tabs.map((t) => place(c, { targetId: t.targetId }).then((w) => w.windowId === own, () => false)))).includes(true);
     };

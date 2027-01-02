@@ -1537,6 +1537,7 @@ test("F5 the front: brought only when another tab of the window shows, gives no 
     ["a browser that does not say a tab's window", ["hidden", null, [["visible", null]]], true],
     ["a tab that gives no word itself", [null, 1, [["visible", 1]]], false],
     ["minimized, as the browser says, a tab of the window giving no word", ["hidden", 1, [[null, 1]], { bounds: "minimized" }], false],
+    ["behind a tab that says it shows, in a window the browser says is minimized", ["hidden", 1, [["visible", 1]], { bounds: "minimized" }], true],
     ["behind a new tab whose site has not answered", ["hidden", 1, [["hidden", 1]], { targets: [["page", "https://jobs.example.org/", 1], ["page", "", 1]] }], true],
     ["such a tab in another window", ["hidden", 1, [], { targets: [["page", "", 2]] }], false],
     ["such a tab, its window not said", ["hidden", 1, [], { targets: [["page", "", null]] }], false],
