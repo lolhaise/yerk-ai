@@ -16,16 +16,18 @@ from test_long_turns import (  # noqa: F401
     wait_idle, y)
 from test_needs import ASK, ops
 from test_needs_pipeline import row as need_row
-from test_owner_turns import BOTH, LEFT, LINE, THEIRS, asked_at, job, of, someone
+from test_owner_turns import BOTH, LEFT, LINE, asked_at, job, of, someone
 from test_restart_at_once import part_sent
 
 from yerk_ai import cuts, words
 from yerk_ai.config import OWNER_AUDIENCE, REPO, ROOM_WORDS, load_toml
 from yerk_ai.daemon import Yerkd
+from yerk_ai.ledger import Ledger
 from yerk_ai.room import AS, HARNESS, LATE, PEOPLE, WHOLE, Inbound, Room, go_on, turn_role
 
 ASKED = getattr(words, "HAND_OVER_PERSON", "(no HAND_OVER_PERSON)")
 WHO = [("person", "42"), ("test-webhook", "77")]         # a person of the room's, and a test sender: each the channel's own name for them
+CUT_AT, LONG = 450000, job(150000, 49999, 1, 320000, 40000)      # made-up sizes: a turn cut at the first, and a job that from there is asked at 650,000
 
 
 @pytest.fixture
@@ -51,31 +53,70 @@ def roles(monkeypatch):
     return seen
 
 
+def asked(room):
+    """The line that asks the turn to end is written, not only made: the card says so once it is (Room._hand_over), so a step let go now takes it in."""
+    return room.handed and room.card.narration == words.HANDING_OVER
+
+
 # the wall: asked, and what goes on is theirs
 @pytest.mark.parametrize("sender, by", WHO)
 def test_a_long_turn_of_theirs_is_asked_once_ends_with_its_reply_and_the_rest_goes_on_small_as_theirs(theirs, tmp_path, monkeypatch, caplog, sender, by):
     """Asked at a tenth of the window past where it started, as the owner's is; its reply is out before the copy is made; what is left is done on the
     small session in a turn that is theirs to each reader: never the owner's own, though the room answers the owner alone and the message is Yerk AI's."""
-    monkeypatch.setenv("FAKE_CLAUDE_TOOL_AT", "771508")
+    monkeypatch.setenv("FAKE_CLAUDE_TOOL_AT", "780000")
     seen, room = roles(monkeypatch), room_in(theirs, chan=(chan := Talk()))
-    say(theirs, room, "1", "CONTEXT:671508 hello")
+    say(theirs, room, "1", "CONTEXT:680000 hello")
     wait_idle(room)
     with caplog.at_level(logging.INFO):
-        someone(theirs, room, "2", sender, job(50000, 49999, 1, 150000, 60000), by=by)
+        someone(theirs, room, "2", sender, job(60000, 39999, 1, 140000, 70000), by=by)
         until(lambda: state(theirs, "2") == "answered")
         wait_idle(room)
         assert chan.replies[1:] == ["did 1 2 3, left 4 5"]
         pumping(theirs, lambda: rest(theirs) == ["answered"])
         wait_idle(room)
     turn = of(theirs, "2")
-    assert (turn["inbound"], turn["note"], turn["context"]) == (f"2,handover-{turn['turn_key']}", asked_at(771508), 771508)
+    assert (turn["inbound"], turn["note"], turn["context"]) == (f"2,handover-{turn['turn_key']}", asked_at(780000), 780000)
     assert [m for x in theirs.sent if (m := x.split("\n\n")[-1]).startswith("[")] == [ASKED, words.go_on([0.0], False, True)], "its line, once, and what goes on"
     assert chan.replies[2:] == ["did 4 5"] and room.context == SMALL + 210000 and compactions(tmp_path) == 1 and not held(caplog)
     assert theirs.ledger.inbound_get(f"go-on-{turn['turn_key']}")["note"] == f"{WHOLE}; {AS}{sender}"
     went = [(role, owners) for first, role, owners in seen if first == "go"]
     assert went and set(went) == {(sender, False)} and {role for first, role, _ in seen if first == "2"} == {sender}
     who = "person" if sender == "person" else "test sender"
-    assert lines(caplog, f"room {ROOM}: a turn a {who}'s message began started a call at 771508 of its 1000000 tokens, asked to end after this step")
+    assert lines(caplog, f"room {ROOM}: a turn a {who}'s message began started a call at 780000 of its 1000000 tokens, asked to end after this step")
+
+
+# the line answered after the turn
+@pytest.mark.parametrize("sender, by", WHO)
+def test_the_line_answered_in_a_result_of_its_own_is_theirs_and_so_is_what_goes_on(theirs, monkeypatch, sender, by):
+    """The step's tool ended before the line was in, so Claude Code runs the line after their turn, as a result of its own (tests/test_long_turns.py plays
+    it for a turn of Yerk AI's own). That result holds the line alone, with no message of theirs in it: the line carries whose turn it was written
+    into, so the result is theirs to each reader, and so is the turn that goes on, which finds nothing left. Its row says whose in the one write
+    that makes it."""
+    monkeypatch.setenv("FAKE_CLAUDE_DEAF", "1")
+    monkeypatch.delenv("FAKE_CLAUDE_TOOL_AT")
+    seen, room = roles(monkeypatch), room_in(theirs, chan=(chan := Talk()))
+    left, rows, real, add = [], [], Room._rest, Ledger.inbound_add
+
+    def _rest(self, covered, quiet):
+        real(self, covered, quiet)
+        if self.rest:
+            left.append(([m.id.partition("-")[0] for m in covered], self.rest.role, self.left_by(ASKED)))
+
+    def inbound_add(self, mid, *a, **k):
+        rows.append((mid.partition("-")[0], k.get("note")))
+        return add(self, mid, *a, **k)
+    monkeypatch.setattr(Room, "_rest", _rest)
+    monkeypatch.setattr(Ledger, "inbound_add", inbound_add)
+    say(theirs, room, "1", "CONTEXT:500000 hello")
+    wait_idle(room)
+    someone(theirs, room, "2", sender, "STEPS:150000 TELL:0 the job", by=by)
+    pumping(theirs, lambda: rest(theirs) == ["answered"])
+    wait_idle(room)
+    assert chan.replies[1:] == ["did 1"] and state(theirs, "2") == "answered" and of(theirs, "2")["inbound"] == "2", "their turn ended without the line"
+    assert [m for x in theirs.sent if (m := x.split("\n\n")[-1]).startswith("[")] == [ASKED, words.go_on([0.0], False, True)]
+    assert left == [(["handover"], sender, sender)] and rows[2:] == [("go", f"{WHOLE}; {AS}{sender}")]
+    assert {(role, owners) for first, role, owners in seen if first in ("handover", "go")} == {(sender, False)}
+    assert {first for first, _, _ in seen} >= {"2", "handover", "go"}
 
 
 @pytest.mark.parametrize("sender", PEOPLE)
@@ -192,17 +233,17 @@ def test_a_stop_after_the_line_ends_their_turn_and_nothing_goes_on(theirs, paced
 
 
 def test_what_a_restart_cut_waits_for_the_copy_after_a_long_turn_of_theirs_and_goes_on_with_what_that_one_left(theirs, tmp_path, paced, gate, monkeypatch, caplog):  # noqa: F811
-    """As after a long turn of the owner's (tests/test_owner_turns.py): what a long turn left is cut at 447,478 with a person's message folded in. That
+    """As after a long turn of the owner's (tests/test_owner_turns.py): what a long turn left is cut at 450,000 with a person's message folded in. That
     message comes back as a turn of its own and is asked at 650,000, so the session is no longer in the middle of the cut one: one copy, then the cut one
     and what theirs left in one turn on it, which is the person's, then the row that waited."""
-    room, two_steps = room_in(theirs), [[[1, 447478 - SMALL], [2, 1]], 0]
+    room, two_steps = room_in(theirs), [[[1, CUT_AT - SMALL], [2, 1]], 0]
     say(theirs, room, "1", f"CONTEXT:{SMALL} hello")
     wait_idle(room)
     (tmp_path / "sizes" / f"{room.rp.session_id}.left").write_text(json.dumps(two_steps))      # its session holds what that turn left
     theirs.ledger.inbound_add(LEFT, ROOM, "go-on", "yerk", 9, audience=OWNER_AUDIENCE)
     asyncio.run(theirs.workers.go_on_left(late=False))
-    until(lambda: size_of(tmp_path, room) == 447478 and room.card.rows)
-    assert someone(theirs, room, "2", "person", THEIRS, by="42") == "folded"
+    until(lambda: size_of(tmp_path, room) == CUT_AT and room.card.rows)
+    assert someone(theirs, room, "2", "person", LONG, by="42") == "folded"
     part_sent(theirs.ledger, f"{room.turn_key}-s1", "Half of it is done.")
     assert room.shutdown()
     wait_idle(room)
@@ -211,7 +252,7 @@ def test_what_a_restart_cut_waits_for_the_copy_after_a_long_turn_of_theirs_and_g
     with caplog.at_level(logging.INFO):
         again, room = restarted(theirs, tmp_path, chan := Talk())
         was = cuts.of(again.ledger, ROOM, again.ledger.inbound_get("2")["cut_turn"], "", [])
-        room.submit(Inbound("2", "person", THEIRS + was[0][1], by="42", cut=was))   # as the channel hands it over at the next start
+        room.submit(Inbound("2", "person", LONG + was[0][1], by="42", cut=was))   # as the channel hands it over at the next start
         asyncio.run(again.workers.reattach())
         own(again, "note-2", "TELL:20 note-2")
         until(lambda: state(again, "2") == "answered")
@@ -224,8 +265,8 @@ def test_what_a_restart_cut_waits_for_the_copy_after_a_long_turn_of_theirs_and_g
         pumping(again, lambda: state(again, "note-2") == "answered")
         wait_idle(room)
     copied(again)
-    assert turns(again)[-4:] == [(f"2,handover-{mine[6:]}", "ok", 650000), (None, "compacted", SMALL), (f"{LEFT},{mine}", "ok", SMALL + 357500),
-                                 ("note-2", "ok", SMALL + 357520)]
+    assert turns(again)[-4:] == [(f"2,handover-{mine[6:]}", "ok", 650000), (None, "compacted", SMALL), (f"{LEFT},{mine}", "ok", SMALL + 360000),
+                                 ("note-2", "ok", SMALL + 360020)]
     assert chan.replies[1:] == ["did 4 5", "did"] and compactions(tmp_path) == 1 and not held(caplog)
     assert {(role, owners) for first, role, owners in seen if first == "go"} == {("person", False)}
     assert {(role, owners) for first, role, owners in seen if first == "note"} == {(HARNESS, True)}, "and the note's turn is Yerk AI's own, as ever"
@@ -233,18 +274,43 @@ def test_what_a_restart_cut_waits_for_the_copy_after_a_long_turn_of_theirs_and_g
 
 def test_the_owners_message_into_the_turn_that_goes_on_from_theirs_is_told_what_that_turn_cannot_do(theirs, paced):  # noqa: F811
     """As their fold into a person's own turn is (words.FOLDED_OWNER_IN): the turn is still the person's, and never the owner's own."""
-    room = room_in(theirs, first=0)
+    room = room_in(theirs, first=0, chan=(chan := Talk()))
     say(theirs, room, "1", "CONTEXT:540000 hello")
     wait_idle(room)
     someone(theirs, room, "2", "person", job(110000, 3000, 4000), by="42")
-    paced(2)
+    until(lambda: asked(room))                                    # at its first step, which ends only now: two let go at once ran past the line
+    paced()
     until(lambda: state(theirs, "2") == "answered")
-    pumping(theirs, lambda: room.reading and room.card.rows and any(m.role for m in room.inflight))
+    assert chan.replies[1:] == ["did 1, left 2 3"]
+    pumping(theirs, lambda: room.reading and room.card.rows and any(m.role for m in room.inflight))   # what goes on, held at its own first step
     assert say(theirs, room, "3", "and EX-8?") == "folded"
     assert words.FOLDED_OWNER_IN in room.seen["and EX-8?"].sent and turn_role(room.inflight) == "person" and room.owner_turn() == []
     paced(9)
     until(lambda: state(theirs, "3") == "answered")
     wait_idle(room)
+    assert chan.replies[2].startswith("did 2 3: and also ") and chan.replies[2].endswith("and EX-8?")
+
+
+def test_with_the_key_unset_what_a_turn_of_yerk_ais_own_leaves_is_theirs_once_a_persons_message_came_into_it(long, tmp_path, paced, monkeypatch):  # noqa: F811
+    """`handover_at` alone. A turn of Yerk AI's own is asked as ever, by its own sizes and in its own words; a person's message that came into it made
+    it theirs to each reader, so the line carries that and what goes on is theirs too, whatever the key says: the role is read, never the key."""
+    monkeypatch.setenv("FAKE_CLAUDE_HANDS_OVER", BOTH)
+    monkeypatch.setenv("FAKE_CLAUDE_GOES_ON", ON)
+    seen, room = roles(monkeypatch), room_in(long, first=0, chan=(chan := Talk()))
+    say(long, room, "1", "CONTEXT:490000 hello")
+    wait_idle(room)
+    own(long, "note-1", job(100000, 60000, 3000))
+    until(lambda: size_of(tmp_path, room) == 590000 and room.card.rows)
+    assert room.handover_people is False and someone(long, room, "2", "person", "is EX-7 in it?", by="42") == "folded"
+    paced()                                                       # its first step ends with their message taken in; the second starts at 650,000
+    until(lambda: asked(room))
+    assert (room.handed.text, room.handed.role) == (words.HAND_OVER, "person")
+    paced(9)
+    pumping(long, lambda: rest(long) == ["answered"])
+    wait_idle(room)
+    assert chan.replies[1].startswith("did 1 2, left 3: and also ") and chan.replies[2:] == ["did 3"]
+    assert long.ledger.inbound_get(f"go-on-{of(long, 'note-1')['turn_key']}")["note"] == f"{AS}person"
+    assert {(role, owners) for first, role, owners in seen if first == "go"} == {("person", False)}
 
 
 # the place line
@@ -262,6 +328,8 @@ def test_the_place_line_is_never_on_what_a_persons_turn_left(tmp_path):
     assert [y.place_for("example-room", now, f"{m.text}\n") for m in (mine, his, test)] == [place, "", place]
     mine.along = (his,)
     assert y.place_for("example-room", now, mine.text) == "" and room.left_by(test.text) == "test-webhook" and room.left_by("not a prompt of its") == ""
+    room.seen[ASKED] = Inbound("handover-0123456789ab", HARNESS, ASKED, role="person")       # the line that asked their turn to end, answered after it
+    assert y.place_for("example-room", now, ASKED) == "" and room.left_by(ASKED) == "person"
 
 
 # the setting

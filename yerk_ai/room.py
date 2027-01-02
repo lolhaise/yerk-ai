@@ -76,8 +76,8 @@ class Inbound:
                                           # no line on its cut turn. "" for one held, for a job's result and for anything else: a turn of its own
     now: bool = False                     # a note set to reach the turn that runs (a `schedule` note's `now`): its line offers it to the turn
                                           # being read (Workers.pump, Room.join), and with none read it waits for its own, as `alone` says
-    role: str = ""                        # what a long turn left (go_on), that turn a person's or a test sender's (PEOPLE): whose it was, so the
-                                          # turn that goes on has that one's rights and no more (turn_role, Room.owner_turn)
+    role: str = ""                        # what a long turn left (go_on) and the line that asked it to end (Room._hand_over), that turn a person's or a
+                                          # test sender's (PEOPLE): whose it was, so a turn of either alone has that one's rights and no more (turn_role)
     along: tuple[Inbound, ...] = ()       # ... those that go in this one's: a batch written as one line (_write), so Claude Code runs one
                                           # turn with one reply, each with its own row, its own end and its own `then`; one with no
                                           # text is said in this one's (what several long turns left: workers.goes_on)
@@ -1893,7 +1893,8 @@ class Room:
             said, whose = ((words.HAND_OVER, "of Yerk AI's own") if not self.theirs else (words.HAND_OVER_OWNER, "the owner's message began")
                            if self.whose == "owner" else (words.HAND_OVER_PERSON, f"a {'person' if self.whose == 'person' else 'test sender'}'s message began"))
             self.handed_at = n = turn.reached     # its cap the turn's own, so a report's line is still held to it (_results)
-            self.handed = line = Inbound(f"handover-{self.turn_key}", HARNESS, said, cap=min((m.cap for m in self.inflight), default=0))
+            role = r if (r := turn_role(self.inflight)) in PEOPLE else ""   # theirs by now: a result that answers the line alone is theirs too
+            self.handed = line = Inbound(f"handover-{self.turn_key}", HARNESS, said, cap=min((m.cap for m in self.inflight), default=0), role=role)
             self.seen[line.text.strip()] = line
             # at a tool step alone, never as the call starts: a call that uses no tool is the turn's last, and a line written into it runs
             # after the turn as a result of its own
@@ -1910,13 +1911,12 @@ class Room:
         self.handed, went_on = None, any(goes(m) for m in covered)
         if self.stopped or self.ask_next is None or quiet and went_on:
             return
-        role = r if (r := turn_role(covered)) in PEOPLE else ""   # a person's or a test sender's, or one that went on from theirs: its row says so too (AS)
+        role = r if (r := turn_role(covered)) in PEOPLE else ""   # a person's or a test sender's, the line's own (_hand_over), or one that went on from theirs
         self.rest = go_on(self.turn_key, made := self.rp.spec.audience if self.rp else "",
                           min((m.cap for m in covered if m.sender == HARNESS and not asks(m)), default=0), went_on, role)
-        self.ledger.inbound_add(self.rest.id, self.name, GO_ON, HARNESS, len(self.rest.text), audience=made)
-        whole = (self.handover_owner or self.handover_people) and not self.rest.cap
-        if note := "; ".join(w for w, hit in ((LATE, went_on), (WHOLE, whole), (f"{AS}{role}", role)) if hit):
-            self.ledger.inbound_set(self.rest.id, note=note)
+        whole = (self.handover_owner or self.handover_people) and not self.rest.cap   # the row in one write, whose it is with it (AS): no crash parts them
+        note = "; ".join(w for w, hit in ((LATE, went_on), (WHOLE, whole), (f"{AS}{role}", role)) if hit)
+        self.ledger.inbound_add(self.rest.id, self.name, GO_ON, HARNESS, len(self.rest.text), audience=made, note=note)
 
     def _no_rest(self, why: str) -> None:
         """The turn that was asked to end did not end well (its reply never went out): nothing goes on by itself."""

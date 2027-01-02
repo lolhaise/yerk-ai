@@ -853,14 +853,14 @@ class Ledger:
 
     # inbound
     def inbound_add(self, message_id: str, room: str, channel: str, sender: str, chars: int, created: float | None = None,
-                    audience: str = "", state: str = "received") -> bool:
+                    audience: str = "", state: str = "received", note: str = "") -> bool:
         """Ledger a channel message before anything runs (`created`: its own time on the channel, the order messages are read back
         in; `audience`: who the room answered as it came in, which a restart compares before the message runs again; `state`:
-        ASIDE for a side question, in one write, so no crash leaves one `received`). False when it is already ledgered."""
+        ASIDE for a side question, and `note`, what a long turn left says of itself (Room._rest), each in the one write, so no crash
+        leaves one `received` or with no word of whose it is). False when it is already ledgered."""
         try:
-            self._insert("inbound", {"message_id": message_id, "room": room, "channel": channel, "sender": sender,
-                                     "received": time.time(), "chars": chars, "state": state,
-                                     "created": created, "audience": audience or None})
+            self._insert("inbound", {"message_id": message_id, "room": room, "channel": channel, "sender": sender, "received": time.time(),
+                                     "chars": chars, "state": state, "created": created, "audience": audience or None, "note": note or None})
         except sqlite3.IntegrityError:
             return False
         return True
