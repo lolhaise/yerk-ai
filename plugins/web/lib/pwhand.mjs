@@ -47,7 +47,8 @@
 // time out and presses nothing. So each of the room's calls that press (PRESSES) has one call of the proxy's own ahead of
 // it (CODE.front, toFront below), a few milliseconds on a tab that shows; what the room sends meanwhile waits behind it,
 // as behind a wait's look. Each press of the proxy's own (the person's tap, text, key and scroll, the tick's tap, the
-// mouse) brings the tab first in its own call. A look that fails or takes LOOK_MS is left out, and the room's call goes on
+// mouse) brings the tab first in its own call, the person's text and keys before their field is marked, since a field in a
+// hidden tab has no focus and would take no mark. A look that fails or takes LOOK_MS is left out, and the room's call goes on
 // as it came; its answer does too, with no word of a tab that was brought.
 // The waits' shadow (settle.mjs), with `settle` given: a browser_wait_for of the room's whose only argument is `time`
 // has one call of the proxy's own ahead of it (CODE.before) and one once the server has answered it (CODE.after), and

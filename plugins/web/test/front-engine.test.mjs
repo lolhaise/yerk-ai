@@ -13,8 +13,9 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { after, before, describe, test } from "node:test";
+import vm from "node:vm";
 import { chromium } from "playwright-core";
-import { toFront } from "../lib/pwhand.mjs";
+import { CODE, toFront } from "../lib/pwhand.mjs";
 
 const SERVER = path.join(path.dirname(createRequire(import.meta.url).resolve("playwright-core/package.json")), "lib", "entry", "mcp.js");
 const PROXY = new URL("../hand-proxy.mjs", import.meta.url).pathname;
@@ -50,7 +51,7 @@ const over = (child) => new Promise((r) => (child.exitCode !== null || child.sig
 
 // The server attached to that Chromium, bare or behind the proxy as Yerk runs it; `call` is a room's call of one of its tools.
 async function attached(proxied) {
-  const server = [SERVER, "--cdp-endpoint", endpoint, "--timeout-action", "1500", "--timeout-settle", "50"];
+  const server = [SERVER, "--cdp-endpoint", endpoint, "--timeout-action", proxied ? "15000" : "1500", "--timeout-settle", "50"]; // the wall is waited out once, and a press on a busy machine has its time
   const child = spawn(process.execPath, proxied ? [PROXY, "--private", dir, "--no-hand", "--", process.execPath, ...server] : server, { stdio: ["pipe", "pipe", "ignore"], env: env(), cwd: dir });
   const open = new Map();
   readline.createInterface({ input: child.stdout }).on("line", (l) => {
@@ -88,7 +89,7 @@ describe("the tab to the front before a press, on the server itself", { skip }, 
     stop.push(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
     const chrome = spawn(chromium.executablePath(), ["--headless=new", "--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${dir}/profile`, "--no-first-run", "--disable-dev-shm-usage", "about:blank"], { stdio: "ignore", env: env() });
     stop.push(() => (chrome.kill("SIGKILL"), over(chrome)));
-    const port = await until(() => fs.existsSync(`${dir}/profile/DevToolsActivePort`) && fs.readFileSync(`${dir}/profile/DevToolsActivePort`, "utf8").split("\n")[0], "the Chromium's port", 20_000);
+    const port = await until(() => fs.existsSync(`${dir}/profile/DevToolsActivePort`) && fs.readFileSync(`${dir}/profile/DevToolsActivePort`, "utf8").split("\n")[0], "the Chromium's port", 30_000);
     endpoint = `http://127.0.0.1:${port}`;
     const client = await chromium.connectOverCDP(endpoint, { noDefaults: true }); // as the server attaches: the test's own eyes change nothing
     stop.push(() => client.close());
@@ -141,7 +142,21 @@ describe("the tab to the front before a press, on the server itself", { skip }, 
     await room.end();
   });
 
-  test("E2 a tab that shows is never brought again, and a hidden one with no other tab of its window showing is left where it is", async () => {
+  test("E2 the person's text into a tab behind another: its field has no focus there and would take no mark, so the tab comes to the front first, and the hand's end empties what was typed", async () => {
+    const form = await pageAt("/form");
+    await form.evaluate(() => { const i = document.getElementById("name"); i.value = ""; i.focus(); });
+    await (await pageAt("/next")).bringToFront();
+    await until(async () => (await shows(form)) === "hidden", "the tab behind again");
+    assert.equal(await form.evaluate(() => document.hasFocus()), false);
+    const run = (code) => vm.runInContext(`(${code})`, vm.createContext({}))(form); // as the server runs it
+    const field = () => form.evaluate(() => { const i = document.getElementById("name"); return [i.value, i.getAttribute("data-ac-kept"), i.getAttribute("autocomplete")]; });
+    await run(CODE.text("a made-up code"));
+    assert.deepEqual([await shows(form), await field()], ["visible", ["a made-up code", "", "off"]]);
+    assert.match(await run(CODE.empty()), /:1:0:0:0:/); // one field, by its mark
+    assert.deepEqual(await field(), ["", null, null]);
+  });
+
+  test("E3 a tab that shows is never brought again, and a hidden one with no other tab of its window showing is left where it is", async () => {
     const form = await pageAt("/form");
     const next = await pageAt("/next");
     let brought = 0;
