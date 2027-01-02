@@ -4,7 +4,7 @@ that asks about one ("can you do
 voice?") all read it here through the same explain lines, so the answer is the same everywhere
 and comes from the file, never from a guess (decision 16; the list itself, decisions 23 and 26). The need tool reads it
 too, with the private folder's lend list (lends.toml: what the box lends the rooms), before it files (`met`): an ask a
-built ability or a lend already meets is answered with its use and never filed (need 202's lesson).
+built ability or a lend already meets is answered with its use, and filed once the room asks again (need 202's lesson).
 """
 from __future__ import annotations
 

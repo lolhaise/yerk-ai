@@ -4281,4 +4281,6 @@ secs = 60
 # one turn, and it is asked to end in the words for a turn of Yerk AI's own: room.py 15, workers.py 5, over its own 66,946. 66,966.
 # 2027-01-02, need-2027-01-01-236: whose long turn left something is known too where the asking line was answered after that turn, so what goes on from one
 # person's is still told that another's ran since: ledger.py 2, over its own 66,966. 66,968.
-lines = 66968
+# 2027-01-02, met-once-2027-01-02: a need that one phrase of a built ability or a lend turned away is filed when its room asks again within 24 hours, its
+# `tried` ending with what the room was handed: ledger.py 9 (the question, its index), daemon.py 6, words.py 3, over need-2027-01-01-236's 66,968. 66,986.
+lines = 66986

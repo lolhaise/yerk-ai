@@ -2,7 +2,8 @@
 what a room last said, and what a turn cut by a restart did and when it was cut. Each answers row for row what it answered in the words it was asked in before
 (OLD), on a made-up ledger of many rooms with ties and empty answers in it; each is served by its index (sqlite's own plan of the very text the code sends);
 and what it reads off the disk is counted in pages, by the kernel's count for this thread, never in seconds. The three indexes are made at a daemon's start,
-by no migration, and a card's edit is no entry of one. Every row is made up."""
+by no migration, and a card's edit is no entry of one. A sixth question, what a room was handed in place of its newest need (handed), is new with its index,
+the fourth, so it has no words of before; it is served and counted as the five are. Every row is made up."""
 import random
 import re
 from pathlib import Path
@@ -12,6 +13,7 @@ import pytest
 from yerk_ai.ledger import MIGRATIONS, RUN_INDEXES, START_INDEXES, Ledger
 
 THREE = {"deliveries_replied", "outbound_said", "gates_turn"}
+MADE = THREE | {"gates_met"}                                 # what a start makes beside the runs' own
 ROOMS = [f"room-{i}" for i in range(7)]                       # the last two have nothing on file
 IO = Path("/proc/thread-self/io")
 
@@ -128,18 +130,21 @@ def led_without(tmp_path, led):
 # what each reads: the text the code sends, sqlite's plan of it, and the pages
 ASKED = {"files_sent_for": lambda led: led.files_sent_for(["m-9000"]), "files_sent_for three": lambda led: led.files_sent_for(["m-9000", "m-12", "none"]),
          "last_reply": lambda led: led.last_reply("busy"), "last_outbound": lambda led: led.last_outbound("busy", "none"),
-         "did": lambda led: led.did("busy", "turn-7000", 1.0, 2.0), "cut_of": lambda led: led.cut_of("turn-7000")}
+         "did": lambda led: led.did("busy", "turn-7000", 1.0, 2.0), "cut_of": lambda led: led.cut_of("turn-7000"),
+         "handed": lambda led: led.handed("busy")}
 BY = {"files_sent_for": ["message_links_message"], "files_sent_for three": ["message_links_message"], "last_reply": ["deliveries_replied"],
-      "last_outbound": ["outbound_said"], "did": ["gates_turn"], "cut_of": ["gates_turn"]}
+      "last_outbound": ["outbound_said"], "did": ["gates_turn"], "cut_of": ["gates_turn"], "handed": ["gates_met"]}
 OLD_ASKED = {**ASKED, "files_sent_for": lambda led: Old(led).files_sent_for(["m-9000"]),
              "files_sent_for three": lambda led: Old(led).files_sent_for(["m-9000", "m-12", "none"]), "last_reply": lambda led: Old(led).last_reply("busy")}
 
 
 @pytest.fixture(scope="module")
 def big(tmp_path_factory):
-    """20,000 deliveries and 200,000 outbound rows of 20 rooms. The busy room's last words are 40,000 rows of its cards' edits ago."""
+    """20,000 deliveries and 200,000 outbound rows of 20 rooms. The busy room's last words are 40,000 rows of its cards' edits ago, and what it was
+    handed for a need is the oldest gate row of all."""
     led = Ledger(tmp_path_factory.mktemp("big") / "l.sqlite")
     led.db.execute("PRAGMA synchronous=OFF")
+    led.gate(room="busy", gate="need", decision="met, not filed", rule="tide-chart", detail="ability: a made-up need")
     led.db.execute("BEGIN")
     room = lambda i: "busy" if i % 2 else f"room-{i % 19}"  # noqa: E731
     led.db.executemany("INSERT INTO deliveries (key, room, kind, body, state, message_id, created, sent) VALUES (?, ?, ?, ?, 'sent', ?, ?, ?)", (
@@ -208,9 +213,9 @@ def test_a_ledger_of_the_release_before_opens_and_gains_the_three_at_a_start_and
     for _ in range(2):
         led.index_runs()
         after = indexes(led)
-        assert set(after) - set(before) == THREE and {n: after[n] for n in before} == before
+        assert set(after) - set(before) == MADE and {n: after[n] for n in before} == before
     assert led.version() == MIGRATIONS[-1][0] == 3 and led.db.execute(tables).fetchall() == shape      # all that release looks at before it opens one
-    assert {n: x for _, of in START_INDEXES.values() for n, x in of.items()} == {**RUN_INDEXES, **{n: after[n].split(" ON ")[1].split(" ", 1)[1] for n in THREE}}
+    assert {n: x for _, of in START_INDEXES.values() for n, x in of.items()} == {**RUN_INDEXES, **{n: after[n].split(" ON ")[1].split(" ", 1)[1] for n in MADE}}
 
 
 def test_a_cards_edit_is_no_entry_of_the_index_and_writes_what_it_wrote(tmp_path):

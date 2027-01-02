@@ -2341,7 +2341,7 @@ class Yerkd:
     async def tool_need(self, room: str, asked: str, tried: str, needed: str, shadow: str = "") -> dict[str, Any]:
         """The `need` tool: what a room could not do, filed as one line (needs.file), folded into its own side's open need of the same ability, and
         one line in the machine room; a person's room names only its own files (needs.foreign) and reads no path in a refusal. An ask a built
-        ability or the box's lend list already meets (abilities.met) is filed nowhere: the room is told what is there and how to use it."""
+        ability or a lend of the box meets (abilities.met) is answered with what is there, and filed on the room's next call about it (Ledger.handed)."""
         if not self.files_needs(room):                   # rooms.toml needs = false: nothing filed, nothing built
             return {"ok": False, "error": words.NEED_OFF}
         if room not in self.rooms:
@@ -2349,12 +2349,16 @@ class Yerkd:
         others = [r for r in self.room_confs if r != room]
         if not self.owner(room) and (bad := needs.foreign([asked, tried, needed, shadow], self.state / "rooms" / room, others)):
             return {"ok": False, "line": words.NEED_NOT_YOURS.format(path=words.no_paths(bad))}
-        if (met := await asyncio.to_thread(abilities.met, [asked, needed], self.memory)) is not None:   # built or lent: no build
+        row: dict[str, Any] = {}
+        if (met := await asyncio.to_thread(abilities.met, [asked, needed], self.memory)) is not None:   # built, or lent by the box
             rp = self.rooms[room].rp
-            self.ledger.gate(room=room, session_id=rp.session_id if rp else "", turn=self.rooms[room].turn_key, gate="need",
-                             decision="met, not filed", tool=NEED_TOOL, rule=met["name"], detail=f"{met['kind']}: {words.line(needed, 200)}")
-            log.info("need: %s, met by the %s %s, not filed", room, met["kind"], met["name"])
-            return {"ok": True, "filed": False, "line": words.NEED_MET.format(name=met["name"], use=met["use"])}
+            row = {"room": room, "session_id": rp.session_id if rp else "", "turn": self.rooms[room].turn_key, "gate": "need",
+                   "tool": NEED_TOOL, "rule": met["name"], "detail": f"{met['kind']}: {words.line(needed, 200)}"}
+            if self.ledger.handed(room) != (met["kind"], met["name"]):       # the first call about it: what is here, and filed on the next
+                self.ledger.gate(**row, decision="met, not filed")
+                log.info("need: %s, met by the %s %s, not filed", room, met["kind"], met["name"])
+                return {"ok": False, "filed": False, "line": words.NEED_MET.format(name=met["name"], use=met["use"])}
+            tried = tried.strip() and words.NEED_HANDED.format(tried=tried.strip(), name=met["name"])     # none said: refused as any need is
         with self.rooms[room].lock:                      # the turn's messages and their role in one read, as the channel set it
             mid = ",".join(m.id for m in self.rooms[room].inflight) or f"x{self.rooms[room].turn_key}"
             role = turn_role(self.rooms[room].inflight)
@@ -2374,6 +2378,8 @@ class Yerkd:
             await self.jobs.alert(None, (words.NEED_AGAIN if r["folded"] else words.NEED_FILED).format(
                 n=needs.called(self.state, r) if r["folded"] else r["n"], room=room, ability=words.line(r["ability"], 80),
                 day=r["day"], count=r["count"]), 0, owners=True)
+        if row and not r["again"]:                        # filed on its second call, counted beside the first's row
+            self.ledger.gate(**row, decision="met, filed")
         log.info("need: %s, %s %s, %s", room, r["day"], r["n"], "folded" if r["folded"] else "rides" if r["rides"] else "filed")
         return {**{k: r[k] for k in needs.ANSWER}, "next": words.FILED_NEXT.format(clause=words.NEED_DOWN_CLAUSE if r["down"] else words.NEED_CLAUSE)}
 
