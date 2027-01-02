@@ -77,7 +77,8 @@ class Inbound:
     now: bool = False                     # a note set to reach the turn that runs (a `schedule` note's `now`): its line offers it to the turn
                                           # being read (Workers.pump, Room.join), and with none read it waits for its own, as `alone` says
     role: str = ""                        # what a long turn left (go_on) and the line that asked it to end (Room._hand_over), that turn a person's or a
-                                          # test sender's (PEOPLE): whose it was, so a turn of either alone has that one's rights and no more (turn_role)
+                                          # test sender's (PEOPLE): whose it was, so a turn of either alone has that one's rights and no more (turn_role),
+                                          # and, with `by`, which person, so nobody else's message joins it (asker)
     along: tuple[Inbound, ...] = ()       # ... those that go in this one's: a batch written as one line (_write), so Claude Code runs one
                                           # turn with one reply, each with its own row, its own end and its own `then`; one with no
                                           # text is said in this one's (what several long turns left: workers.goes_on)
@@ -102,11 +103,16 @@ def key(m: Inbound) -> tuple[str, str]:
     return m.sender, m.by if m.sender == "person" else ""
 
 
+def asker(m: Inbound) -> tuple[str, str]:
+    """Whose ask a message of a turn is, in key's form: its sender's, or that of whose long turn it goes on from (Inbound.role)."""
+    return (m.role, m.by) if m.role else key(m)
+
+
 def joins(msg: Inbound, turn: list[Inbound]) -> bool:
     """Whether `msg` may be answered in the turn of `turn` (folded into it, or batched with it): only when the one who sent
     the turn's first message sent it, by key, so one person's message never joins another's (nor a hold merged from several
-    people anyone's). Yerk AI's own messages, and a turn with no one in it yet, keep the old rule: it joins."""
-    who = next((key(m) for m in turn if m.sender != HARNESS), None)
+    people anyone's), nor what another's long turn left (asker). Yerk AI's own, and a turn with no one in it yet, keep the old rule: it joins."""
+    who = next((asker(m) for m in turn if m.role or m.sender != HARNESS), None)
     return msg.sender == HARNESS or who is None or key(msg) == who != ("person", SEVERAL)
 
 
@@ -123,6 +129,14 @@ def turn_role(msgs: list[Inbound]) -> str:
     read from what the room says (Yerkd.tool_need)."""
     senders = {m.role or m.sender for m in msgs}     # what a long turn of theirs left is Yerk AI's own message, and theirs (Inbound.role)
     return next((s for s in TRUST if s in senders), "")
+
+
+def theirs_of(msgs: list[Inbound]) -> tuple[str, str]:
+    """Whose the turn of `msgs` is where a person's or a test sender's (turn_role), and which person, for what goes on from it (go_on), else ("", "")."""
+    role = turn_role(msgs)
+    return next((asker(m) for m in msgs if role in PEOPLE and asker(m)[0] == role), ("", ""))
+
+
 RESERVE = 33000                           # Claude Code compacts at its window less this (2.1.304's output reserve and buffer)
 FILING = ("remember", "schedule", "hold", "settings", "people")   # Yerk AI's calls that file or set something, answering nothing
 STUB_CHARS = 200                          # the stub rule's size line (Room.stub_check)
@@ -246,15 +260,15 @@ GO_ON = "go-on"                           # the channel of the row, and the head
 REPAIR = "repair"                         # the same of the turn a job's failed run asks its room for (mends): `repair-` and the run's id
 LATE = "left by a turn that itself went on"   # ... GO_ON's row's note, where it was (Inbound.late), so a restart knows it too
 WHOLE = "its reply goes out whole"          # ... and where it goes on from a turn of the owner's (`handover_owner`), which had no cap either
-AS = "with the rights of a turn of "      # ... and, ahead of whose it was (one of PEOPLE), where it goes on from theirs (Inbound.role)
+AS = "with the rights of a turn of "      # ... and last, ahead of whose it was (one of PEOPLE, and which person), where it goes on from theirs (Inbound.role)
 
 
-def go_on(turn: str, made: str, cap: int = 0, late: bool = False, role: str = "") -> Inbound:
+def go_on(turn: str, made: str, cap: int = 0, late: bool = False, role: str = "", by: str = "") -> Inbound:
     """The message that goes on with what turn `turn` (its key) left, once it was asked to end (Room._hand_over): Yerk AI's own, and
     only for a session `made` for who that turn's was (another gets the held line alone, as a report or a note does). `late`: that
     turn itself went on, so those that waited run between the two. What it says is settled as it starts (workers.goes_on)."""
-    # `role`: that turn's, where a person's or a test sender's, and its own turn's with it
-    return Inbound(f"{GO_ON}-{turn}", HARNESS, words.GO_ON, cap=cap, alone=True, made=made, held=words.GO_ON_HELD, late=late, role=role)
+    # `role`, `by`: whose that turn was, where a person's or a test sender's, and its own turn's with it (theirs_of)
+    return Inbound(f"{GO_ON}-{turn}", HARNESS, words.GO_ON, cap=cap, alone=True, made=made, held=words.GO_ON_HELD, late=late, role=role, by=by)
 
 
 def goes(m: Inbound) -> bool:
@@ -1890,11 +1904,12 @@ class Room:
                 return
             if turn.reached < self._asked_at():   # a message of theirs came as this was looked at
                 return
-            said, whose = ((words.HAND_OVER, "of Yerk AI's own") if not self.theirs else (words.HAND_OVER_OWNER, "the owner's message began")
+            # what goes on from a turn of theirs began with Yerk AI's own message, its role theirs all the same: asked in Yerk AI's words (`own` first, as _asked_at)
+            said, whose = ((words.HAND_OVER, "of Yerk AI's own") if self.own or not self.theirs else (words.HAND_OVER_OWNER, "the owner's message began")
                            if self.whose == "owner" else (words.HAND_OVER_PERSON, f"a {'person' if self.whose == 'person' else 'test sender'}'s message began"))
             self.handed_at = n = turn.reached     # its cap the turn's own, so a report's line is still held to it (_results)
-            role = r if (r := turn_role(self.inflight)) in PEOPLE else ""   # theirs by now: a result that answers the line alone is theirs too
-            self.handed = line = Inbound(f"handover-{self.turn_key}", HARNESS, said, cap=min((m.cap for m in self.inflight), default=0), role=role)
+            role, by = theirs_of(self.inflight)   # theirs by now: a result that answers the line alone is theirs too
+            self.handed = line = Inbound(f"handover-{self.turn_key}", HARNESS, said, cap=min((m.cap for m in self.inflight), default=0), role=role, by=by)
             self.seen[line.text.strip()] = line
             # at a tool step alone, never as the call starts: a call that uses no tool is the turn's last, and a line written into it runs
             # after the turn as a result of its own
@@ -1911,11 +1926,11 @@ class Room:
         self.handed, went_on = None, any(goes(m) for m in covered)
         if self.stopped or self.ask_next is None or quiet and went_on:
             return
-        role = r if (r := turn_role(covered)) in PEOPLE else ""   # a person's or a test sender's, the line's own (_hand_over), or one that went on from theirs
+        role, by = theirs_of(covered)             # a person's or a test sender's, the line's own (_hand_over), or one that went on from theirs
         self.rest = go_on(self.turn_key, made := self.rp.spec.audience if self.rp else "",
-                          min((m.cap for m in covered if m.sender == HARNESS and not asks(m)), default=0), went_on, role)
+                          min((m.cap for m in covered if m.sender == HARNESS and not asks(m)), default=0), went_on, role, by)
         whole = (self.handover_owner or self.handover_people) and not self.rest.cap   # the row in one write, whose it is with it (AS): no crash parts them
-        note = "; ".join(w for w, hit in ((LATE, went_on), (WHOLE, whole), (f"{AS}{role}", role)) if hit)
+        note = "; ".join(w for w, hit in ((LATE, went_on), (WHOLE, whole), (f"{AS}{role} {by}".rstrip(), role)) if hit)
         self.ledger.inbound_add(self.rest.id, self.name, GO_ON, HARNESS, len(self.rest.text), audience=made, note=note)
 
     def _no_rest(self, why: str) -> None:

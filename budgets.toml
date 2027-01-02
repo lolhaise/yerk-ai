@@ -4277,4 +4277,6 @@ secs = 60
 # 2027-01-01, need-2027-01-01-236: a long turn a person's own message began is asked to hand over too (`handover_people`), and what goes on with it
 # carries whose turn that was, so each reader of a turn's rights gives it that person's and no more, after a restart too: room.py 18, words.py 10,
 # daemon.py 5, config.py 4, workers.py 2, over need-2027-01-01-237's 66,907. 66,946.
-lines = 66946
+# 2027-01-02, need-2027-01-01-236: what goes on carries which person too, so nobody else's message joins it and what two people's turns left never goes on in
+# one turn, and it is asked to end in the words for a turn of Yerk AI's own: room.py 15, workers.py 5, over its own 66,946. 66,966.
+lines = 66966

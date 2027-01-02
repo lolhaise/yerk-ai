@@ -8,22 +8,23 @@ import asyncio
 import json
 import logging
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
-from test_go_on_together import ON
+from test_go_on_together import ON, several
 from test_long_turns import (  # noqa: F401
     ROOM, SMALL, Talk, compactions, copied, gate, held, lines, long, look, own, paced, pumping, rest, restarted, room_in, say, size_of, state, turns, until,
     wait_idle, y)
 from test_needs import ASK, ops
 from test_needs_pipeline import row as need_row
-from test_owner_turns import BOTH, LEFT, LINE, asked_at, job, of, someone
-from test_restart_at_once import part_sent
+from test_owner_turns import BOTH, LEFT, LINE, asked_at, job, of, someone, told
+from test_restart_at_once import cut_line, part_sent
 
 from yerk_ai import cuts, words
 from yerk_ai.config import OWNER_AUDIENCE, REPO, ROOM_WORDS, load_toml
 from yerk_ai.daemon import Yerkd
 from yerk_ai.ledger import Ledger
-from yerk_ai.room import AS, HARNESS, LATE, PEOPLE, WHOLE, Inbound, Room, go_on, turn_role
+from yerk_ai.room import AS, HARNESS, LATE, PEOPLE, SEVERAL, WHOLE, Inbound, Room, folds_into, go_on, joins, turn_role
 
 ASKED = getattr(words, "HAND_OVER_PERSON", "(no HAND_OVER_PERSON)")
 WHO = [("person", "42"), ("test-webhook", "77")]         # a person of the room's, and a test sender: each the channel's own name for them
@@ -53,6 +54,11 @@ def roles(monkeypatch):
     return seen
 
 
+def whose(sender, by="42"):
+    """What the row of what their turn left says of whose it is: a person by who they are on the channel, a test sender by that alone."""
+    return f"{AS}{sender} {by}" if sender == "person" else f"{AS}{sender}"
+
+
 def asked(room):
     """The line that asks the turn to end is written, not only made: the card says so once it is (Room._hand_over), so a step let go now takes it in."""
     return room.handed and room.card.narration == words.HANDING_OVER
@@ -78,7 +84,7 @@ def test_a_long_turn_of_theirs_is_asked_once_ends_with_its_reply_and_the_rest_go
     assert (turn["inbound"], turn["note"], turn["context"]) == (f"2,handover-{turn['turn_key']}", asked_at(780000), 780000)
     assert [m for x in theirs.sent if (m := x.split("\n\n")[-1]).startswith("[")] == [ASKED, words.go_on([0.0], False, True)], "its line, once, and what goes on"
     assert chan.replies[2:] == ["did 4 5"] and room.context == SMALL + 210000 and compactions(tmp_path) == 1 and not held(caplog)
-    assert theirs.ledger.inbound_get(f"go-on-{turn['turn_key']}")["note"] == f"{WHOLE}; {AS}{sender}"
+    assert theirs.ledger.inbound_get(f"go-on-{turn['turn_key']}")["note"] == f"{WHOLE}; {whose(sender)}"
     went = [(role, owners) for first, role, owners in seen if first == "go"]
     assert went and set(went) == {(sender, False)} and {role for first, role, _ in seen if first == "2"} == {sender}
     who = "person" if sender == "person" else "test sender"
@@ -114,7 +120,7 @@ def test_the_line_answered_in_a_result_of_its_own_is_theirs_and_so_is_what_goes_
     wait_idle(room)
     assert chan.replies[1:] == ["did 1"] and state(theirs, "2") == "answered" and of(theirs, "2")["inbound"] == "2", "their turn ended without the line"
     assert [m for x in theirs.sent if (m := x.split("\n\n")[-1]).startswith("[")] == [ASKED, words.go_on([0.0], False, True)]
-    assert left == [(["handover"], sender, sender)] and rows[2:] == [("go", f"{WHOLE}; {AS}{sender}")]
+    assert left == [(["handover"], sender, sender)] and rows[2:] == [("go", f"{WHOLE}; {whose(sender)}")]
     assert {(role, owners) for first, role, owners in seen if first in ("handover", "go")} == {(sender, False)}
     assert {first for first, _, _ in seen} >= {"2", "handover", "go"}
 
@@ -146,15 +152,16 @@ def test_one_turn_with_what_several_left_has_the_least_of_their_rights_and_says_
 
 
 # its tenth
-def test_a_message_that_comes_into_their_turn_has_its_tenth_too_whoever_wrote_it(theirs, tmp_path, paced):  # noqa: F811
-    """The turn began at 490,000, so it would be asked at 650,000. The owner's message taken in at 640,000 moves that to 740,000; the turn is still
-    the person's, and so is what goes on."""
+@pytest.mark.parametrize("who, by", [("owner", ""), ("person", "42")], ids=["the owner's", "their own second"])
+def test_a_message_that_comes_into_their_turn_has_its_tenth_too_whoever_wrote_it(theirs, tmp_path, paced, who, by):  # noqa: F811
+    """The turn began at 490,000, so it would be asked at 650,000. The owner's message taken in at 640,000 moves that to 740,000, and so does a second
+    one of the person's own; the turn is still the person's, and so is what goes on."""
     room = room_in(theirs, chan=(chan := Talk()))
     say(theirs, room, "1", "CONTEXT:490000 hello")
     wait_idle(room)
     someone(theirs, room, "2", "person", job(150000, 50000, 49999, 1, 3000), by="42")
     until(lambda: size_of(tmp_path, room) == 640000 and room.card.rows)
-    assert say(theirs, room, "3", "is EX-7 in it?") == "folded"
+    assert someone(theirs, room, "3", who, "is EX-7 in it?", by=by) == "folded"
     paced(3)
     until(lambda: room.handed)
     assert room.since == 640000 and room.handed.text == ASKED
@@ -162,7 +169,34 @@ def test_a_message_that_comes_into_their_turn_has_its_tenth_too_whoever_wrote_it
     until(lambda: state(theirs, "2") == state(theirs, "3") == "answered")
     wait_idle(room)
     assert of(theirs, "2")["note"] == asked_at(740000) and chan.replies[1].startswith("did 1 2 3 4, left 5: and also ")
-    assert theirs.sent.count(ASKED) == 1 and theirs.ledger.inbound_get(f"go-on-{of(theirs, '2')['turn_key']}")["note"] == f"{WHOLE}; {AS}person"
+    assert theirs.sent.count(ASKED) == 1 and theirs.ledger.inbound_get(f"go-on-{of(theirs, '2')['turn_key']}")["note"] == f"{WHOLE}; {whose('person')}"
+
+
+def test_a_second_message_of_theirs_that_waits_to_be_taken_in_is_never_met_by_the_line(theirs, paced, monkeypatch):  # noqa: F811
+    """As the owner's is not (tests/test_owner_turns.py): it came as the call that would be asked had started and its tool step had not."""
+    calls, real = [], Room._on_event
+    monkeypatch.setattr(Room, "_on_event", lambda self, turn, ev: (real(self, turn, ev), calls.append(turn.reached))[0])
+    room = room_in(theirs)
+    say(theirs, room, "1", "CONTEXT:500000 hello")
+    wait_idle(room)
+    someone(theirs, room, "2", "person", "GROW:640000,655000", by="42")
+    paced()
+    until(lambda: calls[-1] == 655000)
+    assert someone(theirs, room, "3", "person", "is EX-7 in it?", by="42") == "folded"
+    paced()
+    until(lambda: state(theirs, "3") == "answered")
+    wait_idle(room)
+    assert not [x for x in theirs.sent if x.startswith(BOTH)] and rest(theirs) == []
+
+
+@pytest.mark.parametrize("who, by, since", [("person", "42", 655000), ("test-webhook", "77", 655000), ("owner", "", 655000), (HARNESS, "", 640000)])
+def test_the_tenth_counts_from_the_size_a_message_was_taken_in_at(theirs, who, by, since):
+    """One written before the running call had said its size is taken in a step later, at that size: the turn has its tenth from there, whoever wrote
+    it. A note of Yerk AI's own that joined moves nothing."""
+    room, msg = room_in(theirs), Inbound("3", who, "is EX-7 in it?", by=by)
+    msg.sent, room.since, room.pending, room.folds = msg.text, 640000, [msg], [msg]
+    room._taken(SimpleNamespace(replayed=[msg.text], accepted=[1.0], reached=655000))
+    assert list(room.took) == ["3"] and room.since == since
 
 
 def test_a_short_ask_of_theirs_past_the_level_is_never_cut_short(theirs, monkeypatch):
@@ -186,18 +220,20 @@ def test_whose_turn_it_goes_on_from_is_on_its_row_for_the_next_yerkd(theirs, tmp
     someone(theirs, room, "2", sender, job(110000, 3000), by=by)
     pumping(theirs, lambda: rest(theirs) == ["received"] and room.fork is not None)
     wait_idle(room)
-    assert [(m.cap, m.role) for m in theirs.workers.waiting[ROOM]] == [(0, sender)]
+    which = by if sender == "person" else ""                      # a test sender is one by that alone (room.key)
+    assert [(m.cap, m.role, m.by) for m in theirs.workers.waiting[ROOM]] == [(0, sender, which)]
     room.shutdown()
     gate.set()
     again, room = restarted(theirs, tmp_path)
     room.idle_reason = lambda *a, **k: "a turn runs"              # the line alone is looked at
     asyncio.run(again.workers.reattach())
-    assert [(m.cap, m.late, m.role) for m in again.workers.waiting[ROOM]] == [(0, False, sender)]
+    assert [(m.cap, m.late, m.role, m.by) for m in again.workers.waiting[ROOM]] == [(0, False, sender, which)]
 
 
-def test_what_the_turn_that_goes_on_leaves_in_its_turn_is_theirs_still(theirs, tmp_path, monkeypatch):
-    """Ten steps of 120,000: more than one session's worth, so the turn that goes on is asked too, as a turn of Yerk AI's own is, in those words. What
-    it leaves says first that it is late, and whose."""
+def test_what_the_turn_that_goes_on_leaves_in_its_turn_is_theirs_still(theirs, tmp_path, monkeypatch, caplog):
+    """Ten steps of 120,000: more than one session's worth, so the turn that goes on is asked too, as a turn of Yerk AI's own is, in those words: nobody
+    wrote in it, so the line for a person's turn, which asks for the answer to what they wrote, would not be true. What it leaves says first that it is
+    late, and whose."""
     monkeypatch.setenv("FAKE_CLAUDE_TOOL_AT", "650000")
     seen, room = roles(monkeypatch), room_in(theirs, chan=(chan := Talk()))
     left, real = [], Room._rest
@@ -209,13 +245,16 @@ def test_what_the_turn_that_goes_on_leaves_in_its_turn_is_theirs_still(theirs, t
     monkeypatch.setattr(Room, "_rest", _rest)
     say(theirs, room, "1", "CONTEXT:130000 hello")
     wait_idle(room)
-    someone(theirs, room, "2", "person", job(*[120000] * 10), by="42")
-    pumping(theirs, lambda: rest(theirs) == ["answered"] * 2)
-    wait_idle(room)
+    with caplog.at_level(logging.INFO):
+        someone(theirs, room, "2", "person", job(*[120000] * 10), by="42")
+        pumping(theirs, lambda: rest(theirs) == ["answered"] * 2)
+        wait_idle(room)
     look(theirs)
     assert chan.replies[1:] == ["did 1 2 3 4 5, left 6 7 8 9 10", "did 6 7 8 9 10"] and not room.busy
-    assert left == [("person", False, f"{WHOLE}; {AS}person"), ("person", True, f"{LATE}; {WHOLE}; {AS}person")]
-    assert [x.split("\n\n")[-1][:15] for x in theirs.sent if x.split("\n\n")[-1].startswith(BOTH)] == [ASKED[:15], words.HAND_OVER[:15]]
+    assert left == [("person", False, f"{WHOLE}; {whose('person')}"), ("person", True, f"{LATE}; {WHOLE}; {whose('person')}")]
+    assert [m for x in theirs.sent if (m := x.split("\n\n")[-1]).startswith(BOTH)] == [ASKED, words.HAND_OVER], "each line whole: both open alike"
+    assert [m.partition(" started a call")[0].partition(": ")[2] for m in lines(caplog, "asked to end after this step")] == [
+        "a turn a person's message began", "a turn of Yerk AI's own"]
     assert {(role, owners) for first, role, owners in seen if first == "go"} == {("person", False)}
 
 
@@ -265,6 +304,8 @@ def test_what_a_restart_cut_waits_for_the_copy_after_a_long_turn_of_theirs_and_g
         pumping(again, lambda: state(again, "note-2") == "answered")
         wait_idle(room)
     copied(again)
+    ends = [again.ledger.inbound_get(m)["received"] for m in (LEFT, mine)]      # the copy's row names the session it was made of: told what was cut in it
+    assert told(again, ON) == (f"{several(ends)[:-1]}{words.GO_ON_THEIRS}\n{cut_line(parts=words.CUT_SAID.format(said='Half of it is done.'))}")
     assert turns(again)[-4:] == [(f"2,handover-{mine[6:]}", "ok", 650000), (None, "compacted", SMALL), (f"{LEFT},{mine}", "ok", SMALL + 360000),
                                  ("note-2", "ok", SMALL + 360020)]
     assert chan.replies[1:] == ["did 4 5", "did"] and compactions(tmp_path) == 1 and not held(caplog)
@@ -291,6 +332,79 @@ def test_the_owners_message_into_the_turn_that_goes_on_from_theirs_is_told_what_
     assert chan.replies[2].startswith("did 2 3: and also ") and chan.replies[2].endswith("and EX-8?")
 
 
+def test_nobody_elses_message_joins_what_goes_on_from_theirs_and_their_own_does(theirs, paced, monkeypatch):  # noqa: F811
+    """As in the person's own turn: what goes on is theirs, so another person's message or a test sender's waits for a turn of its own, each with its own
+    rights (a test sender's need is held, where one filed in the person's turn is built); the person's next message joins it."""
+    seen, room = roles(monkeypatch), room_in(theirs, first=0, chan=(chan := Talk()))
+    say(theirs, room, "1", "CONTEXT:540000 hello")
+    wait_idle(room)
+    someone(theirs, room, "2", "person", job(110000, 3000, 4000), by="42")
+    until(lambda: asked(room))
+    paced()
+    until(lambda: state(theirs, "2") == "answered")
+    pumping(theirs, lambda: room.reading and room.card.rows and any(m.role for m in room.inflight))
+    assert [someone(theirs, room, mid, sender, f"EX-{mid}?", by=by) for mid, sender, by in (
+        ("3", "test-webhook", "77"), ("4", "person", "43"), ("5", "person", "42"))] == ["queued", "queued", "folded"]
+    assert {(m.sender, m.role, m.by) for m in room.inflight} == {(HARNESS, "person", "42"), ("person", "", "42")}
+    paced(9)
+    until(lambda: state(theirs, "3") == state(theirs, "4") == state(theirs, "5") == "answered")
+    wait_idle(room)
+    assert chan.replies[2].startswith("did 2 3: and also ") and chan.replies[2].endswith("EX-5?") and rest(theirs) == ["answered"]
+    assert [(of(theirs, mid)["inbound"], {(role, owners) for first, role, owners in seen if first == mid}) for mid in "34"] == [
+        ("3", {("test-webhook", False)}), ("4", {("person", False)})]
+
+
+def test_who_may_join_what_goes_on_is_read_from_whose_turn_it_goes_on_from():
+    one, other, test, his, note = (Inbound("9", sender, "hello", by=by) for sender, by in (
+        ("person", "42"), ("person", "43"), ("test-webhook", "77"), ("owner", ""), (HARNESS, "")))
+    mine, theirs_, tests, holds = (go_on(f"0123456789a{k}", OWNER_AUDIENCE, role=role, by=by) for k, (role, by) in enumerate((
+        ("", ""), ("person", "42"), ("test-webhook", ""), ("person", SEVERAL))))
+    who = [one, other, test, his, note]
+    assert [joins(m, [mine]) for m in who] == [True] * 5, "what Yerk AI's own or the owner's turn left: as ever"
+    for turn in ([theirs_], [mine, theirs_], [theirs_, mine]):
+        assert [joins(m, turn) for m in who] == [True, False, False, False, True]
+    assert [joins(m, [tests]) for m in who] == [False, False, True, False, True] and [joins(m, [holds]) for m in who] == [False] * 4 + [True]
+    assert all(folds_into(his, turn) for turn in ([mine], [theirs_], [tests], [holds])), "the owner's own message goes in any turn"
+
+
+def test_what_two_peoples_turns_left_never_goes_on_in_one_turn(theirs):
+    """What Yerk AI's own turns left goes along with a person's, and that turn is the person's. Another person's and a test sender's stay in line for turns of
+    their own: together, a need the test sender's work files would be the person's, to be built."""
+    room_in(theirs)
+    line = [go_on(f"0123456789a{k}", OWNER_AUDIENCE, role=role, by=by) for k, (role, by) in enumerate((
+        ("", ""), ("person", "42"), ("test-webhook", ""), ("person", "43"), ("person", "42"), ("", "")))]
+    for k, m in enumerate(line):
+        theirs.ledger.inbound_add(m.id, ROOM, "go-on", HARNESS, 9, audience=OWNER_AUDIENCE)
+        theirs.ledger.db.execute("UPDATE inbound SET received = ? WHERE message_id = ?", (1000.0 + k, m.id))
+    took = lambda q, m: [line.index(x) for x in theirs.workers.together(ROOM, q, m)]  # noqa: E731
+    assert took(line, line[0]) == took(line, line[1]) == [0, 1, 4, 5]
+    assert took(line, line[2]) == [0, 2, 5] and took(line, line[3]) == [0, 3, 5]
+    assert took(line[2:4], line[2]) == [2] and took([line[0], line[5]], line[0]) == [0, 5]
+
+
+def test_what_a_persons_turn_and_a_test_senders_left_goes_on_in_a_turn_each_and_each_says_which_turn_is_meant(theirs, monkeypatch):
+    """Both wait in line at once. Each goes on with its own rights and no more, the newest first. By the time the person's does, the last long turn here is the
+    test sender's: its message names the time the person's ended, so neither's work is taken for the other's."""
+    monkeypatch.setenv("FAKE_CLAUDE_TOOL_AT", "")
+    seen, room, keys = roles(monkeypatch), room_in(theirs, first=0), []
+    say(theirs, room, "1", "CONTEXT:540000 hello")
+    wait_idle(room)
+    for mid, sender, by in (("2", "person", "42"), ("3", "test-webhook", "77")):
+        someone(theirs, room, mid, sender, job(110000, 3000, 3000), by=by)
+        until(lambda: state(theirs, mid) == "answered")  # noqa: B023
+        wait_idle(room)
+        keys.append(f"go-on-{of(theirs, mid)['turn_key']}")
+    assert [(m.id, m.role, m.by) for m in theirs.workers.waiting[ROOM]] == [(keys[1], "test-webhook", ""), (keys[0], "person", "42")]
+    pumping(theirs, lambda: rest(theirs) == ["answered"] * 2)
+    wait_idle(room)
+    assert [t[0] for t in turns(theirs)[-2:]] == [keys[1], keys[0]]
+    ended = theirs.ledger.inbound_get(keys[0])["received"]
+    assert [x for x in theirs.sent if x.startswith("[Yerk AI: this goes on")] == [words.go_on([0.0], False, True), words.go_on([ended], True, True)]
+    assert f"The turn meant here is the one that ended at {words.clock(ended)}" in theirs.sent[-1]
+    assert [(role, owners) for k, (first, role, owners) in enumerate(seen) if first == "go" and seen[k - 1] != seen[k]] == [
+        ("test-webhook", False), ("person", False)]
+
+
 def test_with_the_key_unset_what_a_turn_of_yerk_ais_own_leaves_is_theirs_once_a_persons_message_came_into_it(long, tmp_path, paced, monkeypatch):  # noqa: F811
     """`handover_at` alone. A turn of Yerk AI's own is asked as ever, by its own sizes and in its own words; a person's message that came into it made
     it theirs to each reader, so the line carries that and what goes on is theirs too, whatever the key says: the role is read, never the key."""
@@ -309,7 +423,7 @@ def test_with_the_key_unset_what_a_turn_of_yerk_ais_own_leaves_is_theirs_once_a_
     pumping(long, lambda: rest(long) == ["answered"])
     wait_idle(room)
     assert chan.replies[1].startswith("did 1 2, left 3: and also ") and chan.replies[2:] == ["did 3"]
-    assert long.ledger.inbound_get(f"go-on-{of(long, 'note-1')['turn_key']}")["note"] == f"{AS}person"
+    assert long.ledger.inbound_get(f"go-on-{of(long, 'note-1')['turn_key']}")["note"] == whose("person")
     assert {(role, owners) for first, role, owners in seen if first == "go"} == {("person", False)}
 
 
