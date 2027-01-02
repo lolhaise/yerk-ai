@@ -1957,9 +1957,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2027-01-02, met-once-2027-01-02: a need's builder is told what an `asked_as` phrase is for, and that no line of its own repeats what an ask quotes: needs.py 3, over its own 66,986. 66,989.
 
-2027-01-02, need-2027-01-02-239: a file in one of the owner's texts (a voice message, a picture) is named beside it and copied off the Mac into the room's inbox (`texts` save): inbox.py 95 (the files in the read, the copy and its reasons), daemon.py 13, words.py 11, mcp_server.py 3, over met-once-2027-01-02's 66,989. 67,111.
+2027-01-02, need-2027-01-02-239: a file in one of the owner's texts (a voice message, a picture) is named beside it and copied off the Mac into the room's inbox (`texts` save): inbox.py 96 (the files in the read, the copy and its reasons), daemon.py 13, words.py 11, mcp_server.py 3, over met-once-2027-01-02's 66,989. 67,112.
 
-- `lines = 67111`
+- `lines = 67112`
 
 ## Uncapped
 

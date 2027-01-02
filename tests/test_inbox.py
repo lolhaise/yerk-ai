@@ -31,8 +31,8 @@ from yerk_ai.engine import SessionTable
 # a placeholder other party, as chat.db joins message to handle; no real contact is here
 THEM = "+1 555 0100200"
 # chat.db's tables of the files in its texts, as far as the read touches them
-FILE_TABLES = ("create table attachment (ROWID integer primary key, filename text, mime_type text, transfer_name text, total_bytes int, "
-               "hide_attachment int); create table message_attachment_join (message_id int, attachment_id int);")
+FILE_TABLES = ("create table attachment (ROWID integer primary key, filename text, uti text, mime_type text, transfer_name text, "
+               "total_bytes int, hide_attachment int); create table message_attachment_join (message_id int, attachment_id int);")
 HOST = "macbook-test"                        # a placeholder ssh host; no real machine is reached
 ROWS = [(1_762_300_200.0, 0, THEM, "running late, there by 5"),
         (1_762_300_100.0, 1, THEM, "on my way\nfive minutes out"),

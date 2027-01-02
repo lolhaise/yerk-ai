@@ -50,9 +50,9 @@ WHEN = f"CASE WHEN m.date > 1000000000000 THEN m.date/1000000000 ELSE m.date END
 # identifier is the other person's number or address (a group chat's style is 43, as sources.texts reads it)
 MINE = ("(m.is_from_me = 1 AND m.ROWID IN (SELECT j.message_id FROM chat_message_join j JOIN chat c ON c.ROWID = j.chat_id "
         "WHERE c.style <> 43 AND {theirs}))")
-# a file in a text, and a message's files, "" for none: its row, size, type and name, the last two as hex since whoever sent it
-# picks them; one that Messages hides is left out, as the import leaves it (sources.texts)
-FILE_ROW = ("a.ROWID || ',' || COALESCE(a.total_bytes, 0) || ',' || hex(COALESCE(a.mime_type, '')) || ',' || "
+# a file in a text, and a message's files, "" for none: its row, size, type (Apple's own name for it where Messages has no other, as for a voice
+# message) and name, the last two as hex since whoever sent it picks them; one that Messages hides is left out, as by the import (sources.texts)
+FILE_ROW = ("a.ROWID || ',' || COALESCE(a.total_bytes, 0) || ',' || hex(COALESCE(NULLIF(a.mime_type, ''), a.uti, '')) || ',' || "
             "hex(COALESCE(NULLIF(a.transfer_name, ''), a.filename, ''))")
 FILES = (f"COALESCE((SELECT group_concat({FILE_ROW}, ';') FROM message_attachment_join j JOIN attachment a ON a.ROWID = j.attachment_id "
          "AND j.message_id = m.ROWID AND COALESCE(a.hide_attachment, 0) = 0), '')")
@@ -163,7 +163,8 @@ def filed(col: str) -> list[dict[str, Any]]:
             n, size, kind, name = row.split(",")
             kind, name = (bytes.fromhex(x).decode("utf-8", "replace").strip() for x in (kind, name))
             if not (name := Path(name).name or "file").endswith(PAYLOAD):
-                out.append({"id": int(n), "name": name, "type": kind or mimetypes.guess_type(name)[0] or "application/octet-stream", "size": int(size)})
+                kind = kind if "/" in kind else mimetypes.guess_type(name)[0] or kind or "application/octet-stream"
+                out.append({"id": int(n), "name": name, "type": kind, "size": int(size)})
     return sorted(out, key=lambda f: int(f["id"]))
 
 

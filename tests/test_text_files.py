@@ -47,6 +47,8 @@ grep -q broken "$7" && exit 1
 # ssh to it: what the daemon handed over kept, a line a call, then run there. A `down` file: how many calls it still answers
 SSH = '''#!/bin/bash
 echo "$*" >>"{log}/argv"
+echo "a made-up banner of 2 lines, as a login prints one:
+12 cups" >&2
 if [ -f "{log}/down" ]; then left=$(cat "{log}/down"); [ "$left" -gt 0 ] || exit 255; echo $((left - 1)) >"{log}/down"; fi
 while [ "$1" != "{mac}" ]; do shift || exit 64; done; shift
 tee -a "{log}/scripts" | HOME="{home}" PATH="{bin}:$PATH" TMPDIR="{tmp}" "$@"
@@ -76,7 +78,7 @@ class Mac:
 
     def text(self, words_: str | None, *files: dict, mine: int = 0) -> list[int]:
         """A text from (or to) Pat with its files, newer than the one before; each file's id. A file is its `name`, its `data` (None: a
-        row with nothing on the disk), and what its row says where that is not the plain thing: `filename`, `type`, `hidden`."""
+        row with nothing on the disk), and what its row says where that is not the plain thing: `filename`, `type`, `uti`, `hidden`."""
         self.texts += 1
         self.db.execute("insert into message (text, handle_id, is_from_me, date) values (?, 1, ?, ?)",
                         (words_, mine, (T0 + self.texts - inbox.APPLE) * 10**9))
@@ -87,8 +89,8 @@ class Mac:
             if f.get("data") is not None:
                 (p := Path(at.replace("~", str(self.home), 1))).parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(f["data"])
-            self.db.execute("insert into attachment (filename, mime_type, transfer_name, total_bytes, hide_attachment) values (?, ?, ?, ?, ?)",
-                            (at, f.get("type"), f["name"], len(f.get("data") or b""), f.get("hidden", 0)))
+            self.db.execute("insert into attachment (filename, uti, mime_type, transfer_name, total_bytes, hide_attachment) values (?, ?, ?, ?, ?, ?)",
+                            (at, f.get("uti"), f.get("type"), f["name"], len(f.get("data") or b""), f.get("hidden", 0)))
             self.db.execute("insert into message_attachment_join values (?, ?)", (self.texts, self.files))
             ids.append(self.files)
         self.db.commit()
@@ -131,10 +133,10 @@ def kept(y: Yerkd) -> list[str]:
 
 def test_the_wall_a_voice_message_in_a_text_is_named_and_copied_where_transcribe_opens_it(tmp_path, mac, monkeypatch):
     mac.text("call me when you can")
-    [n] = mac.text("\ufffc", {"name": "note.caf", "data": SOUND, "type": "audio/x-caf"})
+    [n] = mac.text("\ufffc", {"name": "note.caf", "data": SOUND, "uti": "com.apple.coreaudio-format"})      # Messages gives one no other type
     y, was = daemon(tmp_path), mac.held()
     newest = texts(y, who=PAT)["messages"][0]
-    assert newest["files"] == [{"id": n, "name": "note.caf", "type": "audio/x-caf", "size": len(SOUND)}]      # what it is, and not only that it is
+    assert newest["files"] == [{"id": n, "name": "note.caf", "type": "com.apple.coreaudio-format", "size": len(SOUND)}]      # what it is, not only that it is
     assert newest["text"] == "" and newest["blank"] == words.TEXTS_BLANK["file"]
     out = texts(y, save=[n])
     at = y.state / "rooms" / ROOM / "work" / "inbox" / f"text-{n}" / "note.caf"
@@ -151,8 +153,9 @@ def test_the_wall_a_voice_message_in_a_text_is_named_and_copied_where_transcribe
 
 
 def test_an_iphones_picture_comes_as_a_jpeg_read_opens_and_nothing_is_left_on_the_mac(tmp_path, mac):
-    [a, b] = mac.text("look at this", {"name": "IMG_0001.HEIC", "data": PHOTO, "type": "image/heic"}, {"name": "kettle", "data": PHOTO, "type": "image/heif"})
-    [c] = mac.text("\ufffc", {"name": "shelf.png", "data": PHOTO, "type": "image/png"}, mine=1)
+    [a, b] = mac.text("look at this", {"name": "IMG_0001.HEIC", "data": PHOTO, "type": "image/heic"}, {"name": "kettle", "data": PHOTO, "uti": "public.heif"})
+    whole = f"{mac.home}/Library/Messages/Attachments/cd/shelf.png"                     # a path Messages wrote whole, not from ~
+    [c] = mac.text("\ufffc", {"name": "shelf.png", "filename": whole, "data": PHOTO, "uti": "public.png"}, mine=1)
     y, was = daemon(tmp_path), mac.held()
     rows = texts(y)["messages"]
     assert [[f["name"] for f in m.get("files", [])] for m in rows] == [["shelf.png"], ["IMG_0001.HEIC", "kettle"]]
@@ -294,6 +297,17 @@ def test_the_model_asks_for_a_file_by_its_id_through_the_tool_and_is_told_how(tm
         return json.loads(got.content[0].text)
     [file] = call(who=PAT)["messages"][0]["files"]
     assert file["id"] == n and Path(call(save=[file["id"]])["files"][0]["path"]).read_bytes() == SOUND
+
+
+def test_the_discord_tool_handed_a_texts_own_id_names_the_tool_that_copies_its_file(tmp_path):
+    said = asyncio.run(daemon(tmp_path).tool_attachments(ROOM, "F00D0000-0000-4000-8000-000000000001", ""))
+    assert said["ok"] is False and "`texts`" in said["error"] and "`save`" in said["error"]
+
+
+@pytest.mark.parametrize("said", [words.TEXTS_SAVED, words.TEXTS_SAVE_AWAY, words.TEXTS_SAVE_UNREAD, words.TEXTS_FILE_MISSED, words.TEXTS_FILE_NONE,
+                                  *words.TEXTS_FILE.values()])
+def test_the_words_hold_no_path_no_exit_code_and_no_em_dash(said):
+    assert words.no_paths(said) == said and "\u2014" not in said and "exit" not in said and said[-1] not in " ;,"
 
 
 def test_a_room_asked_for_a_file_in_a_text_is_told_it_can_and_a_need_for_it_is_met(tmp_path):
