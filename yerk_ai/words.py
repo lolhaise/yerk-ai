@@ -1169,7 +1169,8 @@ TRANSCRIPTS_HELD = ("[a transcripts run started before who this room answers cha
 # the files of an earlier Discord message saved again (the attachments tool, the adapter's files); a miss Discord gives is watch's
 ATTACH_NO_ROOM = "there is no room {room}, so there is no inbox to save a file in"
 ATTACH_NOTHING = "give the message's id or its link, or the name of a file this room posted"
-ATTACH_NOT_MESSAGE = "\"{given}\" is not a Discord message's id or its link, so no message was read"
+ATTACH_NOT_MESSAGE = ("\"{given}\" is not a Discord message's id or its link, so no message was read; a file in one of the owner's texts "
+                      "comes by the `texts` tool's `save`")
 ATTACH_NOT_POSTED = "Yerk has no record of this room posting a file named {name}, so give the message's id or its link"
 ATTACH_NOT_FOUND = "no message with that id in this room's channel or the one it watches, so give its link"
 ATTACH_NOT_ITS_CHANNEL = ("that message is outside the channels this room reads, so it was not read: a Discord message in this "
@@ -1491,6 +1492,16 @@ TEXTS_FROM_COPY = "from the last copy, made {when}; the Mac is asleep or away, s
 TEXTS_COPY_STOPS = ("; the copy holds everyone's newest {n} texts, the oldest from {when}, so one before that is out of reach "
                     "too: say so, never that there was none")
 TEXTS_NO_TIME = "\"{given}\" is not a date and time: write it like 2026-03-09 14:30, in the owner's zone, or give a message's `at`"
+# a file in a text copied off the Mac into the room's inbox (`save`): what a result says next, and why one is not there (inbox.copied's exits)
+TEXTS_SAVED = "Saved in this room's inbox: Read a picture, `transcribe` a voice message, `watch` a video."
+TEXTS_SAVE_AWAY = "the Mac is asleep or away and the file is only there, so nothing was saved: say so, and ask again once it is awake"
+TEXTS_SAVE_UNREAD = "the Mac answered, but its Messages could not be read, so nothing was saved"
+TEXTS_FILE_MISSED, TEXTS_FILE_NONE = "{name} was not saved: {why}", "no file has that id, so take one from a message's `files`"
+TEXTS_FILE = {0: "it came short, so none of it was kept (this machine's disk may be full)", 1: "the Mac could not read it",
+              3: "the Mac keeps it outside Messages' own folder",
+              4: "it is not on the Mac: Messages leaves some files in iCloud until they are opened there, and a voice message can expire",
+              5: "the Mac could not make a JPEG of it", 6: "it is past the 300 MB a fetch takes", 124: "it had not all come in 10 minutes",
+              255: "the Mac went to sleep or away before all of it came"}
 TEXTS_BLANK = {"file": "a picture or a file with no words", "unread": "its words are stored in a form that could not be read",
                "none": "no words are stored for it, as with an unsent text, a group change or an app's message"}
 # a delete the owner orders outside a room's work folder (deletes.py): why one cannot go, said before the owner is asked

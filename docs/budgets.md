@@ -20,7 +20,7 @@ The session start: what a room's Claude Code process is handed before its first 
 
 2026-12-14, pictures-lend-2026-12-14 over need-2026-12-14-201 (main 989c52f0, at 151,814): 151,814 to 152,816, the 1,002 of Yerk AI's `picture` tool's entry on yerk_tools below; no other line lowered.
 
-- `total = 159216`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
+- `total = 159548`: the sum of every line in [session_start.claude_code] and [session_start.appended] below: config.budgets adds it, budgets.toml leaves it out.
 
 ## [session_start.claude_code]
 
@@ -292,9 +292,11 @@ Load order, most stable first, so the cached start of the prompt survives. The f
 
 2027-01-01, need-2027-01-01-234: the `worker` tool's "trash" takes `paths`, the parts of what a room's own ended worker kept that go to the trash, since a room's `rm` in a worker's folder is refused and no tool moved them. Its clause and its field, 348 as a room's JSON spaces the entry, 3,072 to 3,420, measured as tests/test_budget.py measures the tools: together 52,107 on main, 29 under the line, and 52,455 here, so yerk_tools 52,136 to 52,484. No other line was lowered to pay for it, the total rose by the 348.
 
+2027-01-02, need-2027-01-02-239: the `texts` tool takes `save`, the ids of files its messages now name (a voice message, a picture), which the daemon copies off the owner's Mac into the room's inbox, since no tool brought one from there to where `transcribe` and Read open it. Its clause and its field, 361 as a room's JSON spaces the entry, 1,934 to 2,295, measured as tests/test_budget.py measures the tools: together 52,455 on main, 29 under the line, and 52,816 here, so yerk_tools 52,484 to 52,816. No other line was lowered to pay for it, the total rose by the 332.
+
 - `claude_code_prompt = 10966`
 - `builtin_tools = 12132`
-- `yerk_tools = 52484`
+- `yerk_tools = 52816`
 - `deferred_tool_names = 6450`
 - `mcp__hands__ = 17044`
 - `mcp__web-ladder__web_image = 1040`
@@ -1955,7 +1957,9 @@ The code itself. Unit: lines as `wc -l` counts them, in every .py file under yer
 
 2027-01-02, met-once-2027-01-02: a need's builder is told what an `asked_as` phrase is for, and that no line of its own repeats what an ask quotes: needs.py 3, over its own 66,986. 66,989.
 
-- `lines = 66989`
+2027-01-02, need-2027-01-02-239: a file in one of the owner's texts (a voice message, a picture) is named beside it and copied off the Mac into the room's inbox (`texts` save): inbox.py 95 (the files in the read, the copy and its reasons), daemon.py 13, words.py 11, mcp_server.py 3, over met-once-2027-01-02's 66,989. 67,111.
+
+- `lines = 67111`
 
 ## Uncapped
 
