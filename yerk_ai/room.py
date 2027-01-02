@@ -1627,8 +1627,8 @@ class Room:
             above = self.inflight[-1].received if self.inflight else (msg.prev_human or msg.received)
             who = words.OWNER if msg.sender == "owner" else words.A_PERSON
             recap = (words.FOLDED_NOTE if msg.sender == HARNESS else words.FOLDED).format(who=who, n=max(round(msg.received - above), 0))   # placed as a recap is
-            if msg.sender == "owner" and next((m.sender for m in self.inflight if m.sender != HARNESS), "owner") != "owner":
-                recap = f"{recap[:-1]}{words.FOLDED_OWNER_IN}]"     # into a person's turn: what that turn cannot do
+            if msg.sender == "owner" and next((m.role or m.sender for m in self.inflight if m.role or m.sender != HARNESS), "owner") != "owner":
+                recap = f"{recap[:-1]}{words.FOLDED_OWNER_IN}]"     # into a person's turn, or what one left (Inbound.role): what that turn cannot do
             self.folds.append(msg)
             if msg.sender != HARNESS:             # from here on their turn works on this one too (_asked_at): it waits to be taken in
                 self.since = max(self.since, self.reached)

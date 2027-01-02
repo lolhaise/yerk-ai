@@ -231,6 +231,22 @@ def test_what_a_restart_cut_waits_for_the_copy_after_a_long_turn_of_theirs_and_g
     assert {(role, owners) for first, role, owners in seen if first == "note"} == {(HARNESS, True)}, "and the note's turn is Yerk AI's own, as ever"
 
 
+def test_the_owners_message_into_the_turn_that_goes_on_from_theirs_is_told_what_that_turn_cannot_do(theirs, paced):  # noqa: F811
+    """As their fold into a person's own turn is (words.FOLDED_OWNER_IN): the turn is still the person's, and never the owner's own."""
+    room = room_in(theirs, first=0)
+    say(theirs, room, "1", "CONTEXT:540000 hello")
+    wait_idle(room)
+    someone(theirs, room, "2", "person", job(110000, 3000, 4000), by="42")
+    paced(2)
+    until(lambda: state(theirs, "2") == "answered")
+    pumping(theirs, lambda: room.reading and room.card.rows and any(m.role for m in room.inflight))
+    assert say(theirs, room, "3", "and EX-8?") == "folded"
+    assert words.FOLDED_OWNER_IN in room.seen["and EX-8?"].sent and turn_role(room.inflight) == "person" and room.owner_turn() == []
+    paced(9)
+    until(lambda: state(theirs, "3") == "answered")
+    wait_idle(room)
+
+
 # the place line
 def test_the_place_line_is_never_on_what_a_persons_turn_left(tmp_path):
     """A person's message has no place line (hooks.user_prompt_submit), a test sender's has. What their long turn left is Yerk AI's own message, which
