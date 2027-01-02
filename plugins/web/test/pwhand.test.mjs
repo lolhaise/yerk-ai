@@ -5,8 +5,9 @@ import http from "node:http";
 import net from "node:net";
 import { test } from "node:test";
 import vm from "node:vm";
-import { ASKED_MS, CODE, DRIVE, HAND, HAND_TOOL, looked, marked, mcpPage, pictureSize, POINT, POINT_TOOL, proxy, SHOT, STEPS, toFront } from "../lib/pwhand.mjs";
+import { ASKED_MS, CALL_MS, CODE, DRIVE, FRONT_MS, HAND, HAND_TOOL, looked, marked, mcpPage, pictureSize, POINT, POINT_TOOL, proxy, SHOT, STEPS, toFront } from "../lib/pwhand.mjs";
 import * as browserLib from "../lib/browser.mjs";
+import { LOOK_MS } from "../lib/settle.mjs";
 
 const MARK = ["YERK", "HAND"].join("");
 const JPEG = Buffer.from("a frame's bytes");
@@ -1492,25 +1493,39 @@ test("F4 the front: while a hand holds the tab a press is refused with no call a
   for (const code of [CODE.frame(), CODE.empty(), CODE.blank(), CODE.look(), CODE.size(), CODE.after()]) assert.ok(!code.includes("bringToFront"));
 });
 
+const LIMIT = 1000; // the step's limit as these tests call it
+
 // A tab as toFront meets one: `state` is what its page says of itself, null for a page that gives no word; `win` its window,
-// null for a browser that does not say; each half second is over at once. `tabs` are the browser's others.
-function tabOf(state, win, tabs = []) {
+// null for a browser that does not say; a half second is over at once and the step's own limit a little after. `tabs` are
+// the browser's others that Playwright lists; `bounds` is the window's state, `targets` what the browser lists itself (null:
+// it does not say), a target's window its own, and `mute(what)` true for a question the browser never answers, its answer
+// then kept in `held`. No session's end ever answers, as none does on a tab with a dialog open.
+function tabOf(state, win, tabs = [], { bounds = "normal", targets = [], mute = () => false } = {}) {
   const did = [];
+  const held = [];
+  const say = (what, value) => (mute(what) ? new Promise((r) => held.push(() => r(value()))) : Promise.resolve().then(value));
   const tab = (s, w) => ({ win: w, evaluate: async (fn) => (did.push(String(fn).includes("requestAnimationFrame") ? "drew" : "asked"), s === null ? new Promise(() => {}) : s) });
   const page = Object.assign(tab(state, win), {
-    waitForTimeout: async (ms) => void (assert.equal(ms, 500), await new Promise((r) => setTimeout(r, 5))),
-    bringToFront: async () => void did.push("brought"),
+    waitForTimeout: async (ms) => void (assert.ok([500, LIMIT, LOOK_MS - 500, FRONT_MS].includes(ms), `${ms} ms`), await new Promise((r) => setTimeout(r, ms === 500 ? 5 : 60))),
+    bringToFront: () => say("bring", () => void did.push("brought")),
     mouse: { click: async () => void did.push("clicked") },
   });
   const all = [page, ...tabs.map(([s, w]) => tab(s, w))];
-  page.context = () => ({ pages: () => all, newCDPSession: async (p) => {
+  const send = async (p, method, params) => say(method, () => {
+    if (method === "Target.getTargets" && targets) return { targetInfos: targets.map(([type, url, , subtype], i) => ({ targetId: String(i), type, url, ...(subtype ? { subtype } : {}) })) };
+    assert.equal(method, "Browser.getWindowForTarget");
+    const at = params ? targets[Number(params.targetId)][2] : p.win;
+    if (at === null) throw new Error("Browser window not found");
+    return { windowId: at, bounds: { windowState: bounds } };
+  });
+  page.context = () => ({ pages: () => all, newCDPSession: (p) => say("session", () => {
     if (p.win === null) throw new Error("CDP session is only available in Chromium");
-    return { send: async (m) => (assert.equal(m, "Browser.getWindowForTarget"), { windowId: p.win }), detach: async () => void did.push("let go") };
-  } });
-  return { page, did };
+    return { send: (method, params) => send(p, method, params), detach: () => (did.push("let go"), new Promise(() => {})) };
+  }) });
+  return { page, did, held };
 }
 
-test("F5 the front: brought only when another tab of the window shows; a tab that shows, a window minimized or covered and another window's tab are left as they are", async () => {
+test("F5 the front: brought only when another tab of the window shows, gives no word or has no address yet; a tab that shows, a window minimized or covered and another window's tab are left as they are", async () => {
   const cases = [
     ["a tab that shows", ["visible", 1, [["hidden", 1]]], false],
     ["behind another tab", ["hidden", 1, [["visible", 1], ["hidden", 1]]], true],
@@ -1521,15 +1536,22 @@ test("F5 the front: brought only when another tab of the window shows; a tab tha
     ["another window's tab that gives no word", ["hidden", 1, [[null, 2]]], false],
     ["a browser that does not say a tab's window", ["hidden", null, [["visible", null]]], true],
     ["a tab that gives no word itself", [null, 1, [["visible", 1]]], false],
+    ["minimized, as the browser says, a tab of the window giving no word", ["hidden", 1, [[null, 1]], { bounds: "minimized" }], false],
+    ["behind a new tab whose site has not answered", ["hidden", 1, [["hidden", 1]], { targets: [["page", "https://jobs.example.org/", 1], ["page", "", 1]] }], true],
+    ["such a tab in another window", ["hidden", 1, [], { targets: [["page", "", 2]] }], false],
+    ["such a tab, its window not said", ["hidden", 1, [], { targets: [["page", "", null]] }], false],
+    ["such a tab in a window the browser says is minimized", ["hidden", 1, [], { bounds: "minimized", targets: [["page", "", 1]] }], false],
+    ["targets with no address that are no tab: a worker, a page drawn ahead in its own tab", ["hidden", 1, [], { targets: [["service_worker", "", 1], ["page", "", 1, "prerender"]] }], false],
+    ["a browser that does not list its targets, behind a tab that shows", ["hidden", 1, [["visible", 1]], { targets: null }], true],
   ];
   for (const [what, tab, brought] of cases) {
     const { page, did } = tabOf(...tab);
-    assert.equal(await toFront(page), brought, what);
+    assert.equal(await toFront(page, LIMIT), brought, what);
     assert.equal(did.filter((d) => d === "brought").length, brought ? 1 : 0, what);
     assert.equal(did.at(-1) === "drew", brought, what); // and then waited for until it has drawn
   }
   const { page, did } = tabOf("visible", 1, [["hidden", 1]]);
-  await toFront(page);
+  await toFront(page, LIMIT);
   assert.deepEqual(did, ["asked"]); // one question to a tab that shows, and none to another tab
 });
 
@@ -1543,4 +1565,17 @@ test("F6 the front: a tab that cannot be brought stops no press of the proxy's o
   const fine = tabOf("hidden", 1, [["visible", 1]]);
   await assert.rejects(run(CODE.front(), fine.page), new RegExp(`${MARK}:ok:${MARK}`));
   assert.ok(fine.did.includes("brought"));
+});
+
+test("F7 the front: whatever the browser never answers, the step ends by its own limit and the press behind it in the same call is made; a tab is not brought by an answer that comes after that", async () => {
+  const run = (code, page) => vm.runInContext(`(${code})`, vm.createContext({}))(page);
+  for (const what of ["session", "Browser.getWindowForTarget", "Target.getTargets", "bring"]) {
+    const { page, did, held } = tabOf("hidden", 1, [["visible", 1]], { mute: (q) => q === what });
+    assert.equal(await run(CODE.tap(3, 4), page), `${MARK}:ok:${MARK}`, what);
+    assert.equal(did.at(-1), "clicked", what);
+    for (let i = 0; i < 50; i++, await new Promise((r) => setImmediate(r))) held.splice(0).forEach((answer) => answer()); // the browser's answers, late, and each one it is asked for after
+    assert.deepEqual(did.filter((d) => d === "brought").length, what === "bring" ? 1 : 0, what); // the bring itself was on its way already
+  }
+  assert.ok(500 + FRONT_MS < CALL_MS / 2 && CODE.tap(3, 4).includes(`(page, ${FRONT_MS})`)); // the press has more than half of its call left
+  assert.ok(CODE.front().includes(`(page, ${LOOK_MS - 500})`)); // and the call ahead of the room's is over when the proxy waits for it no longer
 });

@@ -400,7 +400,7 @@ def test_a_browser_table_behind_the_hand_proxy_has_its_tab_brought_to_the_front_
     """Need 238's wall as a room met it: a click in the tab its browser server was on, while a tab a link had opened stood in front of
     it, waited its whole time out for an element at rest and was never made, since a hidden tab draws no frame. The hand proxy a
     table with hand = true or tick = true runs behind now brings that tab to the front ahead of each press (hand-proxy.mjs turns it
-    on for both; plugins/web/test/pwhand.test.mjs F1 to F6 has the proxy, front-engine.test.mjs the wall and the way on the server
+    on for both; plugins/web/test/pwhand.test.mjs F1 to F7 has the proxy, front-engine.test.mjs the wall and the way on the server
     itself and a real Chromium), and the ability is in the menu's browser entry, nothing to allow or set, explained from its file."""
     from yerk_ai import mcp_server
     web = REPO / "plugins" / "web"
@@ -409,7 +409,8 @@ def test_a_browser_table_behind_the_hand_proxy_has_its_tab_brought_to_the_front_
         assert mcp_server.handed({**base, key: True}, tmp_path)["args"][0] == str(web / "hand-proxy.mjs"), key
     lib, run = (web / "lib" / "pwhand.mjs").read_text(), (web / "hand-proxy.mjs").read_text()
     assert "front: true, tick: true, point: true })" in run and "if (secs || (front && PRESSES.test(name))) {" in lib
-    assert lib.count("await page.bringToFront();") == 1 and lib.count("${FRONT} ") == 6      # one way, in the call ahead and each press of its own
+    assert lib.count("await page.bringToFront();") == 1 and lib.count("${FRONT} ") == 5      # one way, in each press of its own
+    assert lib.count("${front(LOOK_MS - 500)} ") == 1 and "const FRONT = front(FRONT_MS);" in lib      # and in the call ahead, over when the proxy is
     entry = abilities.manifest()["browser-front"]
     assert entry["state"] == "built" and entry["tier"] == "free" and entry["needs"].endswith("nothing to allow or set")
     assert "browser-front" in tomllib.loads((REPO / "abilities.toml").read_text())["menu"]["browser"]["abilities"]
@@ -418,6 +419,7 @@ def test_a_browser_table_behind_the_hand_proxy_has_its_tab_brought_to_the_front_
     assert out.splitlines()[1] == entry["what"] and "to the front by itself before a click, typing or a key" in entry["what"]
     said = " ".join(out.split())
     assert "nothing is brought and the window stays where it is" in said and "no press is ever made twice" in said
+    assert "one with a dialog open on it" in said and "a new tab whose site has not answered yet" in said and "never holds a press back" in said
     assert "chosen first with browser_tabs" in said      # what a worker, whose copy of the server has no proxy, still does
 
 

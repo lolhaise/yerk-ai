@@ -49,7 +49,9 @@
 // as behind a wait's look. Each press of the proxy's own (the person's tap, text, key and scroll, the tick's tap, the
 // mouse) brings the tab first in its own call, the person's text and keys before their field is marked, since a field in a
 // hidden tab has no focus and would take no mark. A look that fails or takes LOOK_MS is left out, and the room's call goes on
-// as it came; its answer does too, with no word of a tab that was brought.
+// as it came; its answer does too, with no word of a tab that was brought. In a press's own call the step ends by itself
+// (FRONT_MS), well inside the time that call is waited for (CALL_MS): no tab that gives no word holds that press back until
+// the room, or the person's view, has been told that it was not made.
 // The waits' shadow (settle.mjs), with `settle` given: a browser_wait_for of the room's whose only argument is `time`
 // has one call of the proxy's own ahead of it (CODE.before) and one once the server has answered it (CODE.after), and
 // `settle` gets that wait's line, numbers alone. The room's call goes on as it came, and so does its answer; what the
@@ -67,6 +69,7 @@ import { EVERY, LAST, LOOK_MS, STILL, told, waitLine, watched, watchOff, watchOn
 export const HAND = "browser_hand";
 export const DRIVE = "browser_run_code_unsafe";
 export const CALL_MS = 15000;
+export const FRONT_MS = 5000; // the tab to the front in a press's own call: a third of CALL_MS, the rest the press's
 export const ASKED_MS = 600000; // a call of the room's with no answer in this long no longer holds a hand back
 export const HAND_TOOL = {
   name: HAND,
@@ -152,29 +155,48 @@ const SWEEP = `const keeps = (list) => { for (let i = 0; i + 1 < (list || []).le
 // to its page. So is a hidden one when no other tab of its window shows: the window is minimized then, or covered where the
 // browser can tell, no tab stands in front of this one, and to bring it up is to put the window over whatever is on that
 // screen (a tab brings its window with it, as the server's own browser_tabs does when it selects one). A tab with no word
-// in half a second (a page that is busy, a dialog) is none to bring, and among the others one that may stand in front; so is
-// one whose window cannot be read. Brought, the tab has half a second at most to draw, so a key that comes next finds a
-// page that has drawn.
-export async function toFront(page) {
-  const late = () => page.waitForTimeout(500).then(() => "", () => "");
-  const state = (p) => Promise.race([p.evaluate(() => document.visibilityState).catch(() => ""), late()]);
-  const windowOf = async (p) => {
+// in half a second (a page that is busy, a dialog) is none to bring, and among the others one that may stand in front,
+// unless the browser says the window is minimized; so is one whose window cannot be read. A new tab whose site has not
+// answered yet is in no list of Playwright's: the browser itself is asked for the page targets with no address, and one in
+// this window stands in front (a browser that does not say has none). Each question goes through a session of its own,
+// whose end is never waited for: Playwright asks that tab's page something before it ends one, and a page with a dialog
+// open, or in a long script, does not answer until that is over. Once the tab has said that it is hidden the rest has `ms`
+// at most, whatever does not answer, and nothing is brought after that. Brought, the tab has half a second at most to draw,
+// so a key that comes next finds a page that has drawn.
+export async function toFront(page, ms) {
+  const wait = (time) => page.waitForTimeout(time).then(() => "", () => "");
+  const state = (p) => Promise.race([p.evaluate(() => document.visibilityState).catch(() => ""), wait(500)]);
+  const asked = async (p, ask) => {
     const c = await page.context().newCDPSession(p);
     try {
-      return (await c.send("Browser.getWindowForTarget")).windowId;
+      return await ask(c);
     } finally {
-      await c.detach().catch(() => {});
+      c.detach().catch(() => {});
     }
   };
+  const place = (c, of) => c.send("Browser.getWindowForTarget", of);
   if ((await state(page)) !== "hidden") return false;
-  const own = await windowOf(page).catch(() => null);
-  const over = async (p) => (await state(p)) !== "hidden" && (own === null || (await windowOf(p).catch(() => own)) === own);
-  if (!(await Promise.all(page.context().pages().filter((p) => p !== page).map(over))).includes(true)) return false;
-  await page.bringToFront();
-  await Promise.race([page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(() => f())))).catch(() => {}), late()]);
-  return true;
+  let late = false;
+  const bring = async () => {
+    const at = await asked(page, place).catch(() => null);
+    if (at?.bounds?.windowState === "minimized") return false;
+    const own = at?.windowId ?? null;
+    const over = async (p) => (await state(p)) !== "hidden" && (own === null || (await asked(p, place).then((w) => w.windowId, () => own)) === own);
+    const coming = async (c) => {
+      const tabs = (await c.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page" && !t.subtype && !t.url);
+      return (await Promise.all(tabs.map((t) => place(c, { targetId: t.targetId }).then((w) => w.windowId === own, () => false)))).includes(true);
+    };
+    const front = await Promise.all([...page.context().pages().filter((p) => p !== page).map(over), asked(page, coming).catch(() => false)]);
+    if (late || !front.includes(true)) return false;
+    await page.bringToFront();
+    await Promise.race([page.evaluate(() => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(() => f())))).catch(() => {}), wait(500)]);
+    return true;
+  };
+  return Promise.race([bring(), wait(ms).then(() => !(late = true))]);
 }
-const FRONT = `await (${toFront})(page).catch(() => {});`; // whatever it meets, the press after it is made
+// The step as code, `ms` long at most past the tab's own word, which has half a second: whatever it meets, what comes after it runs.
+const front = (ms) => `await (${toFront})(page, ${ms}).catch(() => {});`;
+const FRONT = front(FRONT_MS);
 
 // The shapes, each a function of page: data goes in as a number or a JSON string, which JavaScript reads as a literal.
 export const CODE = {
@@ -219,7 +241,7 @@ export const CODE = {
   // the tick's look, above, its answer thrown, never returned
   look: (scroll) => shape(`const r = await (${tickLook})(page, ${tickFrame}, ${tickShown}, ${challenge}, ${scroll === true ? "true" : "false"}); throw new Error(m + ":" + [encodeURIComponent(r.key), r.box ? r.box.x : "-", r.box ? r.box.y : "-", r.passed ? 1 : 0, r.round ? 1 : 0, r.away ? 1 : 0].join(":") + ":" + m);`),
   // the call ahead of a press of the room's: the tab to the front (toFront), its answer thrown, never returned
-  front: () => shape(`${FRONT} throw new Error(m + ":ok:" + m);`),
+  front: () => shape(`${front(LOOK_MS - 500)} throw new Error(m + ":ok:" + m);`),
   // the waits' shadow (settle.mjs): the look before a wait, which ends by itself `ms` after it began when no look after
   // comes, and the look after, its answer the times watchOff gives; each answer thrown, never returned
   before: (ms) => shape(`await (${watchOn})(page, ${JSON.stringify(`(${told})(${STILL * 1000}, ${EVERY})`)}, ${num(ms)}); throw new Error(m + ":ok:" + m);`),
