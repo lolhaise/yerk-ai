@@ -66,6 +66,8 @@ open_loops = "memory/open-loops.md"
 thinking_panel = false        # owner-only rooms: a "thinking" line on the card (costs about 5 s a reply)
 # needs = false               # the room files no needs (a room of customers): the need tool is off; unset: true
 # pictures = false            # no pictures made with the box's image tool here; unset: on in an owner room, off with people
+# yerk_tools = ["send", "recall", "read_memory", "remember"]   # the only tools of Yerk AI's own this room is given, by their names in
+#                             # docs/tools.md: no other is described to its model or answers it; unset: every one it has
 # allow_remove = ["mcp__hands__mail"]   # tools this room does without, out of the allow it inherits from [defaults]
 # worker_addons = []         # the room's own add-on tools every worker started from it gets; replaces [defaults]' whole, [] for none
 # gates_off = []             # the approval rules this owner room does without; its own list replaces [defaults]' whole, [] keeps every rule

@@ -12,7 +12,8 @@ also because only the daemon reads the secrets and no room may, codes for both (
 writes the secrets folder, form_file because a room may have no shell to copy a file where its browser reads it, seen because no owner
 room has a Write tool, render because LibreOffice needs a writable /tmp a room's sandbox does not give (and LaTeX a sandbox of its own, a shell or
 none), delete because that sandbox mounts all but the room's folders read-only, zoom because ffmpeg in a room's shell waits on an approval no
-one gives mid-turn, show because that shell reaches no screen, and picture because the box's image tool holds the owner's keys, which no room reads. A worker gets none of it: its own stdio server
+one gives mid-turn, show because that shell reaches no screen, and picture because the box's image tool holds the owner's keys, which no room reads. A room whose
+block names its tools (rooms.toml `yerk_tools`) is listed those alone and answered for no other (Tools). A worker gets none of it: its own stdio server
 (`worker_server`) carries `problem`, a line about a broken brief or machine written in its own folder, and, with [workers] yerk_tools, recall
 and read_memory only; and it gets of its room's add-on servers those the room gives every worker (worker_addons) and those its start or its job
 names.
@@ -101,10 +102,29 @@ def json_out(value: Any) -> str:
 class Tools(FastMCP):
     """FastMCP, but a tool that raises is answered as FastMCP answers it ("Error executing tool NAME: the exception's words")
     with those words cleaned (hidden.out): FastMCP says them past json_out, and a failed call's words no hook can replace.
-    The server build makes and the one worker_server makes are each one."""
+    The server build makes and the one worker_server makes are each one. A session of a room whose block names its tools
+    (`only`: the daemon's only_tools, build sets it) is listed those alone, so no other is described to its model, and a
+    call it makes of any other is refused before the tool is reached."""
+    only: Callable[[str], set[str] | None] | None = None
+
+    def mine(self) -> set[str] | None:
+        """The only tools the session whose token made this request has, by name; None: every one (a room whose block names
+        none, the install's own call, a call outside a request)."""
+        try:
+            req = self.get_context().request_context.request
+        except ValueError:                  # FastMCP's Context outside a request: no token, so no session's
+            return None
+        auth = getattr(req.state, "yerk_auth", None) if req is not None else None
+        return self.only(str(auth["room"])) if self.only and isinstance(auth, dict) and auth.get("kind") == "room" else None
+
+    async def list_tools(self) -> list[Any]:
+        mine, tools = self.mine(), await super().list_tools()
+        return tools if mine is None else [t for t in tools if t.name in mine]
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
         try:
+            if (mine := self.mine()) is not None and name not in mine:      # said with the name cleaned below, as any refusal is
+                raise ToolError(words.TOOL_OFF.format(tool=name))
             return await super().call_tool(name, arguments)
         except ToolError as e:
             said = str(e)
@@ -216,6 +236,7 @@ def app(mcp: FastMCP, check: Check, beside: frozenset[str] = frozenset()) -> Any
 def build(daemon: "Yerkd", port: int, hook: Handler, control: Handler | None = None, status: Handler | None = None,
           live: Any = None) -> FastMCP:
     mcp = Tools("yerk", host="127.0.0.1", port=port, stateless_http=True, json_response=True, log_level="WARNING")
+    mcp.only = lambda room: daemon.only_tools(room)     # rooms.toml yerk_tools: that room's sessions are listed and answered those alone
 
     @mcp.tool()
     async def send(room: str, text: str = "", file: str = "", *, ctx: Context) -> str:

@@ -87,7 +87,7 @@ def tools() -> str:
         return {}
     listed = asyncio.run(mcp_server.build(cast(Any, None), 0, none).list_tools())
     out = head("Tools", "yerk_ai/mcp_server.py (build), gates.ALWAYS and workers.WORKER_TOOLS",
-               f"The {len(listed)} tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME. Each "
+               f"The {len(listed)} tools Yerk AI's own MCP server hands every room's Claude Code, preloaded, as mcp__yerk__NAME (a room whose rooms.toml block sets `yerk_tools`: the ones it names alone). Each "
                "one's description is the text the model reads, indentation dropped. A worker has a server of its own in place of "
                f"them: {', '.join(gates.ALWAYS)}, which every worker has and which records a broken brief or machine for the owner, and "
                f"of the tools below only {', '.join(workers.WORKER_TOOLS)}, where [workers] yerk_tools in yerkd.toml names them.")

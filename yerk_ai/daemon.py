@@ -79,6 +79,7 @@ OWNER_TOOLS = (SETUP_TOOL, "mcp__yerk__new_room", "mcp__yerk__usage", "mcp__yerk
                "mcp__yerk__turn_down")     # each the owner's rooms' alone, as setup is
 NEED_TOOL = "mcp__yerk__need"         # off a room whose rooms.toml says needs = false (files_needs): not allowed, denied, refused
 PICTURE_TOOL = "mcp__yerk__picture"   # off a room whose pictures switch is off (makes_pictures): not allowed, refused at the call
+OWN = "mcp__yerk__"                   # what Claude Code puts before each of these tools' names; rooms.toml's yerk_tools may leave it off
 USAGE_DAYS = 31        # the most days back one `usage` call sums, a month's
 FORM_MOST = 20 << 20   # bytes of a file form_file puts in a room's browser folder, as the web plug-in's upload takes
 WHO_MOST = 300         # characters: the new_room tool's sentence on who the person is, written into the new room's persona
@@ -389,6 +390,10 @@ class Yerkd:
         if part in ("", "lists"):                # one string would be read as one folder per letter
             for key in (k for k in ("read", "also") if not isinstance(conf.get(k, []), list)):
                 raise SystemExit(f'room {name}: {key} must be a list of folders, like {key} = ["~/notes"], not {conf[key]!r}')
+            if not isinstance(only := conf.get("yerk_tools", []), list):
+                raise SystemExit(f'room {name}: yerk_tools must be a list of tool names, like yerk_tools = ["send", "recall"], not {only!r}')
+            for t in (t for t in only if not isinstance(t, str) or OWN + t.removeprefix(OWN) not in YERK_TOOLS):
+                raise SystemExit(f"room {name}: yerk_tools names {t!r}, which is no tool of Yerk AI's own; docs/tools.md lists them")
         if part in ("", "read"):
             for p in self.reads(name, conf):
                 if any(q.is_relative_to(p) or p.is_relative_to(q) for q in (private.resolve(), state.resolve())):   # F4
@@ -805,12 +810,12 @@ class Yerkd:
         # Read rules, never an --add-dir, which Claude Code's sandbox opens to the room's shell for writing; never_read's denies still beat
         # them
         code = [*self.code_reads(), *self.plugin_reads(), *self.worker_reads(name), *self.docs_reads(name), *self.room_reads(name), *self.layer_reads(name), *self.memory_reads(name)] if self.owner(name) else []   # the checkouts that run, each worker's folder, Yerk's docs, the other rooms' work and own files, its own memory
-        ours = [t for t in YERK_TOOLS if (t not in OWNER_TOOLS or self.owner(name)) and (t != NEED_TOOL or self.files_needs(name))
-                and (t != PICTURE_TOOL or self.makes_pictures(name))]      # a picture is paid on the owner's keys: a room says yes
+        ours = self.yerk_tools(name)
+        gone = [t for t in YERK_TOOLS if t not in ours] if "yerk_tools" in conf else [] if self.files_needs(name) else [NEED_TOOL]   # denied: under the key every tool it leaves out, else need alone under needs = false
         browser = work.resolve() / "browser"
         shut = [] if self.owner(name) else [f"Edit(/{browser / 'profile'}/**)", f"Edit(/{browser / 'KEEP'})"]   # a room not the owner's, shell or none: its file tools get the denies the wall gives the shell on the profile and KEEP, since the sandbox covers shell commands only and the owner-run browser opens that profile by path
         settings: dict[str, Any] = {"permissions": {"allow": [f"Read(/{layer}/**)", *code, *ours, *conf.get("allow", [])],
-                                                    "deny": [*self.never_read(), *self.sign_ins(name), *shut, *([] if self.files_needs(name) else [NEED_TOOL])]}, "hooks": hooks.settings_for(f"{self.url}/hook", header, focus)}
+                                                    "deny": [*self.never_read(), *self.sign_ins(name), *shut, *gone]}, "hooks": hooks.settings_for(f"{self.url}/hook", header, focus)}
         shell = conf.get("sandbox", dict(SANDBOX) if SHELLS & set(conf.get("tools") or []) else None)   # Claude Code's own
         dirs, writes = [layer, *self.read_dirs.get(name, [])], [work.resolve()]      # `read`, as F4 judged it; where Write, Edit and a redirect land
         if trusted(conf):                    # the daemon's wall; its own Write, Edit or shell on its layer too; its outbox read only
@@ -2384,6 +2389,20 @@ class Yerkd:
             return {"ok": False, "line": words.NEED_DOWN_WHICH.format(need=words.line(need, 40))}
         day, n = str(r["day"]), int(r["n"])
         return await (self.need_back(day, n, f"m:{m.id}") if back else self.need_down(day, n, why, f"m:{m.id}"))
+
+    def yerk_tools(self, name: str) -> list[str]:
+        """The tools of Yerk's own room `name`'s session is given, as its allow names them: the owner's rooms' in those alone, need
+        unless needs = false, picture where the room makes pictures (paid on the owner's keys: a room says yes), and, where its
+        block sets `yerk_tools`, of those only the ones it names. spec_for allows them and, under that key, denies the rest."""
+        only = self.room_confs.get(name, {}).get("yerk_tools")
+        return [t for t in YERK_TOOLS if (t not in OWNER_TOOLS or self.owner(name)) and (t != NEED_TOOL or self.files_needs(name))
+                and (t != PICTURE_TOOL or self.makes_pictures(name)) and (only is None or t in only or t.removeprefix(OWN) in only)]
+
+    def only_tools(self, name: str) -> set[str] | None:
+        """What the server lists and answers for a session of room `name` (mcp_server.Tools): where its block sets `yerk_tools`,
+        yerk_tools by the names the server has them under, so no other is described to its model or runs for it; None where
+        it does not: every tool, as before the key. Read from room_confs at each call."""
+        return {t.removeprefix(OWN) for t in self.yerk_tools(name)} if "yerk_tools" in self.room_confs.get(name, {}) else None
 
     def files_needs(self, name: str) -> bool:
         """Whether a room may file a need: rooms.toml's `needs`, true when unset. False keeps the need tool off the room's allow,
